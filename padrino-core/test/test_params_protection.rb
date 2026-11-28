@@ -277,7 +277,7 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'persons' => { '1' => { 'name' => 'Jack' } } }, result)
     input = StringIO.new(''.b)
     post '/family', {}, 'rack.input' => input, 'rack.request.form_input' => input,
-                        'rack.request.form_hash' => JSON.parse('{"persons":{"bad":"x","0":{"name":"Jack","admin":true}}}')
+                        'rack.request.form_hash' => JSON.parse('{"persons":{"0":{"name":"Jack","admin":true},"1":"x"}}')
     assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
   end
 
@@ -310,7 +310,7 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'items' => { '0' => {} } }, result)
   end
 
-  it 'should filter a nested hash under a plural-equal key regardless of key order' do
+  it 'should filter a nested hash as one record unless every key is an index' do
     result = nil
     mock_app do
       post :item, params: [{ news: [:name, { child: [:name] }] }] do
@@ -323,7 +323,39 @@ describe 'Padrino::ParamsProtection' do
     post '/item?news[child][name]=Kim&news[child][x]=1&news[name]=Jack'
     assert_equal({ 'news' => { 'child' => { 'name' => 'Kim' }, 'name' => 'Jack' } }, result)
     post '/item?news[bad]=x&news[0][name]=Jack&news[0][child][name]=Kim&news[0][child][x]=1'
-    assert_equal({ 'news' => { '0' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } } } }, result)
+    assert_equal({ 'news' => {} }, result)
+    post '/item?news[0][name]=Jack&news[0][child][name]=Kim&news[0][child][x]=1&news[1][name]=Kim'
+    assert_equal({ 'news' => { '0' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } }, '1' => { 'name' => 'Kim' } } }, result)
+  end
+
+  it 'should keep only listed keys in a record whose values are hashes, whatever the key is called' do
+    result = nil
+    mock_app do
+      post(:settings, params: [{ settings: [:theme] }]) { result = params; '' }
+      post(:news, params: [{ news: %i[title meta] }]) { result = params; '' }
+      post(:person, params: [{ person: [:name] }]) { result = params; '' }
+    end
+    post '/settings?settings[admin][theme]=x'
+    assert_equal({ 'settings' => {} }, result)
+    post '/settings?settings[theme]=dark&settings[admin][theme]=x'
+    assert_equal({ 'settings' => { 'theme' => 'dark' } }, result)
+    post '/settings?settings[admin][theme]=x&settings[theme]=dark'
+    assert_equal({ 'settings' => { 'theme' => 'dark' } }, result)
+    post '/news?news[title]=x&news[meta][a]=1'
+    assert_equal({ 'news' => { 'title' => 'x', 'meta' => { 'a' => '1' } } }, result)
+    post '/person?person[0][name]=Jack&person[0][admin]=1&person[-1][name]=Kim'
+    assert_equal({ 'person' => { '0' => { 'name' => 'Jack' }, '-1' => { 'name' => 'Kim' } } }, result)
+  end
+
+  it 'should treat a collection sent with keys other than indexes as one record' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ persons: [:name] }]) { result = params; '' }
+    end
+    post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
+    assert_equal({ 'persons' => {} }, result)
+    post '/family?persons[][name]=Jack&persons[][name]=Kim'
+    assert_equal({ 'persons' => [{ 'name' => 'Jack' }, { 'name' => 'Kim' }] }, result)
   end
 
   it 'should call a proc with an array value' do

@@ -13,17 +13,13 @@ module Padrino
         base.extend(ClassMethods)
       end
 
-      # Tells whether a Hash under a plural-equal key is an indexed collection of
-      # records (e.g. persons[0][name]=...) rather than a single record with a
-      # nested Hash field (e.g. news[child][name]=...), independent of key order.
+      # Tells whether a Hash is a collection of records sent with index keys
+      # (persons[0][name]=...), as a form builder writes them: every key is an
+      # integer. Any other Hash is one record.
       #
       # @api private
-      def plural_collection?(key, value, allowed_params)
-        key == Inflections.pluralize(key) &&
-          value.values.any?(Hash) &&
-          value.none? do |entry_key, entry_value|
-            entry_value.is_a?(Hash) && allowed_params[entry_key].is_a?(Hash) && !allowed_params[entry_key].empty?
-          end
+      def indexed_collection?(value)
+        !value.empty? && value.each_key.all? { |index| index.to_s.match?(/\A-?\d+\z/) }
       end
     end
 
@@ -99,7 +95,9 @@ module Padrino
       #   A value of another shape than its key allows (a hash or an array for
       #   Integer or String, a hash or scalar for an empty nested list, a scalar
       #   for a nested list) is dropped. A proc is called with the value as sent,
-      #   an array or a hash included.
+      #   an array or a hash included. A Hash for a nested list is a collection of
+      #   records when every key is an integer index (as in persons[0][name]),
+      #   each record filtered by the list; any other Hash is one record.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -117,15 +115,15 @@ module Padrino
       #   filter_params!( { 'people' => [{ 'name' => 'manny', 'age' => '50' }] },
       #                   { 'people' => { 'name' => true } } )
       #   # => { 'people' => [{ 'name' => 'manny' }] }
-      #   filter_params!( { 'persons' => { 'p-1' => { 'name' => 'manny', 'age' => '50' }, 'p-2' => { 'name' => 'richard', 'age' => '50' } } },
+      #   filter_params!( { 'persons' => { '0' => { 'name' => 'manny', 'age' => '50' }, '1' => { 'name' => 'richard', 'age' => '50' } } },
       #                   { 'persons' => { 'name' => true } } )
-      #   # => { 'persons' => { 'p-1' => { 'name' => 'manny' }, 'p-2' => { 'name' => 'richard' } } }
+      #   # => { 'persons' => { '0' => { 'name' => 'manny' }, '1' => { 'name' => 'richard' } } }
       #
       def filter_params!(params, allowed_params)
         params.each do |key, value|
           type = allowed_params[key]
           if type.is_a?(Hash) && !type.empty? && value.is_a?(Hash)
-            if ParamsProtection.plural_collection?(key, value, type)
+            if ParamsProtection.indexed_collection?(value)
               value.keep_if { |_, array_value| array_value.is_a?(Hash) }
               value.each do |array_index, array_value|
                 value[array_index] = filter_params!(array_value, type)
