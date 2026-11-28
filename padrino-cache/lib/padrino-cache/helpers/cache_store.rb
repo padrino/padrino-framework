@@ -43,8 +43,9 @@ module Padrino
           end
         end
 
+        # What +url+ puts before a route's path (RACK_BASE_URI and uri_root), so expire can take it off again.
         def mount_prefix
-          settings.respond_to?(:uri_root) ? settings.uri_root.to_s.sub(%r{/+\z}, '') : ''
+          settings.respond_to?(:rebase_url) ? settings.rebase_url('/').chomp('/') : ''
         end
 
         def strip_mount_prefix(target, prefix)

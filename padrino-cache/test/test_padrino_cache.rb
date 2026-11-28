@@ -1299,6 +1299,31 @@ describe 'PadrinoCache' do
     assert_equal 'mount=/one', session.last_response.body
   end
 
+  [['/blog', '/base'], ['blog', nil]].each do |uri_root, base_uri|
+    it "should expire a named route's page for an app with uri_root #{uri_root.inspect} and RACK_BASE_URI #{base_uri.inspect}" do
+      saved_base_uri = ENV['RACK_BASE_URI']
+      base_uri ? ENV['RACK_BASE_URI'] = base_uri : ENV.delete('RACK_BASE_URI')
+      renders = 0
+      app_cls = Class.new(Padrino::Application) do
+        register Padrino::Cache
+        enable :caching
+        set :cache, Padrino::Cache.new(:Memory)
+        set :uri_root, uri_root
+        get(:show, with: :id, cache: true) { "render #{renders += 1}" }
+        get(:flush) { expire(:show, id: 1); 'flushed' }
+      end
+      router = Padrino::Router.new { map(path: '/blog', to: app_cls) }
+      session = Rack::Test::Session.new(Rack::MockSession.new(router))
+      2.times { session.get '/blog/show/1' }
+      assert_equal 'render 1', session.last_response.body
+      session.get '/blog/flush'
+      session.get '/blog/show/1'
+      assert_equal 'render 2', session.last_response.body
+    ensure
+      saved_base_uri ? ENV['RACK_BASE_URI'] = saved_base_uri : ENV.delete('RACK_BASE_URI')
+    end
+  end
+
   it 'should keep host mappings apart when an inner router maps the same app class' do
     shared_store = Padrino::Cache.new(:Memory)
     app_cls = Class.new(Padrino::Application) do
