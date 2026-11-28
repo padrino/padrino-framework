@@ -277,7 +277,7 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'persons' => { '1' => { 'name' => 'Jack' } } }, result)
     input = StringIO.new(''.b)
     post '/family', {}, 'rack.input' => input, 'rack.request.form_input' => input,
-                        'rack.request.form_hash' => JSON.parse('{"persons":{"0":{"name":"Jack","admin":true},"1":"x"}}')
+                        'rack.request.form_hash' => JSON.parse('{"persons":{"bad":"x","0":{"name":"Jack","admin":true}}}')
     assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
   end
 
@@ -310,7 +310,7 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'items' => { '0' => {} } }, result)
   end
 
-  it 'should filter a nested hash as one record unless every key is an index' do
+  it 'should filter a nested hash as one record when the list names one of its keys' do
     result = nil
     mock_app do
       post :item, params: [{ news: [:name, { child: [:name] }] }] do
@@ -323,7 +323,7 @@ describe 'Padrino::ParamsProtection' do
     post '/item?news[child][name]=Kim&news[child][x]=1&news[name]=Jack'
     assert_equal({ 'news' => { 'child' => { 'name' => 'Kim' }, 'name' => 'Jack' } }, result)
     post '/item?news[bad]=x&news[0][name]=Jack&news[0][child][name]=Kim&news[0][child][x]=1'
-    assert_equal({ 'news' => {} }, result)
+    assert_equal({ 'news' => { '0' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } } } }, result)
     post '/item?news[0][name]=Jack&news[0][child][name]=Kim&news[0][child][x]=1&news[1][name]=Kim'
     assert_equal({ 'news' => { '0' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } }, '1' => { 'name' => 'Kim' } } }, result)
   end
@@ -349,6 +349,16 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'person' => {} }, result)
   end
 
+  it 'should filter the params a before filter kept a reference to' do
+    kept = nil
+    mock_app do
+      before { kept = params[:user] }
+      post(:update, params: [{ user: [:name] }]) { "#{kept.keys.join(',')} #{params[:user].keys.join(',')}" }
+    end
+    post '/update?user[name]=Jack&user[admin]=1'
+    assert_equal 'name name', body
+  end
+
   it 'should read a hash as one record when the list names its numeric keys' do
     result = nil
     mock_app do
@@ -367,6 +377,8 @@ describe 'Padrino::ParamsProtection' do
     end
     post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
     assert_equal({ 'persons' => {} }, result)
+    post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony'
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
     post '/family?persons[][name]=Jack&persons[][name]=Kim'
     assert_equal({ 'persons' => [{ 'name' => 'Jack' }, { 'name' => 'Kim' }] }, result)
   end

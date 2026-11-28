@@ -13,13 +13,19 @@ module Padrino
         base.extend(ClassMethods)
       end
 
-      # Tells whether a Hash is a collection of records sent with index keys
-      # (persons[0][name]=...), as a form builder writes them: every key is a
-      # number the list doesn't name. Any other Hash is one record.
+      # Tells whether a Hash for a nested list is a collection of records rather
+      # than one record: the list names none of its keys. A collection's records
+      # are its Hash entries under index keys, as form builders write them
+      # (persons[0][name]=...); its other entries are dropped.
       #
       # @api private
-      def indexed_collection?(value, allowed_params)
-        !value.empty? && value.each_key.all? { |index| index.to_s.match?(/\A\d+\z/) && !allowed_params.key?(index.to_s) }
+      def collection?(value, allowed_params)
+        value.each_key.none? { |key| allowed_params.key?(key.to_s) }
+      end
+
+      # @api private
+      def index?(key)
+        key.to_s.match?(/\A\d+\z/)
       end
     end
 
@@ -58,9 +64,8 @@ module Padrino
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
         condition do
-          @original_params = params
-          @params = Utils.deep_dup(params)
-          filter_params!(@params, allowed_params)
+          @original_params = Utils.deep_dup(params)
+          filter_params!(params, allowed_params)
         end
       end
 
@@ -95,10 +100,10 @@ module Padrino
       #   A value of another shape than its key allows (a hash or an array for
       #   Integer or String, a hash or scalar for an empty nested list, a scalar
       #   for a nested list) is dropped. A proc is called with the value as sent,
-      #   an array or a hash included. A Hash for a nested list is a collection of
-      #   records when every key is a number the list doesn't name (as in
-      #   persons[0][name]), each record filtered by the list; any other Hash is
-      #   one record.
+      #   an array or a hash included. A Hash for a nested list whose keys the
+      #   list doesn't name is a collection: its Hash entries under number keys
+      #   (as in persons[0][name]) are records, each filtered by the list, and its
+      #   other entries are dropped. Any other Hash is one record.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -124,8 +129,8 @@ module Padrino
         params.each do |key, value|
           type = allowed_params[key]
           if type.is_a?(Hash) && !type.empty? && value.is_a?(Hash)
-            if ParamsProtection.indexed_collection?(value, type)
-              value.keep_if { |_, array_value| array_value.is_a?(Hash) }
+            if ParamsProtection.collection?(value, type)
+              value.keep_if { |index, record| ParamsProtection.index?(index) && record.is_a?(Hash) }
               value.each do |array_index, array_value|
                 value[array_index] = filter_params!(array_value, type)
               end
