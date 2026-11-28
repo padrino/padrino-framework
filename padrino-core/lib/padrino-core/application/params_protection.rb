@@ -14,12 +14,12 @@ module Padrino
       end
 
       # Tells whether a Hash is a collection of records sent with index keys
-      # (persons[0][name]=...), as a form builder writes them: every key is an
-      # integer. Any other Hash is one record.
+      # (persons[0][name]=...), as a form builder writes them: every key is a
+      # number the list doesn't name. Any other Hash is one record.
       #
       # @api private
-      def indexed_collection?(value)
-        !value.empty? && value.each_key.all? { |index| index.to_s.match?(/\A-?\d+\z/) }
+      def indexed_collection?(value, allowed_params)
+        !value.empty? && value.each_key.all? { |index| index.to_s.match?(/\A\d+\z/) && !allowed_params.key?(index.to_s) }
       end
     end
 
@@ -96,8 +96,9 @@ module Padrino
       #   Integer or String, a hash or scalar for an empty nested list, a scalar
       #   for a nested list) is dropped. A proc is called with the value as sent,
       #   an array or a hash included. A Hash for a nested list is a collection of
-      #   records when every key is an integer index (as in persons[0][name]),
-      #   each record filtered by the list; any other Hash is one record.
+      #   records when every key is a number the list doesn't name (as in
+      #   persons[0][name]), each record filtered by the list; any other Hash is
+      #   one record.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -123,7 +124,7 @@ module Padrino
         params.each do |key, value|
           type = allowed_params[key]
           if type.is_a?(Hash) && !type.empty? && value.is_a?(Hash)
-            if ParamsProtection.indexed_collection?(value)
+            if ParamsProtection.indexed_collection?(value, type)
               value.keep_if { |_, array_value| array_value.is_a?(Hash) }
               value.each do |array_index, array_value|
                 value[array_index] = filter_params!(array_value, type)

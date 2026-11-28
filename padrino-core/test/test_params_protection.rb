@@ -343,8 +343,21 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'settings' => { 'theme' => 'dark' } }, result)
     post '/news?news[title]=x&news[meta][a]=1'
     assert_equal({ 'news' => { 'title' => 'x', 'meta' => { 'a' => '1' } } }, result)
-    post '/person?person[0][name]=Jack&person[0][admin]=1&person[-1][name]=Kim'
-    assert_equal({ 'person' => { '0' => { 'name' => 'Jack' }, '-1' => { 'name' => 'Kim' } } }, result)
+    post '/person?person[0][name]=Jack&person[0][admin]=1&person[1][name]=Kim'
+    assert_equal({ 'person' => { '0' => { 'name' => 'Jack' }, '1' => { 'name' => 'Kim' } } }, result)
+    post '/person?person[-1][name]=Kim'
+    assert_equal({ 'person' => {} }, result)
+  end
+
+  it 'should read a hash as one record when the list names its numeric keys' do
+    result = nil
+    mock_app do
+      post(:survey, params: [{ answers: { '1' => String, '2' => [:text] } }]) { result = params; '' }
+    end
+    post '/survey?answers[1]=yes&answers[2][text]=hi&answers[2][x]=1'
+    assert_equal({ 'answers' => { '1' => 'yes', '2' => { 'text' => 'hi' } } }, result)
+    post '/survey?answers[1]=yes&answers[3][text]=hi'
+    assert_equal({ 'answers' => { '1' => 'yes' } }, result)
   end
 
   it 'should treat a collection sent with keys other than indexes as one record' do
