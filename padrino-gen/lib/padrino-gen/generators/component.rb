@@ -47,7 +47,10 @@ module Padrino
           chosen.each { |comp| @_components[comp] = resolve_valid_choice(comp) }
           # A mock is set up for the project's test component.
           exit_unless_test_component_available! if chosen.include?(:mock) && !chosen.include?(:test) && @_components[:mock].to_s != 'none'
-          resolve_valid_adapter if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm])
+          if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm])
+            removed = removed_adapter_message(options[:adapter] || stored_adapter)
+            raise Thor::Error, removed if removed
+          end
           chosen.select! do |comp|
             choice = @_components[comp]
             existing = fetch_component_choice(comp)
@@ -65,6 +68,7 @@ module Padrino
             say 'Please, change app name.'
             exit 1
           end
+          resolve_valid_adapter if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm])
 
           chosen.each do |comp|
             choice = @_components[comp]

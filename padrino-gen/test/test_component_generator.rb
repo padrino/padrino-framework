@@ -718,6 +718,19 @@ describe 'ComponentGenerator' do
       assert_equal before, snapshot.call
     end
 
+    it 'should ask to switch the orm before asking for a valid adapter' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      prompts = []
+      Thor::LineEditor.stubs(:readline).with { |prompt, *| prompts << prompt; true }.returns('yes').then.returns('sqlite').then.returns('yes')
+      capture_io { generate(:component, '--orm=sequel', '--adapter=bogus', "-r=#{@apptmp}/sample_project") }
+      switch = prompts.index { |prompt| prompt.include?('Switch orm') }
+      adapter = prompts.index { |prompt| prompt.include?('valid option for adapter') }
+      assert switch && adapter && switch < adapter, "prompts in order: #{prompts.uniq.inspect}"
+      assert_equal 'sequel', YAML.load_file(components)[:orm]
+      assert_equal 'sqlite', YAML.load_file(components)[:adapter]
+    end
+
     it 'should still switch to a non-sql orm or with a valid adapter when the stored adapter was removed' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--script=none') }
       components = "#{@apptmp}/sample_project/.components"
