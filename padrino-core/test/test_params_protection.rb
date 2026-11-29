@@ -218,6 +218,8 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' }, '1' => { 'name' => 'Kim' } } }, result)
     post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
     assert_equal({ 'persons' => {} }, result)
+    post '/family?persons[0]=x&persons[1][name]=Kim'
+    assert_equal({ 'persons' => { '1' => { 'name' => 'Kim' } } }, result)
     post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony&persons[%D9%A1][name]=Ali&persons[-1][name]=Bill'
     assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
     post '/family?persons[%FF][name]=x&persons[0][name]=Jack&admin=1'
@@ -241,6 +243,8 @@ describe 'Padrino::ParamsProtection' do
     end
     post '/family?persons[][name]=Jack&persons[][admin]=1&persons[]=x&tags[]=a&tags[][admin]=1'
     assert_equal({ 'persons' => [{ 'name' => 'Jack' }], 'tags' => ['a'] }, result)
+    post '/family?tags[][]=a&tags[]=b'
+    assert_equal({ 'tags' => ['b'] }, result)
   end
 
   it 'should filter the params a before filter kept a reference to' do
