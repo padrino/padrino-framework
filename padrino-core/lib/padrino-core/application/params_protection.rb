@@ -98,7 +98,9 @@ module Padrino
       #   entries under number keys (as in persons[0][name]) are records, each
       #   filtered by the list, and its other entries are dropped. Any other Hash
       #   is one record. An Array for a nested list keeps its Hash entries, each
-      #   filtered by the list; for an empty list it keeps its plain values.
+      #   filtered by the list; for an empty list it keeps its plain values. An
+      #   Integer entry converts a string, keeps an Integer and drops any other
+      #   value, and a proc is called with the value as sent, an Array included.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -121,7 +123,6 @@ module Padrino
             filter_array_param(value, type)
             next
           end
-          next if value.is_a?(Array) && type
           if type.is_a?(Hash) && value.is_a?(Hash)
             if ParamsProtection.collection?(value, type)
               value.keep_if { |index, record| ParamsProtection.index?(index) && record.is_a?(Hash) }
@@ -129,8 +130,8 @@ module Padrino
             else
               params[key] = filter_params!(value, type)
             end
-          elsif type == Integer
-            params[key] = value.empty? ? nil : value.to_i
+          elsif type == Integer && (value.nil? || value.is_a?(String) || value.is_a?(Integer))
+            params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)
             params[key] = type.call(value)
           elsif type != true

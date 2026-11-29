@@ -267,4 +267,27 @@ describe 'Padrino::ParamsProtection' do
     post '/item?id=1&name[a]=b&admin=1'
     assert_equal '{}', body
   end
+
+  it 'should drop a value an Integer entry cannot convert, and call a proc with an array' do
+    result = nil
+    mock_app do
+      post(:item, params: [{ id: Integer }, { role: proc { |v| %w[user editor].include?(v) ? v : nil } }]) { result = params; '' }
+    end
+    post '/item?id[]=1&id[][admin]=x&role[]=admin'
+    assert_equal({ 'role' => nil }, result)
+    post '/item?id[a]=1&role=admin'
+    assert_equal 200, status
+    assert_equal({ 'role' => nil }, result)
+    post '/item?id=7&role=user'
+    assert_equal({ 'id' => 7, 'role' => 'user' }, result)
+    post '/item?id'
+    assert_equal({ 'id' => nil }, result)
+    input = StringIO.new(''.b)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"id":5,"role":"editor"}')
+    assert_equal({ 'id' => 5, 'role' => 'editor' }, result)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"id":1.5}')
+    assert_empty(result)
+  end
 end
