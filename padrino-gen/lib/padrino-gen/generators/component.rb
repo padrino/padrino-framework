@@ -44,7 +44,10 @@ module Padrino
 
           # Settle every choice, switch and check before applying any, so a failure leaves the project unchanged.
           chosen = self.class.component_types.reject { |comp| @_components[comp].empty? }
+          refuse_api_components(@_components, NOT_API_HINT, @_stored_components) if recorded_api_project?
           chosen.each { |comp| @_components[comp] = resolve_valid_choice(comp) }
+          # Check again, as a renderer typed at the prompt skips the check above.
+          refuse_api_components(@_components, NOT_API_HINT, @_stored_components) if recorded_api_project?
           # A mock is set up for the project's test component.
           exit_unless_test_component_available! if chosen.include?(:mock) && !chosen.include?(:test) && @_components[:mock].to_s != 'none'
           if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm])
