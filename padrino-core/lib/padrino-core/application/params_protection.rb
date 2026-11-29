@@ -12,6 +12,21 @@ module Padrino
         base.send(:include, InstanceMethods)
         base.extend(ClassMethods)
       end
+
+      # Tells whether a Hash for a nested list is a collection of records rather
+      # than one record: the list names none of its keys. A collection's records
+      # are its Hash entries under index keys, as form builders write them
+      # (persons[0][name]=...); its other entries are dropped.
+      #
+      # @api private
+      def collection?(value, allowed_params)
+        value.each_key.none? { |key| allowed_params.key?(key.to_s) }
+      end
+
+      # @api private
+      def index?(key)
+        key.to_s.b.match?(/\A[0-9]+\z/)
+      end
     end
 
     module ClassMethods
@@ -40,7 +55,14 @@ module Padrino
         allowed_params = prepare_allowed_params(allowed_params)
         condition do
           @original_params = Utils.deep_dup(params)
-          filter_params!(params, allowed_params)
+          filtered = false
+          begin
+            filter_params!(params, allowed_params)
+            filtered = true
+          ensure
+            # A filter that stops partway (a proc that raises) leaves error handlers no unfiltered values.
+            params.clear unless filtered
+          end
         end
       end
 
@@ -71,7 +93,14 @@ module Padrino
       #   Warning: this hash will be changed by deleting or replacing its values.
       # @param [Hash] allowed_params
       #   A hash of allowed keys and value classes or processing procs. Supported
-      #   scalar classes are: Integer (empty string is cast to nil).
+      #   scalar classes are: Integer (empty string is cast to nil). A Hash for a
+      #   nested list whose keys the list doesn't name is a collection: its Hash
+      #   entries under number keys (as in persons[0][name]) are records, each
+      #   filtered by the list, and its other entries are dropped. Any other Hash
+      #   is one record. An Array for a nested list keeps its Hash entries, each
+      #   filtered by the list; for an empty list it keeps its plain values. An
+      #   Integer entry converts a string, keeps an Integer and drops any other
+      #   value, and a proc is called with the value as sent, an Array included.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -83,24 +112,26 @@ module Padrino
       #   filter_params!( { 'a' => ['1', '2', '3'] },
       #                   { 'a' => true } )
       #   # => { 'a' => ['1', '2', '3'] }
-      #   filter_params!( { 'persons' => { 'p-1' => { 'name' => 'manny', 'age' => '50' }, 'p-2' => { 'name' => 'richard', 'age' => '50' } } },
+      #   filter_params!( { 'persons' => { '0' => { 'name' => 'manny', 'age' => '50' }, '1' => { 'name' => 'richard', 'age' => '50' } } },
       #                   { 'persons' => { 'name' => true } } )
-      #   # => { 'persons' => { 'p-1' => { 'name' => 'manny' }, 'p-2' => { 'name' => 'richard' } } }
+      #   # => { 'persons' => { '0' => { 'name' => 'manny' }, '1' => { 'name' => 'richard' } } }
       #
       def filter_params!(params, allowed_params)
         params.each do |key, value|
           type = allowed_params[key]
-          next if value.is_a?(Array) && type
+          if type.is_a?(Hash) && value.is_a?(Array)
+            filter_array_param(value, type)
+            next
+          end
           if type.is_a?(Hash) && value.is_a?(Hash)
-            if key == Inflections.pluralize(key) && value.values.first.is_a?(Hash)
-              value.each do |array_index, array_value|
-                value[array_index] = filter_params!(array_value, type)
-              end
+            if ParamsProtection.collection?(value, type)
+              value.keep_if { |index, record| ParamsProtection.index?(index) && record.is_a?(Hash) }
+              value.each_value { |record| filter_params!(record, type) }
             else
               params[key] = filter_params!(value, type)
             end
-          elsif type == Integer
-            params[key] = value.empty? ? nil : value.to_i
+          elsif type == Integer && (value.nil? || value.is_a?(String) || value.is_a?(Integer))
+            params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)
             params[key] = type.call(value)
           elsif type != true
@@ -114,6 +145,18 @@ module Padrino
       #
       def original_params
         @original_params || params
+      end
+
+      private
+
+      # Filters in place, so a reference to the array taken earlier sees the result too.
+      def filter_array_param(values, allowed_params)
+        if allowed_params.empty?
+          values.reject! { |value| value.is_a?(Hash) || value.is_a?(Array) }
+        else
+          values.select! { |value| value.is_a?(Hash) }
+          values.each { |value| filter_params!(value, allowed_params) }
+        end
       end
     end
   end
