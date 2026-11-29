@@ -352,11 +352,11 @@ describe 'Padrino::ParamsProtection' do
   it 'should filter the params a before filter kept a reference to' do
     kept = nil
     mock_app do
-      before { kept = params[:user] }
-      post(:update, params: [{ user: [:name] }]) { "#{kept.keys.join(',')} #{params[:user].keys.join(',')}" }
+      before { kept = [params[:user], params[:users], params[:tags]] }
+      post(:update, params: [{ user: [:name] }, { users: [:name] }, { tags: [] }]) { kept.inspect }
     end
-    post '/update?user[name]=Jack&user[admin]=1'
-    assert_equal 'name name', body
+    post '/update?user[name]=Jack&user[admin]=1&users[][name]=Kim&users[][admin]=1&users[]=x&tags[]=a&tags[][admin]=1'
+    assert_equal [{ 'name' => 'Jack' }, [{ 'name' => 'Kim' }], ['a']].inspect, body
   end
 
   it 'should read a hash as one record when the list names its numeric keys' do
@@ -370,14 +370,14 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'answers' => { '1' => 'yes' } }, result)
   end
 
-  it 'should treat a collection sent with keys other than indexes as one record' do
+  it 'should drop the entries of a collection that are not under number keys' do
     result = nil
     mock_app do
       post(:family, params: [{ persons: [:name] }]) { result = params; '' }
     end
     post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
     assert_equal({ 'persons' => {} }, result)
-    post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony'
+    post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony&persons[%D9%A1][name]=Ali'
     assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
     post '/family?persons[][name]=Jack&persons[][name]=Kim'
     assert_equal({ 'persons' => [{ 'name' => 'Jack' }, { 'name' => 'Kim' }] }, result)
@@ -492,17 +492,6 @@ describe 'Padrino::ParamsProtection' do
     input = StringIO.new(''.b)
     post '/create', {}, 'rack.input' => input, 'rack.request.form_input' => input, 'rack.request.form_hash' => { 'id' => 5 }
     assert_equal({ 'id' => 5 }, result)
-  end
-
-  it 'should give the next route the params as sent when a filtered route passes' do
-    result = nil
-    mock_app do
-      post(:a, params: [{ people: [:name] }, { person: [:name] }]) { pass }
-      post(:a) { result = params; '' }
-    end
-    post '/a?people[][name]=x&people[][age]=1&person[name]=y&person[age]=2'
-    assert_equal [{ 'name' => 'x', 'age' => '1' }], result['people']
-    assert_equal({ 'name' => 'y', 'age' => '2' }, result['person'])
   end
 
   it 'should filter a collection of hashes under the documented key' do

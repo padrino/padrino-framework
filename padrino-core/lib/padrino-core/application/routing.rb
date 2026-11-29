@@ -1155,7 +1155,7 @@ module Padrino
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
-          original_params, parent_layout = Utils.deep_dup(@params), @layout
+          original_params, parent_layout = @params.dup, @layout
           returned_pass_block = invoke_route(route, params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time

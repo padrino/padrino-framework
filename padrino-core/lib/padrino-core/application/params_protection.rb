@@ -162,12 +162,15 @@ module Padrino
 
       # An empty list (+names: []+) takes an array of plain values; a list of
       # keys takes an array of hashes, each filtered by it.
+      # Filters in place, so a reference to the array taken earlier sees the result too.
       def filter_array_param(values, allowed_params)
         if allowed_params.empty?
-          values.reject { |value| value.is_a?(Hash) || value.is_a?(Array) }
+          values.reject! { |value| value.is_a?(Hash) || value.is_a?(Array) }
         else
-          values.filter_map { |value| filter_params!(value, allowed_params) if value.is_a?(Hash) }
+          values.select! { |value| value.is_a?(Hash) }
+          values.each { |value| filter_params!(value, allowed_params) }
         end
+        values
       end
     end
   end
