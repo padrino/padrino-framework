@@ -13,6 +13,27 @@ describe 'FormatHelpers' do
   end
 
   describe 'for #simple_format method' do
+    it 'should format text and attribute values in another encoding' do
+      text = "caf\xE9".dup.force_encoding(Encoding::ISO_8859_1)
+      actual_html = simple_format(text, class: text)
+      assert_equal %(<p class="#{text}">#{text}</p>), actual_html
+      assert_equal Encoding::ISO_8859_1, actual_html.encoding
+    end
+
+    it 'should close each paragraph with the tag name it opens it with' do
+      assert_equal "<p_x>a</p_x>\n\n<p_x>b</p_x>", simple_format("a\n\nb", tag: 'p x')
+    end
+
+    it 'should start each paragraph tag name with a letter' do
+      assert_equal "<_!-->a</_!-->\n\n<_!-->b</_!-->", simple_format("a\n\nb", tag: '!--')
+    end
+
+    it 'should write names and values with a backslash the same in every paragraph' do
+      assert_equal "<p data-\\`=\"1\">x y=z</p>\n\n<p data-\\`=\"1\">w</p>", simple_format("x y=z\n\nw", data: { '\`' => 1 })
+      assert_equal "<p class=\"x\\0\">a</p>\n\n<p class=\"x\\0\">b</p>", simple_format("a\n\nb", class: 'x\0')
+      assert_equal "<p\\&>a</p\\&>\n\n<p\\&>b</p\\&>", simple_format("a\n\nb", tag: 'p\&')
+    end
+
     it 'should format simple text into html format' do
       actual_text = simple_format("Here is some basic text...\n...with a line break.")
       assert actual_text.html_safe?
@@ -449,6 +470,31 @@ describe 'FormatHelpers' do
     it 'should keep html_safe content html_safe' do
       refute js_escape_html('"hello"').html_safe?
       assert js_escape_html(Padrino::SafeBuffer.new('"hello"')).html_safe?
+    end
+
+    it 'should escape backticks, dollar signs, and Unicode line separators' do
+      assert_equal '\`hello \${name}\`', js_escape_html('`hello ${name}`')
+      assert_equal 'a\u2028b\u2029c', js_escape_html("a\u2028b\u2029c")
+      escaped = js_escape_html(Padrino::SafeBuffer.new("`a\u2028$b`"))
+      assert_equal '\`a\u2028\$b\`', escaped
+      assert escaped.html_safe?
+    end
+
+    it 'should escape ASCII characters in non-UTF-8 strings without raising' do
+      bin = "caf\xC3\xA9 'x' `y` $z".b
+      escaped_bin = js_escape_html(bin)
+      assert_equal Encoding::ASCII_8BIT, escaped_bin.encoding
+      assert_equal "caf\xC3\xA9 \\'x\\' \\`y\\` \\$z".b, escaped_bin
+
+      latin1 = "caf\xE9 'x' `y` $z".dup.force_encoding(Encoding::ISO_8859_1)
+      escaped_latin1 = js_escape_html(latin1)
+      assert_equal Encoding::ISO_8859_1, escaped_latin1.encoding
+      assert_equal "caf\xE9 \\'x\\' \\`y\\` \\$z".dup.force_encoding(Encoding::ISO_8859_1), escaped_latin1
+
+      sjis = "\x82\xA0 'x' `y`".dup.force_encoding(Encoding::Shift_JIS)
+      escaped_sjis = js_escape_html(sjis)
+      assert_equal Encoding::Shift_JIS, escaped_sjis.encoding
+      assert_equal "\x82\xA0 \\'x\\' \\`y\\`".dup.force_encoding(Encoding::Shift_JIS), escaped_sjis
     end
   end
 end

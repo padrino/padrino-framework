@@ -100,12 +100,13 @@ module Padrino
       def simple_format(text, options = {})
         t = options.delete(:tag) || :p
         start_tag = tag(t, options, true)
+        end_tag = "</#{TagHelpers.html_tag_name(t)}>"
         text = text.html_safe? ? text.dup : escape_html(text.to_s.dup)
-        text.gsub!(/\r\n?/, "\n")                      # \r\n and \r -> \n
-        text.gsub!(/\n\n+/, "</#{t}>\n\n#{start_tag}") # 2+ newline  -> paragraph
-        text.gsub!(/([^\n]\n)(?=[^\n])/, '\1<br />')   # 1 newline   -> br
+        text.gsub!(/\r\n?/, "\n")                            # \r\n and \r -> \n
+        text.gsub!(/\n\n+/) { "#{end_tag}\n\n#{start_tag}" } # 2+ newline  -> paragraph
+        text.gsub!(/([^\n]\n)(?=[^\n])/, '\1<br />')         # 1 newline   -> br
         text.insert 0, start_tag
-        text << "</#{t}>"
+        text << end_tag
         text.html_safe
       end
 
@@ -426,6 +427,25 @@ module Padrino
         content_tag(:time, content, { datetime: datetime }.update(options), &block)
       end
 
+      JS_ESCAPE_MAP = {
+        '\\' => '\\\\',
+        '</' => '<\/',
+        "\r\n" => '\n',
+        "\n" => '\n',
+        "\r" => '\n',
+        '"' => '\\"',
+        "'" => "\\'",
+        '`' => '\\`',
+        '$' => '\\$'
+      }.freeze
+      JS_ESCAPE_REGEXP = %r{(\\|</|\r\n|[\n\r"'`$])}.freeze
+
+      JS_UTF8_ESCAPE_MAP = {
+        "\u2028" => '\u2028',
+        "\u2029" => '\u2029'
+      }.freeze
+      JS_UTF8_ESCAPE_REGEXP = /[\u2028\u2029]/.freeze
+
       ##
       # Used in xxxx.js.erb files to escape html so that it can be passed to javascript from Padrino.
       #
@@ -439,8 +459,9 @@ module Padrino
       #
       def js_escape_html(html_content)
         return '' unless html_content
-        javascript_mapping = { '\\' => '\\\\', '</' => '<\/', "\r\n" => '\n', "\n" => '\n', "\r" => '\n', '"' => '\\"', "'" => "\\'" }
-        escaped_content = html_content.gsub(%r{(\\|</|\r\n|[\n\r"'])}) { |m| javascript_mapping[m] }
+
+        escaped_content = html_content.gsub(JS_ESCAPE_REGEXP, JS_ESCAPE_MAP)
+        escaped_content = escaped_content.gsub(JS_UTF8_ESCAPE_REGEXP, JS_UTF8_ESCAPE_MAP) if escaped_content.encoding == Encoding::UTF_8
         escaped_content = escaped_content.html_safe if html_content.html_safe?
         escaped_content
       end

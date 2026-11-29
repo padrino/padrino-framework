@@ -35,6 +35,13 @@ describe 'AssetTagHelpers' do
       assert_html_has_tag(link_to('Sign up', '/register'), 'a', content: 'Sign up', href: '/register')
     end
 
+    it 'should display link element with text in another encoding' do
+      text = "\u8868\u793A".encode(Encoding::Shift_JIS)
+      actual_html = link_to(text, '/x', title: text)
+      assert_equal %(<a href="/x" title="#{text}">#{text}</a>), actual_html
+      assert_equal Encoding::Shift_JIS, actual_html.encoding
+    end
+
     it 'should display link element with given attributes' do
       actual_html = link_to('Sign up', '/register', class: 'first', id: 'linky')
       assert_html_has_tag(actual_html, 'a#linky.first', content: 'Sign up', href: '/register')
@@ -99,6 +106,21 @@ describe 'AssetTagHelpers' do
     it 'should reject unsafe schemes passed via options hash' do
       actual_link = link_to('click', '/safe', href: 'javascript:alert(1)')
       assert_html_has_tag(actual_link, 'a', href: '#', content: 'click')
+    end
+
+    it 'should normalize string and indifferent href option keys' do
+      [
+        { 'href' => 'javascript:alert(1)' },
+        { href: nil, 'href' => 'javascript:alert(1)' },
+        { 'HREF' => 'javascript:alert(1)' },
+        Sinatra::IndifferentHash['href' => 'javascript:alert(1)']
+      ].each do |opts|
+        actual_link = link_to('click', '/safe', opts)
+        assert_equal '<a href="#">click</a>', actual_link
+      end
+
+      frozen_opts = { 'href' => '/custom' }.freeze
+      assert_equal '<a href="/custom">click</a>', link_to('click', '/safe', frozen_opts)
     end
 
     it 'should allow http and https URIs' do
