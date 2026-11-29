@@ -25,7 +25,7 @@ module Padrino
 
       # @api private
       def index?(key)
-        key.to_s.match?(/\A\d+\z/)
+        key.to_s.b.match?(/\A[0-9]+\z/)
       end
     end
 
@@ -65,7 +65,14 @@ module Padrino
         allowed_params = prepare_allowed_params(allowed_params)
         condition do
           @original_params = Utils.deep_dup(params)
-          filter_params!(params, allowed_params)
+          filtered = false
+          begin
+            filter_params!(params, allowed_params)
+            filtered = true
+          ensure
+            # A filter that stops partway (a proc that raises) leaves error handlers no unfiltered values.
+            params.clear unless filtered
+          end
         end
       end
 
@@ -138,7 +145,7 @@ module Padrino
               params[key] = filter_params!(value, type)
             end
           elsif type.is_a?(Hash) && value.is_a?(Array)
-            params[key] = filter_array_param(value, type)
+            filter_array_param(value, type)
           elsif type == Integer && (value.nil? || value.is_a?(String) || value.is_a?(Integer))
             params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)

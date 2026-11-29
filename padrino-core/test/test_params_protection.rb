@@ -359,6 +359,37 @@ describe 'Padrino::ParamsProtection' do
     assert_equal [{ 'name' => 'Jack' }, [{ 'name' => 'Kim' }], ['a']].inspect, body
   end
 
+  it 'should drop a collection key that is not valid UTF-8' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ persons: [:name] }]) { result = params; '' }
+    end
+    post '/family?persons[%FF][name]=x&persons[0][name]=Jack&admin=1'
+    assert_equal 200, status
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
+  end
+
+  it 'should leave an error handler no params when a list stops partway' do
+    mock_app do
+      disable :raise_errors
+      disable :show_exceptions
+      error(NoMethodError) { params.inspect }
+      post(:item, params: [:id, { name: proc(&:upcase) }]) { 'ok' }
+    end
+    post '/item?id=1&name[]=a&admin=1'
+    assert_equal '{}', body
+  end
+
+  it 'should give the next route the values a passing route kept' do
+    result = nil
+    mock_app do
+      post(:a, params: [{ users: [:name] }, { user: [:name] }]) { pass }
+      post(:a) { result = params; '' }
+    end
+    post '/a?users[][name]=x&users[][age]=1&user[name]=y&user[age]=2&extra=1'
+    assert_equal({ 'users' => [{ 'name' => 'x' }], 'user' => { 'name' => 'y' }, 'extra' => '1' }, result)
+  end
+
   it 'should read a hash as one record when the list names its numeric keys' do
     result = nil
     mock_app do
