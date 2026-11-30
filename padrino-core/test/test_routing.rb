@@ -3894,4 +3894,66 @@ describe 'Routing' do
       end
     end
   end
+
+  describe 'routes added after the router compiled' do
+    it 'matches a route added after the first request' do
+      router = Padrino::PathRouter.new
+      router.add(:get, '/one', name: :one).to { 'one' }
+      assert_equal :one, router.recognize_path('/one')&.first
+      router.add(:get, '/two', name: :two).to { 'two' }
+      assert_equal :two, router.recognize_path('/two')&.first
+      assert_equal :one, router.recognize_path('/one')&.first
+    end
+
+    it 'tries the routes in the order they were given when they get it after the first request' do
+      router = Padrino::PathRouter.new
+      first = router.add(:get, '/same', name: :first)
+      second = router.add(:get, '/same', name: :second)
+      assert_equal :first, router.recognize_path('/same')&.first
+      second.to { 'second' }
+      first.to { 'first' }
+      assert_equal :second, router.recognize_path('/same')&.first
+    end
+
+    it 'matches a route added after reset! and the first request' do
+      router = Padrino::PathRouter.new
+      router.add(:get, '/old', name: :old).to { 'old' }
+      assert_equal :old, router.recognize_path('/old')&.first
+      router.reset!
+      assert_nil router.recognize_path('/old')
+      router.add(:get, '/new', name: :new).to { 'new' }
+      assert_equal :new, router.recognize_path('/new')&.first
+    end
+
+    it 'never fails a request that races reset!' do
+      router = Padrino::PathRouter.new
+      router.add(:get, '/page', name: :page).to { 'page' }
+      router.recognize_path('/page')
+      errors = Queue.new
+      running = true
+      readers = Array.new(4) do
+        Thread.new do
+          Thread.current.report_on_exception = false
+          while running
+            begin
+              router.recognize_path('/page')
+            rescue StandardError => e
+              errors << e
+            end
+          end
+        end
+      end
+      begin
+        2000.times do
+          router.reset!
+          router.add(:get, '/page', name: :page).to { 'page' }
+          router.prepare!
+        end
+      ensure
+        running = false
+        readers.each(&:join)
+      end
+      assert_empty Array.new(errors.size) { errors.pop }.map(&:message)
+    end
+  end
 end
