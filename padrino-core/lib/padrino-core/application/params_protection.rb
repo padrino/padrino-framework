@@ -3,6 +3,10 @@ module Padrino
   # Padrino application module providing means for mass-assignment protection.
   #
   module ParamsProtection
+    # The type a route's params: list gives each parameter its with: and parent: options capture:
+    # kept as a String when the path gives it in that request, dropped otherwise (Routing#path_capture_params).
+    PATH_CAPTURE = Object.new.freeze
+
     class << self
       def registered(app)
         included(app)
@@ -38,6 +42,8 @@ module Padrino
       #   post :update, params: [:name, { id: Integer }]
       #   post :update, params: [{ name: proc { |v| v.reverse } }]
       #   post :update, params: [:name, { parent: [:name, :position] }]
+      #   post :update, params: [{ tags: [] }]             # an array of plain values
+      #   post :update, params: [{ users: [:name, :age] }] # an array or collection of hashes
       #   post :update, params: false
       #   post :update, params: true
       # @example
@@ -49,15 +55,28 @@ module Padrino
       #     post :update, with: [:id], params: [:name, :position, :addition]
       #     get :show, with: :id, params: false
       #     get :search, params: true
+      #
+      #     # A controller block nested in this one uses the same list unless it
+      #     # gives its own +params:+.
       #   end
+      #
+      # A route's or controller's +params:+ list keeps each parameter the route's
+      # +with:+ and +parent:+ options capture as a string, when the path gives it
+      # in that request (an optional part the path leaves out gives none, and a
+      # query or body value under its name is dropped), unless the list gives it
+      # a type of its own. Other captures, such as those in a +map:+ or the
+      # format, are kept only when listed. The list is checked after the route's
+      # other conditions.
       #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
+        captures = allowed_params.select { |_, type| type.equal?(PATH_CAPTURE) }.keys.freeze
         condition do
           @original_params = Utils.deep_dup(params)
+          allowed = captures.empty? ? allowed_params : allowed_params.merge(path_capture_types(captures))
           filtered = false
           begin
-            filter_params!(params, allowed_params)
+            filter_params!(params, allowed)
             filtered = true
           ensure
             # A filter that stops partway (a proc that raises) leaves error handlers no unfiltered values.
@@ -92,15 +111,20 @@ module Padrino
       #   Parameters to filter.
       #   Warning: this hash will be changed by deleting or replacing its values.
       # @param [Hash] allowed_params
-      #   A hash of allowed keys and value classes or processing procs. Supported
-      #   scalar classes are: Integer (empty string is cast to nil). A Hash for a
-      #   nested list whose keys the list doesn't name is a collection: its Hash
-      #   entries under number keys (as in persons[0][name]) are records, each
-      #   filtered by the list, and its other entries are dropped. Any other Hash
-      #   is one record. An Array for a nested list keeps its Hash entries, each
-      #   filtered by the list; for an empty list it keeps its plain values. An
-      #   Integer entry converts a string, keeps an Integer and drops any other
-      #   value, and a proc is called with the value as sent, an Array included.
+      #   A hash of allowed keys and value classes or processing procs. An
+      #   Integer entry converts a String (an empty one to nil), keeps an
+      #   Integer, keeps nil (a key sent without a value) and drops any other
+      #   value. A String entry keeps a String and drops any other value. A proc
+      #   is called with the value as sent, an Array or a Hash included, and its
+      #   result replaces the value. A non-empty nested list takes a Hash or an
+      #   Array and drops any other value: a Hash whose keys the list doesn't
+      #   name is a collection, whose Hash entries under number keys (as in
+      #   persons[0][name]) are records, each filtered by the list, and whose
+      #   other entries are dropped; any other Hash is one record, filtered by
+      #   the list; an Array keeps its Hash entries, each filtered by the list.
+      #   An empty nested list takes an Array and keeps its plain values (no
+      #   Hash or Array entries), dropping any other value. A Hash or an Array
+      #   dropped for a key the list names is emptied in place too.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -123,7 +147,7 @@ module Padrino
             filter_array_param(value, type)
             next
           end
-          if type.is_a?(Hash) && value.is_a?(Hash)
+          if type.is_a?(Hash) && !type.empty? && value.is_a?(Hash)
             if ParamsProtection.collection?(value, type)
               value.keep_if { |index, record| ParamsProtection.index?(index) && record.is_a?(Hash) }
               value.each_value { |record| filter_params!(record, type) }
@@ -134,8 +158,11 @@ module Padrino
             params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)
             params[key] = type.call(value)
-          elsif type != true
+          elsif type != true && !(type == String && value.is_a?(String))
             params.delete(key)
+            # A listed key's value of another shape is emptied too, so a reference to it taken earlier
+            # (in a before filter) sees it filtered.
+            value.clear if type && (value.is_a?(Hash) || value.is_a?(Array))
           end
         end
       end
@@ -148,6 +175,13 @@ module Padrino
       end
 
       private
+
+      # Types each of +names+, captures of the route's with: and parent: options, as a String
+      # when the path gives it in this request, and drops it otherwise.
+      def path_capture_types(names)
+        path_params = route_path_params
+        names.to_h { |name| [name, path_params[name].nil? ? false : String] }
+      end
 
       # Filters in place, so a reference to the array taken earlier sees the result too.
       def filter_array_param(values, allowed_params)

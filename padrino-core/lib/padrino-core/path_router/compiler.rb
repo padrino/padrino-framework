@@ -44,7 +44,8 @@ module Padrino
       end
 
       ##
-      # Calls routes by using request.
+      # Calls routes by using request. Yields each route that matches with its params and
+      # the path as it matched it.
       #
       def call_by_request(request)
         path_info = pattern = nil
@@ -55,7 +56,7 @@ module Padrino
             pattern = decode_pattern(path_info)
           end
           if (route = match?(offset, pattern))
-            yield(route, route.params_for(pattern, request.params)) if route.verb == request.request_method
+            yield(route, route.params_for(pattern, request.params), pattern) if route.verb == request.request_method
             route
           end
         end

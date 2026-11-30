@@ -575,6 +575,7 @@ module Padrino
         original = {}
         options = args.last.is_a?(Hash) ? args.pop.dup : {}
         options[:conditions] = @_conditions.merge(options[:conditions] || {}) if @_conditions
+        options[:params] = @_params unless options.key?(:params)
 
         CONTROLLER_OPTIONS.each { |key| replace_instance_variable(original, "@_#{key}", options.delete(key)) }
         replace_instance_variable(original, :@_controller, args)
@@ -738,10 +739,13 @@ module Padrino
             route.send(option, *args)
           else
             (condition_options ||= []) << [option, args]
-            send(option, *args)
+            send(option, *args) unless option == :params
           end
         end
         route.condition_options = condition_options if condition_options
+        # The params condition filters in place, so it comes after the route's other conditions:
+        # one failing after it would pass the next route params narrowed by a list it never accepted.
+        params(*options[:params]) if options.key?(:params)
 
         conditions, @conditions = @conditions, []
         route.custom_conditions.concat(conditions)
@@ -781,7 +785,6 @@ module Padrino
           options.delete(:params)
         elsif options.include?(:params)
           options[:params] ||= []
-          options[:params] |= Array(options[:with]) if options[:with]
         end
 
         # We need check if path is a symbol, if that it's a named route.
@@ -831,6 +834,10 @@ module Padrino
             path = process_path_for_parent_params(path, parent_params)
           end
 
+          # A params: list keeps the with: and parent: captures, listed first so a type the list gives wins.
+          captures = options.key?(:params) ? path_capture_params(with_params, parent_params) : {}
+          options[:params] = [captures] + Array(options[:params]) unless captures.empty?
+
           # Add any controller level map to the front of the path.
           path = "#{@_map}/#{path}".squeeze('/') unless absolute_map || !@_map
 
@@ -865,6 +872,15 @@ module Padrino
         File.join(path, Array(with_params).map do |step|
           step.is_a?(String) ? step : step.inspect
         end.join('/'))
+      end
+
+      ##
+      # Returns the names the 'with' and 'parent' parameters capture, each typed for a params: list
+      # as a capture (kept as a String when the path gives it).
+      #
+      def path_capture_params(with_params, parent_params)
+        pattern = process_path_for_parent_params(process_path_for_with_params('', with_params), Array(parent_params))
+        Mustermann.new(pattern).names.to_h { |name| [name, ParamsProtection::PATH_CAPTURE] }
       end
 
       ##
@@ -1166,13 +1182,13 @@ module Padrino
         Thread.current['padrino.instance'] = self
         first_time = true
 
-        routes = base.compiled_router.call(@request) do |route, params|
+        routes = base.compiled_router.call(@request) do |route, params, path|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
           original_params, parent_layout = @params.dup, @layout
-          returned_pass_block = invoke_route(route, params, first_time)
+          returned_pass_block = invoke_route(route, params, first_time, path)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
           @params, @layout = original_params, parent_layout
@@ -1196,9 +1212,10 @@ module Padrino
         route_missing
       end
 
-      def invoke_route(route, params, first_time)
+      def invoke_route(route, params, first_time, path)
         @_response_buffer = nil
         @route = request.route_obj = route
+        @_route_path = path
         captured_params = captures_from_params(params)
 
         # Should not overwrite params by given query
@@ -1234,6 +1251,12 @@ module Padrino
       # A route's +host:+ is a String (compared ignoring case), a Regexp or an Array of them.
       def host_matches?(hosts, host = @request.host.to_s)
         Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : pattern === host }
+      end
+
+      # The parameters the matched route's path gave in this request; one in an optional part the
+      # path left out is nil, even when the query or body sends a value under its name.
+      def route_path_params
+        @route.params_for(@_route_path)
       end
 
       def captures_from_params(params)
