@@ -575,7 +575,6 @@ module Padrino
         original = {}
         options = args.last.is_a?(Hash) ? args.pop.dup : {}
         options[:conditions] = @_conditions.merge(options[:conditions] || {}) if @_conditions
-        options[:params] = @_params unless options.key?(:params)
 
         CONTROLLER_OPTIONS.each { |key| replace_instance_variable(original, "@_#{key}", options.delete(key)) }
         replace_instance_variable(original, :@_controller, args)
