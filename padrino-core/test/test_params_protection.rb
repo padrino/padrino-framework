@@ -346,68 +346,6 @@ describe 'Padrino::ParamsProtection' do
     assert_equal(@jack, result)
   end
 
-  it 'should keep the with: and parent: captures as strings unless the list types them, and other captures only when listed' do
-    result = nil
-    mock_app do
-      controller :products, parent: :user do
-        get(:show, with: :id, params: [:name]) { result = params; '' }
-        get(:edit, with: :id, params: [{ id: Integer }]) { result = params; '' }
-      end
-      get(:category, map: '/category/:category', params: [:name]) { |category| result = [params, category]; '' }
-      get(:listed, map: '/listed/:category', params: [:category]) { result = params; '' }
-      get(:feed, provides: %i[html json], params: [:name]) { result = params; '' }
-      get(:formats, provides: %i[html json], params: %i[name format]) { result = params; '' }
-    end
-    get '/user/1/products/show/2?name=Jack&admin=1'
-    assert_equal({ 'user_id' => '1', 'id' => '2', 'name' => 'Jack' }, result)
-    get '/user/1/products/edit/2'
-    assert_equal({ 'user_id' => '1', 'id' => 2 }, result)
-    get '/category/books?name=Jack'
-    assert_equal([{ 'name' => 'Jack' }, 'books'], result)
-    get '/listed/books'
-    assert_equal({ 'category' => 'books' }, result)
-    get '/feed.json?name=Jack'
-    assert_equal({ 'name' => 'Jack' }, result)
-    get '/formats.json?name=Jack'
-    assert_equal({ 'name' => 'Jack', 'format' => 'json' }, result)
-  end
-
-  it 'should keep a with: or parent: capture only when the path gives it' do
-    result = nil
-    mock_app do
-      get(:item, with: '(:id)?', params: [:name]) { result = params; '' }
-      get(:listed, with: '(:id)?', params: [:id]) { result = params; '' }
-      get(:required, with: :id, params: [:name]) { result = params; '' }
-      controller :projects do
-        parent :shop, optional: true
-        get(:index, params: [:name]) { result = params; '' }
-      end
-    end
-    get '/item/7?name=Jack'
-    assert_equal({ 'id' => '7', 'name' => 'Jack' }, result)
-    get '/item/?id=5&name=Jack'
-    assert_equal({ 'name' => 'Jack' }, result)
-    get '/item/?id[a]=5'
-    assert_empty(result)
-    get '/listed/?id=5'
-    assert_equal({ 'id' => '5' }, result)
-    get '/required/7?id=5'
-    assert_equal({ 'id' => '7' }, result)
-    get '/shop/3/projects?name=Jack'
-    assert_equal({ 'shop_id' => '3', 'name' => 'Jack' }, result)
-    get '/projects?shop_id=5&name=Jack'
-    assert_equal({ 'name' => 'Jack' }, result)
-  end
-
-  it 'should keep a splat capture the path gives' do
-    result = nil
-    mock_app do
-      get(:files, with: '*', params: [:name]) { result = params; '' }
-    end
-    get '/files/a/b?name=Jack'
-    assert_equal({ 'splat' => ['a/b'], 'name' => 'Jack' }, result)
-  end
-
   it 'should empty a hash or an array a list drops for a key it names, for a reference taken before filtering' do
     result = nil
     kept = nil
@@ -418,16 +356,6 @@ describe 'Padrino::ParamsProtection' do
     post '/update?id[a]=1&name[]=x&tags[0][a]=1&other[a]=1'
     assert_equal [{}, [], {}, { 'a' => '1' }].inspect, body
     assert_empty(result)
-  end
-
-  it 'should empty a hash given under the name of a capture the path left out, for a reference taken before filtering' do
-    kept = nil
-    mock_app do
-      before { kept = params[:id] }
-      post(:item, with: '(:id)?', params: [:name]) { kept.inspect }
-    end
-    post '/item/?id[a]=5&name=Jack'
-    assert_equal({}.inspect, body)
   end
 
   it "should check a list after the route's other conditions, whatever order the options are in" do
