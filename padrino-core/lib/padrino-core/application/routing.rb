@@ -731,7 +731,9 @@ module Padrino
           end
         end
 
-        # Add Sinatra conditions.
+        # Add Sinatra conditions. The params condition filters in place, so it goes last: a condition
+        # failing after it would pass the next route params narrowed by a list it never accepted.
+        options[:params] = options.delete(:params) if options.key?(:params)
         condition_options = nil
         options.each do |option, args|
           option = :provides_format if option == :provides
@@ -739,13 +741,10 @@ module Padrino
             route.send(option, *args)
           else
             (condition_options ||= []) << [option, args]
-            send(option, *args) unless option == :params
+            send(option, *args)
           end
         end
         route.condition_options = condition_options if condition_options
-        # The params condition filters in place, so it comes after the route's other conditions:
-        # one failing after it would pass the next route params narrowed by a list it never accepted.
-        params(*options[:params]) if options.key?(:params)
 
         conditions, @conditions = @conditions, []
         route.custom_conditions.concat(conditions)
@@ -1251,12 +1250,6 @@ module Padrino
       # A route's +host:+ is a String (compared ignoring case), a Regexp or an Array of them.
       def host_matches?(hosts, host = @request.host.to_s)
         Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : pattern === host }
-      end
-
-      # The parameters the matched route's path gave in this request; one in an optional part the
-      # path left out is nil, even when the query or body sends a value under its name.
-      def route_path_params
-        @route.params_for(@_route_path)
       end
 
       def captures_from_params(params)

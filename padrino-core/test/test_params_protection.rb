@@ -411,6 +411,16 @@ describe 'Padrino::ParamsProtection' do
     assert_empty(result)
   end
 
+  it 'should empty a hash given under the name of a capture the path left out, for a reference taken before filtering' do
+    kept = nil
+    mock_app do
+      before { kept = params[:id] }
+      post(:item, with: '(:id)?', params: [:name]) { kept.inspect }
+    end
+    post '/item/?id[a]=5&name=Jack'
+    assert_equal({}.inspect, body)
+  end
+
   it "should check a list after the route's other conditions, whatever order the options are in" do
     result = nil
     seen = nil

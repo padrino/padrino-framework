@@ -66,7 +66,8 @@ module Padrino
       # query or body value under its name is dropped), unless the list gives it
       # a type of its own. Other captures, such as those in a +map:+ or the
       # format, are kept only when listed. The list is checked after the route's
-      # other conditions.
+      # other conditions. A route block's arguments come from the captures as
+      # matched, before the list is checked.
       #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
@@ -158,11 +159,14 @@ module Padrino
             params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)
             params[key] = type.call(value)
-          elsif type != true && !(type == String && value.is_a?(String))
+          elsif type == true || (type == String && value.is_a?(String))
+            # Kept as sent.
+          else
             params.delete(key)
-            # A listed key's value of another shape is emptied too, so a reference to it taken earlier
-            # (in a before filter) sees it filtered.
-            value.clear if type && (value.is_a?(Hash) || value.is_a?(Array))
+            # A dropped Hash or Array of a key the list names (a capture the path didn't give included) is
+            # emptied too, so a reference to it taken earlier (in a before filter) sees it filtered. An
+            # unlisted key's value is only removed: a before filter may keep it on purpose.
+            value.clear if !type.nil? && (value.is_a?(Hash) || value.is_a?(Array))
           end
         end
       end
@@ -176,10 +180,12 @@ module Padrino
 
       private
 
-      # Types each of +names+, captures of the route's with: and parent: options, as a String
-      # when the path gives it in this request, and drops it otherwise.
+      # Types each of +names+, captures of the route's with: and parent: options, as a String when
+      # the path the route matched gives it in this request, and drops it otherwise: a capture in an
+      # optional part the path left out is nil there, even when the query or body sends a value under
+      # its name.
       def path_capture_types(names)
-        path_params = route_path_params
+        path_params = @route.params_for(@_route_path)
         names.to_h { |name| [name, path_params[name].nil? ? false : String] }
       end
 
