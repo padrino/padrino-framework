@@ -399,6 +399,15 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'name' => 'Jack' }, result)
   end
 
+  it 'should keep a splat capture the path gives' do
+    result = nil
+    mock_app do
+      get(:files, with: '*', params: [:name]) { result = params; '' }
+    end
+    get '/files/a/b?name=Jack'
+    assert_equal({ 'splat' => ['a/b'], 'name' => 'Jack' }, result)
+  end
+
   it 'should empty a hash or an array a list drops for a key it names, for a reference taken before filtering' do
     result = nil
     kept = nil

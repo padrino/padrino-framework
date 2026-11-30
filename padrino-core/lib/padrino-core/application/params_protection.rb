@@ -4,7 +4,7 @@ module Padrino
   #
   module ParamsProtection
     # The type a route's params: list gives each parameter its with: and parent: options capture:
-    # kept as a String when the path gives it in that request, dropped otherwise (Routing#path_capture_params).
+    # kept when the path gives it in that request, dropped otherwise (Routing#path_capture_params).
     PATH_CAPTURE = Object.new.freeze
 
     class << self
@@ -61,13 +61,14 @@ module Padrino
       #   end
       #
       # A route's or controller's +params:+ list keeps each parameter the route's
-      # +with:+ and +parent:+ options capture as a string, when the path gives it
+      # +with:+ and +parent:+ options capture, when the path gives it
       # in that request (an optional part the path leaves out gives none, and a
       # query or body value under its name is dropped), unless the list gives it
       # a type of its own. Other captures, such as those in a +map:+ or the
       # format, are kept only when listed. The list is checked after the route's
-      # other conditions. A route block's arguments come from the captures as
-      # matched, before the list is checked.
+      # other conditions; a +params+ call of its own before a route still runs
+      # where it is written. A route block's argument for an optional capture the
+      # path leaves out can still take a query value under its name.
       #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
@@ -180,13 +181,13 @@ module Padrino
 
       private
 
-      # Types each of +names+, captures of the route's with: and parent: options, as a String when
-      # the path the route matched gives it in this request, and drops it otherwise: a capture in an
+      # Types each of +names+, captures of the route's with: and parent: options, to be kept when
+      # the path the route matched gives it in this request, and dropped otherwise: a capture in an
       # optional part the path left out is nil there, even when the query or body sends a value under
       # its name.
       def path_capture_types(names)
         path_params = @route.params_for(@_route_path)
-        names.to_h { |name| [name, path_params[name].nil? ? false : String] }
+        names.to_h { |name| [name, !path_params[name].nil?] }
       end
 
       # Filters in place, so a reference to the array taken earlier sees the result too.
