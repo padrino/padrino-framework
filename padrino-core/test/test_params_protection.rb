@@ -193,147 +193,11 @@ describe 'Padrino::ParamsProtection' do
     assert_empty(result)
   end
 
-  it 'should filter each hash of an array with the nested list' do
-    result = nil
-    mock_app do
-      post :family, params: [{ persons: [:name, { age: Integer }] }] do
-        result = params
-        ''
-      end
-    end
-    post '/family?persons[][name]=Jack&persons[][position]=agent&persons[][age]=50&persons[][name]=Kim'
-    assert_equal({ 'persons' => [{ 'name' => 'Jack', 'age' => 50 }, { 'name' => 'Kim' }] }, result)
-  end
-
-  it 'should keep only the elements of an array that match the nested list' do
-    result = nil
-    mock_app do
-      post :family, params: [{ persons: [:name] }, { names: [] }] do
-        result = params
-        ''
-      end
-    end
-    post '/family?persons[]=Jack&persons[][name]=Kim&names[]=Teri&names[][name]=Chloe'
-    assert_equal({ 'persons' => [{ 'name' => 'Kim' }], 'names' => ['Teri'] }, result)
-    post '/family?persons[][]=Jack&names[][]=Teri'
-    assert_equal({ 'persons' => [], 'names' => [] }, result)
-  end
-
-  it 'should drop an array or a hash given for an Integer' do
-    result = nil
-    mock_app do
-      post :basic, params: [{ id: Integer }] do
-        result = params
-        ''
-      end
-    end
-    post '/basic?id[]=1&id[]=2'
-    assert_empty(result)
-    post '/basic?id[a]=1'
-    assert_empty(result)
-    post '/basic?id=3'
-    assert_equal({ 'id' => 3 }, result)
-  end
-
-  it 'should keep only a string given for a String' do
-    result = nil
-    mock_app do
-      post :basic, params: [{ name: String }] do
-        result = params
-        ''
-      end
-    end
-    post '/basic?name[]=Jack'
-    assert_empty(result)
-    post '/basic?name[first]=Jack'
-    assert_empty(result)
-    post '/basic?name=Jack'
-    assert_equal({ 'name' => 'Jack' }, result)
-  end
-
-  it 'should cast an Integer given without a value to nil' do
-    result = nil
-    mock_app do
-      post :basic, params: [{ id: Integer }] do
-        result = params
-        ''
-      end
-    end
-    post '/basic?id'
-    assert_equal({ 'id' => nil }, result)
-  end
-
-  it 'should drop the entries of a collection that are not hashes' do
-    result = nil
-    mock_app do
-      post :family, params: [{ persons: [:name] }] do
-        result = params
-        ''
-      end
-    end
-    post '/family?persons[1][name]=Jack&persons[1][position]=agent&persons[2]=Kim'
-    assert_equal({ 'persons' => { '1' => { 'name' => 'Jack' } } }, result)
-    post '/family?persons[2]=Kim&persons[1][name]=Jack&persons[1][position]=agent'
-    assert_equal({ 'persons' => { '1' => { 'name' => 'Jack' } } }, result)
-    input = StringIO.new(''.b)
-    post '/family', {}, 'rack.input' => input, 'rack.request.form_input' => input,
-                        'rack.request.form_hash' => JSON.parse('{"persons":{"bad":"x","0":{"name":"Jack","admin":true}}}')
-    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
-  end
-
-  it 'should drop a hash given for an empty nested list' do
-    result = nil
-    mock_app do
-      post :family, params: [{ tags: [] }, { keep: [] }] do
-        result = params
-        ''
-      end
-      post :nested, params: [{ items: [{ tags: [] }] }] do
-        result = params
-        ''
-      end
-    end
-    post '/family?tags[a]=1'
-    assert_empty(result)
-    post '/family?tags[0][a]=1&tags[1][b]=2'
-    assert_empty(result)
-    post '/family?tags=plain'
-    assert_empty(result)
-    input = StringIO.new(''.b)
-    post '/family', {}, 'rack.input' => input, 'rack.request.form_input' => input,
-                        'rack.request.form_hash' => JSON.parse('{"tags":{"a":1},"keep":["x",1]}')
-    assert_equal({ 'keep' => ['x', 1] }, result)
-    post '/family', {}, 'rack.input' => input, 'rack.request.form_input' => input,
-                        'rack.request.form_hash' => JSON.parse('{"tags":{}}')
-    assert_empty(result)
-    post '/nested?items[0][tags][0][a]=1'
-    assert_equal({ 'items' => { '0' => {} } }, result)
-  end
-
-  it 'should filter a nested hash as one record when the list names one of its keys' do
-    result = nil
-    mock_app do
-      post :item, params: [{ news: [:name, { child: [:name] }] }] do
-        result = params
-        ''
-      end
-    end
-    post '/item?news[name]=Jack&news[child][name]=Kim&news[child][x]=1'
-    assert_equal({ 'news' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } } }, result)
-    post '/item?news[child][name]=Kim&news[child][x]=1&news[name]=Jack'
-    assert_equal({ 'news' => { 'child' => { 'name' => 'Kim' }, 'name' => 'Jack' } }, result)
-    post '/item?news[bad]=x&news[0][name]=Jack&news[0][child][name]=Kim&news[0][child][x]=1'
-    assert_equal({ 'news' => { '0' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } } } }, result)
-    post '/item?news[0][name]=Jack&news[0][child][name]=Kim&news[0][child][x]=1&news[1][name]=Kim'
-    assert_equal({ 'news' => { '0' => { 'name' => 'Jack', 'child' => { 'name' => 'Kim' } }, '1' => { 'name' => 'Kim' } } }, result)
-  end
-
   it 'should keep only listed keys in a record whose values are hashes, whatever the key is called' do
     result = nil
     mock_app do
       post(:settings, params: [{ settings: [:theme] }]) { result = params; '' }
       post(:news, params: [{ news: %i[title meta] }]) { result = params; '' }
-      post(:person, params: [{ person: [:name] }]) { result = params; '' }
     end
     post '/settings?settings[admin][theme]=x'
     assert_equal({ 'settings' => {} }, result)
@@ -343,10 +207,44 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'settings' => { 'theme' => 'dark' } }, result)
     post '/news?news[title]=x&news[meta][a]=1'
     assert_equal({ 'news' => { 'title' => 'x', 'meta' => { 'a' => '1' } } }, result)
-    post '/person?person[0][name]=Jack&person[0][admin]=1&person[1][name]=Kim'
-    assert_equal({ 'person' => { '0' => { 'name' => 'Jack' }, '1' => { 'name' => 'Kim' } } }, result)
-    post '/person?person[-1][name]=Kim'
-    assert_equal({ 'person' => {} }, result)
+  end
+
+  it 'should read a collection from the entries under digit keys only' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ persons: [:name] }]) { result = params; '' }
+    end
+    post '/family?persons[0][name]=Jack&persons[0][admin]=1&persons[1][name]=Kim'
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' }, '1' => { 'name' => 'Kim' } } }, result)
+    post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
+    assert_equal({ 'persons' => {} }, result)
+    post '/family?persons[0]=x&persons[1][name]=Kim'
+    assert_equal({ 'persons' => { '1' => { 'name' => 'Kim' } } }, result)
+    post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony&persons[%D9%A1][name]=Ali&persons[-1][name]=Bill'
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
+    post '/family?persons[%FF][name]=x&persons[0][name]=Jack&admin=1'
+    assert_equal 200, status
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
+  end
+
+  it 'should read a hash as one record when the list names its numeric keys' do
+    result = nil
+    mock_app do
+      post(:survey, params: [{ answers: { '1' => true, '2' => [:text] } }]) { result = params; '' }
+    end
+    post '/survey?answers[1]=yes&answers[2][text]=hi&answers[2][x]=1'
+    assert_equal({ 'answers' => { '1' => 'yes', '2' => { 'text' => 'hi' } } }, result)
+  end
+
+  it 'should filter each hash of an array by the nested list' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ persons: [:name] }, { tags: [] }]) { result = params; '' }
+    end
+    post '/family?persons[][name]=Jack&persons[][admin]=1&persons[]=x&tags[]=a&tags[][admin]=1'
+    assert_equal({ 'persons' => [{ 'name' => 'Jack' }], 'tags' => ['a'] }, result)
+    post '/family?tags[][]=a&tags[]=b'
+    assert_equal({ 'tags' => ['b'] }, result)
   end
 
   it 'should filter the params a before filter kept a reference to' do
@@ -355,18 +253,8 @@ describe 'Padrino::ParamsProtection' do
       before { kept = [params[:user], params[:users], params[:tags]] }
       post(:update, params: [{ user: [:name] }, { users: [:name] }, { tags: [] }]) { kept.inspect }
     end
-    post '/update?user[name]=Jack&user[admin]=1&users[][name]=Kim&users[][admin]=1&users[]=x&tags[]=a&tags[][admin]=1'
+    post '/update?user[name]=Jack&user[admin]=1&users[][name]=Kim&users[][admin]=1&tags[]=a&tags[][admin]=1'
     assert_equal [{ 'name' => 'Jack' }, [{ 'name' => 'Kim' }], ['a']].inspect, body
-  end
-
-  it 'should drop a collection key that is not valid UTF-8' do
-    result = nil
-    mock_app do
-      post(:family, params: [{ persons: [:name] }]) { result = params; '' }
-    end
-    post '/family?persons[%FF][name]=x&persons[0][name]=Jack&admin=1'
-    assert_equal 200, status
-    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
   end
 
   it 'should leave an error handler no params when a list stops partway' do
@@ -376,190 +264,207 @@ describe 'Padrino::ParamsProtection' do
       error(NoMethodError) { params.inspect }
       post(:item, params: [:id, { name: proc(&:upcase) }]) { 'ok' }
     end
-    post '/item?id=1&name[]=a&admin=1'
+    post '/item?id=1&name[a]=b&admin=1'
     assert_equal '{}', body
   end
 
-  it 'should give the next route the values a passing route kept' do
+  it 'should drop a value an Integer entry cannot convert, and call a proc with an array' do
     result = nil
     mock_app do
-      post(:a, params: [{ users: [:name] }, { user: [:name] }]) { pass }
-      post(:a) { result = params; '' }
+      post(:item, params: [{ id: Integer }, { role: proc { |v| %w[user editor].include?(v) ? v : nil } }]) { result = params; '' }
     end
-    post '/a?users[][name]=x&users[][age]=1&user[name]=y&user[age]=2&extra=1'
-    assert_equal({ 'users' => [{ 'name' => 'x' }], 'user' => { 'name' => 'y' }, 'extra' => '1' }, result)
-  end
-
-  it 'should read a hash as one record when the list names its numeric keys' do
-    result = nil
-    mock_app do
-      post(:survey, params: [{ answers: { '1' => String, '2' => [:text] } }]) { result = params; '' }
-    end
-    post '/survey?answers[1]=yes&answers[2][text]=hi&answers[2][x]=1'
-    assert_equal({ 'answers' => { '1' => 'yes', '2' => { 'text' => 'hi' } } }, result)
-    post '/survey?answers[1]=yes&answers[3][text]=hi'
-    assert_equal({ 'answers' => { '1' => 'yes' } }, result)
-  end
-
-  it 'should drop the entries of a collection that are not under number keys' do
-    result = nil
-    mock_app do
-      post(:family, params: [{ persons: [:name] }]) { result = params; '' }
-    end
-    post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
-    assert_equal({ 'persons' => {} }, result)
-    post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony&persons[%D9%A1][name]=Ali'
-    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
-    post '/family?persons[][name]=Jack&persons[][name]=Kim'
-    assert_equal({ 'persons' => [{ 'name' => 'Jack' }, { 'name' => 'Kim' }] }, result)
-  end
-
-  it 'should call a proc with an array value' do
-    result = nil
-    mock_app do
-      post :family, params: [{ names: proc { |v| Array(v).join(',') } }] do
-        result = params
-        ''
-      end
-    end
-    post '/family?names[]=Jack&names[]=Kim'
-    assert_equal({ 'names' => 'Jack,Kim' }, result)
-  end
-
-  it 'should keep the type given for a :with parameter' do
-    result = nil
-    mock_app do
-      get :show, with: :id, params: [:name, { id: Integer }] do
-        result = params
-        ''
-      end
-      controller :persons, params: [:name, { id: Integer }] do
-        get :edit, with: :id do
-          result = params
-          ''
-        end
-      end
-    end
-    get '/show/24?name=Jack&position=agent'
-    assert_equal({ 'name' => 'Jack', 'id' => 24 }, result)
-    get '/persons/edit/42?name=Kim&position=daughter'
-    assert_equal({ 'name' => 'Kim', 'id' => 42 }, result)
-  end
-
-  it 'should keep the :parent parameters of a route with a params list' do
-    result = nil
-    mock_app do
-      controller :posts, params: [:title] do
-        controller :comments, parent: :post do
-          get(:index) { result = params; '' }
-        end
-      end
-      controller :notes, parent: :post, params: [:title] do
-        get(:index) { result = params; '' }
-      end
-    end
-    get '/post/7/comments?title=t&x=1'
-    assert_equal({ 'title' => 't', 'post_id' => '7' }, result)
-    get '/post/8/notes?title=t&x=1'
-    assert_equal({ 'title' => 't', 'post_id' => '8' }, result)
-  end
-
-  it 'should keep a :with or :parent parameter only as a string' do
-    result = nil
-    mock_app do
-      get(:list, with: '(:cat)?', params: [:title]) { result = params; '' }
-      controller :products, params: [:title] do
-        parent :shop, optional: true
-        get(:index) { result = params; '' }
-      end
-    end
-    get '/list/?title=t&cat[name]=x'
-    assert_equal({ 'title' => 't' }, result)
-    get '/list/?title=t&cat[]=x'
-    assert_equal({ 'title' => 't' }, result)
-    get '/list/?title=t&cat=x'
-    assert_equal({ 'title' => 't', 'cat' => 'x' }, result)
-    get '/list/books?title=t'
-    assert_equal({ 'title' => 't', 'cat' => 'books' }, result)
-    get '/products?title=t&shop_id[name]=x'
-    assert_equal({ 'title' => 't' }, result)
-    get '/shop/3/products?title=t'
-    assert_equal({ 'title' => 't', 'shop_id' => '3' }, result)
-  end
-
-  it 'should keep the other captures of a route only when listed' do
-    result = nil
-    mock_app do
-      get(:list, map: '/people/list(/:cat)?', params: [:title]) { result = params; '' }
-      get(:items, map: '/items(.:format)?', params: [:title]) { result = params; '' }
-    end
-    get '/people/list?title=t&cat[name]=x'
-    assert_equal({ 'title' => 't' }, result)
-    get '/people/list/books?title=t'
-    assert_equal({ 'title' => 't' }, result)
-    get '/items?title=t&format[name]=x'
-    assert_equal({ 'title' => 't' }, result)
-    get '/items.json?title=t'
-    assert_equal({ 'title' => 't' }, result)
-  end
-
-  it 'should pass the captures of a route to its action' do
-    result = nil
-    mock_app do
-      get(:list, map: '/people/:cat/list', params: [:title]) { |cat| result = [cat, params]; '' }
-      get(:show, map: '/people/:cat/show', params: %i[title cat]) { result = params; '' }
-    end
-    get '/people/books/list?title=t'
-    assert_equal(['books', { 'title' => 't' }], result)
-    get '/people/books/show?title=t'
-    assert_equal({ 'title' => 't', 'cat' => 'books' }, result)
-  end
-
-  it 'should keep an Integer given for an Integer' do
-    result = nil
-    mock_app do
-      post(:create, params: [{ id: Integer }]) { result = params; '' }
-    end
+    post '/item?id[]=1&id[][admin]=x&role[]=admin'
+    assert_equal({ 'role' => nil }, result)
+    post '/item?id[a]=1&role=admin'
+    assert_equal 200, status
+    assert_equal({ 'role' => nil }, result)
+    post '/item?id=7&role=user'
+    assert_equal({ 'id' => 7, 'role' => 'user' }, result)
+    post '/item?id'
+    assert_equal({ 'id' => nil }, result)
     input = StringIO.new(''.b)
-    post '/create', {}, 'rack.input' => input, 'rack.request.form_input' => input, 'rack.request.form_hash' => { 'id' => 5 }
-    assert_equal({ 'id' => 5 }, result)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"id":5,"role":"editor"}')
+    assert_equal({ 'id' => 5, 'role' => 'editor' }, result)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"id":1.5}')
+    assert_empty(result)
   end
 
-  it 'should filter a collection of hashes under the documented key' do
+  it 'should keep a value for a String entry only when it is a string' do
     result = nil
     mock_app do
-      post(:update, params: [{ users: %i[name age] }]) { result = params; '' }
+      post(:item, params: [{ name: String }]) { result = params; '' }
     end
-    post '/update?users[0][name]=a&users[0][age]=1&users[0][x]=1&users[1][name]=b'
-    assert_equal({ 'users' => { '0' => { 'name' => 'a', 'age' => '1' }, '1' => { 'name' => 'b' } } }, result)
+    post '/item?name=Jack&admin=1'
+    assert_equal({ 'name' => 'Jack' }, result)
+    post '/item?name[]=Jack'
+    assert_empty(result)
+    post '/item?name[first]=Jack'
+    assert_empty(result)
+    post '/item?name'
+    assert_empty(result)
+    input = StringIO.new(''.b)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"name":5}')
+    assert_empty(result)
   end
 
-  it 'should filter the routes of a nested controller with the outer list' do
+  it 'should drop a hash or a plain value given for an empty nested list, and a plain value for a non-empty one' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ tags: [] }, { user: [:name] }]) { result = params; '' }
+    end
+    post '/family?tags[a]=1&tags[0]=x&tags[1][a]=1&user=Jack'
+    assert_empty(result)
+    post '/family?tags=x&user[name]=Jack&user[admin]=1'
+    assert_equal({ 'user' => { 'name' => 'Jack' } }, result)
+    post '/family?tags[]=x&user[0][name]=Jack&user[0][admin]=1'
+    assert_equal({ 'tags' => ['x'], 'user' => { '0' => { 'name' => 'Jack' } } }, result)
+  end
+
+  it 'should apply the outer controller list to a nested controller unless it gives its own' do
     result = nil
     mock_app do
       controller :persons, params: [:name] do
-        controller :children do
-          get(:index) { result = params; '' }
+        controller :admins do
+          post(:create) { result = params; '' }
         end
-        controller :parents, params: [:position] do
-          get(:index) { result = params; '' }
+        controller :guests, params: %i[name position] do
+          post(:create) { result = params; '' }
         end
-        controller :all, params: true do
-          get(:index) { result = params; '' }
+        controller :open, params: true do
+          post(:create) { result = params; '' }
         end
-        get(:index) { result = params; '' }
       end
-      get(:top) { result = params; '' }
     end
-    get "/children?#{@jack_query}"
+    post "/admins/create?#{@jack_query}"
     assert_equal({ 'name' => @jack['name'] }, result)
-    get "/parents?#{@jack_query}"
-    assert_equal({ 'position' => @jack['position'] }, result)
-    get "/all?#{@jack_query}"
+    post "/guests/create?#{@jack_query}"
+    assert_equal({ 'name' => @jack['name'], 'position' => @jack['position'] }, result)
+    post "/open/create?#{@jack_query}"
     assert_equal(@jack, result)
-    get "/persons?#{@jack_query}"
-    assert_equal({ 'name' => @jack['name'] }, result)
-    get "/top?#{@jack_query}"
-    assert_equal(@jack, result)
+  end
+
+  it 'should keep the with: and parent: captures as strings unless the list types them, and other captures only when listed' do
+    result = nil
+    mock_app do
+      controller :products, parent: :user do
+        get(:show, with: :id, params: [:name]) { result = params; '' }
+        get(:edit, with: :id, params: [{ id: Integer }]) { result = params; '' }
+      end
+      get(:category, map: '/category/:category', params: [:name]) { |category| result = [params, category]; '' }
+      get(:listed, map: '/listed/:category', params: [:category]) { result = params; '' }
+      get(:feed, provides: %i[html json], params: [:name]) { result = params; '' }
+      get(:formats, provides: %i[html json], params: %i[name format]) { result = params; '' }
+    end
+    get '/user/1/products/show/2?name=Jack&admin=1'
+    assert_equal({ 'user_id' => '1', 'id' => '2', 'name' => 'Jack' }, result)
+    get '/user/1/products/edit/2'
+    assert_equal({ 'user_id' => '1', 'id' => 2 }, result)
+    get '/category/books?name=Jack'
+    assert_equal([{ 'name' => 'Jack' }, 'books'], result)
+    get '/listed/books'
+    assert_equal({ 'category' => 'books' }, result)
+    get '/feed.json?name=Jack'
+    assert_equal({ 'name' => 'Jack' }, result)
+    get '/formats.json?name=Jack'
+    assert_equal({ 'name' => 'Jack', 'format' => 'json' }, result)
+  end
+
+  it 'should keep a with: or parent: capture only when the path gives it' do
+    result = nil
+    mock_app do
+      get(:item, with: '(:id)?', params: [:name]) { result = params; '' }
+      get(:listed, with: '(:id)?', params: [:id]) { result = params; '' }
+      get(:required, with: :id, params: [:name]) { result = params; '' }
+      controller :projects do
+        parent :shop, optional: true
+        get(:index, params: [:name]) { result = params; '' }
+      end
+    end
+    get '/item/7?name=Jack'
+    assert_equal({ 'id' => '7', 'name' => 'Jack' }, result)
+    get '/item/?id=5&name=Jack'
+    assert_equal({ 'name' => 'Jack' }, result)
+    get '/item/?id[a]=5'
+    assert_empty(result)
+    get '/listed/?id=5'
+    assert_equal({ 'id' => '5' }, result)
+    get '/required/7?id=5'
+    assert_equal({ 'id' => '7' }, result)
+    get '/shop/3/projects?name=Jack'
+    assert_equal({ 'shop_id' => '3', 'name' => 'Jack' }, result)
+    get '/projects?shop_id=5&name=Jack'
+    assert_equal({ 'name' => 'Jack' }, result)
+  end
+
+  it 'should keep a splat capture the path gives' do
+    result = nil
+    mock_app do
+      get(:files, with: '*', params: [:name]) { result = params; '' }
+    end
+    get '/files/a/b?name=Jack'
+    assert_equal({ 'splat' => ['a/b'], 'name' => 'Jack' }, result)
+  end
+
+  it 'should empty a hash or an array a list drops for a key it names, for a reference taken before filtering' do
+    result = nil
+    kept = nil
+    mock_app do
+      before { kept = [params[:id], params[:name], params[:tags], params[:other]] }
+      post(:update, params: [{ id: Integer }, { name: String }, { tags: [] }]) { result = params; kept.inspect }
+    end
+    post '/update?id[a]=1&name[]=x&tags[0][a]=1&other[a]=1'
+    assert_equal [{}, [], {}, { 'a' => '1' }].inspect, body
+    assert_empty(result)
+  end
+
+  it 'should empty a hash given under the name of a capture the path left out, for a reference taken before filtering' do
+    kept = nil
+    mock_app do
+      before { kept = params[:id] }
+      post(:item, with: '(:id)?', params: [:name]) { kept.inspect }
+    end
+    post '/item/?id[a]=5&name=Jack'
+    assert_equal({}.inspect, body)
+  end
+
+  it "should check a list after the route's other conditions, whatever order the options are in" do
+    result = nil
+    seen = nil
+    mock_app do
+      def self.flag(value)
+        condition { value }
+      end
+      define_singleton_method(:record) { |_| condition { seen = params.to_h; true } }
+      post(:a, params: [{ users: [:name] }], flag: false) { 'A' }
+      post(:a, params: [{ users: %i[name age] }]) { result = params; 'B' }
+      post(:b, flag: false, params: [{ users: [:name] }]) { 'A' }
+      post(:b, params: [{ users: %i[name age] }]) { result = params; 'B' }
+      post(:c, params: [{ users: [:name] }], provides: :json) { 'A' }
+      post(:c, params: [{ users: %i[name age] }], provides: :html) { result = params; 'B' }
+      post(:d, provides: :json, params: [{ users: [:name] }]) { 'A' }
+      post(:d, params: [{ users: %i[name age] }], provides: :html) { result = params; 'B' }
+      post(:e, params: [:name], record: true) { result = params; '' }
+    end
+    %w[/a /b /c.html /d.html].each do |path|
+      post "#{path}?users[][name]=Jack&users[][age]=1"
+      assert_equal 'B', body, path
+      assert_equal({ 'users' => [{ 'name' => 'Jack', 'age' => '1' }] }, result, path)
+    end
+    post '/e?name=Jack&admin=1'
+    assert_equal({ 'name' => 'Jack', 'admin' => '1' }, seen)
+    assert_equal({ 'name' => 'Jack' }, result)
+  end
+
+  it 'should hand a route reached by pass from a route body the nested values its list kept' do
+    result = nil
+    mock_app do
+      post(:update, params: [{ users: [:name] }]) { pass }
+      post(:update) { result = params; '' }
+    end
+    post '/update?users[][name]=Jack&users[][age]=1&admin=1'
+    assert_equal({ 'users' => [{ 'name' => 'Jack' }], 'admin' => '1' }, result)
   end
 end

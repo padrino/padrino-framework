@@ -543,7 +543,7 @@ describe 'ComponentGenerator' do
       end
 
       it 'should keep edited test setup files for every test component' do
-        { 'bacon' => 'test/test.rake', 'minitest' => 'test/test.rake', 'rspec' => 'spec/spec.rake', 'shoulda' => 'test/test.rake',
+        { 'minitest' => 'test/test.rake', 'rspec' => 'spec/spec.rake',
           'testunit' => 'test/test.rake', 'cucumber' => 'cucumber.yml' }.each do |test, rake|
           `rm -rf #{@apptmp}/sample_project`
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "--test=#{test}") }
@@ -687,6 +687,64 @@ describe 'ComponentGenerator' do
       assert_match(/No input left to choose a valid --orm; pass one of: .*\bsequel\b/, err)
     end
 
+    it 'should name the replacement for a removed test component' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      Thor::LineEditor.stubs(:readline).raises(RuntimeError, 'prompted for a removed choice')
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, '--test=bacon', "-r=#{@apptmp}/sample_project") }.status }
+      assert_equal 'The bacon test component was removed from Padrino; use minitest or rspec instead.', err.strip
+      assert_equal 'none', YAML.load_file("#{@apptmp}/sample_project/.components")[:test]
+    end
+
+    it 'should name the replacement for a removed adapter the project has' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=sequel') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':adapter: sqlite', ':adapter: mysql-gem'))
+      Thor::LineEditor.stubs(:readline).raises(RuntimeError, 'prompted for a removed choice')
+      before = File.read("#{@apptmp}/sample_project/config/database.rb")
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, '--orm=sequel', "-r=#{@apptmp}/sample_project") }.status }
+      assert_equal 'The mysql-gem adapter was removed from Padrino; use mysql2 or trilogy instead.', err.strip
+      assert_equal before, File.read("#{@apptmp}/sample_project/config/database.rb")
+    end
+
+    it 'should stop before asking to switch the orm when the stored adapter was removed' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':adapter: sqlite', ':adapter: mysql-gem'))
+      snapshot = -> { Dir["#{@apptmp}/sample_project/**/*", components].to_h { |path| [path, File.file?(path) && File.read(path)] } }
+      before = snapshot.call
+      Thor::LineEditor.stubs(:readline).raises(RuntimeError, 'asked to switch the orm')
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, '--orm=sequel', "-r=#{@apptmp}/sample_project") }.status }
+      assert_equal 'The mysql-gem adapter was removed from Padrino; use mysql2 or trilogy instead.', err.strip
+      assert_equal before, snapshot.call
+    end
+
+    it 'should ask to switch the orm before asking for a valid adapter' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      prompts = []
+      Thor::LineEditor.stubs(:readline).with { |prompt, *| prompts << prompt; true }.returns('yes').then.returns('sqlite').then.returns('yes')
+      capture_io { generate(:component, '--orm=sequel', '--adapter=bogus', "-r=#{@apptmp}/sample_project") }
+      switch = prompts.index { |prompt| prompt.include?('Switch orm') }
+      adapter = prompts.index { |prompt| prompt.include?('valid option for adapter') }
+      assert switch && adapter && switch < adapter, "prompts in order: #{prompts.uniq.inspect}"
+      assert_equal 'sequel', YAML.load_file(components)[:orm]
+      assert_equal 'sqlite', YAML.load_file(components)[:adapter]
+    end
+
+    it 'should still switch to a non-sql orm or with a valid adapter when the stored adapter was removed' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':adapter: sqlite', ':adapter: mysql-gem'))
+      Readline.stubs(:readline).returns('yes')
+      capture_io { generate(:component, '--orm=sequel', '--adapter=mysql2', "-r=#{@apptmp}/sample_project") }
+      assert_equal 'sequel', YAML.load_file(components)[:orm]
+      assert_equal 'mysql2', YAML.load_file(components)[:adapter]
+
+      File.write(components, File.read(components).sub(':adapter: mysql2', ':adapter: mysql-gem'))
+      capture_io { generate(:component, '--orm=mongoid', "-r=#{@apptmp}/sample_project") }
+      assert_equal 'mongoid', YAML.load_file(components)[:orm]
+    end
+
     %w[--renderer=bogus --adapter=bogus].each do |option|
       it "should change nothing when #{option} has no valid answer at the end of input" do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
@@ -730,8 +788,7 @@ describe 'ComponentGenerator' do
     it 'should load rr for the project test component, once when run again' do
       { 'minitest' => ['test/test_config.rb', "require 'rr'\n"],
         'rspec' => ['spec/spec_helper.rb', "  conf.mock_with :rr\n"],
-        'testunit' => ['test/test_config.rb', "require 'test/unit/rr'\n"],
-        'shoulda' => ['test/test_config.rb', "require 'test/unit/rr'\n"] }.each do |test, (path, setup)|
+        'testunit' => ['test/test_config.rb', "require 'test/unit/rr'\n"] }.each do |test, (path, setup)|
         project = "#{@apptmp}/project_#{test}"
         capture_io { generate(:project, "project_#{test}", "--root=#{@apptmp}", "--test=#{test}", '--script=none') }
         2.times { capture_io { generate(:component, '--mock=rr', "-r=#{project}") } }
@@ -740,9 +797,72 @@ describe 'ComponentGenerator' do
         assert_equal 1, File.read("#{project}/Gemfile").scan(/^gem 'rr'/).size, test
       end
       assert_equal 1, File.read("#{@apptmp}/project_rspec/spec/spec_helper.rb").scan('RSpec::Core::ExampleGroup.include RR::DSL').size
-      %w[testunit shoulda].each do |test|
-        assert_equal 1, File.read("#{@apptmp}/project_#{test}/Gemfile").scan(/^gem 'test-unit-rr'/).size, test
+      assert_equal 1, File.read("#{@apptmp}/project_testunit/Gemfile").scan(/^gem 'test-unit-rr'/).size
+    end
+
+    it 'should warn once that rr is deprecated, and not when switching away from it' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--mock=mocha', '--script=none') }
+      Readline.stubs(:readline).returns('yes')
+      out, = capture_io { generate(:component, '--mock=rr', "-r=#{@apptmp}/sample_project") }
+      assert_equal 1, out.scan('The rr mock component is deprecated and will be removed in a future release.').size
+      out, = capture_io { generate(:component, '--mock=mocha', "-r=#{@apptmp}/sample_project") }
+      refute_match(/deprecated/, out)
+      assert_equal 'mocha', YAML.load_file("#{@apptmp}/sample_project/.components")[:mock]
+    end
+
+    %w[mocha rr].each do |mock|
+      it "should stop without changing the project when --mock=#{mock} meets a removed test component" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--script=none') }
+        components = "#{@apptmp}/sample_project/.components"
+        File.write(components, File.read(components).sub(':test: minitest', ':test: bacon'))
+        snapshot = -> { Dir["#{@apptmp}/sample_project/**/*", components].to_h { |path| [path, File.file?(path) && File.read(path)] } }
+        before = snapshot.call
+        out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, "--mock=#{mock}", "-r=#{@apptmp}/sample_project") }.status }
+        assert_equal 'The bacon test component was removed from Padrino; use minitest or rspec instead.', out.strip
+        assert_equal before, snapshot.call
       end
+    end
+
+    it 'should stop before asking to switch the mock in a project whose test component was removed' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--mock=mocha', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':test: minitest', ':test: bacon'))
+      Thor::LineEditor.stubs(:readline).raises(RuntimeError, 'asked to switch the mock')
+      out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, '--mock=rr', "-r=#{@apptmp}/sample_project") }.status }
+      assert_equal 'The bacon test component was removed from Padrino; use minitest or rspec instead.', out.strip
+    end
+
+    it 'should stop before setting up the mock when the test switch is declined in a project whose test component was removed' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':test: minitest', ':test: bacon'))
+      snapshot = -> { Dir["#{@apptmp}/sample_project/**/*", components].to_h { |path| [path, File.file?(path) && File.read(path)] } }
+      before = snapshot.call
+      Readline.stubs(:readline).returns('no').once
+      out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, '--test=minitest', '--mock=rr', "-r=#{@apptmp}/sample_project") }.status }
+      assert_match(/The bacon test component was removed from Padrino; use minitest or rspec instead\./, out)
+      assert_equal before, snapshot.call
+    end
+
+    it 'should stop before asking to switch the mock when the test switch is declined in a project whose test component was removed' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--mock=mocha', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':test: minitest', ':test: shoulda'))
+      snapshot = -> { Dir["#{@apptmp}/sample_project/**/*", components].to_h { |path| [path, File.file?(path) && File.read(path)] } }
+      before = snapshot.call
+      Thor::LineEditor.stubs(:readline).returns('no').then.raises(RuntimeError, 'asked to switch the mock')
+      out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:component, '--test=minitest', '--mock=rr', "-r=#{@apptmp}/sample_project") }.status }
+      assert_match(/The shoulda test component was removed from Padrino; use minitest or testunit instead\./, out)
+      assert_equal before, snapshot.call
+    end
+
+    it 'should still switch the mock to none in a project whose test component was removed' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--mock=mocha', '--script=none') }
+      components = "#{@apptmp}/sample_project/.components"
+      File.write(components, File.read(components).sub(':test: minitest', ':test: bacon'))
+      Readline.stubs(:readline).returns('yes').once
+      capture_io { generate(:component, '--mock=none', "-r=#{@apptmp}/sample_project") }
+      assert_equal 'none', YAML.load_file(components)[:mock]
     end
 
     describe 'switching the mock component' do
@@ -751,9 +871,9 @@ describe 'ComponentGenerator' do
         rr_rspec = ['  conf.mock_with :rr', "  # On ExampleGroup, not conf.include, so RSpec's own matchers (satisfy) stay ahead of rr's DSL.",
                     '  RSpec::Core::ExampleGroup.include RR::DSL']
         { 'mocha' => { 'rspec' => ['  conf.mock_with :mocha'], 'minitest' => ["require 'mocha/minitest'"],
-                       'testunit' => ["require 'mocha/test_unit'"], 'shoulda' => ["require 'mocha/test_unit'"] },
+                       'testunit' => ["require 'mocha/test_unit'"] },
           'rr' => { 'rspec' => rr_rspec, 'minitest' => ["require 'rr'"],
-                    'testunit' => ["require 'test/unit/rr'"], 'shoulda' => ["require 'test/unit/rr'"] } }
+                    'testunit' => ["require 'test/unit/rr'"] } }
       end
 
       def switch_mock(project, mock, *args)
@@ -771,7 +891,7 @@ describe 'ComponentGenerator' do
       end
 
       it 'should replace the setup of the previous mock in the test helper for every test component' do
-        %w[rspec minitest testunit shoulda].product([[], :test]).each do |test, with_test|
+        %w[rspec minitest testunit].product([[], :test]).each do |test, with_test|
           args = with_test == :test ? ["--test=#{test}"] : []
           project = "#{@apptmp}/project_#{test}_#{args.size}"
           capture_io { generate(:project, File.basename(project), "--root=#{@apptmp}", "--test=#{test}", '--mock=mocha', '--script=none') }
@@ -830,7 +950,7 @@ describe 'ComponentGenerator' do
       end
 
       it 'should switch the mock of a project whose test component has no mock setup' do
-        %w[bacon cucumber none].each do |test|
+        %w[cucumber none].each do |test|
           project = "#{@apptmp}/project_#{test}"
           capture_io { generate(:project, "project_#{test}", "--root=#{@apptmp}", "--test=#{test}", '--mock=mocha', '--script=none') }
           before = Dir["#{project}/{test,spec,features}/**/*"].select { |path| File.file?(path) }.to_h { |path| [path, File.read(path)] }
@@ -1193,6 +1313,102 @@ describe 'ComponentGenerator' do
       out, = capture_io { generate(:component, '--script=ujs', "-r=#{@apptmp}/sample_project") }
       assert_match(/applying.*?ujs.*?script/, out)
       assert_equal 'ujs', YAML.load_file(components_file)[:script]
+    end
+  end
+
+  describe 'an api project' do
+    def project_file(path)
+      "#{@apptmp}/sample_project/#{path}"
+    end
+
+    def project_snapshot
+      Dir[project_file('**/*'), project_file('.components')].to_h { |path| [path, File.file?(path) && File.read(path)] }
+    end
+
+    def setup
+      super
+      capture_io { generate(:project, 'sample_project', '--api', "--root=#{@apptmp}") }
+    end
+
+    def edit_components(pattern, replacement)
+      File.write(project_file('.components'), File.read(project_file('.components')).sub(pattern, replacement))
+    end
+
+    it 'should stop on a renderer without changing the project' do
+      before = project_snapshot
+      stop = nil
+      _, err = capture_io { stop = assert_raises(SystemExit) { generate(:component, '--renderer=haml', '--stylesheet=sass', '--orm=sequel', "-r=#{project_file('')}") } }
+      assert_equal 1, stop.status
+      assert_match(/An --api project has no views, so it takes no renderer component \(--renderer=haml\)\. If this project isn't an --api project, set `:api: false` in its \.components\./, err)
+      assert_equal before, project_snapshot
+    end
+
+    it 'should apply a renderer in an older api project, which .components does not mark' do
+      edit_components(":api: true\n", '')
+      capture_io { generate(:component, '--renderer=haml', "-r=#{project_file('')}") }
+      assert_equal 'haml', YAML.load_file(project_file('.components'))[:renderer]
+      assert_match_in_file(/gem 'haml'/, project_file('Gemfile'))
+    end
+
+    it 'should apply a renderer once .components says the project is not an api project' do
+      edit_components(':api: true', ':api: false')
+      capture_io { generate(:component, '--renderer=haml', "-r=#{project_file('')}") }
+      assert_equal 'haml', YAML.load_file(project_file('.components'))[:renderer]
+    end
+
+    # Older api projects could be generated with a renderer.
+    [':api: true', ''].each do |record|
+      it "should apply the renderer the project already has again#{' in an older api project' if record.empty?}" do
+        edit_components(":api: true\n", record.empty? ? '' : "#{record}\n")
+        edit_components(':renderer: none', ':renderer: erb')
+        out, = capture_io { generate(:component, '--renderer=erb', "-r=#{project_file('')}") }
+        assert_match(/applying.*?erb.*?renderer/, out)
+        assert_match_in_file(/gem 'erubi'/, project_file('Gemfile'))
+      end
+    end
+
+    it 'should stop on an invalid renderer before prompting' do
+      Padrino::Generators::Component.any_instance.expects(:ask_valid_option).never
+      _, err = capture_io { assert_raises(SystemExit) { generate(:component, '--renderer=bogus', "-r=#{project_file('')}") } }
+      assert_match(/no renderer component \(--renderer=bogus\)/, err)
+    end
+
+    it 'should stop on a renderer chosen at the prompt' do
+      edit_components(':renderer: none', ':renderer: bogus')
+      Padrino::Generators::Component.any_instance.stubs(:ask_valid_option).returns('haml')
+      before = project_snapshot
+      _, err = capture_io { assert_raises(SystemExit) { generate(:component, '--renderer=bogus', "-r=#{project_file('')}") } }
+      assert_match(/no renderer component \(--renderer=haml\)/, err)
+      assert_equal before, project_snapshot
+    end
+
+    it 'should stop on a switch to another renderer' do
+      edit_components(':renderer: none', ':renderer: erb')
+      _, err = capture_io { assert_raises(SystemExit) { generate(:component, '--renderer=haml', "-r=#{project_file('')}") } }
+      assert_match(/no renderer component \(--renderer=haml\)/, err)
+      assert_equal 'erb', YAML.load_file(project_file('.components'))[:renderer]
+    end
+
+    it 'should apply other components, a script, a stylesheet and none for the renderer' do
+      capture_io { generate(:component, '--orm=sequel', '--script=jquery', '--stylesheet=sass', '--renderer=none', "-r=#{project_file('')}") }
+      assert_file_exists(project_file('public/javascripts/jquery.js'))
+      components = YAML.load_file(project_file('.components'))
+      assert_equal %w[sequel jquery sass], components.values_at(:orm, :script, :stylesheet)
+      assert_same true, components[:api]
+    end
+  end
+
+  # A full project whose Gemfile names padrino's parts one by one, without all of them.
+  describe 'a project with a trimmed Gemfile' do
+    { 'padrino-helpers without padrino-mailer' => %w[padrino-core padrino-helpers padrino-admin],
+      'neither padrino-helpers nor padrino-mailer' => %w[padrino-core padrino-admin] }.each do |shape, gems|
+      it "should apply a renderer with #{shape}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+        gemfile = "#{@apptmp}/sample_project/Gemfile"
+        File.write(gemfile, File.read(gemfile).sub(/^gem 'padrino',.*$/, gems.map { |gem| "gem '#{gem}'" }.join("\n")))
+        capture_io { generate(:component, '--renderer=slim', "-r=#{@apptmp}/sample_project") }
+        assert_equal 'slim', YAML.load_file("#{@apptmp}/sample_project/.components")[:renderer]
+      end
     end
   end
 

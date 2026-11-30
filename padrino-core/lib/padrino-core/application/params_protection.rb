@@ -3,6 +3,10 @@ module Padrino
   # Padrino application module providing means for mass-assignment protection.
   #
   module ParamsProtection
+    # The type a route's params: list gives each parameter its with: and parent: options capture:
+    # kept when the path gives it in that request, dropped otherwise (Routing#path_capture_params).
+    PATH_CAPTURE = Object.new.freeze
+
     class << self
       def registered(app)
         included(app)
@@ -56,18 +60,25 @@ module Padrino
       #     # gives its own +params:+.
       #   end
       #
-      # A route's or controller's +params:+ list keeps the parameters the
-      # route's +with:+ and +parent:+ options capture when each is a string.
-      # Other captures, such as those in a +map:+ or the format, are kept only
-      # when listed.
+      # A route's or controller's +params:+ list keeps each parameter the route's
+      # +with:+ and +parent:+ options capture, when the path gives it
+      # in that request (an optional part the path leaves out gives none, and a
+      # query or body value under its name is dropped), unless the list gives it
+      # a type of its own. Other captures, such as those in a +map:+ or the
+      # format, are kept only when listed. The list is checked after the route's
+      # other conditions; a +params+ call of its own before a route still runs
+      # where it is written. A route block's argument for an optional capture the
+      # path leaves out can still take a query value under its name.
       #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
+        captures = allowed_params.select { |_, type| type.equal?(PATH_CAPTURE) }.keys.freeze
         condition do
           @original_params = Utils.deep_dup(params)
+          allowed = captures.empty? ? allowed_params : allowed_params.merge(path_capture_types(captures))
           filtered = false
           begin
-            filter_params!(params, allowed_params)
+            filter_params!(params, allowed)
             filtered = true
           ensure
             # A filter that stops partway (a proc that raises) leaves error handlers no unfiltered values.
@@ -102,15 +113,20 @@ module Padrino
       #   Parameters to filter.
       #   Warning: this hash will be changed by deleting or replacing its values.
       # @param [Hash] allowed_params
-      #   A hash of allowed keys and value classes or processing procs. Supported
-      #   scalar classes are: Integer (empty string is cast to nil) and String.
-      #   A value of another shape than its key allows (a hash or an array for
-      #   Integer or String, a hash or scalar for an empty nested list, a scalar
-      #   for a nested list) is dropped. A proc is called with the value as sent,
-      #   an array or a hash included. A Hash for a nested list whose keys the
-      #   list doesn't name is a collection: its Hash entries under number keys
-      #   (as in persons[0][name]) are records, each filtered by the list, and its
-      #   other entries are dropped. Any other Hash is one record.
+      #   A hash of allowed keys and value classes or processing procs. An
+      #   Integer entry converts a String (an empty one to nil), keeps an
+      #   Integer, keeps nil (a key sent without a value) and drops any other
+      #   value. A String entry keeps a String and drops any other value. A proc
+      #   is called with the value as sent, an Array or a Hash included, and its
+      #   result replaces the value. A non-empty nested list takes a Hash or an
+      #   Array and drops any other value: a Hash whose keys the list doesn't
+      #   name is a collection, whose Hash entries under number keys (as in
+      #   persons[0][name]) are records, each filtered by the list, and whose
+      #   other entries are dropped; any other Hash is one record, filtered by
+      #   the list; an Array keeps its Hash entries, each filtered by the list.
+      #   An empty nested list takes an Array and keeps its plain values (no
+      #   Hash or Array entries), dropping any other value. A Hash or an Array
+      #   dropped for a key the list names is emptied in place too.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -122,12 +138,6 @@ module Padrino
       #   filter_params!( { 'a' => ['1', '2', '3'] },
       #                   { 'a' => true } )
       #   # => { 'a' => ['1', '2', '3'] }
-      #   filter_params!( { 'a' => ['1', '2'], 'b' => ['1', '2'] },
-      #                   { 'a' => {}, 'b' => Integer } )
-      #   # => { 'a' => ['1', '2'] }
-      #   filter_params!( { 'people' => [{ 'name' => 'manny', 'age' => '50' }] },
-      #                   { 'people' => { 'name' => true } } )
-      #   # => { 'people' => [{ 'name' => 'manny' }] }
       #   filter_params!( { 'persons' => { '0' => { 'name' => 'manny', 'age' => '50' }, '1' => { 'name' => 'richard', 'age' => '50' } } },
       #                   { 'persons' => { 'name' => true } } )
       #   # => { 'persons' => { '0' => { 'name' => 'manny' }, '1' => { 'name' => 'richard' } } }
@@ -135,25 +145,29 @@ module Padrino
       def filter_params!(params, allowed_params)
         params.each do |key, value|
           type = allowed_params[key]
+          if type.is_a?(Hash) && value.is_a?(Array)
+            filter_array_param(value, type)
+            next
+          end
           if type.is_a?(Hash) && !type.empty? && value.is_a?(Hash)
             if ParamsProtection.collection?(value, type)
               value.keep_if { |index, record| ParamsProtection.index?(index) && record.is_a?(Hash) }
-              value.each do |array_index, array_value|
-                value[array_index] = filter_params!(array_value, type)
-              end
+              value.each_value { |record| filter_params!(record, type) }
             else
               params[key] = filter_params!(value, type)
             end
-          elsif type.is_a?(Hash) && value.is_a?(Array)
-            filter_array_param(value, type)
           elsif type == Integer && (value.nil? || value.is_a?(String) || value.is_a?(Integer))
             params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)
             params[key] = type.call(value)
-          elsif type == String
-            params.delete(key) unless value.is_a?(String)
-          elsif type != true
+          elsif type == true || (type == String && value.is_a?(String))
+            # Kept as sent.
+          else
             params.delete(key)
+            # A dropped Hash or Array of a key the list names (a capture the path didn't give included) is
+            # emptied too, so a reference to it taken earlier (in a before filter) sees it filtered. An
+            # unlisted key's value is only removed: a before filter may keep it on purpose.
+            value.clear if !type.nil? && (value.is_a?(Hash) || value.is_a?(Array))
           end
         end
       end
@@ -167,8 +181,15 @@ module Padrino
 
       private
 
-      # An empty list (+names: []+) takes an array of plain values; a list of
-      # keys takes an array of hashes, each filtered by it.
+      # Types each of +names+, captures of the route's with: and parent: options, to be kept when
+      # the path the route matched gives it in this request, and dropped otherwise: a capture in an
+      # optional part the path left out is nil there, even when the query or body sends a value under
+      # its name.
+      def path_capture_types(names)
+        path_params = @route.params_for(@_route_path)
+        names.to_h { |name| [name, !path_params[name].nil?] }
+      end
+
       # Filters in place, so a reference to the array taken earlier sees the result too.
       def filter_array_param(values, allowed_params)
         if allowed_params.empty?
@@ -177,7 +198,6 @@ module Padrino
           values.select! { |value| value.is_a?(Hash) }
           values.each { |value| filter_params!(value, allowed_params) }
         end
-        values
       end
     end
   end
