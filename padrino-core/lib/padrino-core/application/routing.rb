@@ -730,7 +730,9 @@ module Padrino
           end
         end
 
-        # Add Sinatra conditions.
+        # Add Sinatra conditions. The params condition filters in place, so it goes last: a condition
+        # failing after it would pass the next route params narrowed by a list it never accepted.
+        options[:params] = options.delete(:params) if options.key?(:params)
         condition_options = nil
         options.each do |option, args|
           option = :provides_format if option == :provides
