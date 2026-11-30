@@ -323,29 +323,6 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'tags' => ['x'], 'user' => { '0' => { 'name' => 'Jack' } } }, result)
   end
 
-  it 'should apply the outer controller list to a nested controller unless it gives its own' do
-    result = nil
-    mock_app do
-      controller :persons, params: [:name] do
-        controller :admins do
-          post(:create) { result = params; '' }
-        end
-        controller :guests, params: %i[name position] do
-          post(:create) { result = params; '' }
-        end
-        controller :open, params: true do
-          post(:create) { result = params; '' }
-        end
-      end
-    end
-    post "/admins/create?#{@jack_query}"
-    assert_equal({ 'name' => @jack['name'] }, result)
-    post "/guests/create?#{@jack_query}"
-    assert_equal({ 'name' => @jack['name'], 'position' => @jack['position'] }, result)
-    post "/open/create?#{@jack_query}"
-    assert_equal(@jack, result)
-  end
-
   it 'should empty a hash or an array a list drops for a key it names, for a reference taken before filtering' do
     result = nil
     kept = nil

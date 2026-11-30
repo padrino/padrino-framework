@@ -51,9 +51,6 @@ module Padrino
       #     post :update, with: [:id], params: [:name, :position, :addition]
       #     get :show, with: :id, params: false
       #     get :search, params: true
-      #
-      #     # A controller block nested in this one uses the same list unless it
-      #     # gives its own +params:+.
       #   end
       #
       # A route's +params:+ list is checked after the route's other conditions;
