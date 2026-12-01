@@ -2366,4 +2366,316 @@ describe 'PadrinoCache' do
     assert_equal 200, status
     assert_equal 'ok 1', body
   end
+
+  it 'should not cache when a controller or app after filter changes the status away from 200' do
+    calls = Hash.new(0)
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      set :raise_errors, false
+      set :show_exceptions, false
+      error(500) { "oops #{calls[:err]}" }
+
+      controller :ctrl, cache: true do
+        after { status 404 if @ctrl_missing }
+        after { halt 404, "ctrl halted #{calls[:ctrl_halt]}" if @ctrl_halt }
+
+        get(:missing) do
+          @ctrl_missing = true
+          "ctrl missing #{calls[:ctrl_missing] += 1}"
+        end
+
+        get(:halted) do
+          @ctrl_halt = true
+          "ctrl body #{calls[:ctrl_halt] += 1}"
+        end
+
+        get(:ok) { "ctrl ok #{calls[:ctrl_ok] += 1}" }
+      end
+
+      after { status 404 if @app_missing }
+      after { halt 404, "app halted #{calls[:app_halt]}" if @app_halt }
+      after { raise 'boom' if @boom }
+
+      get('/app-missing', cache: true) do
+        @app_missing = true
+        "app missing #{calls[:app_missing] += 1}"
+      end
+
+      get('/app-halted', cache: true) do
+        @app_halt = true
+        "app body #{calls[:app_halt] += 1}"
+      end
+
+      get('/app-boom', cache: true) do
+        @boom = true
+        "boom body #{calls[:err] += 1}"
+      end
+
+      get('/app-ok', cache: true) { "app ok #{calls[:app_ok] += 1}" }
+    end
+
+    2.times do |i|
+      get '/ctrl/missing'
+      assert_equal 404, status
+      assert_equal "ctrl missing #{i + 1}", body
+
+      get '/ctrl/halted'
+      assert_equal 404, status
+      assert_equal "ctrl halted #{i + 1}", body
+
+      get '/app-missing'
+      assert_equal 404, status
+      assert_equal "app missing #{i + 1}", body
+
+      get '/app-halted'
+      assert_equal 404, status
+      assert_equal "app halted #{i + 1}", body
+
+      get '/app-boom'
+      assert_equal 500, status
+      assert_equal "oops #{i + 1}", body
+    end
+
+    2.times do
+      get '/ctrl/ok'
+      assert_equal 200, status
+      assert_equal 'ctrl ok 1', body
+
+      get '/app-ok'
+      assert_equal 200, status
+      assert_equal 'app ok 1', body
+    end
+  end
+
+  it 'should cache the final content-type and body from Rack tuples and after filters' do
+    calls = Hash.new(0)
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+
+      controller :ctrl, cache: true do
+        after { content_type :json if @ctrl_json }
+        get(:json) do
+          @ctrl_json = true
+          "{\"ctrl\":#{calls[:ctrl_json] += 1}}"
+        end
+      end
+
+      after do
+        content_type :json if @app_json
+        body "wrapped:#{response.body.join}" if @wrap
+      end
+
+      get('/json-tuple', cache: true) do
+        [200, { 'content-type' => 'application/json' }, "{\"n\":#{calls[:json_tuple] += 1}}"]
+      end
+
+      get('/json-array-tuple', cache: true) do
+        [200, { 'content-type' => 'application/json' }, ["{\"a\":#{calls[:json_array] += 1}}"]]
+      end
+
+      get('/plain-tuple', cache: true) do
+        [200, { 'content-type' => 'text/plain' }, "plain #{calls[:plain] += 1}"]
+      end
+
+      get('/app-after-json', cache: true) do
+        @app_json = true
+        @wrap = true
+        "inner #{calls[:app_json] += 1}"
+      end
+    end
+
+    2.times do
+      get '/json-tuple'
+      assert_equal 200, status
+      assert_equal 'application/json', last_response.content_type
+      assert_equal '{"n":1}', body
+
+      get '/json-array-tuple'
+      assert_equal 200, status
+      assert_equal 'application/json', last_response.content_type
+      assert_equal '{"a":1}', body
+
+      get '/plain-tuple'
+      assert_equal 200, status
+      assert_equal 'text/plain', last_response.content_type
+      assert_equal 'plain 1', body
+
+      get '/ctrl/json'
+      assert_equal 200, status
+      assert_equal 'application/json', last_response.content_type
+      assert_equal '{"ctrl":1}', body
+
+      get '/app-after-json'
+      assert_equal 200, status
+      assert_equal 'application/json', last_response.content_type
+      assert_equal 'wrapped:inner 1', body
+    end
+  end
+
+  it 'should apply expires and cache_key set in controller or app after filters' do
+    stored = []
+    data = {}
+    store = Object.new
+    store.define_singleton_method(:[]) { |key| data[key] }
+    store.define_singleton_method(:store) do |key, value, options = {}|
+      stored << [key, options[:expires]]
+      data[key] = value
+    end
+    calls = Hash.new(0)
+
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      set :cache, store
+
+      controller :exp, cache: true do
+        after { expires 42 if @ctrl_exp }
+        get(:ctrl) do
+          @ctrl_exp = true
+          "ctrl #{calls[:ctrl] += 1}"
+        end
+      end
+
+      after do
+        expires 99 if @app_exp
+        cache_key :after_sym_key if @use_after_key
+      end
+
+      get('/app-exp', cache: true) do
+        @app_exp = true
+        "app #{calls[:app] += 1}"
+      end
+
+      get('/after-key', cache: true) do
+        @use_after_key = true
+        "keyed #{calls[:keyed] += 1}"
+      end
+    end
+
+    get '/exp/ctrl'
+    get '/app-exp'
+    get '/after-key'
+    get '/after-key'
+
+    assert_equal [42, 99, nil], stored.map(&:last)
+    assert_equal :after_sym_key, stored.last.first
+    assert_equal 'keyed 1', body
+    assert_equal 1, calls[:keyed]
+  end
+
+  it 'should cache final responses and reject after-filter 404s under a sub-path mount' do
+    calls = Hash.new(0)
+    sub_app = Class.new(Padrino::Application) do
+      register Padrino::Cache
+      enable :caching
+
+      after { status 404 if @missing }
+
+      get('/json', cache: true) do
+        [200, { 'content-type' => 'application/json' }, "{\"sub\":#{calls[:json] += 1}}"]
+      end
+
+      get('/missing', cache: true) do
+        @missing = true
+        "missing #{calls[:missing] += 1}"
+      end
+
+      get('/expire-json') do
+        expire('/json')
+        'expired'
+      end
+    end
+
+    router = Padrino::Router.new { map(path: '/sub', to: sub_app) }
+    session = Rack::Test::Session.new(Rack::MockSession.new(router))
+
+    2.times do
+      session.get '/sub/json'
+      assert_equal 200, session.last_response.status
+      assert_equal 'application/json', session.last_response.content_type
+      assert_equal '{"sub":1}', session.last_response.body
+    end
+
+    session.get '/sub/expire-json'
+    session.get '/sub/json'
+    assert_equal 200, session.last_response.status
+    assert_equal 'application/json', session.last_response.content_type
+    assert_equal '{"sub":2}', session.last_response.body
+
+    2.times do |i|
+      session.get '/sub/missing'
+      assert_equal 404, session.last_response.status
+      assert_equal "missing #{i + 1}", session.last_response.body
+    end
+  end
+
+  it 'should not cache a response halted 200 by a before filter' do
+    calls = 0
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      before { halt 200, 'early' if params[:early] }
+      get('/home', cache: true) { "real #{calls += 1}" }
+    end
+
+    get '/home?early=1'
+    assert_equal 200, status
+    assert_equal 'early', body
+
+    2.times do
+      get '/home'
+      assert_equal 200, status
+      assert_equal 'real 1', body
+    end
+    assert_equal 1, calls
+  end
+
+  it 'should cache when an after filter changes status back to 200 and replay status and content type cleanly on hits' do
+    calls = Hash.new(0)
+    seen_hit_statuses = []
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+
+      before do
+        status 202 if params[:override_status]
+        content_type :xml if params[:override_ct]
+      end
+
+      controller :rec, cache: true do
+        after { seen_hit_statuses << response.status }
+        get(:item) do
+          [200, { 'content-type' => 'application/json' }, "{\"item\":#{calls[:item] += 1}}"]
+        end
+      end
+
+      after { status 200 if @recover }
+      get('/recover', cache: true) do
+        @recover = true
+        status 404
+        "recovered #{calls[:recover] += 1}"
+      end
+    end
+
+    2.times do
+      get '/recover'
+      assert_equal 200, status
+      assert_equal 'recovered 1', body
+    end
+    assert_equal 1, calls[:recover]
+
+    get '/rec/item'
+    assert_equal 200, status
+    assert_equal 'application/json', last_response.content_type
+    assert_equal '{"item":1}', body
+
+    get '/rec/item?override_status=1&override_ct=1'
+    assert_equal 200, status
+    assert_equal 'application/json', last_response.content_type
+    assert_equal '{"item":1}', body
+    assert_equal [200, 200], seen_hit_statuses
+    assert_equal 1, calls[:item]
+  end
 end

@@ -121,9 +121,26 @@ module Padrino
           route.custom_conditions << instance_method(:serve_cached_response)
 
           route.after_filters do
-            save_cached_response(@_cache_expires.nil? ? route.cache_expires : @_cache_expires) if settings.caching?
-            @_cache_key, @_cache_expires = @_cache_outer
+            if @_response_buffer.nil?
+              @_cache_key, @_cache_expires = @_cache_outer
+            else
+              @_page_cache_pending = route
+            end
           end
+        end
+
+        ##
+        # Saves a pending page cache entry after every after filter, tuple headers,
+        # error handlers, and default content-type have finalized the response.
+        #
+        def call!(env)
+          @_page_cache_pending = nil
+          prior_error = env['sinatra.error']
+          result = super
+          if (pending_route = @_page_cache_pending) && settings.caching? && env['sinatra.error'].equal?(prior_error)
+            save_cached_response(pending_route, result)
+          end
+          result
         end
 
         private
@@ -133,10 +150,21 @@ module Padrino
           @_cache_lookup_format = negotiated_cache_format
           if settings.caching? && page_cache_route.cache_lookup && (cached_response = load_cached_response)
             env['sinatra.route'] = "#{request.request_method} #{@route.sinatra_pattern}"
-            content_type cached_response[:content_type]
-            halt 200, cached_response[:body]
+            status 200
+            replay_cached_content_type(cached_response[:content_type])
+            halt cached_response[:body]
           end
           true
+        end
+
+        def replay_cached_content_type(type)
+          return unless type
+
+          if type.is_a?(String)
+            response['content-type'] = type
+          else
+            content_type type
+          end
         end
 
         def load_cached_response
@@ -151,17 +179,21 @@ module Padrino
           page
         end
 
-        def save_cached_response(cache_expires)
-          return unless response.status == 200 && @_response_buffer.is_a?(String)
+        def save_cached_response(pending_route, result)
+          return unless pending_route.equal?(@route)
+
+          status_code, headers, body = result
+          return unless status_code == 200 && body.is_a?(Array) && !body.empty? && body.all?(String)
 
           began_at = Time.now
           route_cache_key = page_cache_key
           return unless route_cache_key
 
           content = {
-            body: @_response_buffer,
-            content_type: response.content_type
+            body: body.size == 1 ? body.first : body.join,
+            content_type: headers['content-type']
           }
+          cache_expires = @_cache_expires.nil? ? pending_route.cache_expires : @_cache_expires
 
           settings.cache.store(route_cache_key, content, expires: cache_expires)
           # The lookup runs before the handler, so it can only use a key set by then (or one the route recorded
