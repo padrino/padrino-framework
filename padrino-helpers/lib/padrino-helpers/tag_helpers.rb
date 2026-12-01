@@ -352,7 +352,8 @@ module Padrino
       #
       def self.html_tag_name(name)
         name = html_attribute_name(name)
-        name.match?(/\A[A-Za-z]/) ? name : "_#{name}"
+        first = name.getbyte(0)
+        first && ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) ? name : "_#{name}"
       end
 
       ##
@@ -378,6 +379,8 @@ module Padrino
       #
       def self.html_name_text(name)
         name = name.to_s
+        return name if name.ascii_only?
+
         name = name.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) unless name.encoding.ascii_compatible?
         valid_text(name)
       end
@@ -521,7 +524,8 @@ module Padrino
       #
       def nested_values(attribute, hash)
         hash.inject(+'') do |all, (key, value)|
-          name = TagHelpers.html_attribute_name(TagHelpers.html_name_text(key).tr('_', '-'))
+          name = TagHelpers.html_name_text(key)
+          name = TagHelpers.html_attribute_name(name.include?('_') ? name.tr('_', '-') : name)
           name = '_' if name.empty?
           attribute_with_name = "#{attribute}-#{name}"
           all <<
