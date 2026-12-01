@@ -2,6 +2,7 @@
 
 == Unreleased
 
+- WARN #TBD An app class without a real name (`Class.new(Padrino::Application)`, or a class inside an anonymous module) now caches in memory (`LRUHash`) instead of creating `tmp/#<class:...>/cache`; name the class or set `:cache` to keep a file store (@nesquena)
 - FIX #2597 `padrino g project NAME -p TEMPLATE` now stops with a non-zero exit when the template's `project` call fails (for example, a removed component), instead of continuing to run bundler in an empty directory (@nesquena)
 - FIX #2595 A page cached with `cache: true` is stored only when the route's response is 200 when its block returns; before, a route returning `[status, body]` or setting a non-200 `status` was cached and served with 200 on later requests. Controller and route `after` filters now see the status a route returns with its body (`[404, body]`), as app-level `after` filters already did; before, they saw 200 (@nesquena)
 - WARN #2594 From Padrino 1.0, an app in production whose session secret appears in its source will refuse to boot; set `SESSION_SECRET` now (the production warning shows the line to use) (@nesquena)

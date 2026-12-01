@@ -801,8 +801,77 @@ describe 'PadrinoCache' do
     end
 
     it 'should keep the cache directory of a Padrino app at tmp/<app_name>/cache' do
-      mock_app { register Padrino::Cache }
-      assert_equal Padrino.root('tmp', @app.app_name.to_s, 'cache'), store_adapter(@app).config.dir
+      app_class = Class.new(Padrino::Application)
+      Object.const_set(:CacheSpecNamedApp, app_class)
+      app_class.class_eval do
+        set :app_name, :custom_cache_name
+        register Padrino::Cache
+      end
+      adapter = store_adapter(app_class)
+      assert_kind_of Moneta::Adapters::File, adapter
+      assert_equal Padrino.root('tmp', 'custom_cache_name', 'cache'), adapter.config.dir
+
+      class ::CacheSpecDefaultNamedApp < Padrino::Application
+        register Padrino::Cache
+      end
+      default_adapter = store_adapter(::CacheSpecDefaultNamedApp)
+      assert_kind_of Moneta::Adapters::File, default_adapter
+      assert_equal Padrino.root('tmp', 'cache_spec_default_named_app', 'cache'), default_adapter.config.dir
+
+      late_app = Class.new(Padrino::Application)
+      Object.const_set(:CacheSpecLateNamedApp, late_app)
+      late_app.register Padrino::Cache
+      late_adapter = store_adapter(late_app)
+      assert_kind_of Moneta::Adapters::File, late_adapter
+      assert_equal Padrino.root('tmp', 'cache_spec_late_named_app', 'cache'), late_adapter.config.dir
+    ensure
+      %i[CacheSpecNamedApp CacheSpecDefaultNamedApp CacheSpecLateNamedApp].each do |name|
+        Object.send(:remove_const, name) if Object.const_defined?(name, false)
+      end
+    end
+
+    it 'should give an anonymous Padrino app an in-memory LRUHash store' do
+      app_a = Class.new(Padrino::Application) do
+        register Padrino::Cache
+        enable :caching
+        get('/foo', cache: true) { 'from A' }
+      end
+      app_b = Class.new(Padrino::Application) do
+        register Padrino::Cache
+        enable :caching
+        get('/foo', cache: true) { 'from B' }
+      end
+
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(app_a)
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(app_b)
+
+      @app = Rack::URLMap.new('/a' => app_a, '/b' => app_b)
+      2.times do
+        get '/a/foo'
+        assert_equal 'from A', body
+        get '/b/foo'
+        assert_equal 'from B', body
+      end
+    end
+
+    it 'should give a class inside an anonymous module an in-memory LRUHash store' do
+      mod = Module.new
+      padrino_app = Class.new(Padrino::Application)
+      mod.const_set(:PadrinoApi, padrino_app)
+      padrino_app.register Padrino::Cache
+
+      class mod::PadrinoClassApi < Padrino::Application
+        register Padrino::Cache
+      end
+
+      sinatra_app = Class.new(Sinatra::Base)
+      mod.const_set(:SinatraApi, sinatra_app)
+      sinatra_app.register Padrino::Routing
+      sinatra_app.register Padrino::Cache
+
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(padrino_app)
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(mod::PadrinoClassApi)
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(sinatra_app)
     end
 
     it 'should give each named Sinatra app its own store' do
