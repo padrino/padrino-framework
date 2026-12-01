@@ -1179,4 +1179,46 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/class SampleProject::App::HelperTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
     end
   end
+  describe 'the project generator with a local template' do
+    it 'should stop with a non-zero exit when the template project call is refused' do
+      template_path = "#{@apptmp}/refused_template.rb"
+      File.write(template_path, <<~RUBY)
+        components = {
+          test: :shoulda,
+          orm: :activerecord,
+          renderer: :haml
+        }
+        project components
+        run_bundler
+      RUBY
+
+      exit_error = nil
+      out, err = capture_subprocess_io do
+        exit_error = assert_raises(SystemExit) do
+          generate(:project, 'sample_blog', "--root=#{@apptmp}", "-p=#{template_path}")
+        end
+      end
+      combined = out + err
+      assert_equal 1, exit_error.status
+      assert_match(/shoulda/i, combined)
+      refute_match(/Bundling application dependencies/, combined)
+      refute_match(/No such file or directory/, combined)
+      refute Dir.exist?("#{@apptmp}/sample_blog"), 'target directory should not be created when project is refused'
+    end
+
+    it 'should run a valid local template to completion' do
+      template_path = "#{@apptmp}/valid_template.rb"
+      File.write(template_path, <<~RUBY)
+        project orm: :none, test: :minitest
+        generate :controller, 'posts get:index'
+      RUBY
+
+      out, = capture_subprocess_io do
+        generate(:project, 'sample_valid', "--root=#{@apptmp}", "-p=#{template_path}")
+      end
+      refute_match(/could not be loaded/, out)
+      assert_file_exists("#{@apptmp}/sample_valid/Gemfile")
+      assert_file_exists("#{@apptmp}/sample_valid/app/controllers/posts.rb")
+    end
+  end
 end
