@@ -2448,7 +2448,7 @@ describe 'PadrinoCache' do
     end
   end
 
-  it 'should cache the final content-type and body from Rack tuples and after filters' do
+  it 'should cache the final content-type and route body from Rack tuples and after filters' do
     calls = Hash.new(0)
     mock_app do
       register Padrino::Cache
@@ -2464,7 +2464,6 @@ describe 'PadrinoCache' do
 
       after do
         content_type :json if @app_json
-        body "wrapped:#{response.body.join}" if @wrap
       end
 
       get('/json-tuple', cache: true) do
@@ -2481,8 +2480,7 @@ describe 'PadrinoCache' do
 
       get('/app-after-json', cache: true) do
         @app_json = true
-        @wrap = true
-        "inner #{calls[:app_json] += 1}"
+        "{\"app\":#{calls[:app_json] += 1}}"
       end
     end
 
@@ -2510,7 +2508,7 @@ describe 'PadrinoCache' do
       get '/app-after-json'
       assert_equal 200, status
       assert_equal 'application/json', last_response.content_type
-      assert_equal 'wrapped:inner 1', body
+      assert_equal '{"app":1}', body
     end
   end
 
@@ -2677,5 +2675,104 @@ describe 'PadrinoCache' do
     assert_equal '{"item":1}', body
     assert_equal [200, 200], seen_hit_statuses
     assert_equal 1, calls[:item]
+  end
+
+  it 'should not apply a body-wrapping app after filter twice on a cache hit' do
+    calls = Hash.new(0)
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+
+      after { body "<div>#{response.body.join}</div>" if request.path == '/wrap' }
+      after { response.body.first << '!' if request.path == '/mutate' }
+
+      get('/wrap', cache: true) { "x#{calls[:wrap] += 1}" }
+      get('/mutate', cache: true) { String.new("m#{calls[:mutate] += 1}") }
+    end
+
+    2.times do
+      get '/wrap'
+      assert_equal 200, status
+      assert_equal '<div>x1</div>', body
+
+      get '/mutate'
+      assert_equal 200, status
+      assert_equal 'm1!', body
+    end
+    assert_equal 1, calls[:wrap]
+    assert_equal 1, calls[:mutate]
+  end
+
+  it 'should not cache per-request content added by an after filter for later requests' do
+    calls = 0
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+
+      after { body "#{response.body.join}|user=#{params[:u]}" if request.path == '/who' }
+      get('/who', cache: true) { "page #{calls += 1}" }
+    end
+
+    get '/who?u=alice'
+    assert_equal 200, status
+    assert_equal 'page 1|user=alice', body
+
+    get '/who?u=bob'
+    assert_equal 200, status
+    assert_equal 'page 1|user=bob', body
+    assert_equal 1, calls
+  end
+
+  it 'should return the 200 response and log when saving to the cache raises' do
+    log = StringIO.new
+    saved_logger = Padrino.logger
+    Padrino.logger = Logger.new(log)
+
+    bad_store = Object.new
+    bad_store.define_singleton_method(:[]) { |_key| nil }
+    bad_store.define_singleton_method(:store) { |*_args| raise 'store down' }
+
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      set :raise_errors, false
+      set :show_exceptions, false
+      set :cache, bad_store
+
+      get('/ok', cache: true) { 'hello ok' }
+      get('/bad-key', cache: true) do
+        cache_key { raise 'key boom' }
+        'still ok'
+      end
+    end
+
+    get '/ok'
+    assert_equal 200, status
+    assert_equal 'hello ok', body
+    assert_match(/store down/, log.string)
+
+    get '/bad-key'
+    assert_equal 200, status
+    assert_equal 'still ok', body
+    assert_match(/key boom/, log.string)
+
+    sinatra_app = Sinatra.new do
+      register Padrino::Routing
+      register Padrino::Cache
+      enable :caching
+      set :raise_errors, false
+      set :show_exceptions, false
+      set :cache, bad_store
+      helpers { def logger; nil; end }
+      get('/ok', cache: true) { 'sinatra ok' }
+    end
+    _, err = capture_io do
+      res = Rack::MockRequest.new(sinatra_app).get('/ok')
+      assert_equal 200, res.status
+      assert_equal 'sinatra ok', res.body
+    end
+    assert_match(/store down/, err)
+  ensure
+    Padrino.logger = saved_logger
   end
 end

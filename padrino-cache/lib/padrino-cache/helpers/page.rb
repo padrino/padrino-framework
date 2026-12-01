@@ -123,8 +123,8 @@ module Padrino
           route.after_filters do
             if @_response_buffer.nil?
               @_cache_key, @_cache_expires = @_cache_outer
-            else
-              @_page_cache_pending = route
+            elsif (body = extract_cacheable_body(@_response_buffer))
+              @_page_cache_pending = [route, body]
             end
           end
         end
@@ -137,8 +137,12 @@ module Padrino
           @_page_cache_pending = nil
           prior_error = env['sinatra.error']
           result = super
-          if (pending_route = @_page_cache_pending) && settings.caching? && env['sinatra.error'].equal?(prior_error)
-            save_cached_response(pending_route, result)
+          if (pending = @_page_cache_pending) && settings.caching? && env['sinatra.error'].equal?(prior_error)
+            begin
+              save_cached_response(*pending, result)
+            rescue StandardError => e
+              log_page_cache_error(e)
+            end
           end
           result
         end
@@ -179,18 +183,35 @@ module Padrino
           page
         end
 
-        def save_cached_response(pending_route, result)
+        def extract_cacheable_body(buffer)
+          if buffer.is_a?(String)
+            buffer.dup
+          elsif buffer.is_a?(Array) && !buffer.empty? && buffer.all?(String)
+            buffer.join
+          end
+        end
+
+        def log_page_cache_error(error)
+          message = "[padrino-cache] Failed to store page cache: #{error.class}: #{error.message}"
+          if defined?(logger) && logger.respond_to?(:error)
+            logger.error(message)
+          else
+            warn(message)
+          end
+        end
+
+        def save_cached_response(pending_route, route_body, result)
           return unless pending_route.equal?(@route)
 
-          status_code, headers, body = result
-          return unless status_code == 200 && body.is_a?(Array) && !body.empty? && body.all?(String)
+          status_code, headers, = result
+          return unless status_code == 200
 
           began_at = Time.now
           route_cache_key = page_cache_key
           return unless route_cache_key
 
           content = {
-            body: body.size == 1 ? body.first : body.join,
+            body: route_body,
             content_type: headers['content-type']
           }
           cache_expires = @_cache_expires.nil? ? pending_route.cache_expires : @_cache_expires
