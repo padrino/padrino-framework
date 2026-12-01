@@ -485,6 +485,83 @@ describe 'PadrinoCache' do
     end
   end
 
+  it 'should restore cache_key and expires when a controller after filter calls pass' do
+    stored = []
+    data = {}
+    store = Object.new
+    store.define_singleton_method(:[]) { |key| data[key] }
+    store.define_singleton_method(:store) do |key, value, options = {}|
+      stored << [key, options[:expires], value[:body]]
+      data[key] = value
+    end
+
+    capture_io do
+      mock_app do
+        register Padrino::Cache
+        enable :caching
+        set :cache, store
+
+        controller cache: true do
+          after { pass if @handler_pass }
+          get '/h/:id' do
+            cache_key :rejected_handler_key
+            expires 111
+            @handler_pass = params[:id] == 'skip'
+            "A #{params[:id]}"
+          end
+        end
+        get('/h/:id', cache: true) { "B #{params[:id]}" }
+
+        controller cache: true do
+          after do
+            if @after_pass
+              cache_key :rejected_after_key
+              expires 222
+              pass
+            end
+          end
+          get '/a/:id' do
+            @after_pass = params[:id] == 'skip'
+            "A #{params[:id]}"
+          end
+        end
+        get('/a/:id', cache: true) { "B #{params[:id]}" }
+
+        controller cache: true do
+          after { pass { 'fallback' } if @pass_block }
+          get '/fb' do
+            @pass_block = true
+            'from A'
+          end
+        end
+      end
+
+      get '/h/skip'
+      assert_equal 'B skip', body
+      assert_equal 1, stored.size
+      assert_match(%r{\A@\h{16}/h/skip\z}, stored.last[0])
+      assert_nil stored.last[1]
+      assert_equal 'B skip', stored.last[2]
+      get '/h/1'
+      assert_equal 'A 1', body
+
+      stored.clear
+      get '/a/skip'
+      assert_equal 'B skip', body
+      assert_equal 1, stored.size
+      assert_match(%r{\A@\h{16}/a/skip\z}, stored.last[0])
+      assert_nil stored.last[1]
+      assert_equal 'B skip', stored.last[2]
+      get '/a/1'
+      assert_equal 'A 1', body
+
+      stored.clear
+      get '/fb'
+      assert_equal 'fallback', body
+      assert_empty stored
+    end
+  end
+
   it 'should check route conditions on a cached response' do
     mock_app do
       register Padrino::Cache
@@ -505,19 +582,51 @@ describe 'PadrinoCache' do
   end
 
   it 'should keep a cache key from an app-level before filter for the route reached through pass' do
+    stored = []
+    data = {}
+    store = Object.new
+    store.define_singleton_method(:[]) { |key| data[key] }
+    store.define_singleton_method(:store) do |key, value, options = {}|
+      stored << [key, options[:expires], value[:body]]
+      data[key] = value
+    end
+
     capture_io do
       mock_app do
         register Padrino::Cache
         enable :caching
-        before { cache_key "u-#{params[:u]}" }
+        set :cache, store
+        before do
+          cache_key "u-#{params[:u]}"
+          expires 50
+        end
         get('/z', cache: true) { pass }
         get('/z', cache: true) { "B for #{params[:u]}" }
+
+        controller cache: true do
+          after do
+            cache_key :override_key
+            expires 999
+            pass
+          end
+          get('/za') { "A for #{params[:u]}" }
+        end
+        get('/za', cache: true) { "B for #{params[:u]}" }
       end
 
       get '/z?u=alice'
       assert_equal 'B for alice', body
       get '/z?u=bob'
       assert_equal 'B for bob', body
+
+      stored.clear
+      data.clear
+      get '/za?u=alice'
+      assert_equal 'B for alice', body
+      assert_equal [['u-alice', 50, 'B for alice']], stored
+      get '/za?u=bob'
+      assert_equal 'B for bob', body
+      assert_equal [['u-alice', 50, 'B for alice'], ['u-bob', 50, 'B for bob']], stored
     end
   end
 

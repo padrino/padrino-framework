@@ -121,9 +121,7 @@ module Padrino
           route.custom_conditions << instance_method(:serve_cached_response)
 
           route.after_filters do
-            if @_response_buffer.nil?
-              @_cache_key, @_cache_expires = @_cache_outer
-            elsif (body = extract_cacheable_body(@_response_buffer))
+            if (body = extract_cacheable_body(@_response_buffer))
               @_page_cache_pending = [route, body]
             end
           end
@@ -148,6 +146,20 @@ module Padrino
         end
 
         private
+
+        # When a route passes (from a before filter, condition, handler, or route/controller after filter),
+        # invoke_route returns instead of throwing :halt. Restore the outer key/expiry captured after app
+        # before filters ran and drop any pending save so the next route starts clean.
+        def invoke_route(route, params, first_time)
+          @_cache_outer = nil
+          passed = super
+          if @_cache_outer
+            @_cache_key, @_cache_expires = @_cache_outer
+            @_cache_outer = nil
+          end
+          @_page_cache_pending = nil
+          passed
+        end
 
         def serve_cached_response
           @_cache_lookup_key = @_cache_key
