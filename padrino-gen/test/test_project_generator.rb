@@ -1200,7 +1200,7 @@ describe 'ProjectGenerator' do
       end
       combined = out + err
       assert_equal 1, exit_error.status
-      assert_match(/shoulda/i, combined)
+      assert_match(/The shoulda test component was removed from Padrino/, combined)
       refute_match(/Bundling application dependencies/, combined)
       refute_match(/No such file or directory/, combined)
       refute Dir.exist?("#{@apptmp}/sample_blog"), 'target directory should not be created when project is refused'
