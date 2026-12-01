@@ -90,6 +90,7 @@ describe 'Session secret warning' do
     assert_includes err, 'WARNING! The session secret appears in config/apps.rb.'
     assert_includes err, 'set the SESSION_SECRET environment variable to a new value'
     assert_includes err, 'padrino rake secret'
+    assert_includes err, 'From Padrino 1.0, an app in production whose session secret appears in its source will refuse to boot.'
     refute_includes err, @fallback
   end
 
