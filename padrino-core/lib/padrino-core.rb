@@ -231,6 +231,8 @@ module Padrino
         If that file doesn't read SESSION_SECRET yet, change the line to:
 
             set :session_secret, ENV.fetch('SESSION_SECRET') { 'current value' }
+
+        From Padrino 1.0, an app in production whose session secret appears in its source will refuse to boot.
       WARNING
     end
 
