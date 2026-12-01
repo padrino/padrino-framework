@@ -223,6 +223,9 @@ describe 'TagHelpers' do
       assert_equal '<_ />', tag('')
       assert_equal '<_1x />', tag(:'1x')
       assert_equal '<my-element />', tag('my-element')
+      %w[Ab Zb ab zb].each { |name| assert_equal "<#{name} />", tag(name) }
+      ['@b', '[b', '`b', '{b'].each { |name| assert_equal "<_#{name} />", tag(name) }
+      assert_equal "<_\u00E9b />", tag("\u00E9b")
     end
 
     it 'should write a name and a value in the same encoding in that encoding' do

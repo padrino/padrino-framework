@@ -351,14 +351,9 @@ module Padrino
       # with an ASCII letter, or else gets a leading underscore.
       #
       def self.html_tag_name(name)
-        str = name.instance_of?(String) ? name : name.to_s
-        if str.ascii_only?
-          str = str.gsub(INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, '_') if INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER.match?(str)
-        else
-          str = sanitize_attribute_name(html_name_text(str))
-        end
-        first = str.getbyte(0)
-        first && ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) ? str : "_#{str}"
+        name = html_attribute_name(name)
+        first = name.getbyte(0)
+        first && ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) ? name : "_#{name}"
       end
 
       ##
@@ -368,28 +363,7 @@ module Padrino
       # their encoding and are checked for the ASCII ones.
       #
       def self.html_attribute_name(name)
-        str = name.instance_of?(String) ? name : name.to_s
-        if str.ascii_only?
-          return str unless INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER.match?(str)
-
-          return str.gsub(INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, '_')
-        end
-        sanitize_attribute_name(html_name_text(str))
-      end
-
-      ##
-      # Returns the name as valid text in an ASCII-compatible encoding: names
-      # in other encodings (UTF-16 and UTF-32) are converted to UTF-8.
-      #
-      def self.html_name_text(name)
-        str = name.instance_of?(String) ? name : name.to_s
-        return str if str.ascii_only?
-
-        str = str.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) unless str.encoding.ascii_compatible?
-        str.valid_encoding? ? str : str.scrub
-      end
-
-      def self.sanitize_attribute_name(name)
+        name = html_name_text(name)
         invalid =
           if name.encoding == Encoding::UTF_8 && !name.ascii_only?
             INVALID_ATTRIBUTE_NAME_CHARACTER
@@ -398,7 +372,18 @@ module Padrino
           end
         name.match?(invalid) ? name.gsub(invalid, '_') : name
       end
-      private_class_method :sanitize_attribute_name
+
+      ##
+      # Returns the name as valid text in an ASCII-compatible encoding: names
+      # in other encodings (UTF-16 and UTF-32) are converted to UTF-8.
+      #
+      def self.html_name_text(name)
+        name = name.to_s
+        return name if name.ascii_only?
+
+        name = name.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) unless name.encoding.ascii_compatible?
+        valid_text(name)
+      end
 
       ##
       # Returns the text as a String in its own encoding, with bytes that
@@ -539,15 +524,8 @@ module Padrino
       #
       def nested_values(attribute, hash)
         hash.inject(+'') do |all, (key, value)|
-          name = key.instance_of?(String) ? key : key.to_s
-          if name.ascii_only?
-            name = name.tr('_', '-') if name.include?('_')
-            name = name.gsub(INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, '_') if INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER.match?(name)
-          else
-            name = TagHelpers.html_name_text(name)
-            name = name.tr('_', '-') if name.include?('_')
-            name = TagHelpers.send(:sanitize_attribute_name, name)
-          end
+          name = TagHelpers.html_name_text(key)
+          name = TagHelpers.html_attribute_name(name.include?('_') ? name.tr('_', '-') : name)
           name = '_' if name.empty?
           attribute_with_name = "#{attribute}-#{name}"
           all <<
