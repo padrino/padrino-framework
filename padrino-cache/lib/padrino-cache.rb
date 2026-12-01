@@ -127,14 +127,9 @@ module Padrino
       private
 
       def default_cache_name(app)
-        class_name = app.name
-        return unless class_name && !class_name.start_with?('#<')
-
-        if defined?(app.app_name)
-          name = app.app_name.to_s
-          return name unless name.empty? || name.start_with?('#<')
-        end
-        Inflections.underscore(class_name)
+        name = app.app_name.to_s if defined?(app.app_name)
+        name = app.name && Inflections.underscore(app.name) if name.nil? || name.empty? || name.start_with?('#<')
+        name unless name.nil? || name.start_with?('#<')
       end
     end
 

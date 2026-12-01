@@ -854,6 +854,16 @@ describe 'PadrinoCache' do
       end
     end
 
+    it 'should keep a file store for an anonymous Padrino app that sets its app_name' do
+      app_class = Class.new(Padrino::Application) do
+        set :app_name, :named_by_setting
+        register Padrino::Cache
+      end
+      adapter = store_adapter(app_class)
+      assert_kind_of Moneta::Adapters::File, adapter
+      assert_equal Padrino.root('tmp', 'named_by_setting', 'cache'), adapter.config.dir
+    end
+
     it 'should give a class inside an anonymous module an in-memory LRUHash store' do
       mod = Module.new
       padrino_app = Class.new(Padrino::Application)
