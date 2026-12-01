@@ -1226,6 +1226,7 @@ module Padrino
           route.custom_conditions.each { |block| pass if block.bind(self).call == false }
           env['sinatra.route'] = "#{@request.request_method} #{route.sinatra_pattern}"
           route_response = route.block[self, captured_params]
+          status(route_response.first) if route_response.instance_of?(Array) && route_response.first.is_a?(Integer)
           @_response_buffer = route_response.instance_of?(Array) ? route_response.last : route_response
           halt(route_response)
         ensure
