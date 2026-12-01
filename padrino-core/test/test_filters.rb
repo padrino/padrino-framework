@@ -676,6 +676,22 @@ describe 'Filters' do
       assert_equal [500, 500], ran
     end
 
+    it 'should give controller after filters the status a route returns with its body' do
+      seen = []
+      mock_app do
+        controller :items do
+          after { seen << [:controller, response.status] }
+          get(:gone) { [410, 'gone'] }
+          get(:made) { [201, { 'x-made' => '1' }, 'made'] }
+        end
+      end
+      get '/items/gone'
+      assert_equal 410, status
+      get '/items/made'
+      assert_equal 201, status
+      assert_equal [[:controller, 410], [:controller, 201]], seen
+    end
+
     it 'should let an after filter change the response as plain Sinatra does' do
       routes = proc do
         not_found { 'missing' }

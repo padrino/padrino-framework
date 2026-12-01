@@ -2297,4 +2297,73 @@ describe 'PadrinoCache' do
     direct.get '/idx'
     assert_equal 'idx 2', direct.last_response.body
   end
+  it 'should only cache 200 responses and not cache [404, body], non-200 status, or halted 500 responses' do
+    calls = Hash.new(0)
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      set :raise_errors, false
+      set :show_exceptions, false
+
+      get('/arr404', cache: true) { [404, "missing #{calls[:arr404] += 1}"] }
+      get('/status404', cache: true) do
+        status 404
+        "status missing #{calls[:status404] += 1}"
+      end
+      get('/halt500', cache: true) { halt 500, "boom #{calls[:halt500] += 1}" }
+      get('/arr500', cache: true) { [500, "err #{calls[:arr500] += 1}"] }
+      get('/arr201', cache: true) { [201, "created #{calls[:arr201] += 1}"] }
+      get('/arr200', cache: true) { [200, "ok arr #{calls[:arr200] += 1}"] }
+      get('/ok200', cache: true) { "ok #{calls[:ok200] += 1}" }
+    end
+
+    get '/arr404'
+    assert_equal 404, status
+    assert_equal 'missing 1', body
+    get '/arr404'
+    assert_equal 404, status
+    assert_equal 'missing 2', body
+
+    get '/status404'
+    assert_equal 404, status
+    assert_equal 'status missing 1', body
+    get '/status404'
+    assert_equal 404, status
+    assert_equal 'status missing 2', body
+
+    get '/halt500'
+    assert_equal 500, status
+    assert_equal 'boom 1', body
+    get '/halt500'
+    assert_equal 500, status
+    assert_equal 'boom 2', body
+
+    get '/arr500'
+    assert_equal 500, status
+    assert_equal 'err 1', body
+    get '/arr500'
+    assert_equal 500, status
+    assert_equal 'err 2', body
+
+    get '/arr201'
+    assert_equal 201, status
+    assert_equal 'created 1', body
+    get '/arr201'
+    assert_equal 201, status
+    assert_equal 'created 2', body
+
+    get '/arr200'
+    assert_equal 200, status
+    assert_equal 'ok arr 1', body
+    get '/arr200'
+    assert_equal 200, status
+    assert_equal 'ok arr 1', body
+
+    get '/ok200'
+    assert_equal 200, status
+    assert_equal 'ok 1', body
+    get '/ok200'
+    assert_equal 200, status
+    assert_equal 'ok 1', body
+  end
 end

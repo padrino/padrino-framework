@@ -152,7 +152,7 @@ module Padrino
         end
 
         def save_cached_response(cache_expires)
-          return unless @_response_buffer.is_a?(String)
+          return unless response.status == 200 && @_response_buffer.is_a?(String)
 
           began_at = Time.now
           route_cache_key = page_cache_key
