@@ -98,17 +98,17 @@ task :changes do
   changes = File.join(__dir__, 'CHANGES.rdoc')
   text = File.read(changes, encoding: 'UTF-8')
   header = "\n== Unreleased\n\n"
-  # Every heading-like line that mentions Unreleased must be the one "== Unreleased" heading, so a hand-edited
-  # variant stops here instead of getting a second heading.
-  headings = text.lines.select { |line| line.start_with?('=') && line.match?(/unreleased/i) }
-  unless headings.empty? || (headings == ["== Unreleased\n"] && text.include?(header))
-    raise 'CHANGES.rdoc: write the Unreleased heading once, as "== Unreleased" followed by a blank line'
-  end
-  if headings.empty?
-    raise 'CHANGES.rdoc must start with "= CHANGES" and a blank line' unless text.start_with?("= CHANGES\n\n")
+  # CHANGES.rdoc is "= CHANGES", then an optional "== Unreleased" section, then one "== X.Y.Z" section per release.
+  # Any other heading (a misspelt or misplaced Unreleased) stops here instead of getting a second Unreleased heading.
+  raise 'CHANGES.rdoc must start with "= CHANGES" and a blank line' unless text.start_with?("= CHANGES\n\n")
 
-    text = text.sub("= CHANGES\n\n", "= CHANGES\n#{header}")
-  end
+  headings = text.lines.drop(1).select { |line| line.start_with?('=') }
+  unreleased = headings.first == "== Unreleased\n"
+  odd = headings.drop(unreleased ? 1 : 0).grep_v(/\A== \d+\.\d+\.\d+/)
+  raise "CHANGES.rdoc: #{odd.first.chomp.inspect} isn't \"== Unreleased\" (first) or a release heading like \"== 1.2.3\"" unless odd.empty?
+  raise 'CHANGES.rdoc: put a blank line after "== Unreleased"' if unreleased && !text.include?(header)
+
+  text = text.sub("= CHANGES\n\n", "= CHANGES\n#{header}") unless unreleased
   at = text.index(header) + header.size
   # A blank line before the next section's heading when Unreleased had no entries yet.
   text.insert(at, "#{entries.join("\n")}\n#{"\n" if text[at, 3] == '== '}")
