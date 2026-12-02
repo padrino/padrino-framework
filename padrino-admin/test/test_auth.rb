@@ -692,6 +692,28 @@ describe 'Padrino::Auth in a subclass of an app' do
       end
     end
 
+    it "checks the route a request is passed to after its path changes, with #{extension}" do
+      apps = [parent_app(extension), Class.new(parent_app(extension)), Class.new(parent_app(extension)) { register extension }]
+      apps.each do |app|
+        app.enable :sessions
+        app.get('/jump') { request.path_info = '/private/later'; pass }
+        app.get('/jump-in-place') { request.path_info.replace('/private/later'); pass }
+        app.controller(:hop) do
+          before { request.path_info = '/private/later'; pass }
+          get(:index) { 'hop' }
+        end
+        app.get('/private/later') { 'later' }
+        assert_equal [401, 401, 401, 401], statuses(app, '/jump', '/jump-in-place', '/hop', '/private/later')
+      end
+    end
+
+    it "checks a request passed on to a route for the same path once, with #{extension}" do
+      app = parent_app(extension)
+      app.get('/twice') { pass }
+      app.get('/twice') { 'second' }
+      assert_equal %w[1 second], [checks(app, '/twice'), Rack::MockRequest.new(app).get('/twice').body]
+    end
+
     it "lets a subclass add to rules whose class has a module prepended, with #{extension}" do
       parent = parent_app(extension)
       # Stands in for a module prepended to the registered rules class, without changing that class.
