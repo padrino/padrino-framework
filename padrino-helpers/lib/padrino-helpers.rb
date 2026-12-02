@@ -6,7 +6,7 @@ require 'padrino-support/locale'
 # remove at 0.14
 require 'padrino/rendering'
 
-FileSet.glob_require('padrino-helpers/**/*.rb', __FILE__)
+Padrino::FileSet.glob_require('padrino-helpers/**/*.rb', __FILE__)
 I18n.load_path += Dir["#{__dir__}/padrino-helpers/locale/*.yml"]
 I18n.enforce_available_locales = true
 
