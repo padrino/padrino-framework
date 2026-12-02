@@ -2533,6 +2533,29 @@ describe 'PadrinoCache' do
       assert_equal 'fallback 2', body
     end
 
+    it 'should not store the page of a route left by throw :pass' do
+      counting_app do |calls|
+        controller :pages do
+          after { throw :pass if @skip }
+          get(:thrown, cache: true) { (@skip = true) && "thrown #{calls[:thrown] += 1}" }
+        end
+        get('/pages/thrown') { "fallback #{calls[:fallback] += 1}" }
+      end
+      get '/pages/thrown'
+      assert_equal 'fallback 1', body
+      get '/pages/thrown'
+      assert_equal 'fallback 2', body
+    end
+
+    it 'should store the page of a route that calls an app answering 404' do
+      inner = Sinatra.new { set :show_exceptions, false }
+      counting_app do |calls|
+        get('/outer', cache: true) { inner.call(env); "outer #{calls[:outer] += 1}" }
+      end
+      2.times { get '/outer' }
+      assert_equal [200, 'outer 1'], [status, body]
+    end
+
     it 'should not store the page when an error handler answers 200' do
       counting_app do |calls|
         error(RuntimeError) { status 200; "recovered #{calls[:recovered] += 1}" }

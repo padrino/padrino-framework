@@ -132,14 +132,14 @@ module Padrino
         #
         def call!(env)
           @_page_cache_pending = nil
-          prior_error = env['sinatra.error']
           result = super
-          store_pending_page(result, prior_error) if @_page_cache_pending
+          store_pending_page(result) if @_page_cache_pending
           result
         end
 
         ##
         # A route that passes (to another route, or to a pass block) didn't answer, so its page isn't stored.
+        # A route left by throw :pass is caught by store_pending_page, which checks the route that answered.
         #
         def pass(&block)
           @_page_cache_pending = nil
@@ -187,12 +187,13 @@ module Padrino
           # from an earlier request). Look pages up once that key is the one this page was stored under.
           target = page_cache_route
           lookup = (@_cache_key || target.cache_key) == (@_cache_lookup_key || target.cache_key)
-          @_page_cache_pending = [route_cache_key, content, cache_expires, target, lookup, began_at]
+          @_page_cache_pending = [@route, env['sinatra.error'], route_cache_key, content, cache_expires, target, lookup, began_at]
         end
 
-        def store_pending_page(result, prior_error)
-          route_cache_key, content, cache_expires, target, lookup, began_at = @_page_cache_pending
-          return unless result[0] == 200 && env['sinatra.error'].equal?(prior_error)
+        # Stores the recorded page if its route answered with 200 and no error was raised after it was recorded.
+        def store_pending_page(result)
+          route, error, route_cache_key, content, cache_expires, target, lookup, began_at = @_page_cache_pending
+          return unless route.equal?(@route) && result[0] == 200 && env['sinatra.error'].equal?(error)
 
           settings.cache.store(route_cache_key, content, expires: cache_expires)
           target.cache_lookup = lookup
