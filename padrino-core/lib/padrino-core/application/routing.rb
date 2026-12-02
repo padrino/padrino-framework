@@ -806,6 +806,12 @@ module Padrino
         path = path.dup if path.is_a?(String)
         route_options = {}
 
+        if options[:params] == true
+          options.delete(:params)
+        elsif options.include?(:params)
+          options[:params] ||= []
+        end
+
         # We need check if path is a symbol, if that it's a named route.
         map = options.delete(:map)
 
@@ -819,7 +825,6 @@ module Padrino
         controller = Array(@_controller).map(&:to_s)
 
         path = path.dup if path.is_a?(String)
-        provides_added = false
 
         case path
         when String # path i.e "/index" or "/show"
@@ -834,7 +839,6 @@ module Padrino
           options.delete(:accepts) if options[:accepts].nil?
 
           if @_use_format || options[:provides]
-            provides_added = !path.end_with?('(.:format)?')
             process_path_for_provides(path)
             # options[:add_match_with] ||= {}
             # options[:add_match_with][:format] = /[^\.]+/
@@ -869,8 +873,6 @@ module Padrino
           route_options[:path_for_generation] = options.delete(:generate_with) if options.key?(:generate_with)
         end
 
-        apply_params_option!(options, path, provides_added)
-
         name = options.delete(:route_name) if name.nil? && options.key?(:route_name)
         name = options.delete(:name) if name.nil? && options.key?(:name)
         if name
@@ -881,30 +883,6 @@ module Padrino
         options[:default_values] = @_defaults unless options.key?(:default_values)
 
         [path, name, parent_params, options, route_options]
-      end
-
-      def apply_params_option!(options, path, strip_provides_format)
-        if options[:params] == true
-          options.delete(:params)
-        elsif options.include?(:params)
-          explicit = options[:params] || []
-          explicit = [explicit] unless explicit.is_a?(Array)
-          options[:params] = path_param_names(path, strip_provides_format) | explicit
-        end
-      end
-
-      # The names a route's pattern captures from the path, without the unnamed splat (an Array a
-      # query string could also supply) or the (.:format)? suffix process_path_for_provides adds.
-      def path_param_names(path, strip_provides_format)
-        case path
-        when String
-          path = path.delete_suffix('(.:format)?') if strip_provides_format
-          (Mustermann.new(path).names - ['splat']).map(&:to_sym)
-        when Regexp
-          path.names.map(&:to_sym)
-        else
-          []
-        end
       end
 
       ##
@@ -1234,13 +1212,13 @@ module Padrino
         Thread.current['padrino.instance'] = self
         first_time = true
 
-        routes = base.compiled_router.call(@request) do |route, params|
+        routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
           original_params, parent_layout = @params.dup, @layout
-          returned_pass_block = invoke_route(route, params, first_time)
+          returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
           @params, @layout = original_params, parent_layout
@@ -1264,8 +1242,9 @@ module Padrino
         route_missing
       end
 
-      def invoke_route(route, params, first_time)
+      def invoke_route(route, params, path_params, first_time)
         @_response_buffer = nil
+        @_path_params = path_params
         @route = request.route_obj = route
         captured_params = captures_from_params(params)
 

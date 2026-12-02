@@ -71,22 +71,22 @@ module Padrino
 
       # Mustermann capture names that always return an Array even for a single match.
       ALWAYS_ARRAY_PARAMS = %w[splat captures].freeze
+      UNKEPT_PATH_PARAMS = %w[splat format].freeze
 
       ##
       # Builds a parameters, and returns them.
       #
-      def params_for(pattern, others, slash_offsets = nil)
+      # Fills +path_params+, when given, with the values captured by name from the path itself: not
+      # a capture the path left empty (which +others+ may fill), the unnamed splat, or the format.
+      def params_for(pattern, others, slash_offsets = nil, path_params = nil)
         data = match(pattern)
         params = indifferent_hash
         if data.names.empty?
           params.merge!(captures: data.captures) unless data.captures.empty?
         else
-          if mustermann?
-            new_params = mustermann_params(data, slash_offsets)
-            params.merge!(new_params) if new_params
-          elsif data
-            params.merge!(Hash[names.zip(data.captures)])
-          end
+          captured = captures_by_name(data, slash_offsets)
+          captured.each { |name, value| path_params[name] = value unless value.nil? || UNKEPT_PATH_PARAMS.include?(name) } if path_params
+          params.merge!(captured)
           params.merge!(others) { |_, old, new| old || new }
         end
         params
@@ -160,6 +160,12 @@ module Padrino
           @exact_keys = @exact_keys.merge(keys.freeze => exact).freeze
         end
         path
+      end
+
+      def captures_by_name(data, slash_offsets)
+        return mustermann_params(data, slash_offsets) || {} if mustermann?
+
+        Hash[names.zip(data.captures)]
       end
 
       # Extracts Mustermann captures from +data+ without calling Mustermann::Pattern#params, whose

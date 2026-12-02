@@ -151,8 +151,8 @@ module Padrino
       ##
       # Returns parameters which is created by the matcher.
       #
-      def params_for(pattern, others = {}, slash_offsets = nil)
-        matcher.params_for(pattern, others, slash_offsets)
+      def params_for(pattern, others = {}, slash_offsets = nil, path_params = nil)
+        matcher.params_for(pattern, others, slash_offsets, path_params)
       end
 
       ##

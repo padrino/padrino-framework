@@ -588,4 +588,49 @@ describe 'Padrino::ParamsProtection' do
     get "/m/en?#{@jack_query}"
     assert_equal({ 'lang' => 'EN' }, result)
   end
+
+  it 'keeps only values the path captured, not query or body values under a capture name' do
+    result = nil
+    mock_app do
+      get(:opt, map: '/opt(/:id)?', params: [:name]) { result = params; '' }
+      get('/opt2/:id?', params: [:name]) { result = params; '' }
+      post(:p, map: '/p(/:id)?', params: [:name]) { result = params; '' }
+      get(%r{/rx(?:/(?<id>\d+))?}, params: [:name]) { result = params; '' }
+      get('/brace/{id}', params: [:name]) { result = params; '' }
+      get('/bp/{+rest}', params: [:x]) { result = params; '' }
+      get('/fmt(.:format)?', params: [:name]) { result = params; '' }
+      get(:w, with: :id, params: [:name]) { result = params; '' }
+      controller :items, params: [:title] do
+        parent :shop, optional: true
+        get(:index) { result = params; '' }
+      end
+    end
+
+    get '/opt?name=a&id[admin]=1'
+    assert_equal({ 'name' => 'a' }, result)
+    get '/opt/7?name=a&id[admin]=1'
+    assert_equal({ 'name' => 'a', 'id' => '7' }, result)
+    get '/opt2/?name=a&id=9'
+    assert_equal({ 'name' => 'a' }, result)
+    post '/p?name=a', 'id[role]' => 'admin'
+    assert_equal({ 'name' => 'a' }, result)
+    get '/rx?id[x]=1&name=a'
+    assert_equal({ 'name' => 'a' }, result)
+    get '/rx/4?id=9&name=a'
+    assert_equal({ 'name' => 'a', 'id' => '4' }, result)
+    get '/brace/5?id[admin]=1&name=a'
+    assert_equal({ 'name' => 'a', 'id' => '5' }, result)
+    get '/brace/5?id=1'
+    assert_equal({ 'id' => '5' }, result)
+    get '/bp/a/b?rest[r]=Q&x=1'
+    assert_equal({ 'x' => '1', 'rest' => 'a/b' }, result)
+    get '/fmt?format=evil&name=a'
+    assert_equal({ 'name' => 'a' }, result)
+    get '/w/5?id[x]=1'
+    assert_equal({ 'id' => '5' }, result)
+    get '/items?title=t&shop_id[x]=9'
+    assert_equal({ 'title' => 't' }, result)
+    get '/shop/3/items?title=t&shop_id=9'
+    assert_equal({ 'title' => 't', 'shop_id' => '3' }, result)
+  end
 end
