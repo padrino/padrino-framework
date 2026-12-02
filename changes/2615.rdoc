@@ -1,0 +1,1 @@
+- WARN #2615 `padrino g project --server=<name>` stops with an error before writing anything when `<name>` is not thin, puma, falcon or webrick (it used to write `gem '<name>'` into the Gemfile). To use another server, generate with a supported one and change the Gemfile afterwards. (@nesquena)
