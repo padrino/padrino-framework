@@ -172,8 +172,8 @@ module Padrino
       # Decode env["PATH_INFO"]. Returns nil when the path doesn't decode to valid text
       # (a malformed or non-UTF-8 escape such as "/%ff"), so it matches no route.
       #
-      # A path that decodes to a newline, as routes see it or as route params decode it again
-      # (a '%0A' left by '%250A'), matches no route either.
+      # A path that decodes to a newline, as routes see it or decoded once more (a '%0A' left by
+      # '%250A'), matches no route either, to agree with the path checks that decode it again.
       #
       def decode_pattern(pattern)
         decode_pattern_with_slashes(pattern).first
@@ -191,7 +191,7 @@ module Padrino
         pattern = pattern.encode(Encoding.default_external)
         return [nil, nil] if pattern.match?(/%(?!\h\h)/)
 
-        decoded, slash_offsets = decode_route_path_with_slashes(pattern)
+        decoded, slash_offsets = Padrino::Routing.decode_route_path_with_slashes(pattern)
         if decoded.valid_encoding? && !decoded.match?(/\n|%0a/i)
           [decoded, slash_offsets]
         else
@@ -199,21 +199,6 @@ module Padrino
         end
       rescue ArgumentError, EncodingError
         [nil, nil]
-      end
-
-      def decode_route_path_with_slashes(path)
-        bytes = path.b
-        return [Padrino::Routing.decode_path(bytes), nil] unless bytes.match?(/%2F/i)
-
-        segments = bytes.split(/%2F/i, -1).map { |segment| Padrino::Routing.decode_path(segment) }
-        slash_offsets = []
-        offset = 0
-        (segments.size - 1).times do |index|
-          offset += segments[index].length
-          slash_offsets << offset
-          offset += 3
-        end
-        [segments.join('%2F').force_encoding(Encoding::UTF_8), slash_offsets]
       end
     end
   end
