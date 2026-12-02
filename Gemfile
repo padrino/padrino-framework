@@ -53,6 +53,7 @@ group :development do
   gem 'minitest-mock',    '>= 1.0' if RUBY_VERSION >= '3.1'
   gem 'mocha',            '>= 2.0'
   gem 'nokogiri',         '>= 1.13'
+  gem 'ostruct',          '>= 0.6'
   gem 'rack',             '~> 3'
   gem 'rackup',           '~> 2.1'
   gem 'rack-test',        '~> 2.1'
