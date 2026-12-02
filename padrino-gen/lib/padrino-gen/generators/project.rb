@@ -54,6 +54,9 @@ module Padrino
         if Padrino::SERVERS.include?(options[:script].to_s)
           raise Thor::Error, "-s selects the javascript library (--script); use --server=#{options[:script]} to choose the HTTP server"
         end
+        unless Padrino::SERVERS.include?(options[:server].to_s)
+          raise Thor::Error, "Unknown server '#{options[:server]}'; use one of #{Padrino::SERVERS.join(', ')}."
+        end
         app = options[:app] || 'App'
 
         @project_name = name.gsub(/\W/, '_').underscore.camelize
