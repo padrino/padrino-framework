@@ -883,27 +883,25 @@ module Padrino
         [path, name, parent_params, options, route_options]
       end
 
-      NAMED_PATH_PARAMS_REGEX = /(?<!\\):([a-zA-Z0-9_]+)/
-
       def apply_params_option!(options, path, strip_provides_format)
         if options[:params] == true
           options.delete(:params)
         elsif options.include?(:params)
           explicit = options[:params] || []
           explicit = [explicit] unless explicit.is_a?(Array)
-          options[:params] = path_param_names(path, strip_provides_format: strip_provides_format) | explicit
+          options[:params] = path_param_names(path, strip_provides_format) | explicit
         end
       end
 
-      # Extracts named path capture names from a route pattern, skipping splats (* / *name)
-      # and the synthetic (.:format)? suffix added by process_path_for_provides.
-      def path_param_names(path, strip_provides_format: false)
+      # The names a route's pattern captures from the path, without the unnamed splat (an Array a
+      # query string could also supply) or the (.:format)? suffix process_path_for_provides adds.
+      def path_param_names(path, strip_provides_format)
         case path
         when String
-          source = strip_provides_format ? path.delete_suffix('(.:format)?') : path
-          source.scan(NAMED_PATH_PARAMS_REGEX).map { |match| match[0].to_sym }.uniq
+          path = path.delete_suffix('(.:format)?') if strip_provides_format
+          (Mustermann.new(path).names - ['splat']).map(&:to_sym)
         when Regexp
-          path.named_captures.keys.map(&:to_sym)
+          path.names.map(&:to_sym)
         else
           []
         end

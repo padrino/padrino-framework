@@ -3908,7 +3908,9 @@ describe 'Routing' do
         'caf%C3%A9' => "caf\u00e9",
         'caf%C3%A9%2Fx' => "caf\u00e9/x",
         '%F0%9F%98%80%2F%E2%82%AC' => "\u{1F600}/\u20AC",
-        '%252e%252e' => '%2e%2e'
+        '%252e%252e' => '%2e%2e',
+        'a%2F' => 'a/',
+        '%2F' => '/'
       }
     end
 

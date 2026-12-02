@@ -548,24 +548,29 @@ describe 'Padrino::ParamsProtection' do
     assert_equal({ 'locale' => 'uk', 'id' => '42', 'name' => @jack['name'] }, result)
   end
 
-  it 'does not auto-allow splat captures or query params, while keeping named captures and block args' do
+  it 'allows named splat and brace captures but not the unnamed splat, while keeping block args' do
     result = nil
     block_args = nil
     mock_app do
       get('/files/*', params: [:name]) { |path| block_args = [path]; result = params; '' }
       get('/named/*path', params: false) { |path| block_args = [path]; result = params; '' }
       get('/mixed/:lang/*rest', params: [:name]) { |lang, rest| block_args = [lang, rest]; result = params; '' }
+      get('/brace/{id}', params: [:name]) { result = params; '' }
     end
 
     get "/files/a/b?#{@jack_query}"
     assert_equal ['a/b'], block_args
     assert_equal({ 'name' => @jack['name'] }, result)
+    get "/files/a/b?splat=z&#{@jack_query}"
+    assert_equal({ 'name' => @jack['name'] }, result)
     get "/named/a/b?#{@jack_query}"
     assert_equal ['a/b'], block_args
-    assert_empty(result)
+    assert_equal({ 'path' => 'a/b' }, result)
     get "/mixed/en/x/y?#{@jack_query}"
     assert_equal ['en', 'x/y'], block_args
-    assert_equal({ 'lang' => 'en', 'name' => @jack['name'] }, result)
+    assert_equal({ 'lang' => 'en', 'rest' => 'x/y', 'name' => @jack['name'] }, result)
+    get "/brace/5?#{@jack_query}"
+    assert_equal({ 'id' => '5', 'name' => @jack['name'] }, result)
   end
 
   it 'lets explicit type or proc entries in params: take precedence over auto-allowed path captures' do
