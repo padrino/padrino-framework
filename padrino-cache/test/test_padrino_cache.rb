@@ -2509,8 +2509,8 @@ describe 'PadrinoCache' do
     it 'should not store the page of a route that passes from a controller after filter' do
       counting_app do |calls|
         controller :pages do
-          after { pass if request.path == '/pages/skip' }
-          get(:skip, cache: true) { "skipped #{calls[:skip] += 1}" }
+          after { pass if @skip }
+          get(:skip, cache: true) { (@skip = true) && "skipped #{calls[:skip] += 1}" }
         end
         get('/pages/skip') { "fallback #{calls[:fallback] += 1}" }
       end
@@ -2518,6 +2518,18 @@ describe 'PadrinoCache' do
       assert_equal 'fallback 1', body
       get '/pages/skip'
       assert_equal 'fallback 2', body
+    end
+
+    it 'should not store the page when an error handler answers 200' do
+      counting_app do |calls|
+        error(RuntimeError) { status 200; "recovered #{calls[:recovered] += 1}" }
+        after { raise 'boom' if @raise }
+        get('/recover', cache: true) { (@raise = true) && "page #{calls[:page] += 1}" }
+      end
+      get '/recover'
+      assert_equal [200, 'recovered 1'], [status, body]
+      get '/recover'
+      assert_equal [200, 'recovered 2'], [status, body]
     end
 
     it 'should keep the body as the route returned it when an after filter changes it in place' do
