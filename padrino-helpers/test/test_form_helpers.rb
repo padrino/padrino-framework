@@ -25,6 +25,65 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, :form, action: '#')
     end
 
+    it 'should normalize string and indifferent action option keys' do
+      [
+        { 'action' => 'javascript:alert(1)' },
+        { action: nil, 'action' => 'javascript:alert(1)' },
+        { 'ACTION' => 'javascript:alert(1)' },
+        Sinatra::IndifferentHash['action' => 'javascript:alert(1)']
+      ].each do |opts|
+        @dom = nil
+        actual_html = form_tag('/safe', opts) { 'Demo' }
+        assert_html_has_tag(actual_html, :form, action: '#')
+        refute_match(/javascript:/i, actual_html)
+        assert_equal 1, actual_html.scan(/\baction=/i).size
+      end
+
+      frozen_opts = { 'action' => '/custom' }.freeze
+      custom_html = form_tag('/safe', frozen_opts) { 'Demo' }
+      assert_includes custom_html, 'action="/custom"'
+      assert_equal 1, custom_html.scan(/\baction=/i).size
+
+      @dom = nil
+      button_html = button_to('Go', '/safe', 'action' => 'javascript:alert(1)')
+      assert_html_has_tag(button_html, :form, action: '#')
+      refute_match(/javascript:/i, button_html)
+      assert_equal 1, button_html.scan(/\baction=/i).size
+    end
+
+    it 'should normalize string and indifferent method option keys' do
+      [
+        { 'method' => 'get' },
+        { 'METHOD' => 'get' },
+        Sinatra::IndifferentHash['method' => 'get']
+      ].each do |opts|
+        @dom = nil
+        get_html = form_tag('/search', opts) { 'Demo' }
+        assert_html_has_tag(get_html, :form, method: 'get')
+        assert_equal 1, get_html.scan(/\bmethod=/i).size
+        assert_html_has_no_tag(get_html, :input, name: 'authenticity_token')
+      end
+
+      @dom = nil
+      put_html = form_tag('/update', 'method' => 'put') { 'Demo' }
+      assert_html_has_tag(put_html, :form, method: 'post')
+      assert_equal 1, put_html.scan(/\bmethod=/i).size
+      assert_html_has_tag(put_html, 'form input', type: 'hidden', name: '_method', value: 'put')
+    end
+
+    it 'should normalize string and indifferent multipart option keys' do
+      [
+        { 'multipart' => true },
+        { 'MULTIPART' => true },
+        Sinatra::IndifferentHash['multipart' => true]
+      ].each do |opts|
+        @dom = nil
+        mp_html = form_tag('/upload', opts) { 'Demo' }
+        assert_html_has_tag(mp_html, :form, enctype: 'multipart/form-data')
+        refute_match(/\bmultipart=/i, mp_html)
+      end
+    end
+
     it 'should allow relative actions with colons in the query' do
       actual_html = form_tag('search?q=a:b') { 'Demo' }
       assert_html_has_tag(actual_html, :form, action: 'search?q=a:b')
@@ -252,6 +311,13 @@ describe 'FormHelpers' do
   end
 
   describe 'for #label_tag method' do
+    it 'should display label tag with text in another encoding' do
+      text = "caf\xE9".dup.force_encoding(Encoding::ISO_8859_1)
+      actual_html = label_tag(:name, caption: text, title: text)
+      assert_equal %(<label for="name" title="#{text}">#{text}</label>), actual_html
+      assert_equal Encoding::ISO_8859_1, actual_html.encoding
+    end
+
     it 'should display label tag in ruby' do
       actual_html = label_tag(:username, class: 'long-label', caption: 'Nickname')
       assert_html_has_tag(actual_html, :label, for: 'username', class: 'long-label', content: 'Nickname')
@@ -500,6 +566,13 @@ describe 'FormHelpers' do
   end
 
   describe 'for #text_area_tag method' do
+    it 'should display text area with text in another encoding' do
+      text = "caf\xE9".dup.force_encoding(Encoding::ISO_8859_1)
+      actual_html = text_area_tag(:about, value: text, placeholder: text)
+      assert_equal %(<textarea name="about" placeholder="#{text}">\n#{text}</textarea>), actual_html
+      assert_equal Encoding::ISO_8859_1, actual_html.encoding
+    end
+
     it 'should display text area in ruby' do
       actual_html = text_area_tag(:about, class: 'long')
       assert_html_has_tag(actual_html, :textarea, class: 'long', name: 'about')
@@ -656,6 +729,13 @@ describe 'FormHelpers' do
   end
 
   describe 'for #select_tag method' do
+    it 'should display select tag with options in another encoding' do
+      text = "\u8868\u793A".encode(Encoding::Shift_JIS)
+      actual_html = select_tag(:color, options: [text])
+      assert_equal %(<select name="color"><option value="#{text}">#{text}</option>\n</select>), actual_html
+      assert_equal Encoding::Shift_JIS, actual_html.encoding
+    end
+
     it 'should display select tag in ruby' do
       actual_html = select_tag(:favorite_color, options: %w[green blue black], include_blank: true)
       assert_html_has_tag(actual_html, :select, name: 'favorite_color')

@@ -15,14 +15,14 @@ module Padrino
       #   Options to use to generate the project.
       #
       # @example
-      #   project test: :shoulda, orm: :activerecord, renderer: "haml"
+      #   project test: :minitest, orm: :activerecord, renderer: "haml"
       #
       def project(options = {})
         options = { dev: true }.merge(options) if self.options[:dev]
         components = options.sort_by { |k, _v| k.to_s }.map { |component, value| "--#{component}=#{value}" }
         params = [name, *components].push("-r=#{destination_root('../')}")
         say "=> Executing: padrino-gen project #{params.join(' ')}", :magenta
-        Padrino.bin_gen(*params.unshift('project'))
+        Padrino.bin_gen(*params.unshift('project')) || exit(1)
       end
 
       ##

@@ -13,8 +13,21 @@ module Padrino
     ##
     # The SQL adapters for --adapter, and the ORM components that set up their database with one.
     #
-    SQL_ADAPTERS = %w[mysql mysql2 mysql-gem trilogy postgres sqlite].freeze
+    SQL_ADAPTERS = %w[mysql mysql2 trilogy postgres sqlite].freeze
     SQL_ADAPTER_ORMS = %w[activerecord sequel].freeze
+    # SQL adapters that were removed from Padrino, with what to use instead.
+    REMOVED_SQL_ADAPTERS = { 'mysql-gem' => 'mysql2 or trilogy' }.freeze
+
+    ##
+    # The component types an --api project doesn't take: a renderer renders views, which it doesn't have.
+    # Script and stylesheet components only add assets and middleware, so it can take those.
+    #
+    REFUSED_API_COMPONENTS = %i[renderer].freeze
+
+    ##
+    # What to do when a generator refuses a project it takes for an --api one.
+    #
+    NOT_API_HINT = "If this project isn't an --api project, set `:api: false` in its .components.".freeze
 
     ##
     # Components that were removed from Padrino, by type, with what to use instead.
@@ -26,7 +39,8 @@ module Padrino
         'mootools' => 'ujs (no dependencies), htmx or jquery',
         'prototype' => 'ujs (no dependencies), htmx or jquery'
       },
-      stylesheet: { 'less' => 'sass, scss or tailwind' }
+      stylesheet: { 'less' => 'sass, scss or tailwind' },
+      test: { 'bacon' => 'minitest or rspec', 'shoulda' => 'minitest or testunit' }
     }.freeze
 
     ##
@@ -263,6 +277,8 @@ module Padrino
 
       ##
       # Prompts the user if necessary until options[:adapter] or the answer is a valid SQL adapter, and keeps it.
+      # A removed adapter passed as an option or stored in .components stops the generator with a Thor::Error
+      # naming what to use instead; one typed at the prompt gets that message and the prompt again.
       #
       # @return [String] Name of the SQL adapter.
       #
@@ -272,12 +288,23 @@ module Padrino
       def resolve_valid_adapter
         @_adapter ||= begin
           adapter = options[:adapter] || stored_adapter || 'sqlite'
+          removed = removed_adapter_message(adapter)
+          raise Thor::Error, removed if removed
+
           until SQL_ADAPTERS.include?(adapter)
-            say("Option for --adapter '#{adapter}' is not available.", :red)
+            say(removed_adapter_message(adapter) || "Option for --adapter '#{adapter}' is not available.", :red)
             adapter = ask_valid_option(:adapter, SQL_ADAPTERS, 'Please enter a valid option for adapter:')
           end
           adapter
         end
+      end
+
+      ##
+      # Returns the message naming what to use instead of a removed SQL adapter, or nil.
+      #
+      def removed_adapter_message(adapter)
+        replacement = REMOVED_SQL_ADAPTERS[adapter]
+        "The #{adapter} adapter was removed from Padrino; use #{replacement} instead." if replacement
       end
 
       ##
@@ -447,6 +474,17 @@ module Padrino
       end
 
       ##
+      # Exits with status 1, saying why, unless the project's .components names a test component Padrino has
+      # (or none). Generators that apply the test component call it before writing anything.
+      #
+      def exit_unless_test_component_available!
+        choice = fetch_component_choice(:test)
+        return if choice.to_s == 'none' || File.exist?(File.expand_path("#{__dir__}/components/tests/#{choice}.rb"))
+
+        apply_component_for(choice, :test)
+      end
+
+      ##
       # Returns true if constant name already exists.
       #
       def already_exists?(name, project_name = nil)
@@ -542,7 +580,7 @@ module Padrino
       #
       # @example
       #   require_dependencies('active_record')
-      #   require_dependencies('mocha', 'bacon', group: 'test')
+      #   require_dependencies('mocha', 'minitest', group: 'test')
       #   require_dependencies('json', version: ">=1.2.3")
       #
       def require_dependencies(*gem_names)
@@ -779,15 +817,66 @@ module Padrino
       end
 
       ##
-      # Returns true for an --api project: no sessions or CSRF protection. The Gemfile is the
-      # only record of that: padrino-core, without the padrino gem or the full set of its parts.
+      # Returns true for an --api project: no sessions, CSRF protection or views. New projects
+      # record the mode as `:api: true` in .components. A project without a true or false there
+      # is detected from its Gemfile: padrino-core, without the padrino gem or the full set of its parts.
       #
       # @return [Boolean] true for an --api project.
       #
       def api_project?
         return true if options[:api]
 
-        gemfile_gems.include?('padrino-core') && !(padrino_gem?('padrino-helpers') && padrino_gem?('padrino-mailer'))
+        recorded = recorded_api_mode
+        return recorded unless recorded.nil?
+
+        gemfile_gems.include?('padrino-core') && !padrino_mailer_and_helpers?
+      end
+
+      ##
+      # Returns true when --api is given or .components records `:api: true`. Generators refuse
+      # what an api project can't take only then, so a project without the record, whatever its
+      # Gemfile lists, generates as it did before .components kept one.
+      #
+      # @return [Boolean] true for an --api project on record.
+      #
+      def recorded_api_project?
+        options[:api] == true || recorded_api_mode == true
+      end
+
+      ##
+      # Returns the `:api:` value in .components when it is true or false, otherwise nil.
+      #
+      def recorded_api_mode
+        components = destination_root('.components')
+        config = retrieve_component_config(components) if File.file?(components)
+        recorded = config[:api] if config.is_a?(Hash)
+        recorded if [true, false].include?(recorded)
+      end
+
+      ##
+      # Returns true when the project loads both padrino-mailer and padrino-helpers.
+      #
+      def padrino_mailer_and_helpers?
+        padrino_gem?('padrino-mailer') && padrino_gem?('padrino-helpers')
+      end
+
+      ##
+      # Raises a Thor::Error naming the components chosen that an --api project doesn't take: any
+      # renderer but none, other than the one the project already has.
+      #
+      # @param [Hash] choices
+      #   The component choices by type, as options give them.
+      # @param [String] hint
+      #   What to do instead, which ends the message.
+      # @param [Hash] stored
+      #   The project's current choices by type, which can be applied again.
+      #
+      def refuse_api_components(choices, hint, stored = {})
+        given = REFUSED_API_COMPONENTS.reject { |comp| ['', 'none', stored[comp].to_s].include?(choices[comp].to_s) }
+        return if given.empty?
+
+        flags = given.map { |comp| "--#{comp}=#{choices[comp]}" }.join(' ')
+        raise Thor::Error, "An --api project has no views, so it takes no #{given.join(' or ')} component (#{flags}). #{hint}"
       end
 
       ##
@@ -921,7 +1010,7 @@ module Padrino
         #   Additional parameters for component choice.
         #
         # @example
-        #   component_option :test, 'Testing framework', aliases: '-t', choices: [:bacon, :shoulda]
+        #   component_option :test, 'Testing framework', aliases: '-t', choices: [:minitest, :rspec]
         #
         def component_option(name, caption, options = {})
           (@component_types   ||= []) << name # TODO: use ordered hash and combine with choices below
@@ -985,7 +1074,7 @@ module Padrino
         #
         # @example
         #   available_choices_for :test
-        #   => [:shoulda, :bacon, :minitest]
+        #   => [:cucumber, :minitest, :rspec, :testunit, :none]
         #
         def available_choices_for(component)
           @available_choices[component] + [:none]

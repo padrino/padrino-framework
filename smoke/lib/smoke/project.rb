@@ -28,18 +28,6 @@ module Smoke
           end
         end
       RUBY
-      'shoulda' => ['test/app/smoke_failing_test.rb', <<~RUBY],
-        require File.expand_path("\#{__dir__}/../test_config.rb")
-        class SmokeFailingTest < Test::Unit::TestCase
-          should('fail on purpose') { assert_equal 1, 2 }
-        end
-      RUBY
-      'bacon' => ['test/app/smoke_failing_test.rb', <<~RUBY],
-        require File.expand_path("\#{__dir__}/../test_config.rb")
-        describe 'smoke' do
-          it('fails on purpose') { 1.should == 2 }
-        end
-      RUBY
       'rspec' => ['spec/app/smoke_failing_spec.rb', <<~RUBY],
         require 'spec_helper'
         RSpec.describe 'smoke' do
@@ -109,8 +97,8 @@ module Smoke
       return if combination.lean?
 
       padrino('scaffold', %w[g controller posts get:index])
-      write("app/views/posts/index.#{VIEW_EXTENSIONS.fetch(combination.renderer)}", view_source)
-      # An API project has neither padrino-helpers, which renders views, nor padrino-mailer.
+      # An API project has no renderer, padrino-helpers (which renders views) or padrino-mailer.
+      write("app/views/posts/index.#{VIEW_EXTENSIONS.fetch(combination.renderer)}", view_source) unless combination.api?
       body = combination.api? ? marker.inspect : "render('posts/index').strip"
       edit('app/controllers/posts.rb') { |source| source.sub(/get :index do\s*end/, "get :index do\n    #{body}\n  end") }
       fill_in_placeholders

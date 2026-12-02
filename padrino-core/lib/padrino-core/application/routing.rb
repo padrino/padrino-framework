@@ -19,6 +19,8 @@ module Padrino
     ROUTE_PRIORITY = { high: 0, normal: 1, low: 2 } unless defined?(ROUTE_PRIORITY)
     # What without_extra_slashes gives for a path that doesn't end in a slash.
     NO_EXTRA_SLASHES = [].freeze unless defined?(NO_EXTRA_SLASHES)
+    # Guards lazy creation of each application's per-app router Mutex.
+    ROUTER_LOCK_MUTEX = Mutex.new unless defined?(ROUTER_LOCK_MUTEX) # @private
 
     # Raised when a route was invalid or cannot be processed.
     class UnrecognizedException < RuntimeError; end
@@ -412,17 +414,21 @@ module Padrino
       alias urls router
 
       def compiled_router
-        if @deferred_routes
-          deferred_routes.each do |routes|
-            routes.each do |(route, dest)|
-              route.to(&dest)
-              route.before_filters.flatten!
-              route.after_filters.flatten!
+        return @router if defined?(@router) && @router && !(defined?(@deferred_routes) && @deferred_routes)
+
+        router_lock.synchronize do
+          if defined?(@deferred_routes) && (pending = @deferred_routes)
+            pending.each do |routes|
+              routes.each do |(route, dest)|
+                route.to(&dest)
+                route.before_filters.flatten!
+                route.after_filters.flatten!
+              end
             end
+            @deferred_routes = nil
           end
-          @deferred_routes = nil
+          router
         end
-        router
       end
 
       def deferred_routes
@@ -430,10 +436,12 @@ module Padrino
       end
 
       def reset_router!
-        @deferred_routes = nil
-        # Keep only the provides formats of conditions no route has taken yet (provides_format).
-        @_provided_formats&.keep_if { |cond, _| @conditions.any? { |pending| pending.equal?(cond) } }
-        router.reset!
+        router_lock.synchronize do
+          @deferred_routes = nil
+          # Keep only the provides formats of conditions no route has taken yet (provides_format).
+          @_provided_formats&.keep_if { |cond, _| @conditions.any? { |pending| pending.equal?(cond) } }
+          router.reset!
+        end
       end
 
       ##
@@ -496,10 +504,12 @@ module Padrino
 
       def get(path, *args, &block)
         conditions = @conditions.dup
-        route('GET', path, *args, &block)
+        get_route = route('GET', path, *args, &block)
 
         @conditions = conditions
-        route('HEAD', path, *args, &block)
+        head_route = route('HEAD', path, *args, &block)
+        head_route.get_route = get_route
+        head_route
       end
 
       def put(path, *args, &block)     route 'PUT',     path, *args, &block end
@@ -552,6 +562,10 @@ module Padrino
       end
 
       private
+
+      def router_lock
+        (@_router_lock if defined?(@_router_lock)) || ROUTER_LOCK_MUTEX.synchronize { @_router_lock ||= Mutex.new }
+      end
 
       # temporary variables named @_parent, @_provides, @_use_format, @_cache, @_expires, @_map, @_conditions, @_accepts, @_params
       CONTROLLER_OPTIONS = %i[parent provides use_format cache expires map conditions accepts params].freeze
@@ -692,6 +706,7 @@ module Padrino
 
         path[0, 0] = '/' if path == '(.:format)?'
         route = router.add(verb, path, route_options)
+        route.source_location = unbound_method.source_location
         route.name = name if name
         route.action = action
         priority_name = options.delete(:priority) || :normal
@@ -715,11 +730,20 @@ module Padrino
           end
         end
 
-        # Add Sinatra conditions.
+        # Add Sinatra conditions. The params condition filters in place, so it goes last: a condition
+        # failing after it would pass the next route params narrowed by a list it never accepted.
+        options[:params] = options.delete(:params) if options.key?(:params)
+        condition_options = nil
         options.each do |option, args|
           option = :provides_format if option == :provides
-          route.respond_to?(option) ? route.send(option, *args) : send(option, *args)
+          if route.respond_to?(option)
+            route.send(option, *args)
+          else
+            (condition_options ||= []) << [option, args]
+            send(option, *args)
+          end
         end
+        route.condition_options = condition_options if condition_options
 
         conditions, @conditions = @conditions, []
         route.custom_conditions.concat(conditions)
@@ -1126,12 +1150,17 @@ module Padrino
         end
       rescue ::Exception => e
         catch(:pass) { before_filter! } if e.is_a? ::Sinatra::NotFound
-        invoke { @boom_handled = handle_exception!(e) }
+        invoke { handle_exception!(e) }
       ensure
-        @boom_handled || begin
+        begin
           filter! :after unless env['sinatra.static_file']
         rescue ::Exception => e
-          invoke { handle_exception!(e) } unless @env['sinatra.error']
+          # The error page is already set, so this error can't replace it; log it instead of losing it.
+          if @env['sinatra.error']
+            logger.exception(e) if logger.respond_to?(:exception)
+          else
+            invoke { handle_exception!(e) }
+          end
         end
       end
 
@@ -1197,6 +1226,7 @@ module Padrino
           route.custom_conditions.each { |block| pass if block.bind(self).call == false }
           env['sinatra.route'] = "#{@request.request_method} #{route.sinatra_pattern}"
           route_response = route.block[self, captured_params]
+          status(route_response.first) if route_response.instance_of?(Array) && route_response.first.is_a?(Integer)
           @_response_buffer = route_response.instance_of?(Array) ? route_response.last : route_response
           halt(route_response)
         ensure
@@ -1205,8 +1235,7 @@ module Padrino
       end
 
       # A route's +host:+ is a String (compared ignoring case), a Regexp or an Array of them.
-      def host_matches?(hosts)
-        host = @request.host.to_s
+      def host_matches?(hosts, host = @request.host.to_s)
         Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : pattern === host }
       end
 

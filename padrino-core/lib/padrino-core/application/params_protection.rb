@@ -12,6 +12,21 @@ module Padrino
         base.send(:include, InstanceMethods)
         base.extend(ClassMethods)
       end
+
+      # Tells whether a Hash for a nested list is a collection of records rather
+      # than one record: the list names none of its keys. A collection's records
+      # are its Hash entries under index keys, as form builders write them
+      # (persons[0][name]=...); its other entries are dropped.
+      #
+      # @api private
+      def collection?(value, allowed_params)
+        value.each_key.none? { |key| allowed_params.key?(key.to_s) }
+      end
+
+      # @api private
+      def index?(key)
+        key.to_s.b.match?(/\A[0-9]+\z/)
+      end
     end
 
     module ClassMethods
@@ -23,6 +38,8 @@ module Padrino
       #   post :update, params: [:name, { id: Integer }]
       #   post :update, params: [{ name: proc { |v| v.reverse } }]
       #   post :update, params: [:name, { parent: [:name, :position] }]
+      #   post :update, params: [{ tags: [] }]             # an array of plain values
+      #   post :update, params: [{ users: [:name, :age] }] # an array or collection of hashes
       #   post :update, params: false
       #   post :update, params: true
       # @example
@@ -36,11 +53,21 @@ module Padrino
       #     get :search, params: true
       #   end
       #
+      # A route's +params:+ list is checked after the route's other conditions;
+      # a +params+ call of its own before a route still runs where it is written.
+      #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
         condition do
           @original_params = Utils.deep_dup(params)
-          filter_params!(params, allowed_params)
+          filtered = false
+          begin
+            filter_params!(params, allowed_params)
+            filtered = true
+          ensure
+            # A filter that stops partway (a proc that raises) leaves error handlers no unfiltered values.
+            params.clear unless filtered
+          end
         end
       end
 
@@ -70,8 +97,20 @@ module Padrino
       #   Parameters to filter.
       #   Warning: this hash will be changed by deleting or replacing its values.
       # @param [Hash] allowed_params
-      #   A hash of allowed keys and value classes or processing procs. Supported
-      #   scalar classes are: Integer (empty string is cast to nil).
+      #   A hash of allowed keys and value classes or processing procs. An
+      #   Integer entry converts a String (an empty one to nil), keeps an
+      #   Integer, keeps nil (a key sent without a value) and drops any other
+      #   value. A String entry keeps a String and drops any other value. A proc
+      #   is called with the value as sent, an Array or a Hash included, and its
+      #   result replaces the value. A non-empty nested list takes a Hash or an
+      #   Array and drops any other value: a Hash whose keys the list doesn't
+      #   name is a collection, whose Hash entries under number keys (as in
+      #   persons[0][name]) are records, each filtered by the list, and whose
+      #   other entries are dropped; any other Hash is one record, filtered by
+      #   the list; an Array keeps its Hash entries, each filtered by the list.
+      #   An empty nested list takes an Array and keeps its plain values (no
+      #   Hash or Array entries), dropping any other value. A Hash or an Array
+      #   dropped for a key the list names is emptied in place too.
       #
       # @example
       #   filter_params!( { 'a' => '1', 'b' => 'abc', 'd' => 'drop' },
@@ -83,28 +122,36 @@ module Padrino
       #   filter_params!( { 'a' => ['1', '2', '3'] },
       #                   { 'a' => true } )
       #   # => { 'a' => ['1', '2', '3'] }
-      #   filter_params!( { 'persons' => { 'p-1' => { 'name' => 'manny', 'age' => '50' }, 'p-2' => { 'name' => 'richard', 'age' => '50' } } },
+      #   filter_params!( { 'persons' => { '0' => { 'name' => 'manny', 'age' => '50' }, '1' => { 'name' => 'richard', 'age' => '50' } } },
       #                   { 'persons' => { 'name' => true } } )
-      #   # => { 'persons' => { 'p-1' => { 'name' => 'manny' }, 'p-2' => { 'name' => 'richard' } } }
+      #   # => { 'persons' => { '0' => { 'name' => 'manny' }, '1' => { 'name' => 'richard' } } }
       #
       def filter_params!(params, allowed_params)
         params.each do |key, value|
           type = allowed_params[key]
-          next if value.is_a?(Array) && type
-          if type.is_a?(Hash) && value.is_a?(Hash)
-            if key == Inflections.pluralize(key) && value.values.first.is_a?(Hash)
-              value.each do |array_index, array_value|
-                value[array_index] = filter_params!(array_value, type)
-              end
+          if type.is_a?(Hash) && value.is_a?(Array)
+            filter_array_param(value, type)
+            next
+          end
+          if type.is_a?(Hash) && !type.empty? && value.is_a?(Hash)
+            if ParamsProtection.collection?(value, type)
+              value.keep_if { |index, record| ParamsProtection.index?(index) && record.is_a?(Hash) }
+              value.each_value { |record| filter_params!(record, type) }
             else
               params[key] = filter_params!(value, type)
             end
-          elsif type == Integer
-            params[key] = value.empty? ? nil : value.to_i
+          elsif type == Integer && (value.nil? || value.is_a?(String) || value.is_a?(Integer))
+            params[key] = value.to_s.empty? ? nil : value.to_i
           elsif type.is_a?(Proc)
             params[key] = type.call(value)
-          elsif type != true
+          elsif type == true || (type == String && value.is_a?(String))
+            # Kept as sent.
+          else
             params.delete(key)
+            # A dropped Hash or Array of a key the list names is emptied too, so a reference to it taken
+            # earlier (in a before filter) sees it filtered. An unlisted key's value is only removed: a
+            # before filter may keep it on purpose.
+            value.clear if !type.nil? && (value.is_a?(Hash) || value.is_a?(Array))
           end
         end
       end
@@ -114,6 +161,18 @@ module Padrino
       #
       def original_params
         @original_params || params
+      end
+
+      private
+
+      # Filters in place, so a reference to the array taken earlier sees the result too.
+      def filter_array_param(values, allowed_params)
+        if allowed_params.empty?
+          values.reject! { |value| value.is_a?(Hash) || value.is_a?(Array) }
+        else
+          values.select! { |value| value.is_a?(Hash) }
+          values.each { |value| filter_params!(value, allowed_params) }
+        end
       end
     end
   end

@@ -185,6 +185,51 @@ describe 'ProjectGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/app/mailers.rb")
     end
 
+    it 'should record an api project in .components, and leave the key out of other projects' do
+      capture_io { generate(:project, 'api_project', '--api', "--root=#{@apptmp}") }
+      capture_io { generate(:project, 'web_project', "--root=#{@apptmp}") }
+      assert_same true, YAML.load_file("#{@apptmp}/api_project/.components")[:api]
+      refute_includes YAML.load_file("#{@apptmp}/web_project/.components").keys, :api
+    end
+
+    it 'should stop an api project with a renderer before writing anything' do
+      stop = nil
+      _, err = capture_io { stop = assert_raises(SystemExit) { generate(:project, 'sample_project', '--api', '-e=haml', '-c=scss', "--root=#{@apptmp}") } }
+      assert_equal 1, stop.status
+      assert_match(/An --api project has no views, so it takes no renderer component \(--renderer=haml\)\. Leave out --api/, err)
+      assert_no_dir_exists("#{@apptmp}/sample_project")
+    end
+
+    it 'should stop an api project with an invalid renderer before prompting' do
+      Padrino::Generators::Project.any_instance.expects(:ask_valid_option).never
+      _, err = capture_io { assert_raises(SystemExit) { generate(:project, 'sample_project', '--api', '--renderer=bogus', "--root=#{@apptmp}") } }
+      assert_match(/no renderer component \(--renderer=bogus\)/, err)
+      assert_no_dir_exists("#{@apptmp}/sample_project")
+    end
+
+    it 'should stop an api project when a renderer is chosen at the prompt' do
+      Padrino::Generators::Project.any_instance.stubs(:ask_valid_option).returns('haml')
+      stop = nil
+      _, err = capture_io { stop = assert_raises(SystemExit) { generate(:project, 'sample_project', '--api', '--renderer=', "--root=#{@apptmp}") } }
+      assert_equal 1, stop.status
+      assert_match(/An --api project has no views, so it takes no renderer component \(--renderer=haml\)\. Leave out --api/, err)
+      assert_no_dir_exists("#{@apptmp}/sample_project")
+    end
+
+    { script: %w[htmx ujs jquery vite], stylesheet: %w[sass scss tailwind] }.each do |type, choices|
+      choices.each do |choice|
+        it "should take the #{choice} #{type} component in an api project" do
+          capture_io { generate(:project, 'sample_project', '--api', "--#{type}=#{choice}", "--root=#{@apptmp}") }
+          assert_equal choice, YAML.load_file("#{@apptmp}/sample_project/.components")[type]
+        end
+      end
+    end
+
+    it 'should take none for a view component in an api project' do
+      capture_io { generate(:project, 'sample_project', '--api', '--renderer=none', '--script=none', '--stylesheet=none', "--root=#{@apptmp}") }
+      assert_file_exists("#{@apptmp}/sample_project/app/app.rb")
+    end
+
     it 'should generate tiny skeleton' do
       capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}") }
       assert_dir_exists("#{@apptmp}/sample_project")
@@ -368,6 +413,14 @@ describe 'ProjectGenerator' do
       assert_no_match_in_file(/RR::Adapters/, "#{@apptmp}/sample_project/test/test_config.rb")
     end
 
+    it 'should warn once that rr is deprecated, and not for other mocks' do
+      warning = "The rr mock component is deprecated and will be removed in a future release. Use mocha (-m mocha) or your test framework's own mocks instead."
+      out, = capture_io { generate(:project, 'rr_project', "--root=#{@apptmp}", '--mock=rr', '--test=minitest', '--script=none') }
+      assert_equal 1, out.scan(warning).size
+      out, = capture_io { generate(:project, 'mocha_project', "--root=#{@apptmp}", '--mock=mocha', '--test=minitest', '--script=none') }
+      refute_match(/deprecated/, out)
+    end
+
     it 'should use the rspec rr adapter for rr and rspec' do
       out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=rspec', '--mock=rr', '--script=none') }
       assert_match(/applying.*?rr.*?mock/, out)
@@ -382,20 +435,12 @@ describe 'ProjectGenerator' do
       assert_no_match_in_file(/RR::Adapters/, "#{@apptmp}/sample_project/test/test_config.rb")
     end
 
-    it 'should load test-unit-rr after test/unit for rr and shoulda' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=shoulda', '--mock=rr', '--script=none') }
-      assert_match_in_file(/gem 'test-unit-rr', require: false, group: 'test'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(%r{^require "test/unit"\nrequire 'test/unit/rr'\n}, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_no_match_in_file(/RR::Adapters/, "#{@apptmp}/sample_project/test/test_config.rb")
-    end
-
     it 'should explain how to set up rr for test components without an rr integration' do
-      %w[bacon cucumber none].each do |test|
+      %w[cucumber none].each do |test|
         out, = capture_io { generate(:project, "project_#{test}", "--root=#{@apptmp}", "--test=#{test}", '--mock=rr', '--script=none') }
         assert_match(/RR is in the Gemfile but not set up for the '#{test}' test component/, out)
         assert_match_in_file(/gem 'rr'/, "#{@apptmp}/project_#{test}/Gemfile")
       end
-      assert_no_match_in_file(/RR/, "#{@apptmp}/project_bacon/test/test_config.rb")
       assert_no_match_in_file(/RR/, "#{@apptmp}/project_cucumber/spec/spec_helper.rb")
     end
 
@@ -420,19 +465,13 @@ describe 'ProjectGenerator' do
       assert_no_match_in_file(/Mocha::API/, "#{@apptmp}/sample_project/test/test_config.rb")
     end
 
-    it 'should load the mocha test-unit integration after test/unit for shoulda' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=shoulda', '--mock=mocha', '--script=none') }
-      assert_match_in_file(%r{^require "test/unit"\nrequire 'mocha/test_unit'\n}, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_no_match_in_file(/Mocha::API/, "#{@apptmp}/sample_project/test/test_config.rb")
-    end
-
     it 'should explain how to set up mocha for test components without a mocha integration' do
-      %w[bacon cucumber none].each do |test|
+      %w[cucumber none].each do |test|
         out, = capture_io { generate(:project, "project_#{test}", "--root=#{@apptmp}", "--test=#{test}", '--mock=mocha', '--script=none') }
         assert_match(/Mocha is in the Gemfile but not set up for the '#{test}' test component/, out)
         assert_match_in_file(/gem 'mocha'/, "#{@apptmp}/project_#{test}/Gemfile")
       end
-      assert_no_match_in_file(/mocha|Mocha/, "#{@apptmp}/project_bacon/test/test_config.rb")
+      assert_no_match_in_file(/mocha|Mocha/, "#{@apptmp}/project_cucumber/spec/spec_helper.rb")
     end
 
     it 'should set up the mock for the test component it applies when generated again over a project whose .components is kept' do
@@ -503,19 +542,17 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/# Server requirements\ngem 'thin'\n/, "#{@apptmp}/sample_project/Gemfile")
     end
 
-    it 'should properly generate for mongrel' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--server=mongrel') }
-      assert_match_in_file(/# Server requirements\ngem 'mongrel'\n/, "#{@apptmp}/sample_project/Gemfile")
-    end
-
-    it 'should properly generate for spider-gazelle' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--server=spider-gazelle') }
-      assert_match_in_file(/# Server requirements\ngem 'spider-gazelle'\n/, "#{@apptmp}/sample_project/Gemfile")
-    end
-
-    it 'should properly generate for trinidad' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--server=trinidad') }
-      assert_match_in_file(/# Server requirements\ngem 'trinidad', platform: 'jruby'\n/, "#{@apptmp}/sample_project/Gemfile")
+    {
+      %w[--server=mongrel] => 'mongrel', %w[--server=spider-gazelle] => 'spider-gazelle', %w[--server=trinidad] => 'trinidad',
+      %w[--server=Mongrel] => 'Mongrel', %w[--server=spider_gazelle] => 'spider_gazelle', %w[-s mongrel] => 'mongrel'
+    }.each do |option, server|
+      it "should stop naming the supported servers for #{option.join(' ')}" do
+        stop = nil
+        _, err = capture_io { stop = assert_raises(SystemExit) { generate(:project, 'sample_project', "--root=#{@apptmp}", *option) } }
+        assert_equal 1, stop.status
+        assert_match(/\AThe #{server} server was removed from Padrino; use one of .*\bwebrick\b.*\n\z/, err)
+        assert_no_dir_exists("#{@apptmp}/sample_project")
+      end
     end
   end
 
@@ -552,13 +589,6 @@ describe 'ProjectGenerator' do
         assert_no_match_in_file(/gem 'mysql/, "#{@apptmp}/sample_project/Gemfile")
         assert_match_in_file(%r{"trilogy://root@127.0.0.1/sample_project_development"}, "#{@apptmp}/sample_project/config/database.rb")
         assert_equal 'trilogy', YAML.load_file("#{@apptmp}/sample_project/.components")[:adapter]
-      end
-
-      it 'should properly generate mysql-gem' do
-        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=sequel', '--adapter=mysql-gem') }
-        assert_match_in_file(/gem 'mysql'/, "#{@apptmp}/sample_project/Gemfile")
-        assert_match_in_file(%r{"mysql://}, "#{@apptmp}/sample_project/config/database.rb")
-        assert_match_in_file(/sample_project_development/, "#{@apptmp}/sample_project/config/database.rb")
       end
 
       it 'should properly generate sqlite3' do
@@ -625,13 +655,6 @@ describe 'ProjectGenerator' do
         assert_match_in_file(/^ *host:      '127.0.0.1'$/, "#{@apptmp}/sample_project/config/database.rb")
         assert_no_match_in_file(/^ *socket:/, "#{@apptmp}/sample_project/config/database.rb")
         assert_equal 'trilogy', YAML.load_file("#{@apptmp}/sample_project/.components")[:adapter]
-      end
-
-      it 'should properly generate mysql-gem' do
-        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql-gem') }
-        assert_match_in_file(/gem 'mysql', '~> 2.8.1'/, "#{@apptmp}/sample_project/Gemfile")
-        assert_match_in_file(/sample_project_development/, "#{@apptmp}/sample_project/config/database.rb")
-        assert_match_in_file(/adapter:   'mysql'/, "#{@apptmp}/sample_project/config/database.rb")
       end
 
       it 'should properly generate sqlite3' do
@@ -706,8 +729,33 @@ describe 'ProjectGenerator' do
     %w[sequel activerecord].each do |orm|
       it "should stop with the valid #{orm} adapters at the end of input" do
         err = generate_at_end_of_input("--orm=#{orm}", '--adapter=bogus')
-        assert_match(/No input left to choose a valid --adapter; pass one of: mysql, mysql2, mysql-gem, trilogy, postgres, sqlite/, err)
+        assert_match(/No input left to choose a valid --adapter; pass one of: mysql, mysql2, trilogy, postgres, sqlite/, err)
       end
+    end
+
+    { '--test=bacon' => 'The bacon test component was removed from Padrino; use minitest or rspec instead.',
+      '--test=shoulda' => 'The shoulda test component was removed from Padrino; use minitest or testunit instead.',
+      '--adapter=mysql-gem' => 'The mysql-gem adapter was removed from Padrino; use mysql2 or trilogy instead.' }.each do |option, message|
+      it "should stop without asking or writing anything for the removed #{option}" do
+        Thor::LineEditor.stubs(:readline).raises(RuntimeError, 'prompted for a removed choice')
+        _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=sequel', option) }.status }
+        assert_equal message, err.strip
+        assert_no_dir_exists("#{@apptmp}/sample_project")
+      end
+    end
+
+    it 'should name the replacement for a removed adapter typed at the prompt and ask again' do
+      Thor::LineEditor.stubs(:readline).returns('mysql-gem').then.returns('sqlite')
+      out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=sequel', '--adapter=foo', '--script=none') }
+      assert_match(/The mysql-gem adapter was removed from Padrino; use mysql2 or trilogy instead\./, out)
+      assert_equal 'sqlite', YAML.load_file("#{@apptmp}/sample_project/.components")[:adapter]
+    end
+
+    it 'should name the replacement for a removed test component typed at the prompt and ask again' do
+      Thor::LineEditor.stubs(:readline).returns('bacon').then.returns('minitest')
+      out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=foo') }
+      assert_match(/The bacon test component was removed from Padrino; use minitest or rspec instead\./, out)
+      assert_equal 'minitest', YAML.load_file("#{@apptmp}/sample_project/.components")[:test]
     end
 
     it 'should re-ask after an invalid adapter and name the answer given' do
@@ -887,22 +935,6 @@ describe 'ProjectGenerator' do
   end
 
   describe 'the generator for test component' do
-    it 'should properly generate for bacon' do
-      out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=bacon', '--script=none') }
-      assert_match(/applying.*?bacon.*?test/, out)
-      assert_match_in_file(/gem 'rack-test'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(%r{require: 'rack/test'}, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/group: 'test'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/gem 'bacon'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/Bacon::Context/, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(/^Bacon\.summary_on_exit$/, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(/RACK_ENV = 'test' unless defined\?\(RACK_ENV\)/, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_file_exists("#{@apptmp}/sample_project/test/test.rake")
-      assert_match_in_file(/Rake::TestTask.new\("test:\#/, "#{@apptmp}/sample_project/test/test.rake")
-      assert_match_in_file(/task 'test' => test_tasks/, "#{@apptmp}/sample_project/test/test.rake")
-    end
-
     it 'should properly generate for rspec' do
       out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=rspec', '--script=none') }
       assert_match(/applying.*?rspec.*?test/, out)
@@ -916,21 +948,6 @@ describe 'ProjectGenerator' do
       assert_file_exists("#{@apptmp}/sample_project/spec/spec.rake")
       assert_match_in_file(/RSpec::Core::RakeTask\.new\("spec:\#/, "#{@apptmp}/sample_project/spec/spec.rake")
       assert_match_in_file(/task 'spec' => spec_tasks/, "#{@apptmp}/sample_project/spec/spec.rake")
-    end
-
-    it 'should properly generate for shoulda' do
-      out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=shoulda', '--script=none') }
-      assert_match(/applying.*?shoulda.*?test/, out)
-      assert_match_in_file(/gem 'rack-test'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(%r{require: 'rack/test'}, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/group: 'test'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/gem 'shoulda'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/RACK_ENV = 'test' unless defined\?\(RACK_ENV\)/, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(/Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_file_exists("#{@apptmp}/sample_project/test/test.rake")
-      assert_match_in_file(/Rake::TestTask\.new\("test:\#/, "#{@apptmp}/sample_project/test/test.rake")
-      assert_match_in_file(/task 'test' => test_tasks/, "#{@apptmp}/sample_project/test/test.rake")
     end
 
     it 'should properly generate for minitest' do
@@ -1099,7 +1116,7 @@ describe 'ProjectGenerator' do
   end
 
   describe 'tiny app skeleton generator for test component' do
-    { 'minitest' => /skip "add some examples/, 'testunit' => /pend "add some examples/, 'shoulda' => /pend "add some examples/ }.each do |test, pending|
+    { 'minitest' => /skip "add some examples/, 'testunit' => /pend "add some examples/ }.each do |test, pending|
       it "should mark the tiny skeleton's #{test} placeholders pending, so a new project passes its own tests" do
         capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", "--test=#{test}") }
         %w[controllers/controllers_test.rb helpers/helpers_test.rb].each do |file|
@@ -1108,14 +1125,7 @@ describe 'ProjectGenerator' do
       end
     end
 
-    it "should leave the tiny skeleton's bacon placeholders without requirements, which bacon reports as missing" do
-      capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", '--test=bacon') }
-      %w[controllers/controllers_test.rb helpers/helpers_test.rb].each do |file|
-        assert_no_match_in_file(/^\s*[^#\s].*\.should/, "#{@apptmp}/sample_project/test/app/#{file}")
-      end
-    end
-
-    %w[bacon minitest rspec shoulda testunit].each do |test|
+    %w[minitest rspec testunit].each do |test|
       it "should substitute every marker in the tiny skeleton's #{test} tests" do
         capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", "--test=#{test}") }
         dir = test == 'rspec' ? 'spec' : 'test'
@@ -1144,16 +1154,6 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/describe "SampleProject::App::Helper" do/, "#{@apptmp}/sample_project/spec/app/helpers/helpers_spec.rb")
     end
 
-    it 'should properly generate for bacon' do
-      capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", '--test=bacon') }
-      assert_dir_exists("#{@apptmp}/sample_project/test/")
-      assert_file_exists("#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
-      assert_file_exists("#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
-      assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(/describe "Controller" do/, "#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
-      assert_match_in_file(/describe "SampleProject::App::Helper"/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
-    end
-
     it 'should properly generate for minitest' do
       capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", '--test=minitest') }
       assert_dir_exists("#{@apptmp}/sample_project/test/")
@@ -1162,16 +1162,6 @@ describe 'ProjectGenerator' do
       assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
       assert_match_in_file(/describe "Controller" do/, "#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
       assert_match_in_file(/describe "SampleProject::App::Helper"/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
-    end
-
-    it 'should properly generate for shoulda' do
-      capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", '--test=shoulda') }
-      assert_dir_exists("#{@apptmp}/sample_project/test/")
-      assert_file_exists("#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
-      assert_file_exists("#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
-      assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
-      assert_match_in_file(/class ControllerTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
-      assert_match_in_file(/class SampleProject::App::HelperTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
     end
 
     it 'should properly generate for testunit' do
@@ -1187,6 +1177,48 @@ describe 'ProjectGenerator' do
       assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
       assert_match_in_file(/class ControllerTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
       assert_match_in_file(/class SampleProject::App::HelperTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
+    end
+  end
+  describe 'the project generator with a local template' do
+    it 'should stop with a non-zero exit when the template project call is refused' do
+      template_path = "#{@apptmp}/refused_template.rb"
+      File.write(template_path, <<~RUBY)
+        components = {
+          test: :shoulda,
+          orm: :activerecord,
+          renderer: :haml
+        }
+        project components
+        run_bundler
+      RUBY
+
+      exit_error = nil
+      out, err = capture_subprocess_io do
+        exit_error = assert_raises(SystemExit) do
+          generate(:project, 'sample_blog', "--root=#{@apptmp}", "-p=#{template_path}")
+        end
+      end
+      combined = out + err
+      assert_equal 1, exit_error.status
+      assert_match(/The shoulda test component was removed from Padrino/, combined)
+      refute_match(/Bundling application dependencies/, combined)
+      refute_match(/No such file or directory/, combined)
+      refute Dir.exist?("#{@apptmp}/sample_blog"), 'target directory should not be created when project is refused'
+    end
+
+    it 'should run a valid local template to completion' do
+      template_path = "#{@apptmp}/valid_template.rb"
+      File.write(template_path, <<~RUBY)
+        project orm: :none, test: :minitest
+        generate :controller, 'posts get:index'
+      RUBY
+
+      out, = capture_subprocess_io do
+        generate(:project, 'sample_valid', "--root=#{@apptmp}", "-p=#{template_path}")
+      end
+      refute_match(/could not be loaded/, out)
+      assert_file_exists("#{@apptmp}/sample_valid/Gemfile")
+      assert_file_exists("#{@apptmp}/sample_valid/app/controllers/posts.rb")
     end
   end
 end

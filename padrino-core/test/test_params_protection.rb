@@ -192,4 +192,184 @@ describe 'Padrino::ParamsProtection' do
     post '/i?gotta=go'
     assert_empty(result)
   end
+
+  it 'should keep only listed keys in a record whose values are hashes, whatever the key is called' do
+    result = nil
+    mock_app do
+      post(:settings, params: [{ settings: [:theme] }]) { result = params; '' }
+      post(:news, params: [{ news: %i[title meta] }]) { result = params; '' }
+    end
+    post '/settings?settings[admin][theme]=x'
+    assert_equal({ 'settings' => {} }, result)
+    post '/settings?settings[theme]=dark&settings[admin][theme]=x'
+    assert_equal({ 'settings' => { 'theme' => 'dark' } }, result)
+    post '/settings?settings[admin][theme]=x&settings[theme]=dark'
+    assert_equal({ 'settings' => { 'theme' => 'dark' } }, result)
+    post '/news?news[title]=x&news[meta][a]=1'
+    assert_equal({ 'news' => { 'title' => 'x', 'meta' => { 'a' => '1' } } }, result)
+  end
+
+  it 'should read a collection from the entries under digit keys only' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ persons: [:name] }]) { result = params; '' }
+    end
+    post '/family?persons[0][name]=Jack&persons[0][admin]=1&persons[1][name]=Kim'
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' }, '1' => { 'name' => 'Kim' } } }, result)
+    post '/family?persons[p-1][name]=Jack&persons[p-2][name]=Kim'
+    assert_equal({ 'persons' => {} }, result)
+    post '/family?persons[0]=x&persons[1][name]=Kim'
+    assert_equal({ 'persons' => { '1' => { 'name' => 'Kim' } } }, result)
+    post '/family?persons[0][name]=Jack&persons[new][name]=Kim&persons[1x][name]=Chloe&persons[2%0A][name]=Tony&persons[%D9%A1][name]=Ali&persons[-1][name]=Bill'
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
+    post '/family?persons[%FF][name]=x&persons[0][name]=Jack&admin=1'
+    assert_equal 200, status
+    assert_equal({ 'persons' => { '0' => { 'name' => 'Jack' } } }, result)
+  end
+
+  it 'should read a hash as one record when the list names its numeric keys' do
+    result = nil
+    mock_app do
+      post(:survey, params: [{ answers: { '1' => true, '2' => [:text] } }]) { result = params; '' }
+    end
+    post '/survey?answers[1]=yes&answers[2][text]=hi&answers[2][x]=1'
+    assert_equal({ 'answers' => { '1' => 'yes', '2' => { 'text' => 'hi' } } }, result)
+  end
+
+  it 'should filter each hash of an array by the nested list' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ persons: [:name] }, { tags: [] }]) { result = params; '' }
+    end
+    post '/family?persons[][name]=Jack&persons[][admin]=1&persons[]=x&tags[]=a&tags[][admin]=1'
+    assert_equal({ 'persons' => [{ 'name' => 'Jack' }], 'tags' => ['a'] }, result)
+    post '/family?tags[][]=a&tags[]=b'
+    assert_equal({ 'tags' => ['b'] }, result)
+  end
+
+  it 'should filter the params a before filter kept a reference to' do
+    kept = nil
+    mock_app do
+      before { kept = [params[:user], params[:users], params[:tags]] }
+      post(:update, params: [{ user: [:name] }, { users: [:name] }, { tags: [] }]) { kept.inspect }
+    end
+    post '/update?user[name]=Jack&user[admin]=1&users[][name]=Kim&users[][admin]=1&tags[]=a&tags[][admin]=1'
+    assert_equal [{ 'name' => 'Jack' }, [{ 'name' => 'Kim' }], ['a']].inspect, body
+  end
+
+  it 'should leave an error handler no params when a list stops partway' do
+    mock_app do
+      disable :raise_errors
+      disable :show_exceptions
+      error(NoMethodError) { params.inspect }
+      post(:item, params: [:id, { name: proc(&:upcase) }]) { 'ok' }
+    end
+    post '/item?id=1&name[a]=b&admin=1'
+    assert_equal '{}', body
+  end
+
+  it 'should drop a value an Integer entry cannot convert, and call a proc with an array' do
+    result = nil
+    mock_app do
+      post(:item, params: [{ id: Integer }, { role: proc { |v| %w[user editor].include?(v) ? v : nil } }]) { result = params; '' }
+    end
+    post '/item?id[]=1&id[][admin]=x&role[]=admin'
+    assert_equal({ 'role' => nil }, result)
+    post '/item?id[a]=1&role=admin'
+    assert_equal 200, status
+    assert_equal({ 'role' => nil }, result)
+    post '/item?id=7&role=user'
+    assert_equal({ 'id' => 7, 'role' => 'user' }, result)
+    post '/item?id'
+    assert_equal({ 'id' => nil }, result)
+    input = StringIO.new(''.b)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"id":5,"role":"editor"}')
+    assert_equal({ 'id' => 5, 'role' => 'editor' }, result)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"id":1.5}')
+    assert_empty(result)
+  end
+
+  it 'should keep a value for a String entry only when it is a string' do
+    result = nil
+    mock_app do
+      post(:item, params: [{ name: String }]) { result = params; '' }
+    end
+    post '/item?name=Jack&admin=1'
+    assert_equal({ 'name' => 'Jack' }, result)
+    post '/item?name[]=Jack'
+    assert_empty(result)
+    post '/item?name[first]=Jack'
+    assert_empty(result)
+    post '/item?name'
+    assert_empty(result)
+    input = StringIO.new(''.b)
+    post '/item', {}, 'rack.input' => input, 'rack.request.form_input' => input,
+                      'rack.request.form_hash' => JSON.parse('{"name":5}')
+    assert_empty(result)
+  end
+
+  it 'should drop a hash or a plain value given for an empty nested list, and a plain value for a non-empty one' do
+    result = nil
+    mock_app do
+      post(:family, params: [{ tags: [] }, { user: [:name] }]) { result = params; '' }
+    end
+    post '/family?tags[a]=1&tags[0]=x&tags[1][a]=1&user=Jack'
+    assert_empty(result)
+    post '/family?tags=x&user[name]=Jack&user[admin]=1'
+    assert_equal({ 'user' => { 'name' => 'Jack' } }, result)
+    post '/family?tags[]=x&user[0][name]=Jack&user[0][admin]=1'
+    assert_equal({ 'tags' => ['x'], 'user' => { '0' => { 'name' => 'Jack' } } }, result)
+  end
+
+  it 'should empty a hash or an array a list drops for a key it names, for a reference taken before filtering' do
+    result = nil
+    kept = nil
+    mock_app do
+      before { kept = [params[:id], params[:name], params[:tags], params[:other]] }
+      post(:update, params: [{ id: Integer }, { name: String }, { tags: [] }]) { result = params; kept.inspect }
+    end
+    post '/update?id[a]=1&name[]=x&tags[0][a]=1&other[a]=1'
+    assert_equal [{}, [], {}, { 'a' => '1' }].inspect, body
+    assert_empty(result)
+  end
+
+  it "should check a list after the route's other conditions, whatever order the options are in" do
+    result = nil
+    seen = nil
+    mock_app do
+      def self.flag(value)
+        condition { value }
+      end
+      define_singleton_method(:record) { |_| condition { seen = params.to_h; true } }
+      post(:a, params: [{ users: [:name] }], flag: false) { 'A' }
+      post(:a, params: [{ users: %i[name age] }]) { result = params; 'B' }
+      post(:b, flag: false, params: [{ users: [:name] }]) { 'A' }
+      post(:b, params: [{ users: %i[name age] }]) { result = params; 'B' }
+      post(:c, params: [{ users: [:name] }], provides: :json) { 'A' }
+      post(:c, params: [{ users: %i[name age] }], provides: :html) { result = params; 'B' }
+      post(:d, provides: :json, params: [{ users: [:name] }]) { 'A' }
+      post(:d, params: [{ users: %i[name age] }], provides: :html) { result = params; 'B' }
+      post(:e, params: [:name], record: true) { result = params; '' }
+    end
+    %w[/a /b /c.html /d.html].each do |path|
+      post "#{path}?users[][name]=Jack&users[][age]=1"
+      assert_equal 'B', body, path
+      assert_equal({ 'users' => [{ 'name' => 'Jack', 'age' => '1' }] }, result, path)
+    end
+    post '/e?name=Jack&admin=1'
+    assert_equal({ 'name' => 'Jack', 'admin' => '1' }, seen)
+    assert_equal({ 'name' => 'Jack' }, result)
+  end
+
+  it 'should hand a route reached by pass from a route body the nested values its list kept' do
+    result = nil
+    mock_app do
+      post(:update, params: [{ users: [:name] }]) { pass }
+      post(:update) { result = params; '' }
+    end
+    post '/update?users[][name]=Jack&users[][age]=1&admin=1'
+    assert_equal({ 'users' => [{ 'name' => 'Jack' }], 'admin' => '1' }, result)
+  end
 end
