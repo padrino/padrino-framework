@@ -1,0 +1,1 @@
+- FIX #2612 `Padrino::Auth` and `Padrino::Admin::AccessControl` check every route a request is tried on: a route, or a controller `before` filter, that changes `request.path_info` and calls `pass` now has the routes for the new path checked against the access rules for that path, as a request for that path would be. (@nesquena)
