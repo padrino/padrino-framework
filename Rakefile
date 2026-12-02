@@ -89,7 +89,7 @@ task :changes do
     raise "#{file}: name the file after the pull request, like changes/1234.rdoc" unless File.basename(file) =~ /\A\d+\.rdoc\z/
 
     lines = File.readlines(file, chomp: true, encoding: 'UTF-8').reject { |line| line.strip.empty? }
-    bad = lines.grep_v(/\A- (NEW|FIX|SEC|REMOVE|WARN) #\d+ /)
+    bad = lines.grep_v(/\A- (NEW|FIX|SEC|REMOVE|WARN) #\d+ \S[^\r\x00]*\z/)
     raise "#{file}: write each entry as '- FIX #1234 What changed (@handle)', not #{bad.first.inspect}" unless bad.empty?
     raise "#{file} has no changelog entry" if lines.empty?
 
@@ -98,8 +98,12 @@ task :changes do
   changes = File.join(__dir__, 'CHANGES.rdoc')
   text = File.read(changes, encoding: 'UTF-8')
   header = "\n== Unreleased\n\n"
-  text = text.sub("= CHANGES\n\n", "= CHANGES\n\n== Unreleased\n\n") unless text.include?(header)
-  raise 'CHANGES.rdoc needs an "== Unreleased" heading followed by a blank line' unless text.include?(header)
+  unless text.include?(header)
+    raise 'CHANGES.rdoc: write the Unreleased heading as "== Unreleased" followed by a blank line' if text.match?(/^==\s*unreleased/i)
+    raise 'CHANGES.rdoc must start with "= CHANGES" and a blank line' unless text.start_with?("= CHANGES\n\n")
+
+    text = text.sub("= CHANGES\n\n", "= CHANGES\n#{header}")
+  end
   at = text.index(header) + header.size
   # A blank line before the next section's heading when Unreleased had no entries yet.
   text.insert(at, "#{entries.join("\n")}\n#{"\n" if text[at, 3] == '== '}")
@@ -127,6 +131,7 @@ end
 desc 'Pushes repository to GitHub'
 task push: :pull do
   raise 'Commit or stash local changes before releasing' unless system('git diff --quiet && git diff --cached --quiet')
+  raise 'changes/ has changelog entries the release would miss: run rake changes, commit, and bump again' unless changelog_entry_files.empty?
   committed = File.read(File.join(__dir__, 'padrino-core/lib/padrino-core/version.rb'))[/VERSION = '([^']+)'/, 1]
   branch = release_branch
   raise "#{branch} has version #{committed}, not #{Padrino.version}; run rake bump on #{branch}" unless committed == Padrino.version
