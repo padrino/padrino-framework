@@ -83,6 +83,8 @@ jobs:
           else
             version="$GITHUB_REF_NAME"
           fi
+          ! ls changes/*.rdoc >/dev/null 2>&1 ||
+            { echo "::error::changes/ still has changelog entries: run rake changes in the release PR"; exit 1; }
           core=$(ruby -e 'puts File.read("padrino-core/lib/padrino-core/version.rb")[/VERSION = .([^\x27"]+)/, 1]')
           perf=$(ruby -e 'puts File.read("padrino-performance/lib/padrino-performance/version.rb")[/VERSION = .([^\x27"]+)/, 1]')
           [ "$version" = "$core" ] && [ "$version" = "$perf" ] || { echo "::error::version $version but version files say $core / $perf"; exit 1; }

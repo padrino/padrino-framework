@@ -28,8 +28,8 @@ bundle install
 bundle exec rake test
 ```
 
-Then open a pull request with one change, its regression test and a line in
-`CHANGES.rdoc`. [AGENTS.md](AGENTS.md) has the details: running single
+Then open a pull request with one change, its regression test and a
+changelog entry in `changes/<PR number>.rdoc`. [AGENTS.md](AGENTS.md) has the details: running single
 tests, what CI checks, the changelog format, and the pitfalls past changes
 ran into. It's written for coding agents and people alike.
 

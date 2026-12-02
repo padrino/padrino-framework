@@ -70,6 +70,30 @@ task :bump, [:version] do |_t, args|
   sh(format('git commit -m "Bumped version to %s" -- %s', args.version, version_paths.join(' ')))
 end
 
+desc 'Moves the changelog entries in changes/ to the top of the Unreleased section of CHANGES.rdoc'
+task :changes do
+  files = Dir[File.join(__dir__, 'changes', '*.rdoc')].sort_by { |f| [-File.basename(f).to_i, File.basename(f)] }
+  next say('No changelog entries in changes/') if files.empty?
+
+  entries = files.flat_map do |file|
+    lines = File.readlines(file, chomp: true).reject { |line| line.strip.empty? }
+    bad = lines.grep_v(/\A- (NEW|FIX|SEC|REMOVE|WARN) #\d+ /)
+    raise "#{file}: write each entry as '- FIX #1234 What changed (@handle)', not #{bad.first.inspect}" unless bad.empty?
+
+    lines
+  end
+  changes = File.join(__dir__, 'CHANGES.rdoc')
+  text = File.read(changes)
+  header = "\n== Unreleased\n\n"
+  text = text.sub("= CHANGES\n\n", "= CHANGES\n\n== Unreleased\n\n") unless text.include?(header)
+  at = text.index(header) + header.size
+  # A blank line before the next section's heading when Unreleased had no entries yet.
+  text.insert(at, "#{entries.join("\n")}\n#{"\n" if text[at, 3] == '== '}")
+  File.write(changes, text)
+  FileUtils.rm(files)
+  say "Moved #{entries.size} entries from #{files.size} files in changes/ to CHANGES.rdoc"
+end
+
 desc 'Executes a fresh install removing all padrino version and then reinstall all gems'
 task fresh: %i[uninstall install clean]
 
