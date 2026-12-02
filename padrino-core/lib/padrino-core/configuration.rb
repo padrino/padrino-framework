@@ -53,7 +53,7 @@ module Padrino
       def delete_field(name)
         raise FrozenError, "can't modify frozen #{self.class}: #{inspect}" if frozen?
 
-        @table.delete(name.to_sym) { raise NameError.new("no field '#{name}' in #{self}", name) }
+        @table.delete(name.to_sym) { block_given? ? yield : raise(NameError.new("no field '#{name}' in #{self}", name)) }
       end
 
       def ==(other)
@@ -79,7 +79,7 @@ module Padrino
 
         ids.push(object_id)
         begin
-          body = @table.map { |key, value| "#{key}=#{value.inspect}" }.join(', ')
+          body = (@table || {}).map { |key, value| "#{key}=#{value.inspect}" }.join(', ')
           body.empty? ? "#<#{self.class}>" : "#<#{self.class} #{body}>"
         ensure
           ids.pop
@@ -110,7 +110,7 @@ module Padrino
       def respond_to_missing?(mid, include_private = false)
         name = mid.to_s
         key = name.end_with?('=') ? name.chop.to_sym : mid.to_sym
-        @table.key?(key) || super
+        @table&.key?(key) || super
       end
     end
 

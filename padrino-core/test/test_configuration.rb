@@ -94,6 +94,7 @@ describe 'PadrinoConfiguration' do
     assert_nil cfg.delta
     refute_respond_to cfg, :delta
     assert_raises(NameError) { cfg.delete_field(:delta) }
+    assert_equal :fallback, cfg.delete_field(:delta) { :fallback }
 
     assert_includes cfg.inspect, 'Padrino::Configuration::Config'
     assert_includes cfg.inspect, 'alpha=1'
@@ -116,6 +117,15 @@ describe 'PadrinoConfiguration' do
     assert_raises(FrozenError) { cfg[:new_key] = 2 }
     assert_raises(FrozenError) { cfg.delete_field(:alpha) }
     assert cfg.clone.frozen?
+    assert_raises(FrozenError) { cfg.clone[:alpha] = 2 }
+    assert_raises(FrozenError) { cfg.clone.alpha = 2 }
+    assert_raises(FrozenError) { cfg.clone.delete_field(:alpha) }
     refute cfg.dup.frozen?
+  end
+
+  it 'should answer respond_to? and inspect before initialize runs, as YAML loading does' do
+    blank = Padrino::Configuration::Config.allocate
+    refute_respond_to blank, :anything
+    assert_equal '#<Padrino::Configuration::Config>', blank.inspect
   end
 end
