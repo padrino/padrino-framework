@@ -37,7 +37,7 @@ module <%= @project_name %>
     # register Padrino::Cache
     # enable :caching
     #
-    # You can customize caching store engines:
+    # You can customize caching store engines (Memcached, Redis and Mongo need gem 'moneta' and the store's client gem):
     #
     # set :cache, Padrino::Cache.new(:LRUHash) # Keeps cached values in memory
     # set :cache, Padrino::Cache.new(:Memcached) # Uses default server at localhost
