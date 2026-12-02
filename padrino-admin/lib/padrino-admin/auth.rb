@@ -418,11 +418,13 @@ module Padrino
       ##
       # The app's rules. A subclass of an app with rules adds its own to the parent app's current
       # ones, unless it is given rules of its own with +access_control=+. That needs the parent app's
-      # rules to be, each time they are read, an unchanged instance of the kind it registered
-      # (Padrino::Auth::Rules, or AccessControl::Base for the admin); otherwise (nil, another kind,
-      # or rules changed with +extend+ or a singleton method) the subclass raises Padrino::Auth::Error
-      # until it is given its own. A subclass that doesn't register the extension itself is checked
-      # by its parent app's filter, so while the parent app's file fails to reload, it isn't checked.
+      # rules to be, each time they are read, an instance of the kind it registered
+      # (Padrino::Auth::Rules, or AccessControl::Base for the admin) that adds nothing to that class
+      # (no +extend+, no singleton methods); otherwise, nil included, the subclass raises
+      # Padrino::Auth::Error until it is given its own. A subclass that doesn't register the
+      # extension itself is checked by its parent app's filter, so while the parent app's file fails
+      # to reload, it isn't checked; while a subclass's own file fails to reload, only its parent
+      # app's rules apply to it.
       #
       def access_control
         return @access_control if instance_variable_defined?(:@access_control)
@@ -444,15 +446,24 @@ module Padrino
       private
 
       def parent_access_control
-        return unless superclass.respond_to?(:access_control)
+        return unless superclass.respond_to?(:auth_rules_class, true)
 
         parent = superclass.access_control
         rules_class = superclass.send(:auth_rules_class)
-        return parent if parent.instance_of?(rules_class) && parent.singleton_methods.empty? &&
-                         parent.singleton_class.ancestors[1] == rules_class
+        return parent if plain_instance?(parent, rules_class)
 
         raise Padrino::Auth::Error, "#{self} can't add to #{superclass}'s access rules, which aren't an unchanged " \
                                     "#{rules_class}; give it its own with access_control="
+      end
+
+      # True if +rules+ is an instance of +rules_class+ whose singleton class adds nothing to it: no
+      # modules and no methods of any visibility.
+      def plain_instance?(rules, rules_class)
+        return false unless rules.instance_of?(rules_class)
+
+        singleton = rules.singleton_class
+        singleton.ancestors.drop(1) == rules_class.ancestors &&
+          singleton.instance_methods(false).empty? && singleton.private_instance_methods(false).empty?
       end
 
       # The rules class the app, or the nearest app it inherits from, registered.

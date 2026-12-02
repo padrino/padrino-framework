@@ -527,11 +527,30 @@ describe 'Padrino::Auth in a subclass of an app' do
           !path.start_with?('/open') && super
         end
       end
+      narrower = Module.new do
+        private
+
+        def path_within?(path, prefix)
+          path == prefix
+        end
+      end
       rules = [
         -> { policy.new.tap { |r| r.deny '/private' } },
         -> { custom.new('custom').tap(&protect) },
         -> { strict.new.tap(&protect) },
         -> { registered.new.tap(&protect).extend(stricter) },
+        -> { registered.new.tap(&protect).extend(narrower) },
+        lambda do
+          registered.new.tap(&protect).tap do |r|
+            class << r
+              private
+
+              def path_within?(path, prefix)
+                path == prefix
+              end
+            end
+          end
+        end,
         lambda do
           registered.new.tap(&protect).tap do |r|
             def r.allowed?(account, path)
@@ -668,8 +687,24 @@ describe 'Padrino::Auth in a subclass of an app' do
       [Class.new(parent), Class.new(parent) { register extension }].each do |child|
         child.enable :sessions
         child.get('/to-private') { request.path_info = '/private'; pass }
-        assert_equal [401, 401], statuses(child, '/to-private', '/private')
+        child.get('/into-private') { request.path_info.replace('/private'); pass }
+        assert_equal [401, 401, 401], statuses(child, '/to-private', '/into-private', '/private')
       end
+    end
+
+    it "lets a subclass add to rules whose class has a module prepended, with #{extension}" do
+      parent = parent_app(extension)
+      # Stands in for a module prepended to the registered rules class, without changing that class.
+      patched = Class.new(parent.access_control.class) { prepend(Module.new { def allowed?(*args); super; end }) }
+      parent.instance_variable_set(:@_auth_rules_class, patched)
+      parent.access_control = patched.new.tap { |r| r.roles_for(:any) { |a| a.protect '/private' } }
+      child = Class.new(parent) { enable :sessions }
+      assert_equal [200, 401], statuses(child, '/', '/private')
+    end
+
+    it "lets an app under a base class with its own access_control method register #{extension}" do
+      base = Class.new(Padrino::Application) { def self.access_control; :legacy; end }
+      assert_equal [200, 401], statuses(Sinatra.new(base, &parent_file(extension)), '/', '/private')
     end
 
     it "fails closed when an app's rules are set to nil, with #{extension}" do
