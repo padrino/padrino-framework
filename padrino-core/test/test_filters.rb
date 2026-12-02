@@ -1964,4 +1964,191 @@ describe 'Filters' do
       assert_equal %i[plain plain], runs
     end
   end
+
+  describe 'subclass filter inheritance' do
+    it 'should run parent and child app-level before and after filters once at any subclass depth' do
+      events = []
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        before { events << :parent_before }
+        after { events << :parent_after }
+        get('/p') { events << :parent_route; 'parent' }
+      end
+      child = Class.new(parent) do
+        set :logging, false
+        before { events << :child_before }
+        after { events << :child_after }
+        get('/c') { events << :child_route; 'child' }
+      end
+      grandchild = Class.new(child) do
+        set :logging, false
+        before { events << :grandchild_before }
+        after { events << :grandchild_after }
+        get('/g') { events << :grandchild_route; 'grandchild' }
+      end
+
+      res = Rack::MockRequest.new(parent).get('/p')
+      assert_equal 'parent', res.body
+      assert_equal %i[parent_before parent_route parent_after], events
+
+      events.clear
+      res = Rack::MockRequest.new(child).get('/p')
+      assert_equal 'parent', res.body
+      assert_equal %i[parent_before child_before parent_route parent_after child_after], events
+
+      events.clear
+      res = Rack::MockRequest.new(child).get('/c')
+      assert_equal 'child', res.body
+      assert_equal %i[parent_before child_before child_route parent_after child_after], events
+
+      events.clear
+      res = Rack::MockRequest.new(grandchild).get('/p')
+      assert_equal 'parent', res.body
+      assert_equal %i[parent_before child_before grandchild_before parent_route parent_after child_after grandchild_after], events
+
+      events.clear
+      res = Rack::MockRequest.new(grandchild).get('/c')
+      assert_equal 'child', res.body
+      assert_equal %i[parent_before child_before grandchild_before child_route parent_after child_after grandchild_after], events
+
+      events.clear
+      res = Rack::MockRequest.new(grandchild).get('/g')
+      assert_equal 'grandchild', res.body
+      assert_equal %i[parent_before child_before grandchild_before grandchild_route parent_after child_after grandchild_after], events
+    end
+
+    it 'should run controller filters once alongside ancestor app-level filters' do
+      events = []
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        before { events << :parent_before }
+        after { events << :parent_after }
+        controller :box do
+          before { events << :parent_ctrl_before }
+          after { events << :parent_ctrl_after }
+          get(:item) { events << :parent_ctrl_route; 'item' }
+        end
+      end
+      child = Class.new(parent) do
+        set :logging, false
+        before { events << :child_before }
+        after { events << :child_after }
+        controller :shelf do
+          before { events << :child_ctrl_before }
+          after { events << :child_ctrl_after }
+          get(:book) { events << :child_ctrl_route; 'book' }
+        end
+      end
+      grandchild = Class.new(child) do
+        set :logging, false
+        before { events << :grandchild_before }
+        after { events << :grandchild_after }
+      end
+
+      @app = grandchild
+      get '/box/item'
+      assert_equal 'item', body
+      assert_equal %i[
+        parent_before child_before grandchild_before parent_ctrl_before
+        parent_ctrl_route
+        parent_ctrl_after parent_after child_after grandchild_after
+      ], events
+
+      events.clear
+      get '/shelf/book'
+      assert_equal 'book', body
+      assert_equal %i[
+        parent_before child_before grandchild_before child_ctrl_before
+        child_ctrl_route
+        child_ctrl_after parent_after child_after grandchild_after
+      ], events
+    end
+
+    it 'should run named, path, and except filters once on inherited routes' do
+      events = []
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        before(:shown) { events << :before_named }
+        before('/shown') { events << :before_path }
+        before(except: :skipped) { events << :before_except }
+        after(:shown) { events << :after_named }
+        after('/shown') { events << :after_path }
+        after(except: :skipped) { events << :after_except }
+
+        get(:shown, map: '/shown') { events << :route_shown; 'shown' }
+        get(:skipped, map: '/skipped') { events << :route_skipped; 'skipped' }
+      end
+      @app = Class.new(parent) { set :logging, false }
+
+      get '/shown'
+      assert_equal 'shown', body
+      assert_equal %i[before_named before_path before_except route_shown after_named after_path after_except], events
+
+      events.clear
+      get '/skipped'
+      assert_equal 'skipped', body
+      assert_equal %i[route_skipped], events
+    end
+
+    it 'should run parent app-level filters once across pass in a subclass' do
+      events = []
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        before { events << :parent_before }
+        before(:second) { events << :before_second }
+        after { events << :parent_after }
+        get(:first, map: '/doc') { events << :first; pass }
+        get(:second, map: '/doc') { events << :second; 'second' }
+      end
+      @app = Class.new(parent) do
+        set :logging, false
+        before { events << :child_before }
+        after { events << :child_after }
+      end
+
+      get '/doc'
+      assert_equal 'second', body
+      assert_equal %i[parent_before child_before first before_second second parent_after child_after], events
+    end
+
+    it 'should run parent app-level filters once on 404 and error handlers in a subclass' do
+      events = []
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        set :show_exceptions, false
+        set :raise_errors, false
+        before { events << :parent_before }
+        after { events << [:parent_after, response.status] }
+
+        get(:gone, map: '/gone') { raise Sinatra::NotFound }
+        get(:boom, map: '/boom') { raise 'kapow' }
+        not_found { events << :not_found; 'missing' }
+        error(RuntimeError) { events << :error; status 500; 'handled' }
+      end
+      @app = Class.new(parent) do
+        set :logging, false
+        set :show_exceptions, false
+        set :raise_errors, false
+        before { events << :child_before }
+        after { events << [:child_after, response.status] }
+      end
+
+      get '/missing'
+      assert_equal 404, status
+      assert_equal 'missing', body
+      assert_equal [:parent_before, :child_before, :not_found, [:parent_after, 404], [:child_after, 404]], events
+
+      events.clear
+      get '/gone'
+      assert_equal 404, status
+      assert_equal 'missing', body
+      assert_equal [:parent_before, :child_before, :not_found, [:parent_after, 404], [:child_after, 404]], events
+
+      events.clear
+      get '/boom'
+      assert_equal 500, status
+      assert_equal 'handled', body
+      assert_equal [:parent_before, :child_before, :error, [:parent_after, 500], [:child_after, 500]], events
+    end
+  end
 end
