@@ -942,9 +942,9 @@ describe 'Rendering' do
       haml_template = File.expand_path('../lib/padrino/rendering/haml_template.rb', __dir__)
       script = <<~RUBY
         require 'padrino-helpers'
-        load #{haml_template.inspect}
+        load #{haml_template.inspect} if defined?(::Haml::VERSION)
       RUBY
-      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+      env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../Gemfile', __dir__) }
       _out, err, status = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-e', script)
       assert status.success?, err
 
