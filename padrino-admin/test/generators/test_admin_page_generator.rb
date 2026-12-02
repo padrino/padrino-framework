@@ -673,5 +673,26 @@ describe 'AdminPageGenerator' do
       end
       assert_match_in_file "role.project_module :pages, '/pages'", "#{@apptmp}/sample_project/admin/app.rb"
     end
+
+    %w[haml slim].each do |renderer|
+      it "should warn once when generating admin pages in #{renderer}, and stay silent on destroy" do
+        capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        out, = capture_io { generate(:admin_page, 'friend', 'page', "--root=#{@apptmp}/sample_project") }
+        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
+        assert_includes out, 'Padrino 1.0'
+        assert_includes out, '-e erb'
+
+        destroy_out, = capture_io { generate(:admin_page, 'friend', 'page', '--destroy', "--root=#{@apptmp}/sample_project") }
+        refute_includes destroy_out, 'are deprecated'
+      end
+    end
+
+    it 'should not warn when generating admin pages in erb' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      out, = capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
+      refute_includes out, 'are deprecated'
+    end
   end
 end
