@@ -191,10 +191,18 @@ describe 'Mounter' do
       assert_equal 11, Padrino.mounted_apps[1].named_routes.size
 
       first_route = Padrino.mounted_apps[0].named_routes[3]
+      assert_instance_of Padrino::Mounter::NamedRoute, first_route
+      assert_kind_of Struct, first_route
+      refute_kind_of OpenStruct, first_route if defined?(OpenStruct)
       assert_equal 'posts show', first_route.identifier.to_s
       assert_equal '(:posts, :show)', first_route.name
       assert_equal 'GET', first_route.verb
       assert_equal '/posts/show/:id(.:format)?', first_route.path
+      assert_equal first_route, Padrino::Mounter::NamedRoute.new(
+        verb: 'GET', identifier: first_route.identifier, name: '(:posts, :show)', path: '/posts/show/:id(.:format)?'
+      )
+      assert_includes first_route.inspect, 'Padrino::Mounter::NamedRoute'
+      assert_includes first_route.inspect, 'verb="GET"'
       another_route = Padrino.mounted_apps[1].named_routes[2]
       assert_equal 'users create', another_route.identifier.to_s
       assert_equal '(:users, :create)', another_route.name
