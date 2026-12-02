@@ -702,8 +702,13 @@ describe 'Padrino::Auth in a subclass of an app' do
           before { request.path_info = '/private/later'; pass }
           get(:index) { 'hop' }
         end
+        app.get('/jump-nowhere') { request.path_info = '/private/nowhere'; pass }
         app.get('/private/later') { 'later' }
-        assert_equal [401, 401, 401, 401], statuses(app, '/jump', '/jump-in-place', '/hop', '/private/later')
+        assert_equal [401, 401, 401, 401, 401], statuses(app, '/jump', '/jump-in-place', '/hop', '/private/later', '/jump-nowhere')
+        assert_equal [200, 200, 200], statuses(app, '/jump', '/jump-in-place', '/hop', as: :admin)
+        browser = Rack::Test::Session.new(app)
+        browser.get('/login', as: :admin)
+        assert_equal 'later', browser.get('/jump').body
       end
     end
 
