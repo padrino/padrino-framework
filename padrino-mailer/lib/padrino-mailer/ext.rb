@@ -1,4 +1,5 @@
 require 'mail'
+require 'padrino-support/utils'
 
 module Mail # @private
   class Message # @private
@@ -51,16 +52,36 @@ module Mail # @private
       SHARED_TEMPLATE_CACHE_LOCK.synchronize { @_shared_template_cache ||= LockedTemplateCache.new }
     end
 
+    def self.warn_mail_message_deprecation # @private
+      # Padrino::Utils.warn_deprecated warns once; this skips the stack walk after the first time.
+      return if @_deprecation_warned
+
+      @_deprecation_warned = true
+      location = Kernel.caller_locations(2).find do |loc|
+        path = loc.path
+        path && !path.start_with?(__dir__) && !path.include?('/sinatra/base.rb') && !path.match?(%r{/padrino-(helpers|core)(-[^/]+)?/lib/})
+      end
+      Padrino::Utils.warn_deprecated(
+        "Using Padrino's extensions on Mail::Message",
+        "Use Padrino's mailer or email helpers instead",
+        location
+      )
+    end
+    private_class_method :warn_mail_message_deprecation
+
     def initialize_with_app(*args, &block)
       # Check if we have an app passed into initialize
       if args[0].respond_to?(:views) && args[0].respond_to?(:reload_templates?)
+        warn_mail_message_deprecation
         app                       = args.shift
         @_views                   = File.join(app.views, 'mailers')
-        settings.reload_templates = self.reload_templates = app.reload_templates?
+        reload_flag               = app.reload_templates?
       else
-        @_views = File.expand_path('./mailers')
-        settings.reload_templates = self.reload_templates = true
+        @_views                   = File.expand_path('./mailers')
+        reload_flag               = true
       end
+      self.class.instance_variable_set(:@_reload_templates, reload_flag)
+      self.reload_templates = reload_flag
 
       initialize_template_settings!
 
@@ -84,6 +105,7 @@ module Mail # @private
     #   end
     #
     def provides(*formats)
+      warn_mail_message_deprecation
       if formats.empty?
         @_provides ||= []
       else
@@ -101,6 +123,7 @@ module Mail # @private
     #  text_part { render('multipart/basic.text') }
     #
     def text_part(value = nil, &block)
+      warn_mail_message_deprecation unless value.nil?
       add_resolved_part(variable: :text_part,
                         value: value,
                         content_type: 'text/plain',
@@ -117,6 +140,7 @@ module Mail # @private
     #  html_part { render('multipart/basic.html') }
     #
     def html_part(value = nil, &block)
+      warn_mail_message_deprecation unless value.nil?
       add_resolved_part(variable: :html_part,
                         value: value,
                         content_type: 'text/html',
@@ -148,9 +172,19 @@ module Mail # @private
     #
     def part(params = {}, &block)
       part_block = params.delete(:part_block)
-      new_part = Mail::Part.new(params)
-      new_part.views(@_views)
-      new_part.settings.reload_templates = new_part.reload_templates = reload_templates?
+      new_part =
+        if @_padrino_mailer_owned
+          part = Mail::Part.allocate
+          part.instance_variable_set(:@_padrino_mailer_owned, true)
+          part.send(:initialize, params)
+          part
+        else
+          Mail::Part.new(params)
+        end
+      new_part.instance_variable_set(:@_views, @_views)
+      new_part.instance_variable_set(:@_mailer_views, false)
+      new_part.class.instance_variable_set(:@_reload_templates, reload_templates?)
+      new_part.reload_templates = reload_templates?
       new_part.instance_eval(&part_block) if part_block
       yield new_part if block_given?
       add_part(new_part)
@@ -172,12 +206,14 @@ module Mail # @private
     # Sinatra and Padrino compatibility.
     #
     def settings
+      warn_mail_message_deprecation
       self.class
     end
 
     ##
     # Sinatra almost compatibility.
     #
+    # Not warned: padrino-helpers' rendering calls it on every message to set up a template engine.
     def self.set(name, value)
       singleton_class.class_eval do
         define_method(name) { value } unless method_defined?(name)
@@ -188,6 +224,7 @@ module Mail # @private
     # Sets the message defined template path to the given view path.
     #
     def views(value)
+      warn_mail_message_deprecation
       @_views = value
       @_mailer_views = false
     end
@@ -213,6 +250,7 @@ module Mail # @private
     # Sets the local variables available within the message template.
     #
     def locals(value)
+      warn_mail_message_deprecation
       @_locals = value
     end
 
@@ -227,6 +265,7 @@ module Mail # @private
     # Sets the message defined template path to the given view path.
     #
     def self.views=(value)
+      warn_mail_message_deprecation
       @_views = value
     end
 
@@ -241,6 +280,7 @@ module Mail # @private
     # Modify whether templates should be reloaded (for development).
     #
     def self.reload_templates=(value)
+      warn_mail_message_deprecation
       @_reload_templates = value
     end
 
@@ -269,6 +309,7 @@ module Mail # @private
     # Modify the default attributes for this message (if not explicitly specified).
     #
     def defaults=(attributes)
+      warn_mail_message_deprecation
       @_defaults = attributes
       @_defaults.each_pair { |k, v| default(k.to_sym, v) } if @_defaults.is_a?(Hash)
     end
@@ -303,6 +344,7 @@ module Mail # @private
     # Shortcut for delivery_method with smarter SMTP overwrites.
     #
     def via(method = nil, settings = {})
+      warn_mail_message_deprecation
       if method.nil?
         delivery_method
       elsif method.to_sym != :smtp
@@ -320,7 +362,10 @@ module Mail # @private
     # See Padrino::Mailer::Mime for more usage informations.
     #
     def content_type_with_symbol(value = nil)
-      value = Padrino::Mailer::Mime::MIME_TYPES.find { |_k, v| v == value }[0] rescue value if value.is_a?(Symbol)
+      if value.is_a?(Symbol)
+        warn_mail_message_deprecation
+        value = Padrino::Mailer::Mime::MIME_TYPES.find { |_k, v| v == value }[0] rescue value
+      end
       mime = content_type_without_symbol(value)
       Padrino::Mailer::Mime.mime_type(mime)
     end
@@ -329,10 +374,17 @@ module Mail # @private
 
     private
 
+    def warn_mail_message_deprecation
+      return if @_padrino_mailer_owned
+
+      Mail::Message.send(:warn_mail_message_deprecation)
+    end
+
     ##
     # Defines the render for the mailer utilizing the padrino 'rendering' module
     #
     def render(engine = nil, data = nil, options = {}, locals = {}, &block)
+      warn_mail_message_deprecation
       locals = @_locals || {} if !options[:locals] && locals.empty?
       @template_cache.clear if reload_templates?
 
@@ -375,6 +427,7 @@ module Mail # @private
 
     alias original_partial partial if instance_methods.include?(:partial)
     def partial(template, options = {}, &block)
+      warn_mail_message_deprecation
       raise "gem 'padrino-helpers' is required to render partials" unless respond_to?(:original_partial)
       return original_partial(template, options, &block) if @_rendering
 
