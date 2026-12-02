@@ -1,8 +1,8 @@
 require 'padrino-core'
 require 'padrino-helpers'
 
-FileSet.glob_require('padrino-admin/*.rb', __FILE__)
-FileSet.glob_require('padrino-admin/{helpers,utils}/*.rb', __FILE__)
+Padrino::FileSet.glob_require('padrino-admin/*.rb', __FILE__)
+Padrino::FileSet.glob_require('padrino-admin/{helpers,utils}/*.rb', __FILE__)
 
 module Padrino
   ##
