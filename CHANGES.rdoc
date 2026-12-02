@@ -2,6 +2,7 @@
 
 == Unreleased
 
+- FIX #TBD Mongoid rake tasks (`mi:drop` / `db:drop`, `mi:objectid_convert` and `mi:cleanup_old_collections`) now use Mongoid 5+'s `Mongoid.default_client` / `Mongo::Client` API (`default_client.collections`, `default_client[name]`, `insert_one`, `client.use(:admin).command` and `BSON::ObjectId.from_string`) instead of Mongoid 3/4's removed `Mongoid.default_session` and `collection.insert(..., safe: true)` APIs, while keeping Mongoid 3/4 support intact (@nesquena)
 - FIX #2597 `padrino g project NAME -p TEMPLATE` now stops with a non-zero exit when the template's `project` call fails (for example, a removed component), instead of continuing to run bundler in an empty directory (@nesquena)
 - FIX #2595 A page cached with `cache: true` is stored only when the route's response is 200 when its block returns; before, a route returning `[status, body]` or setting a non-200 `status` was cached and served with 200 on later requests. Controller and route `after` filters now see the status a route returns with its body (`[404, body]`), as app-level `after` filters already did; before, they saw 200 (@nesquena)
 - WARN #2594 From Padrino 1.0, an app in production whose session secret appears in its source will refuse to boot; set `SESSION_SECRET` now (the production warning shows the line to use) (@nesquena)

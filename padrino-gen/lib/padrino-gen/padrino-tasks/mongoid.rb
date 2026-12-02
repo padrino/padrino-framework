@@ -22,11 +22,15 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
         end
       end
 
+      def insert_mongoid_document(collection, doc)
+        collection.insert(doc, safe: true)
+      end
+
       def rename_mongoid_collection(collection, new_name)
         collection.rename(new_name)
       end
-    else
-      # Mongoid 3+ API
+    elsif Mongoid::VERSION =~ /^[34]\./ && !Mongoid.respond_to?(:default_client)
+      # Mongoid 3/4 (Moped) API
       def mongoid_collections
         Mongoid.default_session.collections
       end
@@ -35,12 +39,16 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
         Mongoid.default_session[name]
       end
 
-      def mongoid_new_collection(collection, name)
+      def mongoid_new_collection(_collection, name)
         Mongoid.default_session[name]
       end
 
       def enum_mongoid_documents(collection, &block)
         collection.find.sort(_id: 1).each(&block)
+      end
+
+      def insert_mongoid_document(collection, doc)
+        collection.insert(doc)
       end
 
       def rename_mongoid_collection(collection, new_name)
@@ -52,6 +60,36 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
             dropTarget: true
           )
         end
+      end
+    else
+      # Mongoid 5+ (Mongo::Client) API
+      def mongoid_collections
+        Mongoid.default_client.collections
+      end
+
+      def mongoid_collection(name)
+        Mongoid.default_client[name]
+      end
+
+      def mongoid_new_collection(_collection, name)
+        Mongoid.default_client[name]
+      end
+
+      def enum_mongoid_documents(collection, &block)
+        collection.find.sort(_id: 1).each(&block)
+      end
+
+      def insert_mongoid_document(collection, doc)
+        collection.insert_one(doc)
+      end
+
+      def rename_mongoid_collection(collection, new_name)
+        db_name = collection.database.name
+        collection.client.use(:admin).command(
+          renameCollection: "#{db_name}.#{collection.name}",
+          to: "#{db_name}.#{new_name}",
+          dropTarget: true
+        )
       end
     end
 
@@ -89,7 +127,13 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
 
     def convert_ids(obj)
       if obj.is_a?(String) && obj =~ /^[a-f0-9]{24}$/
-        defined?(Moped) ? Moped::BSON::ObjectId.from_string(obj) : BSON::ObjectId(obj)
+        if defined?(Moped)
+          Moped::BSON::ObjectId.from_string(obj)
+        elsif BSON::ObjectId.respond_to?(:from_string)
+          BSON::ObjectId.from_string(obj)
+        else
+          BSON::ObjectId(obj)
+        end
       elsif obj.is_a?(Array)
         obj.map do |v|
           convert_ids(v)
@@ -122,7 +166,7 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
         # Convert collection documents.
         enum_mongoid_documents(collection) do |doc|
           new_doc = convert_ids(doc)
-          new_collection.insert(new_doc, safe: true)
+          insert_mongoid_document(new_collection, new_doc)
         end
 
         puts "Done! Converted collection is in #{new_collection.name}\n\n"
