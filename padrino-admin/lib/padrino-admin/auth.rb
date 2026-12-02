@@ -82,6 +82,12 @@ module Padrino
       #    # Goals:
       #    # * Admins can manage widgets and accounts.
       #    # * Workers can only manage widgets.
+      #    # * Visitors who aren't logged in see only the login pages.
+      #
+      #    access_control.roles_for :any do |role|
+      #      role.protect '/'
+      #      role.allow '/sessions'
+      #    end
       #
       #    access_control.roles_for :admin do |role|
       #      role.allow '/accounts'

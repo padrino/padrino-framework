@@ -302,6 +302,25 @@ describe 'registering Padrino::Auth and AccessControl' do
     assert_equal 1, @app.filters[:before].size
   end
 
+  it "keeps a parent app's AccessControl when a subclass registers Auth" do
+    parent = Sinatra.new(Padrino::Application) do
+      register Padrino::Admin::AccessControl
+      enable :sessions
+      access_control.roles_for(:any) { |a| a.protect '/' }
+    end
+    @app = Class.new(parent) do
+      register Padrino::Auth
+      get('/') { 'home' }
+    end
+    status = begin
+      get '/'
+      last_response.status
+    rescue StandardError => e
+      e.class
+    end
+    refute_equal 200, status
+  end
+
   it 'is a no-op registered twice' do
     @app = Sinatra.new(Padrino::Application) do
       register Padrino::Auth
