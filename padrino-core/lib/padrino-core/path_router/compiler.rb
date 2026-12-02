@@ -47,15 +47,15 @@ module Padrino
       # Calls routes by using request.
       #
       def call_by_request(request)
-        path_info = pattern = nil
+        path_info = pattern = slash_offsets = nil
         rotation do |offset|
           # A route's filters may change the path before passing; decode it again only then.
           unless path_info && path_info == request.path_info
             path_info = request.path_info.dup
-            pattern = decode_pattern(path_info)
+            pattern, slash_offsets = decode_pattern_with_slashes(path_info)
           end
           if (route = match?(offset, pattern))
-            yield(route, route.params_for(pattern, request.params)) if route.verb == request.request_method
+            yield(route, route.params_for(pattern, request.params, slash_offsets)) if route.verb == request.request_method
             route
           end
         end
@@ -75,9 +75,9 @@ module Padrino
       #
       def recognize_path(path_info)
         compile! unless compiled?
-        pattern = decode_pattern(path_info)
+        pattern, slash_offsets = decode_pattern_with_slashes(path_info)
         route = match?(0, pattern)
-        [route, route.params_for(pattern, {})] if route
+        [route, route.params_for(pattern, {}, slash_offsets)] if route
       end
 
       private
@@ -176,18 +176,44 @@ module Padrino
       # (a '%0A' left by '%250A'), matches no route either.
       #
       def decode_pattern(pattern)
+        decode_pattern_with_slashes(pattern).first
+      end
+
+      # Like decode_pattern, and also returns the character offsets of the '%2F' placeholders that
+      # came from encoded slashes in the raw path (as distinct from '%2F' produced by decoding
+      # '%252F'), so Matcher#params_for can decode only real encoded slashes once.
+      def decode_pattern_with_slashes(pattern)
         # Without an escape, decoding an ASCII path only changes its encoding.
         if pattern.ascii_only? && !pattern.include?('%') && Encoding.default_external.ascii_compatible?
-          return pattern.include?("\n") ? nil : pattern.dup.force_encoding(Encoding::UTF_8)
+          return [pattern.include?("\n") ? nil : pattern.dup.force_encoding(Encoding::UTF_8), nil]
         end
 
         pattern = pattern.encode(Encoding.default_external)
-        return if pattern.match?(/%(?!\h\h)/)
+        return [nil, nil] if pattern.match?(/%(?!\h\h)/)
 
-        decoded = Padrino::Routing.decode_route_path(pattern)
-        decoded if decoded.valid_encoding? && !decoded.match?(/\n|%0a/i)
+        decoded, slash_offsets = decode_route_path_with_slashes(pattern)
+        if decoded.valid_encoding? && !decoded.match?(/\n|%0a/i)
+          [decoded, slash_offsets]
+        else
+          [nil, nil]
+        end
       rescue ArgumentError, EncodingError
-        nil
+        [nil, nil]
+      end
+
+      def decode_route_path_with_slashes(path)
+        bytes = path.b
+        return [Padrino::Routing.decode_path(bytes), nil] unless bytes.match?(/%2F/i)
+
+        segments = bytes.split(/%2F/i, -1).map { |segment| Padrino::Routing.decode_path(segment) }
+        slash_offsets = []
+        offset = 0
+        (segments.size - 1).times do |index|
+          offset += segments[index].length
+          slash_offsets << offset
+          offset += 3
+        end
+        [segments.join('%2F').force_encoding(Encoding::UTF_8), slash_offsets]
       end
     end
   end

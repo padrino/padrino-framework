@@ -196,9 +196,9 @@ describe 'Filters' do
       assert_equal [403, 'filtered'], [status, body], path
     end
     get '/files%25252Freport'
-    assert_equal 'splat files%2Freport', body
+    assert_equal 'splat files%252Freport', body
     get '/files/%252572eport'
-    assert_equal 'param %72eport', body
+    assert_equal 'param %2572eport', body
   end
 
   it 'should filter by path a request whose encoded slash a splat route decodes' do
