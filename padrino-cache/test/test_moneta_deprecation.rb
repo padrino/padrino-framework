@@ -118,7 +118,7 @@ describe 'Padrino::Cache moneta deprecation' do
       script = "require 'bundler'; require 'padrino-cache'; Padrino::Cache.new(:Null); print ENV['GEM_HOME'].inspect"
       # As if Bundler were loaded but never set up (no bundle exec, no bundler/setup).
       env = ENV.keys.grep(/\ABUNDLE|\ARUBY(OPT|LIB)\z/).to_h { |key| [key, nil] }
-      paths = $LOAD_PATH.grep(%r{padrino-|moneta|sinatra|rack|mustermann|tilt|i18n|thor|ostruct|logger|base64|bigdecimal|mutex_m|rackup|activesupport|concurrent})
+      paths = $LOAD_PATH.grep(/padrino-|moneta|sinatra|rack|mustermann|tilt|i18n|thor|ostruct|logger|base64|bigdecimal|mutex_m|rackup|activesupport|concurrent/)
       args = paths.flat_map { |path| ['-I', path] } + ['-I', lib, '-e', script]
       out, err, status = Open3.capture3(env, RbConfig.ruby, *args, chdir: dir)
       assert status.success?, err
@@ -127,5 +127,4 @@ describe 'Padrino::Cache moneta deprecation' do
       assert_includes err, deprecation
     end
   end
-
 end
