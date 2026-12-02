@@ -60,6 +60,7 @@ task :bump, [:version] do |_t, args|
   raise "#{branch} releases #{series}.x versions, not #{args.version}" if series && !args.version.start_with?("#{series}.")
   # A submodule left at another branch's commit shows up here too.
   raise 'Commit or stash local changes, and run git submodule update --init, before bumping' unless system('git diff --quiet && git diff --cached --quiet')
+  raise 'changes/ still has changelog entries: run rake changes and commit CHANGES.rdoc first' unless Dir[File.join(__dir__, 'changes', '*.rdoc')].empty?
   say "Updating Padrino to version #{args.version}"
   version_paths = %w[padrino-core/lib/padrino-core/version.rb padrino-performance/lib/padrino-performance/version.rb]
   version_paths.each do |path|
@@ -72,13 +73,16 @@ end
 
 desc 'Moves the changelog entries in changes/ to the top of the Unreleased section of CHANGES.rdoc'
 task :changes do
-  files = Dir[File.join(__dir__, 'changes', '*.rdoc')].sort_by { |f| [-File.basename(f).to_i, File.basename(f)] }
+  files = Dir[File.join(__dir__, 'changes', '*.rdoc')].sort_by { |f| -File.basename(f).to_i }
   next say('No changelog entries in changes/') if files.empty?
 
   entries = files.flat_map do |file|
+    raise "#{file}: name the file after the pull request, like changes/1234.rdoc" unless File.basename(file) =~ /\A\d+\.rdoc\z/
+
     lines = File.readlines(file, chomp: true).reject { |line| line.strip.empty? }
     bad = lines.grep_v(/\A- (NEW|FIX|SEC|REMOVE|WARN) #\d+ /)
     raise "#{file}: write each entry as '- FIX #1234 What changed (@handle)', not #{bad.first.inspect}" unless bad.empty?
+    raise "#{file} has no changelog entry" if lines.empty?
 
     lines
   end
@@ -91,7 +95,7 @@ task :changes do
   text.insert(at, "#{entries.join("\n")}\n#{"\n" if text[at, 3] == '== '}")
   File.write(changes, text)
   FileUtils.rm(files)
-  say "Moved #{entries.size} entries from #{files.size} files in changes/ to CHANGES.rdoc"
+  say "Moved the changelog entries from #{files.size} file(s) in changes/ to CHANGES.rdoc"
 end
 
 desc 'Executes a fresh install removing all padrino version and then reinstall all gems'
