@@ -35,8 +35,9 @@ describe 'PadrinoConfiguration' do
 
   it 'should not require ostruct when loading padrino-core/configuration' do
     lib = File.expand_path('../lib', __dir__)
-    out = IO.popen([RbConfig.ruby, '-I', lib, '-rpadrino-core/configuration', '-e', 'puts defined?(OpenStruct).inspect'], &:read)
-    assert_equal "nil\n", out
+    # Without RUBYOPT the child ruby loads no Bundler (whose Gemfile may print), only this file.
+    out = IO.popen([{ 'RUBYOPT' => nil }, RbConfig.ruby, '-I', lib, '-rpadrino-core/configuration', '-e', 'print "OpenStruct: ", defined?(OpenStruct).inspect'], &:read)
+    assert_match(/^OpenStruct: nil$/, out)
   end
 
   it 'should support common OpenStruct reader, writer, hash, dig, equality, delete_field, freeze and marshal behaviour' do
