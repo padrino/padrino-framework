@@ -497,18 +497,21 @@ module Padrino
         app.set :account_model, 'Account' unless app.respond_to?(:account_model)
         app.helpers Padrino::Auth::Helpers
         app.extend Padrino::Auth::ClassMethods
-        # One check per request that passed it: a subclass that registers again has a filter of its
-        # own besides the parent app's, and padrino-core runs filters again when a route passes to the
-        # parent app's routes. Recorded only once the check lets the request through, so a check that
-        # passes the request on runs again for the next route, and keyed on the request and the path it
-        # checked, since a route that calls another route (call(env)) copies this object's ivars and a
-        # route that changes path_info and passes reaches routes for the new path.
+        # Checks the path of each route the request is tried on: SKIPPED has padrino-core run the
+        # filter again for the next route, which a route or filter that changes path_info and passes
+        # sends the request to. The marker holds the request and the path last checked, so the check
+        # runs again only when the path differs from that one (a subclass that registers again has a
+        # filter of its own besides the parent app's). It is recorded only once the check lets the
+        # request through, so a check that passes the request on runs again for the next route, and it
+        # holds the request itself, since a route that calls another route (call(env)) copies this
+        # object's ivars.
         filter = proc do
-          next if @_auth_checked.equal?(request) && @_auth_checked_path == request.path_info
-
-          login_required
-          @_auth_checked = request
-          @_auth_checked_path = request.path_info.dup
+          unless @_auth_checked.equal?(request) && @_auth_checked_path == request.path_info
+            login_required
+            @_auth_checked = request
+            @_auth_checked_path = request.path_info.dup
+          end
+          Padrino::Filter::SKIPPED
         end
         app.before(&filter)
         app.instance_variable_set(:@_auth_filter, filter)
