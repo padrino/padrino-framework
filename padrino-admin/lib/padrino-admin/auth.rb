@@ -467,8 +467,10 @@ module Padrino
         app.set :account_model, 'Account' unless app.respond_to?(:account_model)
         app.helpers Padrino::Auth::Helpers
         app.extend Padrino::Auth::ClassMethods
-        # One check per request: a subclass of an app that is set up runs that app's filter too, and
-        # may run it again for the routes that app defines.
+        # One check per request. In a subclass, the parent app's filter runs too, and runs again for the
+        # routes the parent app defines (padrino-core's per-request @_ran_filters doesn't cover a
+        # parent's filter, and a subclass that registers again has a filter of its own). Keyed on the
+        # request, since a route that calls another route (call(env)) copies this object's ivars.
         filter = proc do
           next if @_auth_checked.equal?(request)
 

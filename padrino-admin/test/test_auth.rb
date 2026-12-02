@@ -515,7 +515,7 @@ describe 'Padrino::Auth in a subclass of an app' do
         access_control.roles_for(:any) { |a| a.protect '/drafts' }
       end
       assert_equal [401, 401, 200], statuses(child, '/private', '/drafts', '/')
-      assert_equal %w[1], [checks(child, '/')]
+      assert_equal '1', checks(child, '/')
     end
 
     it "drops the rules and hook removed from a subclass's file when it reloads, with #{extension}" do
@@ -534,7 +534,7 @@ describe 'Padrino::Auth in a subclass of an app' do
         assert_equal filters, child.filters[:before].size
         assert_equal [401, 401], statuses(child, '/drafts', '/private')
         assert_equal [200, 200], statuses(child, '/drafts', '/private', headers: { 'HTTP_X_TOKEN' => 'a' })
-        assert_equal %w[1], [checks(child, '/')]
+        assert_equal '1', checks(child, '/')
         reload(child) { instance_eval(&registration); enable :sessions }
         assert_equal 0, own_authorizations(child)
         assert_nil child.current_account_hook
@@ -582,14 +582,10 @@ describe 'Padrino::Auth in a subclass of an app' do
         get('/drafts') { 'drafts' }
         get('/') { 'home' }
       end
-      [proc { get('/') { 'reloaded' } }, proc { raise 'broken app file' }].each do |file|
-        begin
-          reload(parent, &file)
-        rescue RuntimeError
-          nil
-        end
-        assert_equal [401, 200], statuses(child, '/drafts', '/')
-      end
+      reload(parent) { get('/') { 'reloaded' } }
+      assert_equal [401, 200], statuses(child, '/drafts', '/')
+      assert_raises(RuntimeError) { reload(parent) { raise 'broken app file' } }
+      assert_equal [401, 200], statuses(child, '/drafts', '/')
     end
   end
 
