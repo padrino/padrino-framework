@@ -1,6 +1,11 @@
 name: CI
 on: [push, pull_request]
 
+# A newer push to a branch or pull request cancels its older run; every run on master or an X.Y-stable branch completes.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/master' || endsWith(github.ref, '-stable')) && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # Pushes to this repo already run CI, so only run pull_request events for PRs from forks
