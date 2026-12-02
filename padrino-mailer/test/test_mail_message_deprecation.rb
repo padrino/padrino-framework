@@ -133,8 +133,6 @@ describe 'Mail::Message deprecation' do
     ['settings', 'm = Mail::Message.new; print m.settings == Mail::Message', 'true'],
     ['Mail::Message.new(app)', 'app = Sinatra.new(Padrino::Application); m = Mail::Message.new(app); print m.class.name', 'Mail::Message'],
     ['content_type(Symbol)', 'm = Mail::Message.new; m.content_type(:html); print m.content_type', 'html'],
-    ['text_part with block', 'm = Mail::Message.new { text_part { body "hi" } }; print m.text_part.body.decoded', 'hi'],
-    ['html_part with block', 'm = Mail::Message.new { html_part { body "<b>hi</b>" } }; print m.html_part.body.decoded', '<b>hi</b>'],
     ['Mail::Message.set', 'Mail::Message.set(:_dep_test, 42); print Mail::Message._dep_test', '42'],
     ['Mail::Message.views=', 'Mail::Message.views = "/tmp"; print Mail::Message.views', '/tmp'],
     ['Mail::Message.reload_templates=', 'Mail::Message.reload_templates = false; print Mail::Message.reload_templates?', 'false']
@@ -155,6 +153,24 @@ describe 'Mail::Message deprecation' do
       assert_includes err, 'Padrino 1.0'
       assert_includes err, '(first used at -e:7)'
     end
+  end
+
+  it "should not warn for the mail gem's own text_part and html_part blocks" do
+    out, err = run_script(<<~RUBY)
+      require 'padrino-core'
+      require 'padrino-helpers'
+      require 'padrino-mailer'
+      require 'padrino-mailer/mime'
+      require 'padrino-mailer/ext'
+      $VERBOSE = nil
+      m = Mail::Message.new do
+        text_part { body 'hi' }
+        html_part { body '<b>hi</b>' }
+      end
+      print [m.text_part.body.decoded, m.html_part.body.decoded].join('|')
+    RUBY
+    assert_equal 'hi|<b>hi</b>', out
+    refute_includes err, deprecation
   end
 
   it 'should warn once per process when calling partial on a direct Mail::Message' do

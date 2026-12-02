@@ -119,7 +119,6 @@ module Mail # @private
     #  text_part { render('multipart/basic.text') }
     #
     def text_part(value = nil, &block)
-      warn_mail_message_deprecation if block_given?
       add_resolved_part(variable: :text_part,
                         value: value,
                         content_type: 'text/plain',
@@ -136,7 +135,6 @@ module Mail # @private
     #  html_part { render('multipart/basic.html') }
     #
     def html_part(value = nil, &block)
-      warn_mail_message_deprecation if block_given?
       add_resolved_part(variable: :html_part,
                         value: value,
                         content_type: 'text/html',
