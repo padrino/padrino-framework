@@ -302,25 +302,6 @@ describe 'registering Padrino::Auth and AccessControl' do
     assert_equal 1, @app.filters[:before].size
   end
 
-  it "keeps a parent app's AccessControl when a subclass registers Auth" do
-    parent = Sinatra.new(Padrino::Application) do
-      register Padrino::Admin::AccessControl
-      enable :sessions
-      access_control.roles_for(:any) { |a| a.protect '/' }
-    end
-    @app = Class.new(parent) do
-      register Padrino::Auth
-      get('/') { 'home' }
-    end
-    status = begin
-      get '/'
-      last_response.status
-    rescue StandardError => e
-      e.class
-    end
-    refute_equal 200, status
-  end
-
   it 'is a no-op registered twice' do
     @app = Sinatra.new(Padrino::Application) do
       register Padrino::Auth
@@ -386,5 +367,94 @@ describe 'registering Padrino::Auth and AccessControl' do
       assert_equal 1, @app.filters[:before].size
       assert_equal 1, any_authorizations(@app)
     end
+  end
+end
+
+describe 'a subclass of an app with access control' do
+  before { load_fixture 'sequel' }
+
+  def parent_app(extension = Padrino::Auth)
+    Sinatra.new(Padrino::Application) do
+      register extension
+      enable :sessions
+      set :raise_errors, true
+      set :show_exceptions, false
+      access_control.roles_for(:any) { |a| a.protect '/'; a.allow '/login' }
+      access_control.roles_for(:admin) { |a| a.allow '/' }
+      get('/login') { set_current_account(Account.first); 'in' }
+      get('/') { 'home' }
+      get('/open') { 'open' }
+    end
+  end
+
+  [Padrino::Auth, Padrino::Admin::AccessControl].each do |extension|
+    it "keeps the parent's #{extension} rules, registered again or not" do
+      parent = parent_app(extension)
+      # A subclass of a Padrino app starts with Padrino's default settings again, so sessions are enabled here too.
+      children = [proc {}, proc { register extension }, proc { register Padrino::Auth }].map do |body|
+        Class.new(parent) { instance_eval(&body); enable :sessions }
+      end
+      children.each do |child|
+        session = Rack::Test::Session.new(Rack::MockSession.new(child))
+        session.get '/'
+        assert_equal 401, session.last_response.status
+        session.get '/login'
+        session.get '/'
+        assert_equal 200, session.last_response.status
+        assert_empty child.filters[:before]
+      end
+    end
+  end
+
+  it "doesn't change the parent's rules with its own" do
+    parent = parent_app
+    @app = Class.new(parent) { access_control.roles_for(:any) { |a| a.allow '/open' } }
+    get '/open'
+    assert_equal 200, last_response.status
+    assert_equal 401, Rack::MockRequest.new(parent).get('/open').status
+  end
+
+  it "copies the parent's project modules" do
+    parent = parent_app(Padrino::Admin::AccessControl)
+    parent.access_control.roles_for(:any) { |a| a.project_module :posts, '/posts' }
+    child = Class.new(parent)
+    child.access_control.roles_for(:any) { |a| a.project_module :pages, '/pages' }
+    assert_equal %w[/posts], parent.access_control.project_modules(nil).map(&:path)
+    assert_equal %w[/posts /pages], child.access_control.project_modules(nil).map(&:path)
+  end
+
+  it "uses the parent's current_account_from unless it has its own" do
+    parent = parent_app
+    parent.current_account_from { Account.first if env['HTTP_X_TOKEN'] == 'parent' }
+    child = Class.new(parent)
+    @app = child
+    get '/', {}, 'HTTP_X_TOKEN' => 'parent'
+    assert_equal 200, last_response.status
+    child.current_account_from { Account.first if env['HTTP_X_TOKEN'] == 'child' }
+    get '/', {}, 'HTTP_X_TOKEN' => 'parent'
+    assert_equal 401, last_response.status
+    get '/', {}, 'HTTP_X_TOKEN' => 'child'
+    assert_equal 200, last_response.status
+  end
+
+  it 'takes a fresh copy of the rules and drops its hook after a reload' do
+    parent = parent_app
+    file = proc do |open|
+      register Padrino::Auth
+      access_control.roles_for(:any) { |a| a.allow '/open' } if open
+      current_account_from { Account.first if env['HTTP_X_TOKEN'] == 'child' } if open
+      get('/open') { 'open' }
+    end
+    @app = Class.new(parent) { instance_exec(true, &file) }
+    get '/open'
+    assert_equal 200, last_response.status
+    # What Padrino::Application#reload! does before it loads the app file again, now without the rule and hook.
+    @app.reset!
+    @app.reset_router!
+    @app.instance_exec(false, &file)
+    get '/open'
+    assert_equal 401, last_response.status
+    get '/', {}, 'HTTP_X_TOKEN' => 'child'
+    assert_equal 401, last_response.status
   end
 end
