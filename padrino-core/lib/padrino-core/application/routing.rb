@@ -1248,10 +1248,10 @@ module Padrino
         @route = request.route_obj = route
         captured_params = captures_from_params(params)
 
-        # Should not overwrite params by given query
+        # A value the path gave wins over the query or body; other query values are not overwritten.
         unless params.empty?
           @params.merge!(params) do |key, original, newval|
-            @route.significant_variable_names.include?(key) ? newval : original
+            path_params.key?(key) || @route.significant_variable_names.include?(key) ? newval : original
           end
         end
 

@@ -56,21 +56,24 @@ module Padrino
       # A route's +params:+ list is checked after the route's other conditions;
       # a +params+ call of its own before a route still runs where it is written.
       # Nested controllers inherit an enclosing controller's +params:+ unless they
-      # pass their own (+params: true+ opts out). The values a route captured by name
-      # from the request's path (+with:+, +parent:+, +map:+, +:name+, +{name}+,
-      # +*name+, named Regexp groups) are kept; a value the query or body gives
-      # under such a name, and the unnamed splat, are not. A list entry for the
-      # name filters it like any other key.
+      # pass their own (+params: true+ opts out). A name the route captured from
+      # the request's path (+with:+, +parent:+, +map:+, +:name+, +{name}+, +*name+,
+      # named Regexp groups) is kept, with the path's value (which wins over a query
+      # or body value of that name) or whatever a before filter set; a name the
+      # path didn't capture on this request, and the unnamed splat, are dropped
+      # unless the list names them. A list entry for the name filters it like any
+      # other key.
       #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)
         condition do
           @original_params = Utils.deep_dup(params)
           filtered = false
+          # A name this request's route captured from the path is kept, unless the list says how to take it.
+          allowed = allowed_params
+          @_path_params&.each_key { |key| allowed = allowed.merge(key => true) unless allowed.key?(key) }
           begin
-            filter_params!(params, allowed_params)
-            # What the route captured from the path stays, unless the list says how to take it.
-            @_path_params&.each { |key, value| params[key] = value unless allowed_params.key?(key) }
+            filter_params!(params, allowed)
             filtered = true
           ensure
             # A filter that stops partway (a proc that raises) leaves error handlers no unfiltered values.

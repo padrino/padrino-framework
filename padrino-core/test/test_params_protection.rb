@@ -633,4 +633,64 @@ describe 'Padrino::ParamsProtection' do
     get '/shop/3/items?title=t&shop_id=9'
     assert_equal({ 'title' => 't', 'shop_id' => '3' }, result)
   end
+
+  it 'keeps what a before filter set or removed under a path-captured name' do
+    result = nil
+    mock_app do
+      before do
+        params['id'] = params['id'].to_i if request.path_info.start_with?('/cast/')
+        params.delete('id') if request.path_info.start_with?('/drop/')
+      end
+      get('/cast/:id', params: [:name]) { result = params; '' }
+      get('/drop/:id', params: [:name]) { result = params; '' }
+    end
+
+    get '/cast/12?name=a'
+    assert_equal({ 'name' => 'a', 'id' => 12 }, result)
+    get '/drop/12?name=a&id=9'
+    assert_equal({ 'name' => 'a' }, result)
+  end
+
+  it 'gives a listed path capture the path value, not a query value of the same name' do
+    result = nil
+    mock_app do
+      get('/lb/{id}', params: [:id]) { result = params; '' }
+      get('/li/{id}', params: { id: Integer }) { result = params; '' }
+      get('/lc/:id', params: [:id]) { result = params; '' }
+    end
+
+    get '/lb/5?id=9'
+    assert_equal({ 'id' => '5' }, result)
+    get '/li/5?id=9'
+    assert_equal({ 'id' => 5 }, result)
+    get '/lc/5?id=9'
+    assert_equal({ 'id' => '5' }, result)
+  end
+
+  it 'allows a path-captured name only on the route that captured it, after a pass' do
+    result = nil
+    mock_app do
+      get('/pp/:id', params: [:name]) { pass }
+      get('/pp/*', params: [:name]) { result = params; '' }
+    end
+
+    get '/pp/5?name=a&id=9'
+    assert_equal({ 'name' => 'a' }, result)
+  end
+
+  it 'lets a path capture win over a query value of the same name without a params filter' do
+    result = nil
+    mock_app do
+      get('/ub/{id}') { result = params['id']; '' }
+      get(%r{/ur/(?<id>\d+)}) { result = params['id']; '' }
+      get('/uc/:id') { result = params['id']; '' }
+    end
+
+    get '/ub/5?id=9'
+    assert_equal '5', result
+    get '/ur/5?id=9'
+    assert_equal '5', result
+    get '/uc/5?id=9'
+    assert_equal '5', result
+  end
 end
