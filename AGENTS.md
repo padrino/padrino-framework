@@ -11,7 +11,8 @@ applies to coding agents and people alike.
   `padrino-helpers` (view helpers, rendering), `padrino-gen` (generators and
   rake tasks), `padrino-admin`, `padrino-mailer`, `padrino-cache`,
   `padrino-support`, plus the `padrino` meta gem and `padrino-performance`.
-- `CHANGES.rdoc` at the root is the changelog for all gems.
+- `CHANGES.rdoc` at the root is the changelog for all gems. Entries waiting
+  for the next release are files in `changes/`.
 - The guides live in a separate repo,
   [padrino/padrino-docs](https://github.com/padrino/padrino-docs), and are
   published at <https://padrinorb.com>.
@@ -87,10 +88,12 @@ So, in code you add:
 - **Fix the whole class, not one instance.** Grep for the same pattern
   elsewhere (other generators, other ORM components, other callers of the
   method) and fix or rule out each one.
-- **A line in `CHANGES.rdoc`**, at the top of `== Unreleased`, once the PR is
-  open: `- FIX #<PR number> What changed, for users (@your-github-handle)`.
-  The prefixes are `NEW`, `FIX`, `SEC`, `REMOVE` and `WARN` (for changes that
-  can break existing apps).
+- **A changelog entry in `changes/<PR number>.rdoc`**, once the PR is open:
+  `- FIX #<PR number> What changed, for users (@your-github-handle)`, one line
+  per entry. The prefixes are `NEW`, `FIX`, `SEC`, `REMOVE` and `WARN` (for
+  changes that can break existing apps). Don't edit `CHANGES.rdoc`: the
+  release moves these files into it with `rake changes`, so open pull
+  requests don't conflict over it.
 - **No new RuboCop offenses** in the lines you change. Some files have older
   offenses; leave those for a separate PR.
 - **Docs follow code.** A change to generator options, components or
@@ -139,7 +142,7 @@ prevent most of the bugs that review catches here:
 - **Re-derive claims instead of trusting them.** "All tests pass" or "fixed
   in X" in a PR or comment is a claim; run it or read the line.
 - **Credit contributors.** When a change builds on someone's PR or report,
-  keep their commits or name them in `CHANGES.rdoc` and the PR.
+  keep their commits or name them in the changelog entry and the PR.
 
 ## Pitfalls by area
 
@@ -207,7 +210,7 @@ for this repository, and a maintainer will follow up.
 
 ## Pull requests
 
-- Keep each PR to one change, with its test and CHANGES line.
+- Keep each PR to one change, with its test and changelog entry.
 - In the description, say how to reproduce the bug, show that the new test
   fails without the fix, list the suites and real-project checks you ran, and
   name anything you couldn't verify or assumed.
