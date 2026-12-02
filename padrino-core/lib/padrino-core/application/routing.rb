@@ -1140,6 +1140,24 @@ module Padrino
         end
       end
 
+      # Returns only the route- and controller-level filters on +route_list+, excluding app-level
+      # filters of +type+ on +settings+ and every ancestor that defines +filters+ (which
+      # +before_filter!+ and +filter!+ already run).
+      def route_filters(route_list, type)
+        return route_list if route_list.empty?
+
+        result = route_list
+        cls = settings
+        while cls.respond_to?(:filters)
+          own = cls.filters[type]
+          result -= own unless own.empty?
+          return result if result.empty?
+
+          cls = cls.superclass
+        end
+        result
+      end
+
       def dispatch!
         @_ran_filters = {}.compare_by_identity
         @params = Sinatra::IndifferentHash[@request.params]
@@ -1221,7 +1239,7 @@ module Padrino
         return passed unless passed == :filtered
 
         catch(:pass) do
-          (route.before_filters - settings.filters[:before]).each { |block| instance_eval(&block) }
+          route_filters(route.before_filters, :before).each { |block| instance_eval(&block) }
           @layout = route.use_layout if route.use_layout
           route.custom_conditions.each { |block| pass if block.bind(self).call == false }
           env['sinatra.route'] = "#{@request.request_method} #{route.sinatra_pattern}"
@@ -1230,7 +1248,7 @@ module Padrino
           @_response_buffer = route_response.instance_of?(Array) ? route_response.last : route_response
           halt(route_response)
         ensure
-          (route.after_filters - settings.filters[:after]).each { |block| instance_eval(&block) }
+          route_filters(route.after_filters, :after).each { |block| instance_eval(&block) }
         end
       end
 
