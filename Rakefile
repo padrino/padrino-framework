@@ -20,6 +20,15 @@ def release_branch
   raise "Release from master or an X.Y-stable branch, not #{branch}"
 end
 
+# Every file in changes/ but its README (and dot files such as .DS_Store) is a changelog entry, whatever its
+# name, so a misnamed one is caught.
+def changelog_entry_files
+  dir = File.join(ROOT, 'changes')
+  return [] unless File.directory?(dir)
+
+  Dir.children(dir).reject { |name| name == 'README.md' || name.start_with?('.') }.map { |name| File.join(dir, name) }
+end
+
 def say(text, color = :magenta)
   n = { bold: 1, red: 31, green: 32, yellow: 33, blue: 34, magenta: 35 }.fetch(color, 0)
   puts format("\e[%dm%s\e[0m", n, text)
@@ -60,7 +69,7 @@ task :bump, [:version] do |_t, args|
   raise "#{branch} releases #{series}.x versions, not #{args.version}" if series && !args.version.start_with?("#{series}.")
   # A submodule left at another branch's commit shows up here too.
   raise 'Commit or stash local changes, and run git submodule update --init, before bumping' unless system('git diff --quiet && git diff --cached --quiet')
-  raise 'changes/ still has changelog entries: run rake changes and commit CHANGES.rdoc first' unless Dir[File.join(__dir__, 'changes', '*.rdoc')].empty?
+  raise 'changes/ still has changelog entries: run rake changes and commit CHANGES.rdoc first' unless changelog_entry_files.empty?
   say "Updating Padrino to version #{args.version}"
   version_paths = %w[padrino-core/lib/padrino-core/version.rb padrino-performance/lib/padrino-performance/version.rb]
   version_paths.each do |path|
@@ -73,13 +82,13 @@ end
 
 desc 'Moves the changelog entries in changes/ to the top of the Unreleased section of CHANGES.rdoc'
 task :changes do
-  files = Dir[File.join(__dir__, 'changes', '*.rdoc')].sort_by { |f| -File.basename(f).to_i }
+  files = changelog_entry_files.sort_by { |f| -File.basename(f).to_i }
   next say('No changelog entries in changes/') if files.empty?
 
   entries = files.flat_map do |file|
     raise "#{file}: name the file after the pull request, like changes/1234.rdoc" unless File.basename(file) =~ /\A\d+\.rdoc\z/
 
-    lines = File.readlines(file, chomp: true).reject { |line| line.strip.empty? }
+    lines = File.readlines(file, chomp: true, encoding: 'UTF-8').reject { |line| line.strip.empty? }
     bad = lines.grep_v(/\A- (NEW|FIX|SEC|REMOVE|WARN) #\d+ /)
     raise "#{file}: write each entry as '- FIX #1234 What changed (@handle)', not #{bad.first.inspect}" unless bad.empty?
     raise "#{file} has no changelog entry" if lines.empty?
@@ -87,9 +96,10 @@ task :changes do
     lines
   end
   changes = File.join(__dir__, 'CHANGES.rdoc')
-  text = File.read(changes)
+  text = File.read(changes, encoding: 'UTF-8')
   header = "\n== Unreleased\n\n"
   text = text.sub("= CHANGES\n\n", "= CHANGES\n\n== Unreleased\n\n") unless text.include?(header)
+  raise 'CHANGES.rdoc needs an "== Unreleased" heading followed by a blank line' unless text.include?(header)
   at = text.index(header) + header.size
   # A blank line before the next section's heading when Unreleased had no entries yet.
   text.insert(at, "#{entries.join("\n")}\n#{"\n" if text[at, 3] == '== '}")
