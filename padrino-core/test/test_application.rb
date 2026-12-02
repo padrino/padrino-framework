@@ -125,6 +125,35 @@ describe 'Application' do
       assert_equal "#{Padrino.root('views')}/layouts/app", PadrinoPristine.layout_path(:app)
     end
 
+    describe 'default protection' do
+      it 'should pass an encoded slash in a route param through to the route' do
+        mock_app do
+          get('/files/:name') { params[:name] }
+        end
+        get '/files/a%2Fb'
+        assert_equal 200, status
+        assert_equal 'a/b', body
+      end
+
+      it 'should serve no file outside public_folder for encoded dot segments' do
+        Dir.mktmpdir do |root|
+          public_dir = File.join(root, 'public')
+          Dir.mkdir(public_dir)
+          File.write(File.join(public_dir, 'ok.txt'), 'ok')
+          File.write(File.join(root, 'secret.txt'), 'secret')
+          mock_app { set :public_folder, public_dir }
+
+          get '/ok.txt'
+          assert_equal 'ok', body
+          ['/../secret.txt', '/%2e%2e/secret.txt', '/%2e%2e%2fsecret.txt', '/..%2fsecret.txt', '/x/..%2f..%2fsecret.txt'].each do |path|
+            get path
+            assert_equal 404, status, path
+            refute_includes body, 'secret', path
+          end
+        end
+      end
+    end
+
     describe 'errors' do
       it 'should have not mapped errors on development' do
         mock_app { get('/') { 'HI' } }
