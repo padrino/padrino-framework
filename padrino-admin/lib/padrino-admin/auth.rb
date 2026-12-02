@@ -42,8 +42,13 @@ module Padrino
       # is denied (deny_forms).
       MAX_DENY_FORMS = 64
 
-      def initialize
+      ##
+      # With a block, these rules add to the rules it returns (or to none, when it returns nil). The
+      # block is called each time the rules are used, so later changes to those rules apply here too.
+      #
+      def initialize(&parent)
         @roles, @authorizations = [], []
+        @parent = parent
       end
 
       ##
@@ -61,7 +66,7 @@ module Padrino
       # Return an array of roles.
       #
       def roles
-        @roles.uniq.reject { |r| r == :any }
+        (Array(parent_rules&.roles) + @roles).uniq.reject { |r| r == :any }
       end
 
       ##
@@ -111,16 +116,17 @@ module Padrino
         # rules see every form the router may serve it as (deny_forms).
         paths = Padrino::Routing.path_forms(path)
         role = account.role.to_sym rescue nil
-        authorizations = @authorizations.find_all { |auth| auth.roles.include?(:any) }
+        all = self.authorizations
+        authorizations = all.find_all { |auth| auth.roles.include?(:any) }
         allowed_paths  = authorizations.map(&:allowed).flatten.uniq
         denied_paths   = authorizations.map(&:denied).flatten.uniq
         if account
           denied_paths.clear
           # explicit authorizations for the role associated with the given account
-          authorizations = @authorizations.find_all { |auth| auth.roles.include?(role) }
+          authorizations = all.find_all { |auth| auth.roles.include?(role) }
           allowed_paths += authorizations.map(&:allowed).flatten.uniq
           # other explicit authorizations
-          authorizations = @authorizations.find_all { |auth| !auth.roles.include?(role) && !auth.roles.include?(:any) }
+          authorizations = all.find_all { |auth| !auth.roles.include?(role) && !auth.roles.include?(:any) }
           denied_paths  += authorizations.map(&:allowed).flatten.uniq # remove paths explicitly allowed for other roles
           denied_paths  += authorizations.map(&:denied).flatten.uniq # remove paths explicitly denied to other roles
         end
@@ -141,7 +147,18 @@ module Padrino
         Padrino::Auth::Authorization
       end
 
+      ##
+      # The authorizations of the rules these add to, then these rules' own.
+      #
+      def authorizations
+        Array(parent_rules&.authorizations) + @authorizations
+      end
+
       private
+
+      def parent_rules
+        @parent&.call
+      end
 
       # The forms of the path (Routing.path_forms), without its trailing slashes, and without a
       # format after a dot of its last segment, as a route may serve any of those ('/billing.json'
@@ -390,10 +407,68 @@ module Padrino
       end
 
       ##
-      # The block given to +current_account_from+ on this app, or nil.
+      # The block given to +current_account_from+ on this app, else its parent app's, or nil.
       #
       def current_account_hook
-        @current_account_from
+        @current_account_from || (superclass.current_account_hook if superclass.respond_to?(:current_account_hook))
+      end
+
+      attr_writer :access_control
+
+      ##
+      # The app's rules. A subclass of an app with rules adds its own to the parent app's current
+      # ones, unless it is given rules of its own with +access_control=+. That needs the parent app's
+      # rules to be, each time they are read, an instance of the kind it registered
+      # (Padrino::Auth::Rules, or AccessControl::Base for the admin) that adds nothing to that class
+      # (no +extend+, no singleton methods); otherwise, nil included, the subclass raises
+      # Padrino::Auth::Error until it is given its own. A subclass that doesn't register the
+      # extension itself is checked by its parent app's filter, so while the parent app's file fails
+      # to reload, it isn't checked; while a subclass's own file fails to reload, only its parent
+      # app's rules apply to it.
+      #
+      def access_control
+        return @access_control if instance_variable_defined?(:@access_control)
+
+        parent_access_control
+        @access_control = auth_rules_class&.new { parent_access_control }
+      end
+
+      ##
+      # Also clears the app's own rules and +current_account_from+ hook, so a reloaded app file
+      # declares them again.
+      #
+      def reset!
+        super
+        remove_instance_variable(:@access_control) if instance_variable_defined?(:@access_control)
+        @current_account_from = nil
+      end
+
+      private
+
+      def parent_access_control
+        return unless superclass.respond_to?(:auth_rules_class, true)
+
+        parent = superclass.access_control
+        rules_class = superclass.send(:auth_rules_class)
+        return parent if plain_instance?(parent, rules_class)
+
+        raise Padrino::Auth::Error, "#{self} can't add to #{superclass}'s access rules, which aren't an unchanged " \
+                                    "#{rules_class}; give it its own with access_control="
+      end
+
+      # True if +rules+ is an instance of +rules_class+ whose singleton class adds nothing to it: no
+      # modules and no methods of any visibility.
+      def plain_instance?(rules, rules_class)
+        return false unless rules.instance_of?(rules_class)
+
+        singleton = rules.singleton_class
+        singleton.ancestors.drop(1) == rules_class.ancestors &&
+          singleton.instance_methods(false).empty? && singleton.private_instance_methods(false).empty?
+      end
+
+      # The rules class the app, or the nearest app it inherits from, registered.
+      def auth_rules_class
+        @_auth_rules_class || (superclass.send(:auth_rules_class) if superclass.respond_to?(:auth_rules_class, true))
       end
     end
 
@@ -408,35 +483,41 @@ module Padrino
         return if app.extensions.any? { |e| e.respond_to?(:includes_auth?) && e.includes_auth? }
         return if set_up?(app)
 
-        setup(app, Padrino::Auth::Rules.new)
+        setup(app, Padrino::Auth::Rules)
       end
       alias included registered
 
       ##
       # Shared setup for +register Padrino::Auth+ and the extensions built on it: session key,
-      # account model, helpers, the one +before+ filter and the +access_control+ accessors. +rules+
-      # becomes the app's +access_control+. Clears the +current_account_from+ hook, so a reloaded
-      # app file without one finds the account in the session again.
+      # account model, helpers, the +before+ filter and the +access_control+ accessors.
+      # +rules_class+ is the class of the app's +access_control+.
       #
-      def setup(app, rules)
-        app.instance_variable_set(:@current_account_from, nil)
+      def setup(app, rules_class)
         app.set :session_id, "_padrino_#{Padrino.env}_#{app.app_name}" unless app.respond_to?(:session_id)
         app.set :account_model, 'Account' unless app.respond_to?(:account_model)
         app.helpers Padrino::Auth::Helpers
         app.extend Padrino::Auth::ClassMethods
-        filter = proc { login_required }
+        # One check per request that passed it: a subclass that registers again has a filter of its
+        # own besides the parent app's, and padrino-core runs filters again when a route passes to the
+        # parent app's routes. Recorded only once the check lets the request through, so a check that
+        # passes the request on runs again for the next route, and keyed on the request and the path it
+        # checked, since a route that calls another route (call(env)) copies this object's ivars and a
+        # route that changes path_info and passes reaches routes for the new path.
+        filter = proc do
+          next if @_auth_checked.equal?(request) && @_auth_checked_path == request.path_info
+
+          login_required
+          @_auth_checked = request
+          @_auth_checked_path = request.path_info.dup
+        end
         app.before(&filter)
         app.instance_variable_set(:@_auth_filter, filter)
+        app.instance_variable_set(:@_auth_rules_class, rules_class)
         app.class_eval do
-          class << self
-            attr_accessor :access_control
-          end
-
           def access_control
             self.class.access_control
           end
         end
-        app.send(:access_control=, rules)
       end
 
       ##

@@ -388,3 +388,346 @@ describe 'registering Padrino::Auth and AccessControl' do
     end
   end
 end
+
+describe 'Padrino::Auth in a subclass of an app' do
+  before { load_fixture 'sequel' }
+
+  # Counts the checks in the X-Checks header.
+  def counter
+    @counter ||= Module.new do
+      def login_required
+        response['X-Checks'] = (response['X-Checks'].to_i + 1).to_s
+        super
+      end
+    end
+  end
+
+  # The parent app's file: anonymous requests can't see /private, admins see all of it, editors
+  # only /private/posts.
+  def parent_file(extension)
+    counter = self.counter
+    proc do
+      register extension
+      enable :sessions
+      access_control.roles_for(:any) { |a| a.protect '/private'; a.allow '/login' }
+      access_control.roles_for(:admin) { |a| a.allow '/private' }
+      access_control.roles_for(:editor) { |a| a.allow '/private/posts' }
+      get('/login') { set_current_account(Account.send(params[:as])); 'in' }
+      %w[/ /drafts /private /private/posts /private/drafts /private/open].each { |path| get(path) { path } }
+      helpers counter
+    end
+  end
+
+  def parent_app(extension)
+    Sinatra.new(Padrino::Application, &parent_file(extension))
+  end
+
+  # The statuses of +paths+ in one session, logged in first as Account.send(as) when given.
+  def statuses(app, *paths, as: nil, headers: {})
+    browser = Rack::Test::Session.new(app)
+    browser.get('/login', as: as) if as
+    paths.map { |path| browser.get(path, {}, headers).status }
+  end
+
+  # How many times the request ran login_required.
+  def checks(app, path)
+    Rack::MockRequest.new(app).get(path)['X-Checks']
+  end
+
+  def own_authorizations(app)
+    app.access_control.instance_variable_get(:@authorizations).size
+  end
+
+  # What Padrino::Application#reload! does: reset!, reset_router!, then the app file again.
+  def reload(app, &file)
+    app.reset!
+    app.reset_router!
+    app.instance_eval(&file)
+  end
+
+  [Padrino::Auth, Padrino::Admin::AccessControl].each do |extension|
+    it "applies the parent app's rules to a subclass with #{extension}" do
+      parent = parent_app(extension)
+      [Class.new(parent) { register extension; enable :sessions }, Class.new(parent) { enable :sessions }].each do |app|
+        assert_equal [200, 401, 401], statuses(app, '/', '/private', '/private/posts')
+        assert_equal [200, 200], statuses(app, '/private', '/private/posts', as: :admin)
+        assert_equal [403, 200], statuses(app, '/private', '/private/posts', as: :editor)
+        assert_equal %i[admin editor], app.access_control.roles
+      end
+    end
+
+    it "checks each request once in a subclass with #{extension}" do
+      parent = parent_app(extension)
+      child = Class.new(parent) { enable :sessions }
+      [
+        Class.new(parent) { register extension; enable :sessions },
+        Class.new(child) { register extension; enable :sessions },
+        child
+      ].each do |app|
+        assert_equal %w[1 1], [checks(app, '/'), checks(app, '/private')]
+      end
+    end
+
+    it "keeps the rules a subclass declares to that subclass with #{extension}" do
+      parent = parent_app(extension)
+      child = Class.new(parent) do
+        enable :sessions
+        access_control.roles_for(:any) { |a| a.protect '/drafts'; a.allow '/private/open' }
+        access_control.roles_for(:editor) { |a| a.allow '/private/drafts' }
+      end
+      sibling = Class.new(parent) { register extension; enable :sessions }
+      grandchild = Class.new(child) { register extension; enable :sessions }
+      [child, grandchild].each do |app|
+        assert_equal [401, 200, 401], statuses(app, '/drafts', '/private/open', '/private')
+        assert_equal [200, 200, 403], statuses(app, '/private/drafts', '/private/posts', '/private', as: :editor)
+      end
+      [parent, sibling].each do |app|
+        assert_equal [200, 401], statuses(app, '/drafts', '/private/open')
+        assert_equal [403], statuses(app, '/private/drafts', as: :editor)
+      end
+      assert_equal 3, own_authorizations(parent)
+    end
+
+    it "applies rules the parent app declares later to a subclass with #{extension}" do
+      parent = parent_app(extension)
+      child = Class.new(parent) { enable :sessions }
+      parent.access_control.roles_for(:any) { |a| a.protect '/drafts' }
+      assert_equal [401, 200], statuses(child, '/drafts', '/')
+    end
+
+    it "makes a subclass of an app given other rules, at any time, declare its own, with #{extension}" do
+      policy = Class.new do
+        def deny(path)
+          (@denied ||= []) << path
+        end
+
+        def allowed?(_account, path)
+          Array(@denied).none? { |denied| path.start_with?(denied) }
+        end
+
+        def roles
+          []
+        end
+      end
+      custom = Class.new(Padrino::Auth::Rules) do
+        def initialize(name)
+          super()
+          @name = name
+        end
+      end
+      strict = Class.new(extension == Padrino::Auth ? Padrino::Auth::Rules : Padrino::Admin::AccessControl::Base) do
+        def allowed?(account, path)
+          !path.start_with?('/open') && super
+        end
+      end
+      registered = extension == Padrino::Auth ? Padrino::Auth::Rules : Padrino::Admin::AccessControl::Base
+      protect = proc { |r| r.roles_for(:any) { |a| a.protect '/private' } }
+      stricter = Module.new do
+        def allowed?(account, path)
+          !path.start_with?('/open') && super
+        end
+      end
+      narrower = Module.new do
+        private
+
+        def path_within?(path, prefix)
+          path == prefix
+        end
+      end
+      rules = [
+        -> { policy.new.tap { |r| r.deny '/private' } },
+        -> { custom.new('custom').tap(&protect) },
+        -> { strict.new.tap(&protect) },
+        -> { registered.new.tap(&protect).extend(stricter) },
+        -> { registered.new.tap(&protect).extend(narrower) },
+        lambda do
+          registered.new.tap(&protect).tap do |r|
+            class << r
+              private
+
+              def path_within?(path, prefix)
+                path == prefix
+              end
+            end
+          end
+        end,
+        lambda do
+          registered.new.tap(&protect).tap do |r|
+            def r.allowed?(account, path)
+              !path.start_with?('/open') && super
+            end
+          end
+        end,
+        -> {}
+      ]
+      rules.each do |make_rules|
+        parent = parent_app(extension)
+        parent_rules = parent.access_control = make_rules.call
+        child = Class.new(parent) { enable :sessions }
+        error = assert_raises(Padrino::Auth::Error) { child.access_control }
+        assert_match(/give it its own with access_control=/, error.message)
+        assert_raises(Padrino::Auth::Error) { Rack::MockRequest.new(child).get('/') }
+        assert_equal [200, 401], statuses(parent, '/', '/private') unless parent_rules.nil?
+        child.access_control = parent_rules.instance_of?(policy) ? policy.new : Padrino::Auth::Rules.new
+        assert_equal 200, statuses(child, '/').first
+
+        parent = parent_app(extension)
+        child = Class.new(parent) { enable :sessions }
+        assert_equal [200, 401], statuses(child, '/', '/private')
+        parent.access_control = make_rules.call
+        assert_raises(Padrino::Auth::Error) { Rack::MockRequest.new(child).get('/') }
+      end
+    end
+
+    it "lets a subclass start from rules of its own with #{extension}" do
+      parent = parent_app(extension)
+      child = Class.new(parent) do
+        enable :sessions
+        self.access_control = parent.access_control.class.new
+        access_control.roles_for(:any) { |a| a.protect '/drafts' }
+      end
+      assert_equal [200, 401], statuses(child, '/private', '/drafts')
+      assert_equal [401, 200], statuses(parent, '/private', '/drafts')
+    end
+
+    it "gives a subclass the parent app's rules after the parent app reloads with #{extension}" do
+      parent = parent_app(extension)
+      child = Class.new(parent) { enable :sessions }
+      file = parent_file(extension)
+      reload(parent) do
+        instance_eval(&file)
+        access_control.roles_for(:any) { |a| a.protect '/drafts' }
+      end
+      assert_equal [401, 401, 200], statuses(child, '/private', '/drafts', '/')
+      assert_equal '1', checks(child, '/')
+    end
+
+    it "drops the rules and hook removed from a subclass's file when it reloads, with #{extension}" do
+      parent = parent_app(extension)
+      [proc { register extension }, proc {}].each do |registration|
+        file = proc do
+          instance_eval(&registration)
+          enable :sessions
+          current_account_from { Account.admin if env['HTTP_X_TOKEN'] == 'a' }
+          access_control.roles_for(:any) { |a| a.protect '/drafts' }
+        end
+        child = Class.new(parent, &file)
+        filters = child.filters[:before].size
+        reload(child, &file)
+        assert_equal 1, own_authorizations(child)
+        assert_equal filters, child.filters[:before].size
+        assert_equal [401, 401], statuses(child, '/drafts', '/private')
+        assert_equal [200, 200], statuses(child, '/drafts', '/private', headers: { 'HTTP_X_TOKEN' => 'a' })
+        assert_equal '1', checks(child, '/')
+        reload(child) { instance_eval(&registration); enable :sessions }
+        assert_equal 0, own_authorizations(child)
+        assert_nil child.current_account_hook
+        assert_equal [200, 401], statuses(child, '/drafts', '/private', headers: { 'HTTP_X_TOKEN' => 'a' })
+      end
+    end
+
+    it "reads the same rules and hook inside a controller block of a subclass with #{extension}" do
+      parent = parent_app(extension)
+      inside = nil
+      child = Class.new(parent) do
+        enable :sessions
+        controller :drafts do
+          inside = access_control
+          access_control.roles_for(:any) { |a| a.protect '/drafts' }
+          current_account_from { Account.admin if env['HTTP_X_TOKEN'] == 'a' }
+        end
+      end
+      assert_same child.access_control, inside
+      assert_equal [401, 401], statuses(child, '/drafts', '/private')
+      assert_equal [200, 200], statuses(child, '/drafts', '/private', headers: { 'HTTP_X_TOKEN' => 'a' })
+      assert_equal [200, 401], statuses(parent, '/drafts', '/private', headers: { 'HTTP_X_TOKEN' => 'a' })
+    end
+
+    it "uses the parent app's current_account_from in a subclass unless it sets its own, with #{extension}" do
+      parent = parent_app(extension)
+      parent.current_account_from { Account.admin if env['HTTP_X_TOKEN'] == 'a' }
+      inheriting = Class.new(parent)
+      overriding = Class.new(parent) do
+        current_account_from { Account.editor if env['HTTP_X_TOKEN'] == 'e' }
+        register extension
+      end
+      admin, editor = { 'HTTP_X_TOKEN' => 'a' }, { 'HTTP_X_TOKEN' => 'e' }
+      assert_equal [200], statuses(inheriting, '/private', headers: admin)
+      assert_equal([401, 403], [admin, editor].map { |headers| statuses(overriding, '/private', headers: headers).first })
+      assert_equal [401], statuses(parent, '/private', headers: editor)
+    end
+
+    it "checks a subclass's own rules when the parent app reloads without #{extension}" do
+      parent = parent_app(extension)
+      child = Class.new(parent) do
+        register extension
+        enable :sessions
+        access_control.roles_for(:any) { |a| a.protect '/drafts' }
+        get('/drafts') { 'drafts' }
+        get('/') { 'home' }
+      end
+      reload(parent) { get('/') { 'reloaded' } }
+      assert_equal [401, 200], statuses(child, '/drafts', '/')
+      assert_raises(RuntimeError) { reload(parent) { raise 'broken app file' } }
+      assert_equal [401, 200], statuses(child, '/drafts', '/')
+    end
+
+    it "checks the next route when the check passes the request on, with #{extension}" do
+      parent = parent_app(extension)
+      parent.current_account_from { pass if env['HTTP_X_PASS'] }
+      parent.get('/private/:id') { 'by id' }
+      parent.get('/private/*') { 'any' }
+      [parent, Class.new(parent) { enable :sessions }].each do |app|
+        assert_equal 404, Rack::MockRequest.new(app).get('/private/1', 'HTTP_X_PASS' => '1').status
+      end
+    end
+
+    it "checks the route a subclass's route passes to after changing the path, with #{extension}" do
+      parent = parent_app(extension)
+      [Class.new(parent), Class.new(parent) { register extension }].each do |child|
+        child.enable :sessions
+        child.get('/to-private') { request.path_info = '/private'; pass }
+        child.get('/into-private') { request.path_info.replace('/private'); pass }
+        assert_equal [401, 401, 401], statuses(child, '/to-private', '/into-private', '/private')
+      end
+    end
+
+    it "lets a subclass add to rules whose class has a module prepended, with #{extension}" do
+      parent = parent_app(extension)
+      # Stands in for a module prepended to the registered rules class, without changing that class.
+      patched = Class.new(parent.access_control.class) { prepend(Module.new { def allowed?(*args); super; end }) }
+      parent.instance_variable_set(:@_auth_rules_class, patched)
+      parent.access_control = patched.new.tap { |r| r.roles_for(:any) { |a| a.protect '/private' } }
+      child = Class.new(parent) { enable :sessions }
+      assert_equal [200, 401], statuses(child, '/', '/private')
+    end
+
+    it "lets an app under a base class with its own access_control method register #{extension}" do
+      base = Class.new(Padrino::Application) { def self.access_control; :legacy; end }
+      assert_equal [200, 401], statuses(Sinatra.new(base, &parent_file(extension)), '/', '/private')
+    end
+
+    it "fails closed when an app's rules are set to nil, with #{extension}" do
+      app = parent_app(extension)
+      app.access_control = nil
+      assert_raises(NoMethodError) { Rack::MockRequest.new(app).get('/private') }
+    end
+  end
+
+  it 'checks a route that calls another route again' do
+    @app = parent_app(Padrino::Auth)
+    @app.get('/proxy') { call(env.merge('PATH_INFO' => '/private')).first.to_s }
+    get '/proxy'
+    assert_equal '401', last_response.body
+  end
+
+  it 'gives a subclass the project modules of the parent app and its own' do
+    parent = parent_app(Padrino::Admin::AccessControl)
+    parent.access_control.roles_for(:admin) { |a| a.project_module :accounts, '/accounts' }
+    child = Class.new(parent) do
+      access_control.roles_for(:admin) { |a| a.project_module :posts, '/posts'; a.project_module :accounts, '/accounts' }
+    end
+    assert_equal %i[accounts posts], child.access_control.project_modules(Account.admin).map(&:name)
+    assert_equal %i[accounts], parent.access_control.project_modules(Account.admin).map(&:name)
+  end
+end
