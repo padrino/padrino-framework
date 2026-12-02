@@ -1,3 +1,7 @@
+if defined?(Haml::VERSION) && Gem::Version.new(Haml::VERSION) < Gem::Version.new('6')
+  Padrino::Utils.warn_deprecated('Haml 5 support', 'Upgrade to Haml 6 or later')
+end
+
 begin
   require 'haml/helpers/xss_mods'
   require 'haml/helpers/action_view_extensions'
