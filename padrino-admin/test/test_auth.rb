@@ -495,7 +495,7 @@ describe 'Padrino::Auth in a subclass of an app' do
       assert_equal [401, 200], statuses(child, '/drafts', '/')
     end
 
-    it "makes a subclass of an app given other rules declare its own, with #{extension}" do
+    it "makes a subclass of an app given other rules, at any time, declare its own, with #{extension}" do
       policy = Class.new do
         def deny(path)
           (@denied ||= []) << path
@@ -520,21 +520,43 @@ describe 'Padrino::Auth in a subclass of an app' do
           !path.start_with?('/open') && super
         end
       end
+      registered = extension == Padrino::Auth ? Padrino::Auth::Rules : Padrino::Admin::AccessControl::Base
+      protect = proc { |r| r.roles_for(:any) { |a| a.protect '/private' } }
+      stricter = Module.new do
+        def allowed?(account, path)
+          !path.start_with?('/open') && super
+        end
+      end
       rules = [
-        policy.new.tap { |r| r.deny '/private' },
-        custom.new('custom').tap { |r| r.roles_for(:any) { |a| a.protect '/private' } },
-        strict.new.tap { |r| r.roles_for(:any) { |a| a.protect '/private' } }
+        -> { policy.new.tap { |r| r.deny '/private' } },
+        -> { custom.new('custom').tap(&protect) },
+        -> { strict.new.tap(&protect) },
+        -> { registered.new.tap(&protect).extend(stricter) },
+        lambda do
+          registered.new.tap(&protect).tap do |r|
+            def r.allowed?(account, path)
+              !path.start_with?('/open') && super
+            end
+          end
+        end,
+        -> {}
       ]
-      rules.each do |parent_rules|
+      rules.each do |make_rules|
         parent = parent_app(extension)
-        parent.access_control = parent_rules
+        parent_rules = parent.access_control = make_rules.call
         child = Class.new(parent) { enable :sessions }
         error = assert_raises(Padrino::Auth::Error) { child.access_control }
         assert_match(/give it its own with access_control=/, error.message)
         assert_raises(Padrino::Auth::Error) { Rack::MockRequest.new(child).get('/') }
-        assert_equal [200, 401], statuses(parent, '/', '/private')
+        assert_equal [200, 401], statuses(parent, '/', '/private') unless parent_rules.nil?
         child.access_control = parent_rules.instance_of?(policy) ? policy.new : Padrino::Auth::Rules.new
         assert_equal 200, statuses(child, '/').first
+
+        parent = parent_app(extension)
+        child = Class.new(parent) { enable :sessions }
+        assert_equal [200, 401], statuses(child, '/', '/private')
+        parent.access_control = make_rules.call
+        assert_raises(Padrino::Auth::Error) { Rack::MockRequest.new(child).get('/') }
       end
     end
 
@@ -641,6 +663,15 @@ describe 'Padrino::Auth in a subclass of an app' do
       end
     end
 
+    it "checks the route a subclass's route passes to after changing the path, with #{extension}" do
+      parent = parent_app(extension)
+      [Class.new(parent), Class.new(parent) { register extension }].each do |child|
+        child.enable :sessions
+        child.get('/to-private') { request.path_info = '/private'; pass }
+        assert_equal [401, 401], statuses(child, '/to-private', '/private')
+      end
+    end
+
     it "fails closed when an app's rules are set to nil, with #{extension}" do
       app = parent_app(extension)
       app.access_control = nil
@@ -659,7 +690,7 @@ describe 'Padrino::Auth in a subclass of an app' do
     parent = parent_app(Padrino::Admin::AccessControl)
     parent.access_control.roles_for(:admin) { |a| a.project_module :accounts, '/accounts' }
     child = Class.new(parent) do
-      access_control.roles_for(:admin) { |a| a.project_module :posts, '/posts' }
+      access_control.roles_for(:admin) { |a| a.project_module :posts, '/posts'; a.project_module :accounts, '/accounts' }
     end
     assert_equal %i[accounts posts], child.access_control.project_modules(Account.admin).map(&:name)
     assert_equal %i[accounts], parent.access_control.project_modules(Account.admin).map(&:name)

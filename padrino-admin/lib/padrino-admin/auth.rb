@@ -418,20 +418,17 @@ module Padrino
       ##
       # The app's rules. A subclass of an app with rules adds its own to the parent app's current
       # ones, unless it is given rules of its own with +access_control=+. That needs the parent app's
-      # rules to be the kind it registered (Padrino::Auth::Rules, or AccessControl::Base for the
-      # admin); for any other rules object the parent app was given, the subclass must be given its own.
+      # rules to be, each time they are read, an unchanged instance of the kind it registered
+      # (Padrino::Auth::Rules, or AccessControl::Base for the admin); otherwise (nil, another kind,
+      # or rules changed with +extend+ or a singleton method) the subclass raises Padrino::Auth::Error
+      # until it is given its own. A subclass that doesn't register the extension itself is checked
+      # by its parent app's filter, so while the parent app's file fails to reload, it isn't checked.
       #
       def access_control
         return @access_control if instance_variable_defined?(:@access_control)
 
-        parent = parent_access_control
-        rules_class = auth_rules_class
-        if parent && !parent.instance_of?(superclass.send(:auth_rules_class))
-          raise Padrino::Auth::Error, "#{self} can't add to the access rules #{superclass} was given " \
-                                      "(#{parent.class}); give it its own with access_control="
-        end
-
-        @access_control = rules_class&.new { parent_access_control }
+        parent_access_control
+        @access_control = auth_rules_class&.new { parent_access_control }
       end
 
       ##
@@ -447,7 +444,15 @@ module Padrino
       private
 
       def parent_access_control
-        superclass.access_control if superclass.respond_to?(:access_control)
+        return unless superclass.respond_to?(:access_control)
+
+        parent = superclass.access_control
+        rules_class = superclass.send(:auth_rules_class)
+        return parent if parent.instance_of?(rules_class) && parent.singleton_methods.empty? &&
+                         parent.singleton_class.ancestors[1] == rules_class
+
+        raise Padrino::Auth::Error, "#{self} can't add to #{superclass}'s access rules, which aren't an unchanged " \
+                                    "#{rules_class}; give it its own with access_control="
       end
 
       # The rules class the app, or the nearest app it inherits from, registered.
@@ -484,13 +489,15 @@ module Padrino
         # One check per request that passed it: a subclass that registers again has a filter of its
         # own besides the parent app's, and padrino-core runs filters again when a route passes to the
         # parent app's routes. Recorded only once the check lets the request through, so a check that
-        # passes the request on runs again for the next route, and keyed on the request, since a route
-        # that calls another route (call(env)) copies this object's ivars.
+        # passes the request on runs again for the next route, and keyed on the request and the path it
+        # checked, since a route that calls another route (call(env)) copies this object's ivars and a
+        # route that changes path_info and passes reaches routes for the new path.
         filter = proc do
-          next if @_auth_checked.equal?(request)
+          next if @_auth_checked.equal?(request) && @_auth_checked_path == request.path_info
 
           login_required
           @_auth_checked = request
+          @_auth_checked_path = request.path_info.dup
         end
         app.before(&filter)
         app.instance_variable_set(:@_auth_filter, filter)

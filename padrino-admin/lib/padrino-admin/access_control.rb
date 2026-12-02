@@ -42,7 +42,7 @@ module Padrino
         def project_modules(account)
           role = account.role.to_sym rescue :any
           authorizations = self.authorizations.find_all { |auth| auth.roles.include?(role) }
-          authorizations.flat_map(&:project_modules).uniq
+          authorizations.flat_map(&:project_modules).uniq { |mod| [mod.name, mod.path, mod.options] }
         end
 
         protected
