@@ -133,7 +133,8 @@ describe 'Mail::Message deprecation' do
     ['settings', 'm = Mail::Message.new; print m.settings == Mail::Message', 'true'],
     ['Mail::Message.new(app)', 'app = Sinatra.new(Padrino::Application); m = Mail::Message.new(app); print m.class.name', 'Mail::Message'],
     ['content_type(Symbol)', 'm = Mail::Message.new; m.content_type(:html); print m.content_type', 'html'],
-    ['Mail::Message.set', 'Mail::Message.set(:_dep_test, 42); print Mail::Message._dep_test', '42'],
+    ['text_part with a String', 'm = Mail::Message.new; m.text_part("hi"); print m.text_part.body.decoded', 'hi'],
+    ['html_part with a String', 'm = Mail::Message.new; m.html_part("<b>hi</b>"); print m.html_part.body.decoded', '<b>hi</b>'],
     ['Mail::Message.views=', 'Mail::Message.views = "/tmp"; print Mail::Message.views', '/tmp'],
     ['Mail::Message.reload_templates=', 'Mail::Message.reload_templates = false; print Mail::Message.reload_templates?', 'false']
   ].each do |label, snippet, expected|
@@ -152,6 +153,31 @@ describe 'Mail::Message deprecation' do
       assert_equal 1, err.scan(deprecation).size, err
       assert_includes err, 'Padrino 1.0'
       assert_includes err, '(first used at -e:7)'
+    end
+  end
+
+  it 'should stay silent for a Padrino mailer rendering ERB without erubi' do
+    views = File.expand_path('fixtures/views', __dir__)
+    Dir.mktmpdir do |stub|
+      File.write(File.join(stub, 'erubi.rb'), "raise LoadError, 'no erubi'\n")
+      script = <<~RUBY
+        $LOAD_PATH.unshift #{stub.inspect}
+        require 'padrino-core'
+        require 'padrino-helpers'
+        require 'padrino-mailer'
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Mailer
+          set :views, #{views.inspect}
+          set :delivery_method, :test
+          mailer(:sample) { email(:foo) { to 'a@example.com'; from 'b@example.com'; render 'foo' } }
+        end
+        app.deliver(:sample, :foo)
+        app.email { to 'a@example.com'; from 'b@example.com'; body 'quick' }
+        print Mail::TestMailer.deliveries.size
+      RUBY
+      out, err = run_script(script)
+      assert_equal '2', out
+      refute_includes err, deprecation
     end
   end
 

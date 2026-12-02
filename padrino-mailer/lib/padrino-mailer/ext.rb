@@ -55,7 +55,7 @@ module Mail # @private
     def self.warn_mail_message_deprecation # @private
       location = Kernel.caller_locations(2).find do |loc|
         path = loc.path
-        path && !path.start_with?(__dir__) && !path.include?('/sinatra/base.rb')
+        path && !path.start_with?(__dir__) && !path.include?('/sinatra/base.rb') && !path.match?(%r{/padrino-(helpers|core)/lib/})
       end
       Padrino::Utils.warn_deprecated(
         "Using Padrino's extensions on Mail::Message",
@@ -119,6 +119,7 @@ module Mail # @private
     #  text_part { render('multipart/basic.text') }
     #
     def text_part(value = nil, &block)
+      warn_mail_message_deprecation unless value.nil?
       add_resolved_part(variable: :text_part,
                         value: value,
                         content_type: 'text/plain',
@@ -135,6 +136,7 @@ module Mail # @private
     #  html_part { render('multipart/basic.html') }
     #
     def html_part(value = nil, &block)
+      warn_mail_message_deprecation unless value.nil?
       add_resolved_part(variable: :html_part,
                         value: value,
                         content_type: 'text/html',
@@ -207,8 +209,8 @@ module Mail # @private
     ##
     # Sinatra almost compatibility.
     #
+    # Not warned: padrino-helpers' rendering calls it on every message to set up a template engine.
     def self.set(name, value)
-      warn_mail_message_deprecation
       singleton_class.class_eval do
         define_method(name) { value } unless method_defined?(name)
       end
