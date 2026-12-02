@@ -138,6 +138,14 @@ module Padrino
           result
         end
 
+        ##
+        # A route that passes (to another route, or to a pass block) didn't answer, so its page isn't stored.
+        #
+        def pass(&block)
+          @_page_cache_pending = nil
+          super
+        end
+
         private
 
         def serve_cached_response
@@ -179,12 +187,12 @@ module Padrino
           # from an earlier request). Look pages up once that key is the one this page was stored under.
           target = page_cache_route
           lookup = (@_cache_key || target.cache_key) == (@_cache_lookup_key || target.cache_key)
-          @_page_cache_pending = [@route, route_cache_key, content, cache_expires, target, lookup, began_at]
+          @_page_cache_pending = [route_cache_key, content, cache_expires, target, lookup, began_at]
         end
 
         def store_pending_page(result, prior_error)
-          route, route_cache_key, content, cache_expires, target, lookup, began_at = @_page_cache_pending
-          return unless route.equal?(@route) && result[0] == 200 && env['sinatra.error'].equal?(prior_error)
+          route_cache_key, content, cache_expires, target, lookup, began_at = @_page_cache_pending
+          return unless result[0] == 200 && env['sinatra.error'].equal?(prior_error)
 
           settings.cache.store(route_cache_key, content, expires: cache_expires)
           target.cache_lookup = lookup
