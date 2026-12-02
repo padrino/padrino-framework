@@ -420,10 +420,13 @@ module Padrino
       # ones, unless it is given rules of its own with +access_control=+.
       #
       def access_control
-        @access_control ||= begin
-          rules_class = @_auth_rules_class || parent_access_control&.class
-          rules_class&.new { parent_access_control }
-        end
+        return @access_control if @access_control
+
+        parent = parent_access_control
+        # Rules of another kind (an object assigned with access_control=) can't be added to: use them.
+        return parent if parent && !parent.is_a?(Padrino::Auth::Rules)
+
+        @access_control = auth_rules_class&.new { parent_access_control }
       end
 
       ##
@@ -439,6 +442,11 @@ module Padrino
 
       def parent_access_control
         superclass.access_control if superclass.respond_to?(:access_control)
+      end
+
+      # The rules class the app, or the nearest app it inherits from, registered.
+      def auth_rules_class
+        @_auth_rules_class || (superclass.send(:auth_rules_class) if superclass.respond_to?(:auth_rules_class, true))
       end
     end
 

@@ -495,6 +495,35 @@ describe 'Padrino::Auth in a subclass of an app' do
       assert_equal [401, 200], statuses(child, '/drafts', '/')
     end
 
+    it "uses the parent app's own access_control object in a subclass, with #{extension}" do
+      policy = Class.new do
+        def deny(path)
+          (@denied ||= []) << path
+        end
+
+        def allowed?(_account, path)
+          Array(@denied).none? { |denied| path.start_with?(denied) }
+        end
+
+        def roles
+          []
+        end
+      end
+      custom = Class.new(Padrino::Auth::Rules) do
+        def initialize(name)
+          super()
+          @name = name
+        end
+      end
+      [policy.new.tap { |r| r.deny '/private' }, custom.new('custom').tap { |r| r.roles_for(:any) { |a| a.protect '/private' } }].each do |rules|
+        parent = parent_app(extension)
+        parent.access_control = rules
+        child = Class.new(parent) { enable :sessions }
+        assert_equal [200, 401], statuses(child, '/', '/private')
+        assert_equal [200, 401], statuses(parent, '/', '/private')
+      end
+    end
+
     it "lets a subclass start from rules of its own with #{extension}" do
       parent = parent_app(extension)
       child = Class.new(parent) do
