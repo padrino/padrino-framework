@@ -1,6 +1,6 @@
 # Publishes a release to rubygems.org. Two ways to start it:
 # - "Run workflow" (workflow_dispatch) on master or an X.Y-stable branch with the version, e.g. 0.18.0.
-#   Dispatch right after merging the release PR (version bump + CHANGES stamp): the run releases the
+#   Dispatch right after merging the release PR (rake changes, version bump + CHANGES stamp): the run releases the
 #   branch head, and refuses unless CHANGES.rdoc's top section is that version, so nothing merged later
 #   ships under it. The workflow creates the tag itself, on the built commit, once the release is
 #   approved.
@@ -83,6 +83,8 @@ jobs:
           else
             version="$GITHUB_REF_NAME"
           fi
+          [ -z "$(ls changes 2>/dev/null | grep -vx README.md)" ] ||
+            { echo "::error::changes/ still has changelog entries: run rake changes in the release PR"; exit 1; }
           core=$(ruby -e 'puts File.read("padrino-core/lib/padrino-core/version.rb")[/VERSION = .([^\x27"]+)/, 1]')
           perf=$(ruby -e 'puts File.read("padrino-performance/lib/padrino-performance/version.rb")[/VERSION = .([^\x27"]+)/, 1]')
           [ "$version" = "$core" ] && [ "$version" = "$perf" ] || { echo "::error::version $version but version files say $core / $perf"; exit 1; }
