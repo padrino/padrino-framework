@@ -18,7 +18,7 @@ module Padrino
 
           app.register Padrino::Admin unless app.extensions.include?(Padrino::Admin)
           app.set :admin_model, 'Account' unless app.respond_to?(:admin_model)
-          Padrino::Auth.setup(app, Padrino::Admin::AccessControl::Base.new)
+          Padrino::Auth.setup(app, Padrino::Admin::AccessControl::Base)
           app.helpers Padrino::Admin::Helpers::AuthenticationHelpers
           app.helpers Padrino::Admin::Helpers::ViewHelpers
         end
@@ -41,7 +41,7 @@ module Padrino
         #
         def project_modules(account)
           role = account.role.to_sym rescue :any
-          authorizations = @authorizations.find_all { |auth| auth.roles.include?(role) }
+          authorizations = self.authorizations.find_all { |auth| auth.roles.include?(role) }
           authorizations.flat_map(&:project_modules).uniq
         end
 
