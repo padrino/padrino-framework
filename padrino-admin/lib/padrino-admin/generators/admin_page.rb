@@ -52,12 +52,18 @@ module Padrino
           @admin_path = options[:admin_name].underscore
           check_app_existence(@admin_path)
           @admin_model = options[:admin_model]
+          warned_renderer = false
           models.each do |model|
             @orm = default_orm || Padrino::Admin::Generators::Orm.new(model, adapter)
             if options[:destroy]
               self.behavior = :revoke
             else
               @orm.check_model_orm
+              if default_orm.nil? && !warned_renderer && ext != :erb
+                warned_renderer = true
+                say "Admin templates in #{ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
+                    'Use -e erb (or --renderer=erb) when generating the admin; existing views keep working at runtime.', :yellow
+              end
             end
             empty_directory destination_root("#{@admin_path}/views/#{@orm.name_plural}")
 

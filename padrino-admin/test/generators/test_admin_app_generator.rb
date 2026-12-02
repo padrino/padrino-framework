@@ -494,5 +494,25 @@ describe 'AdminAppGenerator' do
       assert_file_exists "#{@apptmp}/sample_project/db/seeds.old"
       assert_match_in_file 'Account.new(', "#{@apptmp}/sample_project/db/seeds.rb"
     end
+
+    %w[haml slim].each do |renderer|
+      it "should warn once when generating admin templates in #{renderer}, and stay silent on destroy" do
+        capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        out, = capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
+        assert_includes out, 'Padrino 1.0'
+        assert_includes out, '-e erb'
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
+        refute_includes destroy_out, 'are deprecated'
+      end
+    end
+
+    it 'should not warn when generating admin templates in erb' do
+      capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+      out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
+      refute_includes out, 'are deprecated'
+    end
   end
 end
