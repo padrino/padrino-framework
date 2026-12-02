@@ -17,7 +17,11 @@ module Padrino
   #       end
   #
   #       # Optional: find the account another way than the session.
-  #       current_account_from { Account.find_by_token(env['HTTP_X_TOKEN']) }
+  #       # Return nil when the request has no token: finding by a nil token would match accounts without one.
+  #       current_account_from do
+  #         token = env['HTTP_X_TOKEN']
+  #         Account.find_by_token(token) if token && !token.empty?
+  #       end
   #     end
   #
   # The padrino-admin AccessControl extension is the admin flavour: register it instead of this
@@ -366,7 +370,12 @@ module Padrino
       # +role+, or nil. Without a block the account comes from the session.
       #
       # @example Find the account from a token header.
-      #     current_account_from { Account.find_by_token(env['HTTP_AUTHORIZATION'].to_s[/\ABearer (.+)/, 1]) }
+      #     current_account_from do
+      #       token = env['HTTP_AUTHORIZATION'].to_s[/\ABearer (.+)\z/, 1]
+      #       Account.find_by_token(token) if token
+      #     end
+      #
+      #   Return nil when there's no token: a finder given nil matches the accounts that have no token.
       #
       def current_account_from(&block)
         raise Padrino::Auth::Error, 'current_account_from needs a block' unless block

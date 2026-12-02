@@ -176,11 +176,10 @@ describe 'Padrino::Auth current_account_from' do
   end
 
   it 'never grants access for nil or false' do
-    [proc { nil }, proc { false }].each do |hook|
-      @app = hook_app(hook)
-      get '/'
-      assert_equal 401, last_response.status
+    statuses = [proc { nil }, proc { false }].map do |hook|
+      Rack::MockRequest.new(hook_app(hook)).get('/').status
     end
+    assert_equal [401, 401], statuses
   end
 
   it 'raises for a result that is not an account' do
