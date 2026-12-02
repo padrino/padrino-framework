@@ -86,14 +86,35 @@ module Padrino
       #
       # @api private
       def decode_route_path(path)
-        path.b.split(/%2F/i, -1).map { |segment| decode_path(segment) }.join('%2F').force_encoding(Encoding::UTF_8)
+        decode_route_path_with_slashes(path).first
+      end
+
+      ##
+      # decode_route_path, and the character offsets in its result of each '%2F' that stands for an
+      # encoded slash in +path+ (nil when there is none), as opposed to a '%2F' that decoding '%252F'
+      # gives, so the router turns only those back into '/' in the values it captures.
+      #
+      # @api private
+      def decode_route_path_with_slashes(path)
+        segments = path.b.split(/%2F/i, -1).map { |segment| decode_path(segment) }
+        slash_offsets = nil
+        if segments.size > 1
+          slash_offsets = []
+          offset = 0
+          segments[0...-1].each do |segment|
+            offset += segment.length
+            slash_offsets << offset
+            offset += 3
+          end
+        end
+        [segments.join('%2F').force_encoding(Encoding::UTF_8), slash_offsets]
       end
 
       ##
       # The forms a request path is compared in, router form first: as the
       # router matches it (decode_route_path), fully decoded (decode_path), and
-      # as route params receive it (the router form decoded again, as a splat
-      # or param value is). Invalid UTF-8 is scrubbed so Regexps can match it;
+      # the router form decoded again. Route params are decoded once; the last
+      # form keeps checks covering a path whose double-decoded form they refuse. Invalid UTF-8 is scrubbed so Regexps can match it;
       # duplicates are dropped. +route_path+ is decode_route_path(path), for a
       # caller that has it already.
       #
@@ -121,7 +142,7 @@ module Padrino
 
       ##
       # Whether a provides condition for +types+ accepts +format+, a Symbol
-      # decoded as route params receive it. :any accepts only the name of a
+      # decoded from the router form. :any accepts only the name of a
       # file extension with a registered MIME type, which the route answers with.
       #
       # @example

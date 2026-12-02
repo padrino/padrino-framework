@@ -428,7 +428,7 @@ describe 'Routing' do
       end
       assert_equal 404, request.post("#{mount}/names/a%0A").status, mount
       { '/files/a%09b' => 'file "a\tb"', '/rx/a%0Db' => 'rx "a\rb"', '/names/a%00' => 'name "a\u0000"',
-        '/names/a%7F' => 'name "a\u007F"', '/names/a%250D' => 'name "a\r"' }.each do |path, served|
+        '/names/a%7F' => 'name "a\u007F"', '/names/a%250D' => 'name "a%0D"' }.each do |path, served|
         assert_equal served, request.get("#{mount}#{path}").body, "#{mount}#{path}"
       end
     end
@@ -3076,8 +3076,8 @@ describe 'Routing' do
     assert_equal 'cafe', body
     assert_equal [:cafe, {}], @app.recognize_path('/caf%C3%A9/x')
     get '/a%2520b/q'
-    assert_equal 'a b', body
-    assert_equal [:show, { 'name' => 'a b' }], @app.recognize_path('/a%2520b/q')
+    assert_equal 'a%20b', body
+    assert_equal [:show, { 'name' => 'a%20b' }], @app.recognize_path('/a%2520b/q')
     assert_equal [:show, { 'name' => "caf\u00e9" }], @app.recognize_path(@app.url(:show, name: "caf\u00e9"))
   end
 
@@ -3892,6 +3892,138 @@ describe 'Routing' do
         assert_equal '/opt/v1/2', @app.url(:opt, a: value, b: 2)
         assert_equal '/opt/false/2', @app.url(:opt, a: false, b: 2)
       end
+    end
+  end
+
+  describe 'single percent-decoding of route captures' do
+    let(:segments) do
+      {
+        '%2525' => '%25',
+        'a%252Fb' => 'a%2Fb',
+        'a%2Fb' => 'a/b',
+        'a%252Fb%2Fc' => 'a%2Fb/c',
+        '%25FF' => '%FF',
+        '%2541' => '%41',
+        'plain' => 'plain',
+        'caf%C3%A9' => "caf\u00e9",
+        'caf%C3%A9%2Fx' => "caf\u00e9/x",
+        '%F0%9F%98%80%2F%E2%82%AC' => "\u{1F600}/\u20AC",
+        '%252e%252e' => '%2e%2e'
+      }
+    end
+
+    def build_apps
+      pad = Class.new(Padrino::Application) do
+        set :logging, false
+        get(:param, map: '/param/:id') { params[:id] }
+        get(:block, map: '/block/:id') { |id| id }
+        get(:splat, map: '/splat/*') { JSON.generate(params[:splat]) }
+        get(:named_splat, map: '/named_splat/*path') { params[:path] }
+        get(:with_param, map: '/with', with: :id) { params[:id] }
+        controller :posts, parent: :users do
+          get(:show, with: :id) { JSON.generate([params[:user_id], params[:id]]) }
+        end
+      end
+      sin = Class.new(Sinatra::Base) do
+        set :protection, except: :path_traversal
+        get('/param/:id') { params[:id] }
+        get('/block/:id') { |id| id }
+        get('/splat/*') { JSON.generate(params[:splat]) }
+        get('/named_splat/*') { params[:splat].first }
+        get('/with/:id') { params[:id] }
+      end
+      [pad, sin]
+    end
+
+    it 'decodes named params, block args, splats, with, parent, and recognize_path once as Sinatra does' do
+      pad, sin = build_apps
+      pad_req = Rack::MockRequest.new(pad)
+      sin_req = Rack::MockRequest.new(sin)
+
+      segments.each do |raw, expected|
+        %w[/param /block /named_splat /with].each do |prefix|
+          path = "#{prefix}/#{raw}"
+          pad_res = pad_req.get(path)
+          sin_res = sin_req.get(path)
+          assert_equal 200, pad_res.status, path
+          assert_equal sin_res.body, pad_res.body, path
+          assert_equal expected, pad_res.body, path
+          assert pad_res.body.valid_encoding?, path
+        end
+
+        splat_path = "/splat/#{raw}"
+        pad_splat = pad_req.get(splat_path)
+        sin_splat = sin_req.get(splat_path)
+        assert_equal 200, pad_splat.status, splat_path
+        assert_equal sin_splat.body, pad_splat.body, splat_path
+        assert_equal [expected], JSON.parse(pad_splat.body), splat_path
+
+        parent_res = pad_req.get("/users/#{raw}/posts/show/#{raw}")
+        assert_equal 200, parent_res.status, raw
+        assert_equal [expected, expected], JSON.parse(parent_res.body), raw
+
+        recognized = pad.recognize_path("/param/#{raw}")
+        assert_equal [:param, { 'id' => expected }], recognized, raw
+      end
+    end
+
+    it 'decodes multiple splats independently without double decoding' do
+      pad = Class.new(Padrino::Application) do
+        set :logging, false
+        get('/files/*.*') { JSON.generate(params[:splat]) }
+      end
+      sin = Class.new(Sinatra::Base) do
+        set :protection, except: :path_traversal
+        get('/files/*.*') { JSON.generate(params[:splat]) }
+      end
+      path = '/files/a%2Fb.c%252Fd'
+      pad_res = Rack::MockRequest.new(pad).get(path)
+      sin_res = Rack::MockRequest.new(sin).get(path)
+      assert_equal 200, pad_res.status
+      assert_equal sin_res.body, pad_res.body
+      assert_equal ['a/b', 'c%2Fd'], JSON.parse(pad_res.body)
+    end
+
+    it 'does not match provides with a double-encoded format extension' do
+      mock_app do
+        get('/doc', provides: %i[json html]) { "doc:#{content_type}" }
+        get('/anydoc', provides: :any) { "any:#{content_type}" }
+      end
+      get '/doc.%256Ason'
+      assert_equal 404, status
+      get '/anydoc.%256Ason'
+      assert_equal 404, status
+      get '/doc.%6Ason'
+      assert_equal [200, 'doc:json'], [status, body]
+      get '/anydoc.%6Ason'
+      assert_equal [200, 'any:json'], [status, body]
+    end
+
+    it 'keeps rejecting invalid UTF-8 on single decode while preserving valid %FF from %25FF' do
+      mock_app do
+        get('/param/:id') { "#{params[:id]}:#{params[:id].valid_encoding?}" }
+      end
+      get '/param/%FF'
+      assert_equal 404, status
+      get '/param/%25FF'
+      assert_equal [200, '%FF:true'], [status, body]
+    end
+
+    it 'decodes encoded slashes once with trailing slashes and after a filter rewrites path_info' do
+      mock_app do
+        get('/param/:id') { params[:id] }
+        get('/rewrite/:id') do
+          request.path_info = '/target/x%2Fy%252Fz'
+          pass
+        end
+        get('/target/:id') { params[:id] }
+      end
+      get '/param/a%2Fb/'
+      assert_equal [200, 'a/b'], [status, body]
+      get '/param/a%252Fb/'
+      assert_equal [200, 'a%2Fb'], [status, body]
+      get '/rewrite/a%252Fb'
+      assert_equal [200, 'x/y%2Fz'], [status, body]
     end
   end
 end
