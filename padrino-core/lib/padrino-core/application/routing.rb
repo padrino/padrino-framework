@@ -575,6 +575,8 @@ module Padrino
         original = {}
         options = args.last.is_a?(Hash) ? args.pop.dup : {}
         options[:conditions] = @_conditions.merge(options[:conditions] || {}) if @_conditions
+        # params: nil allows no params, as it does on a route; only an absent option leaves routes unfiltered.
+        options[:params] = [] if options.key?(:params) && options[:params].nil?
 
         CONTROLLER_OPTIONS.each { |key| replace_instance_variable(original, "@_#{key}", options.delete(key)) }
         replace_instance_variable(original, :@_controller, args)
