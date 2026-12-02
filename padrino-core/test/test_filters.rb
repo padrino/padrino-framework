@@ -2111,6 +2111,23 @@ describe 'Filters' do
       assert_equal %i[parent_before child_before first before_second second parent_after child_after], events
     end
 
+    it 'should run named filters for a route that passes as the parent app does' do
+      events = []
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        after(:first) { events << :after_first }
+        get(:first, map: '/doc') { events << :first; pass }
+        get(:second, map: '/doc') { events << :second; 'second' }
+      end
+      child = Class.new(parent) { set :logging, false }
+
+      [parent, child].each do |app|
+        events.clear
+        assert_equal 'second', Rack::MockRequest.new(app).get('/doc').body
+        assert_equal %i[first second], events
+      end
+    end
+
     it 'should run parent app-level filters once on 404 and error handlers in a subclass' do
       events = []
       parent = Class.new(Padrino::Application) do
