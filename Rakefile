@@ -105,7 +105,8 @@ task :changes do
   headings = text.lines.drop(1).select { |line| line.start_with?('=') }
   unreleased = headings.first == "== Unreleased\n"
   odd = headings.drop(unreleased ? 1 : 0).grep_v(/\A== \d+\.\d+\.\d+/)
-  raise "CHANGES.rdoc: #{odd.first.chomp.inspect} isn't \"== Unreleased\" (first) or a release heading like \"== 1.2.3\"" unless odd.empty?
+  raise 'CHANGES.rdoc: "== Unreleased" can only be the first heading, once' if odd.include?("== Unreleased\n")
+  raise "CHANGES.rdoc: #{odd.first.delete_suffix("\n").dump} isn't \"== Unreleased\" or a release heading like \"== 1.2.3\"" unless odd.empty?
   raise 'CHANGES.rdoc: put a blank line after "== Unreleased"' if unreleased && !text.include?(header)
 
   text = text.sub("= CHANGES\n\n", "= CHANGES\n#{header}") unless unreleased
