@@ -141,11 +141,13 @@ describe 'Application' do
           Dir.mkdir(public_dir)
           File.write(File.join(public_dir, 'ok.txt'), 'ok')
           File.write(File.join(root, 'secret.txt'), 'secret')
+          Dir.mkdir(File.join(root, 'public_x'))
+          File.write(File.join(root, 'public_x', 'secret.txt'), 'secret')
           mock_app { set :public_folder, public_dir }
 
           get '/ok.txt'
           assert_equal 'ok', body
-          ['/../secret.txt', '/%2e%2e/secret.txt', '/%2e%2e%2fsecret.txt', '/..%2fsecret.txt', '/x/..%2f..%2fsecret.txt'].each do |path|
+          ['/../secret.txt', '/../public_x/secret.txt', '/%2e%2e/public_x/secret.txt', '/%2e%2e/secret.txt', '/%2e%2e%2fsecret.txt', '/..%2fsecret.txt', '/x/..%2f..%2fsecret.txt'].each do |path|
             get path
             assert_equal 404, status, path
             refute_includes body, 'secret', path
