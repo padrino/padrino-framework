@@ -53,6 +53,10 @@ module Mail # @private
     end
 
     def self.warn_mail_message_deprecation # @private
+      # Padrino::Utils.warn_deprecated warns once; this skips the stack walk after the first time.
+      return if @_deprecation_warned
+
+      @_deprecation_warned = true
       location = Kernel.caller_locations(2).find do |loc|
         path = loc.path
         path && !path.start_with?(__dir__) && !path.include?('/sinatra/base.rb') && !path.match?(%r{/padrino-(helpers|core)(-[^/]+)?/lib/})

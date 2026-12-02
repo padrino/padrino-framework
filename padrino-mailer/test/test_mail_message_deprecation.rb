@@ -158,8 +158,9 @@ describe 'Mail::Message deprecation' do
   end
 
   it 'should name the caller, not an installed padrino-helpers, as the first use' do
-    Dir.mktmpdir do |gems|
-      helpers = File.join(gems, 'gems', 'padrino-helpers-9.9.9')
+    Dir.mktmpdir do |tmp|
+      # Loaded features are real paths, and the temporary folder can be behind a symlink (as on macOS).
+      helpers = File.join(File.realpath(tmp), 'gems', 'padrino-helpers-9.9.9')
       FileUtils.mkdir_p(helpers)
       FileUtils.cp_r(File.expand_path('../../padrino-helpers/lib', __dir__), helpers)
       out, err = run_script(<<~RUBY)
