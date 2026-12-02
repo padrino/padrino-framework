@@ -145,6 +145,38 @@ describe 'Padrino::ParamsProtection' do
     assert_empty(result)
   end
 
+  it 'drops every param for params: nil on a controller, as on a route' do
+    result = nil
+    mock_app do
+      controller :nilparam, params: nil do
+        get :index do
+          result = params
+          ''
+        end
+        get :show, with: :id do
+          result = params
+          ''
+        end
+        get :open, params: true do
+          result = params
+          ''
+        end
+      end
+      get :route_nil, params: nil do
+        result = params
+        ''
+      end
+    end
+    get '/nilparam?a=1;b=2'
+    assert_empty(result)
+    get '/nilparam/show/7?a=1'
+    assert_equal({ 'id' => '7' }, result)
+    get '/nilparam/open?a=1'
+    assert_equal({ 'a' => '1' }, result)
+    get '/route_nil?a=1'
+    assert_empty(result)
+  end
+
   it 'should successfully filter hashes' do
     result = nil
     mock_app do
