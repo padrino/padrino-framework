@@ -127,7 +127,7 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
 
     def convert_ids(obj)
       if obj.is_a?(String) && obj =~ /^[a-f0-9]{24}$/
-        if defined?(Moped)
+        if defined?(Moped::BSON)
           Moped::BSON::ObjectId.from_string(obj)
         elsif BSON::ObjectId.respond_to?(:from_string)
           BSON::ObjectId.from_string(obj)

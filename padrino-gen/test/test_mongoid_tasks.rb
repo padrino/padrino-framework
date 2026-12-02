@@ -208,12 +208,13 @@ describe 'Mongoid rake tasks' do
         def constantize; Object.const_get(self); end
       end
 
-      module Moped
-        module BSON
-          class ObjectId
-            def self.from_string(str)
-              "MOPED_OID(#{str})"
-            end
+      # Mongoid 4 runs on Moped 2, which uses bson 3 (top-level BSON, no Moped::BSON).
+      module Moped; end
+
+      module BSON
+        class ObjectId
+          def self.from_string(str)
+            "BSON_OID(#{str})"
           end
         end
       end
@@ -262,7 +263,7 @@ describe 'Mongoid rake tasks' do
 
           def drop; @session.log << ['drop', @name]; end
           def find; Cursor.new(@docs); end
-          def insert(doc); @session.log << ['insert', @name, doc]; end
+          def insert(documents, _flags = nil); @session.log << ['insert', @name, documents]; end
         end
       end
 
@@ -328,7 +329,7 @@ describe 'Mongoid rake tasks' do
     out, err, status = run_mongoid_task(fake_mongoid4, { 'models/post.rb' => post_model }, 'mi:objectid_convert')
     assert status.success?, err
     log = JSON.parse(out[/^LOG (.*)$/, 1])
-    assert_equal ['insert', 'posts_new', { '_id' => 'MOPED_OID(507f1f77bcf86cd799439011)', 'title' => 'hi' }], log[1]
+    assert_equal ['insert', 'posts_new', { '_id' => 'BSON_OID(507f1f77bcf86cd799439011)', 'title' => 'hi' }], log[1]
     assert_equal ['command', { 'renameCollection' => 'demo_test.posts_new', 'to' => 'demo_test.posts', 'dropTarget' => true }], log[4]
 
     out, err, status = run_mongoid_task(fake_mongoid4, { 'models/post.rb' => post_model }, 'mi:cleanup_old_collections')
