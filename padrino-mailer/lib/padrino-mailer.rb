@@ -45,6 +45,15 @@ module Padrino
         app.send(:extend, Padrino::Mailer::Helpers::ClassMethods) unless app.respond_to?(:mailer)
       end
       alias included registered
+
+      # Tags messages Padrino builds so 0.19 warns only on direct Mail::Message extension use.
+      def build_message(mailer_module, app)
+        message = mailer_module::Message.allocate
+        message.instance_variable_set(:@_padrino_mailer_owned, true)
+        message.send(:initialize, app)
+        message
+      end
+      private :build_message
     end
   end
 end

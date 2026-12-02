@@ -2,6 +2,7 @@
 
 == Unreleased
 
+- WARN #2604 In Padrino 1.0, `padrino-mailer` will stop reopening `Mail::Message` process-wide and will move its rendering and helper extensions onto a `Padrino::Mailer::Message` subclass. Calling Padrino's patched methods (`provides`, `views`, `locals`, `via`, `defaults=`, `render`, `partial`, `settings`, `Mail::Message.new(app)`, `content_type` with a Symbol, `text_part`/`html_part` with a String, or `Mail::Message.views=`/`.reload_templates=`) on a `Mail::Message` that Padrino did not build now prints a deprecation warning once per process. Apps using Padrino's `mailer`, `deliver` and `email` helpers are unaffected (@nesquena)
 - WARN #2601 Top-level FileSet is now Padrino::FileSet; the old name still works with a deprecation warning and will be removed in 1.0 (@nesquena)
 - WARN #2603 `moneta` becomes an optional dependency of `padrino-cache` in Padrino 1.0 (only the built-in `:File`, `:LRUHash` and `:Memory` stores will work without it). `Padrino::Cache.new` now prints a deprecation warning once per process when called with another adapter (such as `:Redis`, `:Memcached` or `:Mongo`) or with Moneta-specific options unless `moneta` is listed in your Gemfile. Apps using Moneta adapters, Moneta-only options, or calling `Moneta.new` / `Moneta.build` directly should add `gem 'moneta'` to their Gemfile now (@nesquena)
 - WARN #2600 Haml 5 support will be removed in Padrino 1.0; Padrino now warns once when Haml 5 is loaded. Upgrade to Haml 6 or later (@nesquena)
