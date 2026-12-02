@@ -2,6 +2,7 @@
 
 == Unreleased
 
+- WARN #TBD Generating Padrino Admin views in Haml or Slim is deprecated: in Padrino 1.0, admin templates will be ERB-only. `padrino g admin` and `padrino g admin_page` now print a warning when generating non-ERB admin templates. Pass `-e erb` (or `--renderer=erb`) to `padrino g admin` to generate ERB admin views now; existing Haml and Slim admin views keep working at runtime as long as their renderer gem stays in the Gemfile (@nesquena)
 - FIX #2597 `padrino g project NAME -p TEMPLATE` now stops with a non-zero exit when the template's `project` call fails (for example, a removed component), instead of continuing to run bundler in an empty directory (@nesquena)
 - FIX #2595 A page cached with `cache: true` is stored only when the route's response is 200 when its block returns; before, a route returning `[status, body]` or setting a non-200 `status` was cached and served with 200 on later requests. Controller and route `after` filters now see the status a route returns with its body (`[404, body]`), as app-level `after` filters already did; before, they saw 200 (@nesquena)
 - WARN #2594 From Padrino 1.0, an app in production whose session secret appears in its source will refuse to boot; set `SESSION_SECRET` now (the production warning shows the line to use) (@nesquena)
