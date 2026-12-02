@@ -596,8 +596,12 @@ module Padrino
         original = {}
         options = args.last.is_a?(Hash) ? args.pop.dup : {}
         options[:conditions] = @_conditions.merge(options[:conditions] || {}) if @_conditions
-        # params: nil allows no params, as it does on a route; an absent option or params: true leaves routes unfiltered.
-        options[:params] = [] if options.key?(:params) && options[:params].nil?
+        # params: nil allows no params, as it does on a route; an absent option inherits any enclosing controller's params:.
+        if options.key?(:params)
+          options[:params] = [] if options[:params].nil?
+        elsif defined?(@_params) && !@_params.nil?
+          options[:params] = @_params
+        end
 
         CONTROLLER_OPTIONS.each { |key| replace_instance_variable(original, "@_#{key}", options.delete(key)) }
         replace_instance_variable(original, :@_controller, args)
@@ -802,13 +806,6 @@ module Padrino
         path = path.dup if path.is_a?(String)
         route_options = {}
 
-        if options[:params] == true
-          options.delete(:params)
-        elsif options.include?(:params)
-          options[:params] ||= []
-          options[:params] |= Array(options[:with]) if options[:with]
-        end
-
         # We need check if path is a symbol, if that it's a named route.
         map = options.delete(:map)
 
@@ -822,6 +819,7 @@ module Padrino
         controller = Array(@_controller).map(&:to_s)
 
         path = path.dup if path.is_a?(String)
+        provides_added = false
 
         case path
         when String # path i.e "/index" or "/show"
@@ -836,6 +834,7 @@ module Padrino
           options.delete(:accepts) if options[:accepts].nil?
 
           if @_use_format || options[:provides]
+            provides_added = !path.end_with?('(.:format)?')
             process_path_for_provides(path)
             # options[:add_match_with] ||= {}
             # options[:add_match_with][:format] = /[^\.]+/
@@ -870,6 +869,8 @@ module Padrino
           route_options[:path_for_generation] = options.delete(:generate_with) if options.key?(:generate_with)
         end
 
+        apply_params_option!(options, path, provides_added)
+
         name = options.delete(:route_name) if name.nil? && options.key?(:route_name)
         name = options.delete(:name) if name.nil? && options.key?(:name)
         if name
@@ -880,6 +881,32 @@ module Padrino
         options[:default_values] = @_defaults unless options.key?(:default_values)
 
         [path, name, parent_params, options, route_options]
+      end
+
+      NAMED_PATH_PARAMS_REGEX = /(?<!\\):([a-zA-Z0-9_]+)/
+
+      def apply_params_option!(options, path, strip_provides_format)
+        if options[:params] == true
+          options.delete(:params)
+        elsif options.include?(:params)
+          explicit = options[:params] || []
+          explicit = [explicit] unless explicit.is_a?(Array)
+          options[:params] = path_param_names(path, strip_provides_format: strip_provides_format) | explicit
+        end
+      end
+
+      # Extracts named path capture names from a route pattern, skipping splats (* / *name)
+      # and the synthetic (.:format)? suffix added by process_path_for_provides.
+      def path_param_names(path, strip_provides_format: false)
+        case path
+        when String
+          source = strip_provides_format ? path.delete_suffix('(.:format)?') : path
+          source.scan(NAMED_PATH_PARAMS_REGEX).map { |match| match[0].to_sym }.uniq
+        when Regexp
+          path.named_captures.keys.map(&:to_sym)
+        else
+          []
+        end
       end
 
       ##

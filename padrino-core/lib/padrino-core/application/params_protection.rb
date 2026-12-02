@@ -55,6 +55,10 @@ module Padrino
       #
       # A route's +params:+ list is checked after the route's other conditions;
       # a +params+ call of its own before a route still runs where it is written.
+      # Nested controllers inherit an enclosing controller's +params:+ unless they
+      # pass their own (+params: true+ opts out). A route's own named path captures
+      # (+with:+, +parent:+, +map:+, and named pattern captures, but not splats)
+      # are allowed automatically alongside any +params:+ list.
       #
       def params(*allowed_params)
         allowed_params = prepare_allowed_params(allowed_params)

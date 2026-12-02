@@ -404,4 +404,183 @@ describe 'Padrino::ParamsProtection' do
     post '/update?users[][name]=Jack&users[][age]=1&admin=1'
     assert_equal({ 'users' => [{ 'name' => 'Jack' }], 'admin' => '1' }, result)
   end
+
+  it 'inherits controller params: in nested controllers, allows overrides and opt-out, and restores outer params:' do
+    result = nil
+    mock_app do
+      controller :outer, params: [:name] do
+        controller :inherited do
+          get(:show) { result = params; '' }
+          controller :deep do
+            get(:show) { result = params; '' }
+          end
+        end
+
+        controller :override, params: [:position] do
+          get(:show) { result = params; '' }
+        end
+
+        controller :drop_nil, params: nil do
+          get(:show, with: :id) { result = params; '' }
+        end
+
+        controller :drop_false, params: false do
+          get(:show, with: :id) { result = params; '' }
+        end
+
+        controller :open, params: true do
+          get(:show) { result = params; '' }
+          controller :nested_open do
+            get(:show) { result = params; '' }
+          end
+        end
+
+        get(:after) { result = params; '' }
+      end
+
+      controller :outer_nil, params: nil do
+        controller :inner_nil do
+          get(:show, with: :id) { result = params; '' }
+        end
+      end
+
+      controller :outer_false, params: false do
+        controller :inner_false do
+          get(:show, with: :id) { result = params; '' }
+        end
+      end
+    end
+
+    get "/inherited/show?#{@jack_query}"
+    assert_equal({ 'name' => @jack['name'] }, result)
+    get "/deep/show?#{@jack_query}"
+    assert_equal({ 'name' => @jack['name'] }, result)
+    get "/override/show?#{@jack_query}"
+    assert_equal({ 'position' => @jack['position'] }, result)
+    get "/drop_nil/show/3?#{@jack_query}"
+    assert_equal({ 'id' => '3' }, result)
+    get "/drop_false/show/4?#{@jack_query}"
+    assert_equal({ 'id' => '4' }, result)
+    get "/open/show?#{@jack_query}"
+    assert_equal(@jack, result)
+    get "/nested_open/show?#{@jack_query}"
+    assert_equal(@jack, result)
+    get "/outer/after?#{@jack_query}"
+    assert_equal({ 'name' => @jack['name'] }, result)
+    get "/inner_nil/show/7?#{@jack_query}"
+    assert_equal({ 'id' => '7' }, result)
+    get "/inner_false/show/8?#{@jack_query}"
+    assert_equal({ 'id' => '8' }, result)
+  end
+
+  it 'allows parent: path captures under a list, with:, nil, false, [], and inherited controller params:' do
+    result = nil
+    mock_app do
+      controller :posts, parent: :user, params: [:name] do
+        get(:index) { result = params; '' }
+        get(:show, with: :id) { result = params; '' }
+        get(:nil_list, params: nil) { result = params; '' }
+        get(:false_list, params: false) { result = params; '' }
+        get(:empty_list, params: []) { result = params; '' }
+        get(:abs, map: '/abs/:lang') { result = params; '' }
+      end
+
+      controller :outer, params: [:name] do
+        controller :comments, parent: :users do
+          get(:show, with: :id) { result = params; '' }
+        end
+      end
+    end
+
+    get "/user/5/posts?#{@jack_query}"
+    assert_equal({ 'user_id' => '5', 'name' => @jack['name'] }, result)
+    get "/user/5/posts/show/9?#{@jack_query}"
+    assert_equal({ 'user_id' => '5', 'id' => '9', 'name' => @jack['name'] }, result)
+    get "/user/5/posts/nil_list?#{@jack_query}"
+    assert_equal({ 'user_id' => '5' }, result)
+    get "/user/5/posts/false_list?#{@jack_query}"
+    assert_equal({ 'user_id' => '5' }, result)
+    get "/user/5/posts/empty_list?#{@jack_query}"
+    assert_equal({ 'user_id' => '5' }, result)
+    get "/abs/en?user_id=99&#{@jack_query}"
+    assert_equal({ 'lang' => 'en', 'name' => @jack['name'] }, result)
+    get "/users/4/comments/show/12?#{@jack_query}"
+    assert_equal({ 'user_id' => '4', 'id' => '12', 'name' => @jack['name'] }, result)
+  end
+
+  it 'allows named map:, string, controller map:, and regexp path captures under a list, with:, nil, false, and []' do
+    result = nil
+    block_arg = nil
+    mock_app do
+      get(:m_list, map: '/m/:lang', params: [:name]) { |lang| block_arg = lang; result = params; '' }
+      get(:m_with, map: '/mw/:lang', with: :id, params: [:name]) { result = params; '' }
+      get(:m_nil, map: '/mn/:lang', params: nil) { result = params; '' }
+      get(:m_false, map: '/mf/:lang', params: false) { |lang| block_arg = lang; result = params; '' }
+      get(:m_empty, map: '/me/:lang', params: []) { result = params; '' }
+      get('/s/:lang', params: [:name]) { result = params; '' }
+      get(%r{/r/(?<lang>[a-z]+)}, params: [:name]) { result = params; '' }
+      get(:m_fmt, map: '/mf2/:lang', provides: :json, params: [:name]) { result = params; '' }
+
+      controller :docs, map: '/:locale/docs', params: [:name] do
+        get(:show, with: :id) { result = params; '' }
+      end
+    end
+
+    get "/m/en?#{@jack_query}"
+    assert_equal 'en', block_arg
+    assert_equal({ 'lang' => 'en', 'name' => @jack['name'] }, result)
+    get "/mw/fr/3?#{@jack_query}"
+    assert_equal({ 'lang' => 'fr', 'id' => '3', 'name' => @jack['name'] }, result)
+    get "/mn/de?#{@jack_query}"
+    assert_equal({ 'lang' => 'de' }, result)
+    get "/mf/es?#{@jack_query}"
+    assert_equal 'es', block_arg
+    assert_equal({ 'lang' => 'es' }, result)
+    get "/me/it?#{@jack_query}"
+    assert_equal({ 'lang' => 'it' }, result)
+    get "/s/ja?#{@jack_query}"
+    assert_equal({ 'lang' => 'ja', 'name' => @jack['name'] }, result)
+    get "/r/pt?#{@jack_query}"
+    assert_equal({ 'lang' => 'pt', 'name' => @jack['name'] }, result)
+    get "/mf2/ko.json?#{@jack_query}"
+    assert_equal({ 'lang' => 'ko', 'name' => @jack['name'] }, result)
+    get "/uk/docs/show/42?#{@jack_query}"
+    assert_equal({ 'locale' => 'uk', 'id' => '42', 'name' => @jack['name'] }, result)
+  end
+
+  it 'does not auto-allow splat captures or query params, while keeping named captures and block args' do
+    result = nil
+    block_args = nil
+    mock_app do
+      get('/files/*', params: [:name]) { |path| block_args = [path]; result = params; '' }
+      get('/named/*path', params: false) { |path| block_args = [path]; result = params; '' }
+      get('/mixed/:lang/*rest', params: [:name]) { |lang, rest| block_args = [lang, rest]; result = params; '' }
+    end
+
+    get "/files/a/b?#{@jack_query}"
+    assert_equal ['a/b'], block_args
+    assert_equal({ 'name' => @jack['name'] }, result)
+    get "/named/a/b?#{@jack_query}"
+    assert_equal ['a/b'], block_args
+    assert_empty(result)
+    get "/mixed/en/x/y?#{@jack_query}"
+    assert_equal ['en', 'x/y'], block_args
+    assert_equal({ 'lang' => 'en', 'name' => @jack['name'] }, result)
+  end
+
+  it 'lets explicit type or proc entries in params: take precedence over auto-allowed path captures' do
+    result = nil
+    mock_app do
+      get(:by_with, with: :id, params: [{ id: Integer }]) { result = params; '' }
+      get(:by_parent, parent: :user, params: [{ user_id: Integer }]) { result = params; '' }
+      get(:by_map, map: '/m/:lang', params: [{ lang: proc(&:upcase) }]) { result = params; '' }
+    end
+
+    get "/by_with/7?#{@jack_query}"
+    assert_equal({ 'id' => 7 }, result)
+    get "/user/5/by_parent?#{@jack_query}"
+    assert_equal({ 'user_id' => 5 }, result)
+    get "/m/en?#{@jack_query}"
+    assert_equal({ 'lang' => 'EN' }, result)
+  end
 end
