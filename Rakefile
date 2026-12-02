@@ -98,8 +98,13 @@ task :changes do
   changes = File.join(__dir__, 'CHANGES.rdoc')
   text = File.read(changes, encoding: 'UTF-8')
   header = "\n== Unreleased\n\n"
-  unless text.include?(header)
-    raise 'CHANGES.rdoc: write the Unreleased heading as "== Unreleased" followed by a blank line' if text.match?(/^==\s*unreleased/i)
+  # Every heading-like line that mentions Unreleased must be the one "== Unreleased" heading, so a hand-edited
+  # variant stops here instead of getting a second heading.
+  headings = text.lines.select { |line| line.start_with?('=') && line.match?(/unreleased/i) }
+  unless headings.empty? || (headings == ["== Unreleased\n"] && text.include?(header))
+    raise 'CHANGES.rdoc: write the Unreleased heading once, as "== Unreleased" followed by a blank line'
+  end
+  if headings.empty?
     raise 'CHANGES.rdoc must start with "= CHANGES" and a blank line' unless text.start_with?("= CHANGES\n\n")
 
     text = text.sub("= CHANGES\n\n", "= CHANGES\n#{header}")
