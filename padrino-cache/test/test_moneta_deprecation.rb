@@ -110,4 +110,22 @@ describe 'Padrino::Cache moneta deprecation' do
     assert_equal 'true', out
     assert_equal 1, err.scan(deprecation).size, err
   end
+
+  it 'should not load a Gemfile when Bundler is loaded but not set up' do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'Gemfile'), "puts 'GEMFILE EVALUATED'\n")
+      lib = File.expand_path('../lib', __dir__)
+      script = "require 'bundler'; require 'padrino-cache'; Padrino::Cache.new(:Null); print ENV['GEM_HOME'].inspect"
+      # As if Bundler were loaded but never set up (no bundle exec, no bundler/setup).
+      env = ENV.keys.grep(/\ABUNDLE|\ARUBY(OPT|LIB)\z/).to_h { |key| [key, nil] }
+      paths = $LOAD_PATH.grep(%r{padrino-|moneta|sinatra|rack|mustermann|tilt|i18n|thor|ostruct|logger|base64|bigdecimal|mutex_m|rackup|activesupport|concurrent})
+      args = paths.flat_map { |path| ['-I', path] } + ['-I', lib, '-e', script]
+      out, err, status = Open3.capture3(env, RbConfig.ruby, *args, chdir: dir)
+      assert status.success?, err
+      refute_includes out, 'GEMFILE EVALUATED'
+      assert_equal ENV['GEM_HOME'].inspect, out
+      assert_includes err, deprecation
+    end
+  end
+
 end

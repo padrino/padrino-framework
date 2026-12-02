@@ -155,7 +155,8 @@ module Padrino
     private_class_method :warn_moneta_adapter
 
     def self.moneta_in_gemfile?
-      return false unless defined?(Bundler) && Bundler.respond_to?(:definition)
+      # Only once bundler/setup has run: Bundler.definition would otherwise load a Gemfile and change the gem paths.
+      return false unless defined?(Bundler) && Bundler.respond_to?(:definition) && !ENV['BUNDLE_GEMFILE'].to_s.empty?
 
       Bundler.definition.dependencies.any? { |dep| dep.name == 'moneta' }
     rescue StandardError
