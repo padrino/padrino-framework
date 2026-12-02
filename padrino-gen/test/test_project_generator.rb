@@ -554,6 +554,16 @@ describe 'ProjectGenerator' do
         assert_no_dir_exists("#{@apptmp}/sample_project")
       end
     end
+
+    %w[unicorn Puma bad'gem].push('').each do |server|
+      it "should stop naming the supported servers for unknown --server=#{server}" do
+        stop = nil
+        _, err = capture_io { stop = assert_raises(SystemExit) { generate(:project, 'sample_project', "--root=#{@apptmp}", "--server=#{server}") } }
+        assert_equal 1, stop.status
+        assert_match(/Unknown server '#{Regexp.escape(server)}'; use one of #{Padrino::SERVERS.join(', ')}\./, err)
+        assert_no_dir_exists("#{@apptmp}/sample_project")
+      end
+    end
   end
 
   describe 'the generator for orm components' do
