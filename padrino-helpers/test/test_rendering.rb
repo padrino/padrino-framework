@@ -936,4 +936,30 @@ describe 'Rendering' do
       end
     end
   end
+
+  describe 'Haml 5 deprecation warning' do
+    it 'warns once when Haml < 6 is loaded and stays quiet on Haml 6+ or without Haml' do
+      haml_template = File.expand_path('../lib/padrino/rendering/haml_template.rb', __dir__)
+      script = <<~RUBY
+        require 'padrino-helpers'
+        load #{haml_template.inspect} if defined?(::Haml::VERSION)
+      RUBY
+      env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../Gemfile', __dir__) }
+      _out, err, status = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-e', script)
+      assert status.success?, err
+
+      if defined?(Haml::VERSION) && Gem::Version.new(Haml::VERSION) < Gem::Version.new('6')
+        assert_equal 1, err.scan(/WARNING! Haml 5 support is deprecated and will be removed in Padrino 1\.0\. Upgrade to Haml 6 or later\./).size, err
+      else
+        refute_match(/Haml 5 support/, err)
+      end
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'haml.rb'), "raise LoadError, 'no haml'\n")
+        _out2, err2, status2 = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-I', dir, '-e', "require 'padrino-helpers'")
+        assert status2.success?, err2
+        refute_match(/Haml 5 support/, err2)
+      end
+    end
+  end
 end
