@@ -55,7 +55,7 @@ module Mail # @private
     def self.warn_mail_message_deprecation # @private
       location = Kernel.caller_locations(2).find do |loc|
         path = loc.path
-        path && !path.start_with?(__dir__) && !path.include?('/sinatra/base.rb') && !path.match?(%r{/padrino-(helpers|core)/lib/})
+        path && !path.start_with?(__dir__) && !path.include?('/sinatra/base.rb') && !path.match?(%r{/padrino-(helpers|core)(-[^/]+)?/lib/})
       end
       Padrino::Utils.warn_deprecated(
         "Using Padrino's extensions on Mail::Message",

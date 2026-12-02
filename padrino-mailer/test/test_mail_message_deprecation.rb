@@ -1,6 +1,7 @@
 require_relative 'helper'
 require 'open3'
 require 'tmpdir'
+require 'fileutils'
 
 describe 'Mail::Message deprecation' do
   def deprecation
@@ -153,6 +154,29 @@ describe 'Mail::Message deprecation' do
       assert_equal 1, err.scan(deprecation).size, err
       assert_includes err, 'Padrino 1.0'
       assert_includes err, '(first used at -e:7)'
+    end
+  end
+
+  it 'should name the caller, not an installed padrino-helpers, as the first use' do
+    Dir.mktmpdir do |gems|
+      helpers = File.join(gems, 'gems', 'padrino-helpers-9.9.9')
+      FileUtils.mkdir_p(helpers)
+      FileUtils.cp_r(File.expand_path('../../padrino-helpers/lib', __dir__), helpers)
+      out, err = run_script(<<~RUBY)
+        $LOAD_PATH.unshift #{File.join(helpers, 'lib').inspect}
+        require 'padrino-core'
+        require 'padrino-helpers'
+        require 'padrino-mailer'
+        require 'padrino-mailer/mime'
+        require 'padrino-mailer/ext'
+        $VERBOSE = nil
+        m = Mail::Message.new
+        m.form_tag('/x') { 'y' }
+        print $LOADED_FEATURES.any? { |f| f.start_with?(#{helpers.inspect}) }
+      RUBY
+      assert_equal 'true', out
+      assert_equal 1, err.scan(deprecation).size, err
+      assert_includes err, '(first used at -e:9)'
     end
   end
 
