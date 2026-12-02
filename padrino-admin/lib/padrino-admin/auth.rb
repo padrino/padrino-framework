@@ -417,16 +417,21 @@ module Padrino
 
       ##
       # The app's rules. A subclass of an app with rules adds its own to the parent app's current
-      # ones, unless it is given rules of its own with +access_control=+.
+      # ones, unless it is given rules of its own with +access_control=+. That needs the parent app's
+      # rules to be the kind it registered (Padrino::Auth::Rules, or AccessControl::Base for the
+      # admin); for any other rules object the parent app was given, the subclass must be given its own.
       #
       def access_control
-        return @access_control if @access_control
+        return @access_control if instance_variable_defined?(:@access_control)
 
         parent = parent_access_control
-        # Rules of another kind (an object assigned with access_control=) can't be added to: use them.
-        return parent if parent && !parent.is_a?(Padrino::Auth::Rules)
+        rules_class = auth_rules_class
+        if parent && !parent.instance_of?(superclass.send(:auth_rules_class))
+          raise Padrino::Auth::Error, "#{self} can't add to the access rules #{superclass} was given " \
+                                      "(#{parent.class}); give it its own with access_control="
+        end
 
-        @access_control = auth_rules_class&.new { parent_access_control }
+        @access_control = rules_class&.new { parent_access_control }
       end
 
       ##
@@ -435,7 +440,8 @@ module Padrino
       #
       def reset!
         super
-        @access_control = @current_account_from = nil
+        remove_instance_variable(:@access_control) if instance_variable_defined?(:@access_control)
+        @current_account_from = nil
       end
 
       private
@@ -475,15 +481,16 @@ module Padrino
         app.set :account_model, 'Account' unless app.respond_to?(:account_model)
         app.helpers Padrino::Auth::Helpers
         app.extend Padrino::Auth::ClassMethods
-        # One check per request. In a subclass, the parent app's filter runs too, and runs again for the
-        # routes the parent app defines (padrino-core's per-request @_ran_filters doesn't cover a
-        # parent's filter, and a subclass that registers again has a filter of its own). Keyed on the
-        # request, since a route that calls another route (call(env)) copies this object's ivars.
+        # One check per request that passed it: a subclass that registers again has a filter of its
+        # own besides the parent app's, and padrino-core runs filters again when a route passes to the
+        # parent app's routes. Recorded only once the check lets the request through, so a check that
+        # passes the request on runs again for the next route, and keyed on the request, since a route
+        # that calls another route (call(env)) copies this object's ivars.
         filter = proc do
           next if @_auth_checked.equal?(request)
 
-          @_auth_checked = request
           login_required
+          @_auth_checked = request
         end
         app.before(&filter)
         app.instance_variable_set(:@_auth_filter, filter)

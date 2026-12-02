@@ -495,7 +495,7 @@ describe 'Padrino::Auth in a subclass of an app' do
       assert_equal [401, 200], statuses(child, '/drafts', '/')
     end
 
-    it "uses the parent app's own access_control object in a subclass, with #{extension}" do
+    it "makes a subclass of an app given other rules declare its own, with #{extension}" do
       policy = Class.new do
         def deny(path)
           (@denied ||= []) << path
@@ -515,12 +515,26 @@ describe 'Padrino::Auth in a subclass of an app' do
           @name = name
         end
       end
-      [policy.new.tap { |r| r.deny '/private' }, custom.new('custom').tap { |r| r.roles_for(:any) { |a| a.protect '/private' } }].each do |rules|
+      strict = Class.new(extension == Padrino::Auth ? Padrino::Auth::Rules : Padrino::Admin::AccessControl::Base) do
+        def allowed?(account, path)
+          !path.start_with?('/open') && super
+        end
+      end
+      rules = [
+        policy.new.tap { |r| r.deny '/private' },
+        custom.new('custom').tap { |r| r.roles_for(:any) { |a| a.protect '/private' } },
+        strict.new.tap { |r| r.roles_for(:any) { |a| a.protect '/private' } }
+      ]
+      rules.each do |parent_rules|
         parent = parent_app(extension)
-        parent.access_control = rules
+        parent.access_control = parent_rules
         child = Class.new(parent) { enable :sessions }
-        assert_equal [200, 401], statuses(child, '/', '/private')
+        error = assert_raises(Padrino::Auth::Error) { child.access_control }
+        assert_match(/give it its own with access_control=/, error.message)
+        assert_raises(Padrino::Auth::Error) { Rack::MockRequest.new(child).get('/') }
         assert_equal [200, 401], statuses(parent, '/', '/private')
+        child.access_control = parent_rules.instance_of?(policy) ? policy.new : Padrino::Auth::Rules.new
+        assert_equal 200, statuses(child, '/').first
       end
     end
 
@@ -615,6 +629,22 @@ describe 'Padrino::Auth in a subclass of an app' do
       assert_equal [401, 200], statuses(child, '/drafts', '/')
       assert_raises(RuntimeError) { reload(parent) { raise 'broken app file' } }
       assert_equal [401, 200], statuses(child, '/drafts', '/')
+    end
+
+    it "checks the next route when the check passes the request on, with #{extension}" do
+      parent = parent_app(extension)
+      parent.current_account_from { pass if env['HTTP_X_PASS'] }
+      parent.get('/private/:id') { 'by id' }
+      parent.get('/private/*') { 'any' }
+      [parent, Class.new(parent) { enable :sessions }].each do |app|
+        assert_equal 404, Rack::MockRequest.new(app).get('/private/1', 'HTTP_X_PASS' => '1').status
+      end
+    end
+
+    it "fails closed when an app's rules are set to nil, with #{extension}" do
+      app = parent_app(extension)
+      app.access_control = nil
+      assert_raises(NoMethodError) { Rack::MockRequest.new(app).get('/private') }
     end
   end
 
