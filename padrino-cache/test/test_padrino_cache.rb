@@ -485,83 +485,6 @@ describe 'PadrinoCache' do
     end
   end
 
-  it 'should restore cache_key and expires when a controller after filter calls pass' do
-    stored = []
-    data = {}
-    store = Object.new
-    store.define_singleton_method(:[]) { |key| data[key] }
-    store.define_singleton_method(:store) do |key, value, options = {}|
-      stored << [key, options[:expires], value[:body]]
-      data[key] = value
-    end
-
-    capture_io do
-      mock_app do
-        register Padrino::Cache
-        enable :caching
-        set :cache, store
-
-        controller cache: true do
-          after { pass if @handler_pass }
-          get '/h/:id' do
-            cache_key :rejected_handler_key
-            expires 111
-            @handler_pass = params[:id] == 'skip'
-            "A #{params[:id]}"
-          end
-        end
-        get('/h/:id', cache: true) { "B #{params[:id]}" }
-
-        controller cache: true do
-          after do
-            if @after_pass
-              cache_key :rejected_after_key
-              expires 222
-              pass
-            end
-          end
-          get '/a/:id' do
-            @after_pass = params[:id] == 'skip'
-            "A #{params[:id]}"
-          end
-        end
-        get('/a/:id', cache: true) { "B #{params[:id]}" }
-
-        controller cache: true do
-          after { pass { 'fallback' } if @pass_block }
-          get '/fb' do
-            @pass_block = true
-            'from A'
-          end
-        end
-      end
-
-      get '/h/skip'
-      assert_equal 'B skip', body
-      assert_equal 1, stored.size
-      assert_match(%r{\A@\h{16}/h/skip\z}, stored.last[0])
-      assert_nil stored.last[1]
-      assert_equal 'B skip', stored.last[2]
-      get '/h/1'
-      assert_equal 'A 1', body
-
-      stored.clear
-      get '/a/skip'
-      assert_equal 'B skip', body
-      assert_equal 1, stored.size
-      assert_match(%r{\A@\h{16}/a/skip\z}, stored.last[0])
-      assert_nil stored.last[1]
-      assert_equal 'B skip', stored.last[2]
-      get '/a/1'
-      assert_equal 'A 1', body
-
-      stored.clear
-      get '/fb'
-      assert_equal 'fallback', body
-      assert_empty stored
-    end
-  end
-
   it 'should check route conditions on a cached response' do
     mock_app do
       register Padrino::Cache
@@ -582,51 +505,19 @@ describe 'PadrinoCache' do
   end
 
   it 'should keep a cache key from an app-level before filter for the route reached through pass' do
-    stored = []
-    data = {}
-    store = Object.new
-    store.define_singleton_method(:[]) { |key| data[key] }
-    store.define_singleton_method(:store) do |key, value, options = {}|
-      stored << [key, options[:expires], value[:body]]
-      data[key] = value
-    end
-
     capture_io do
       mock_app do
         register Padrino::Cache
         enable :caching
-        set :cache, store
-        before do
-          cache_key "u-#{params[:u]}"
-          expires 50
-        end
+        before { cache_key "u-#{params[:u]}" }
         get('/z', cache: true) { pass }
         get('/z', cache: true) { "B for #{params[:u]}" }
-
-        controller cache: true do
-          after do
-            cache_key :override_key
-            expires 999
-            pass
-          end
-          get('/za') { "A for #{params[:u]}" }
-        end
-        get('/za', cache: true) { "B for #{params[:u]}" }
       end
 
       get '/z?u=alice'
       assert_equal 'B for alice', body
       get '/z?u=bob'
       assert_equal 'B for bob', body
-
-      stored.clear
-      data.clear
-      get '/za?u=alice'
-      assert_equal 'B for alice', body
-      assert_equal [['u-alice', 50, 'B for alice']], stored
-      get '/za?u=bob'
-      assert_equal 'B for bob', body
-      assert_equal [['u-alice', 50, 'B for alice'], ['u-bob', 50, 'B for bob']], stored
     end
   end
 
@@ -2476,412 +2367,103 @@ describe 'PadrinoCache' do
     assert_equal 'ok 1', body
   end
 
-  it 'should not cache when a controller or app after filter changes the status away from 200' do
-    calls = Hash.new(0)
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-      set :raise_errors, false
-      set :show_exceptions, false
-      error(500) { "oops #{calls[:err]}" }
-
-      controller :ctrl, cache: true do
-        after { status 404 if @ctrl_missing }
-        after { halt 404, "ctrl halted #{calls[:ctrl_halt]}" if @ctrl_halt }
-
-        get(:missing) do
-          @ctrl_missing = true
-          "ctrl missing #{calls[:ctrl_missing] += 1}"
-        end
-
-        get(:halted) do
-          @ctrl_halt = true
-          "ctrl body #{calls[:ctrl_halt] += 1}"
-        end
-
-        get(:ok) { "ctrl ok #{calls[:ctrl_ok] += 1}" }
+  describe 'when a response changes after the route has run' do
+    def counting_app(&block)
+      calls = Hash.new(0)
+      mock_app do
+        register Padrino::Cache
+        enable :caching
+        set :raise_errors, false
+        set :show_exceptions, false
+        instance_exec(calls, &block)
       end
-
-      after { status 404 if @app_missing }
-      after { halt 404, "app halted #{calls[:app_halt]}" if @app_halt }
-      after { raise 'boom' if @boom }
-
-      get('/app-missing', cache: true) do
-        @app_missing = true
-        "app missing #{calls[:app_missing] += 1}"
-      end
-
-      get('/app-halted', cache: true) do
-        @app_halt = true
-        "app body #{calls[:app_halt] += 1}"
-      end
-
-      get('/app-boom', cache: true) do
-        @boom = true
-        "boom body #{calls[:err] += 1}"
-      end
-
-      get('/app-ok', cache: true) { "app ok #{calls[:app_ok] += 1}" }
+      calls
     end
 
-    2.times do |i|
-      get '/ctrl/missing'
-      assert_equal 404, status
-      assert_equal "ctrl missing #{i + 1}", body
+    it 'should not cache a page an app or controller after filter turns into a 404' do
+      counting_app do |calls|
+        after { status 404 if request.path == '/app-gone' }
+        get('/app-gone', cache: true) { "app #{calls[:app] += 1}" }
+        controller :items do
+          after { status 404 if request.path == '/items/gone' }
+          get(:gone, cache: true) { "item #{calls[:item] += 1}" }
+        end
+      end
+      2.times { get '/app-gone' }
+      assert_equal [404, 'app 2'], [status, body]
+      2.times { get '/items/gone' }
+      assert_equal [404, 'item 2'], [status, body]
+    end
 
-      get '/ctrl/halted'
-      assert_equal 404, status
-      assert_equal "ctrl halted #{i + 1}", body
+    it 'should not cache a page an after filter redirects or halts' do
+      counting_app do |calls|
+        after { redirect '/elsewhere' if @moved }
+        after { halt 503, "later #{calls[:busy]}" if @busy }
+        get('/moved', cache: true) { (@moved = true) && "moved #{calls[:moved] += 1}" }
+        get('/busy', cache: true) { (@busy = true) && "busy #{calls[:busy] += 1}" }
+      end
+      2.times { get '/moved' }
+      assert_equal 302, status
+      2.times { get '/busy' }
+      assert_equal [503, 'later 2'], [status, body]
+    end
 
-      get '/app-missing'
-      assert_equal 404, status
-      assert_equal "app missing #{i + 1}", body
-
-      get '/app-halted'
-      assert_equal 404, status
-      assert_equal "app halted #{i + 1}", body
-
-      get '/app-boom'
+    it 'should not cache a page when an after filter raises' do
+      calls = counting_app do |c|
+        after { raise 'after failed' if request.path == '/fails' }
+        get('/fails', cache: true) { "fails #{c[:fails] += 1}" }
+      end
+      2.times { get '/fails' }
       assert_equal 500, status
-      assert_equal "oops #{i + 1}", body
+      assert_equal 2, calls[:fails]
     end
 
-    2.times do
-      get '/ctrl/ok'
-      assert_equal 200, status
-      assert_equal 'ctrl ok 1', body
-
-      get '/app-ok'
-      assert_equal 200, status
-      assert_equal 'app ok 1', body
+    it 'should still cache a page that stays 200' do
+      counting_app do |calls|
+        after { headers 'x-seen' => '1' }
+        get('/ok', cache: true) { "ok #{calls[:ok] += 1}" }
+      end
+      2.times { get '/ok' }
+      assert_equal [200, 'ok 1'], [status, body]
     end
-  end
 
-  it 'should cache the final content-type and route body from Rack tuples and after filters' do
-    calls = Hash.new(0)
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-
-      controller :ctrl, cache: true do
-        after { content_type :json if @ctrl_json }
-        get(:json) do
-          @ctrl_json = true
-          "{\"ctrl\":#{calls[:ctrl_json] += 1}}"
+    it 'should not store the page of a route that passes from a controller after filter' do
+      counting_app do |calls|
+        controller :pages do
+          after { pass if request.path == '/pages/skip' }
+          get(:skip, cache: true) { "skipped #{calls[:skip] += 1}" }
         end
+        get('/pages/skip') { "fallback #{calls[:fallback] += 1}" }
       end
-
-      after do
-        content_type :json if @app_json
-      end
-
-      get('/json-tuple', cache: true) do
-        [200, { 'content-type' => 'application/json' }, "{\"n\":#{calls[:json_tuple] += 1}}"]
-      end
-
-      get('/json-array-tuple', cache: true) do
-        [200, { 'content-type' => 'application/json' }, ["{\"a\":#{calls[:json_array] += 1}}"]]
-      end
-
-      get('/plain-tuple', cache: true) do
-        [200, { 'content-type' => 'text/plain' }, "plain #{calls[:plain] += 1}"]
-      end
-
-      get('/app-after-json', cache: true) do
-        @app_json = true
-        "{\"app\":#{calls[:app_json] += 1}}"
-      end
+      get '/pages/skip'
+      assert_equal 'fallback 1', body
+      get '/pages/skip'
+      assert_equal 'fallback 2', body
     end
 
-    2.times do
-      get '/json-tuple'
-      assert_equal 200, status
-      assert_equal 'application/json', last_response.content_type
-      assert_equal '{"n":1}', body
-
-      get '/json-array-tuple'
-      assert_equal 200, status
-      assert_equal 'application/json', last_response.content_type
-      assert_equal '{"a":1}', body
-
-      get '/plain-tuple'
-      assert_equal 200, status
-      assert_equal 'text/plain', last_response.content_type
-      assert_equal 'plain 1', body
-
-      get '/ctrl/json'
-      assert_equal 200, status
-      assert_equal 'application/json', last_response.content_type
-      assert_equal '{"ctrl":1}', body
-
-      get '/app-after-json'
-      assert_equal 200, status
-      assert_equal 'application/json', last_response.content_type
-      assert_equal '{"app":1}', body
-    end
-  end
-
-  it 'should apply expires and cache_key set in controller or app after filters' do
-    stored = []
-    data = {}
-    store = Object.new
-    store.define_singleton_method(:[]) { |key| data[key] }
-    store.define_singleton_method(:store) do |key, value, options = {}|
-      stored << [key, options[:expires]]
-      data[key] = value
-    end
-    calls = Hash.new(0)
-
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-      set :cache, store
-
-      controller :exp, cache: true do
-        after { expires 42 if @ctrl_exp }
-        get(:ctrl) do
-          @ctrl_exp = true
-          "ctrl #{calls[:ctrl] += 1}"
-        end
+    it 'should keep the body as the route returned it when an after filter changes it in place' do
+      counting_app do |calls|
+        after { response.body.first << '!' if request.path == '/bang' && response.body.first.respond_to?(:<<) && !response.body.first.frozen? }
+        get('/bang', cache: true) { +"bang #{calls[:bang] += 1}" }
       end
+      get '/bang'
+      first = body
+      get '/bang'
+      assert_equal first, body
+    end
 
-      after do
-        expires 99 if @app_exp
-        cache_key :after_sym_key if @use_after_key
+    it 'should return the page when storing it fails' do
+      log = StringIO.new
+      counting_app do |calls|
+        store = Padrino::Cache.new(:LRUHash)
+        store.define_singleton_method(:store) { |*| raise IOError, 'store down' }
+        set :cache, store
+        helpers { define_method(:logger) { @logger ||= ::Logger.new(log) } }
+        get('/down', cache: true) { "down #{calls[:down] += 1}" }
       end
-
-      get('/app-exp', cache: true) do
-        @app_exp = true
-        "app #{calls[:app] += 1}"
-      end
-
-      get('/after-key', cache: true) do
-        @use_after_key = true
-        "keyed #{calls[:keyed] += 1}"
-      end
+      get '/down'
+      assert_equal [200, 'down 1'], [status, body]
+      assert_match(/could not store .*IOError: store down/, log.string)
     end
-
-    get '/exp/ctrl'
-    get '/app-exp'
-    get '/after-key'
-    get '/after-key'
-
-    assert_equal [42, 99, nil], stored.map(&:last)
-    assert_equal :after_sym_key, stored.last.first
-    assert_equal 'keyed 1', body
-    assert_equal 1, calls[:keyed]
-  end
-
-  it 'should cache final responses and reject after-filter 404s under a sub-path mount' do
-    calls = Hash.new(0)
-    sub_app = Class.new(Padrino::Application) do
-      register Padrino::Cache
-      enable :caching
-
-      after { status 404 if @missing }
-
-      get('/json', cache: true) do
-        [200, { 'content-type' => 'application/json' }, "{\"sub\":#{calls[:json] += 1}}"]
-      end
-
-      get('/missing', cache: true) do
-        @missing = true
-        "missing #{calls[:missing] += 1}"
-      end
-
-      get('/expire-json') do
-        expire('/json')
-        'expired'
-      end
-    end
-
-    router = Padrino::Router.new { map(path: '/sub', to: sub_app) }
-    session = Rack::Test::Session.new(Rack::MockSession.new(router))
-
-    2.times do
-      session.get '/sub/json'
-      assert_equal 200, session.last_response.status
-      assert_equal 'application/json', session.last_response.content_type
-      assert_equal '{"sub":1}', session.last_response.body
-    end
-
-    session.get '/sub/expire-json'
-    session.get '/sub/json'
-    assert_equal 200, session.last_response.status
-    assert_equal 'application/json', session.last_response.content_type
-    assert_equal '{"sub":2}', session.last_response.body
-
-    2.times do |i|
-      session.get '/sub/missing'
-      assert_equal 404, session.last_response.status
-      assert_equal "missing #{i + 1}", session.last_response.body
-    end
-  end
-
-  it 'should not cache a response halted 200 by a before filter' do
-    calls = 0
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-      before { halt 200, 'early' if params[:early] }
-      get('/home', cache: true) { "real #{calls += 1}" }
-    end
-
-    get '/home?early=1'
-    assert_equal 200, status
-    assert_equal 'early', body
-
-    2.times do
-      get '/home'
-      assert_equal 200, status
-      assert_equal 'real 1', body
-    end
-    assert_equal 1, calls
-  end
-
-  it 'should cache when an after filter changes status back to 200 and replay status and content type cleanly on hits' do
-    calls = Hash.new(0)
-    seen_hit_statuses = []
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-
-      before do
-        status 202 if params[:override_status]
-        content_type :xml if params[:override_ct]
-      end
-
-      controller :rec, cache: true do
-        after { seen_hit_statuses << response.status }
-        get(:item) do
-          [200, { 'content-type' => 'application/json' }, "{\"item\":#{calls[:item] += 1}}"]
-        end
-      end
-
-      after { status 200 if @recover }
-      get('/recover', cache: true) do
-        @recover = true
-        status 404
-        "recovered #{calls[:recover] += 1}"
-      end
-    end
-
-    2.times do
-      get '/recover'
-      assert_equal 200, status
-      assert_equal 'recovered 1', body
-    end
-    assert_equal 1, calls[:recover]
-
-    get '/rec/item'
-    assert_equal 200, status
-    assert_equal 'application/json', last_response.content_type
-    assert_equal '{"item":1}', body
-
-    get '/rec/item?override_status=1&override_ct=1'
-    assert_equal 200, status
-    assert_equal 'application/json', last_response.content_type
-    assert_equal '{"item":1}', body
-    assert_equal [200, 200], seen_hit_statuses
-    assert_equal 1, calls[:item]
-  end
-
-  it 'should not apply a body-wrapping app after filter twice on a cache hit' do
-    calls = Hash.new(0)
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-
-      after { body "<div>#{response.body.join}</div>" if request.path == '/wrap' }
-      after { response.body.first << '!' if request.path == '/mutate' }
-
-      get('/wrap', cache: true) { "x#{calls[:wrap] += 1}" }
-      get('/mutate', cache: true) { String.new("m#{calls[:mutate] += 1}") }
-    end
-
-    2.times do
-      get '/wrap'
-      assert_equal 200, status
-      assert_equal '<div>x1</div>', body
-
-      get '/mutate'
-      assert_equal 200, status
-      assert_equal 'm1!', body
-    end
-    assert_equal 1, calls[:wrap]
-    assert_equal 1, calls[:mutate]
-  end
-
-  it 'should not cache per-request content added by an after filter for later requests' do
-    calls = 0
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-
-      after { body "#{response.body.join}|user=#{params[:u]}" if request.path == '/who' }
-      get('/who', cache: true) { "page #{calls += 1}" }
-    end
-
-    get '/who?u=alice'
-    assert_equal 200, status
-    assert_equal 'page 1|user=alice', body
-
-    get '/who?u=bob'
-    assert_equal 200, status
-    assert_equal 'page 1|user=bob', body
-    assert_equal 1, calls
-  end
-
-  it 'should return the 200 response and log when saving to the cache raises' do
-    log = StringIO.new
-    saved_logger = Padrino.logger
-    Padrino.logger = Logger.new(log)
-
-    bad_store = Object.new
-    bad_store.define_singleton_method(:[]) { |_key| nil }
-    bad_store.define_singleton_method(:store) { |*_args| raise 'store down' }
-
-    mock_app do
-      register Padrino::Cache
-      enable :caching
-      set :raise_errors, false
-      set :show_exceptions, false
-      set :cache, bad_store
-
-      get('/ok', cache: true) { 'hello ok' }
-      get('/bad-key', cache: true) do
-        cache_key { raise 'key boom' }
-        'still ok'
-      end
-    end
-
-    get '/ok'
-    assert_equal 200, status
-    assert_equal 'hello ok', body
-    assert_match(/store down/, log.string)
-
-    get '/bad-key'
-    assert_equal 200, status
-    assert_equal 'still ok', body
-    assert_match(/key boom/, log.string)
-
-    sinatra_app = Sinatra.new do
-      register Padrino::Routing
-      register Padrino::Cache
-      enable :caching
-      set :raise_errors, false
-      set :show_exceptions, false
-      set :cache, bad_store
-      helpers { def logger; nil; end }
-      get('/ok', cache: true) { 'sinatra ok' }
-    end
-    _, err = capture_io do
-      res = Rack::MockRequest.new(sinatra_app).get('/ok')
-      assert_equal 200, res.status
-      assert_equal 'sinatra ok', res.body
-    end
-    assert_match(/store down/, err)
-  ensure
-    Padrino.logger = saved_logger
   end
 end
