@@ -1,0 +1,1 @@
+- FIX #2611 In a subclass of a Padrino app, the parent app's `before` and `after` filters run once per request for the routes the parent app defined; they ran twice (three times across `pass`) (@nesquena)
