@@ -47,15 +47,6 @@ module Padrino
       end
 
       ##
-      # A copy gets its own lists of roles and rules, so +roles_for+ on one doesn't change the other.
-      #
-      def initialize_copy(source)
-        super
-        @roles = @roles.dup
-        @authorizations = @authorizations.dup
-      end
-
-      ##
       # We map paths for a given role or roles.
       #
       def roles_for(*roles, &block)
@@ -395,38 +386,14 @@ module Padrino
       def current_account_from(&block)
         raise Padrino::Auth::Error, 'current_account_from needs a block' unless block
 
-        @current_account_from = [block, filters]
+        @current_account_from = block
       end
 
       ##
-      # The block given to +current_account_from+ on this app, else the one the app it inherits
-      # from uses, or nil. A block given before the app's last +reset!+ (a reload) doesn't count.
+      # The block given to +current_account_from+ on this app, or nil.
       #
       def current_account_hook
-        block, filters_then = @current_account_from
-        return block if filters_then.equal?(filters)
-
-        superclass.current_account_hook if superclass.respond_to?(:current_account_hook)
-      end
-
-      attr_writer :access_control
-
-      ##
-      # The app's rules. A subclass of an app with rules starts with a copy of its parent's rules,
-      # taken the first time it reads them, so its own +roles_for+ doesn't change the parent's.
-      # A reloaded subclass (+reset!+ replaces its filters) copies them again.
-      #
-      def access_control
-        return @access_control if @access_control
-
-        rules, filters_then = @_inherited_access_control
-        return rules if filters_then.equal?(filters)
-
-        parent = superclass.access_control if superclass.respond_to?(:access_control)
-        return unless parent
-
-        @_inherited_access_control = [parent.dup, filters]
-        @_inherited_access_control.first
+        @current_account_from
       end
     end
 
@@ -435,8 +402,7 @@ module Padrino
       # Method used by Padrino::Application when we register the extension.
       #
       # A no-op when an extension that includes Auth (+includes_auth?+) is registered, or when the
-      # app or an app it inherits from is already set up (+set_up?+), so that registering it again
-      # keeps the rules declared before (a subclass keeps its copy of its parent's rules).
+      # app is already set up (+set_up?+), so that registering it twice keeps the first rules.
       #
       def registered(app)
         return if app.extensions.any? { |e| e.respond_to?(:includes_auth?) && e.includes_auth? }
@@ -462,6 +428,10 @@ module Padrino
         app.before(&filter)
         app.instance_variable_set(:@_auth_filter, filter)
         app.class_eval do
+          class << self
+            attr_accessor :access_control
+          end
+
           def access_control
             self.class.access_control
           end
@@ -470,14 +440,12 @@ module Padrino
       end
 
       ##
-      # Whether +setup+ already ran on +app+ or an app it inherits from: that app's +before+ filter
-      # is still in its filters. +reset!+ replaces the filters, so a reloaded app is set up again.
+      # Whether +setup+ already ran on +app+: its +before+ filter is still in the app's filters.
+      # +reset!+ replaces the filters, so a reloaded app is set up again.
       #
       def set_up?(app)
-        app.ancestors.any? do |klass|
-          filter = klass.instance_variable_get(:@_auth_filter)
-          filter && klass.respond_to?(:filters) && klass.filters[:before].include?(filter)
-        end
+        filter = app.instance_variable_get(:@_auth_filter)
+        !filter.nil? && app.filters[:before].include?(filter)
       end
 
       ##
