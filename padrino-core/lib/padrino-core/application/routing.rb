@@ -1221,7 +1221,7 @@ module Padrino
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
           # The before filters run again for a parent app's routes, so they start from params as the first level did.
-          @params = params_before_level if level_params && first_time
+          @params = params_before_level.dup if level_params && first_time
           original_params, parent_layout = @params.dup, @layout
           returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
@@ -1261,6 +1261,7 @@ module Padrino
         # before filters left it (a changed one isn't reset, a removed one isn't brought back).
         params.each do |key, value|
           next unless path_params.key?(key) || !@request.params.key?(key)
+          next if value.nil? && @params.key?(key) # an empty capture doesn't clear what a before filter set
 
           @params[key] = value
           route_keys << key

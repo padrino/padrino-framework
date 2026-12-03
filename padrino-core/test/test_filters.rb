@@ -2043,6 +2043,33 @@ describe 'Filters' do
       assert_equal({ 'id' => '5', 'n' => '1x' }, result)
     end
 
+    it 'should run the filters once on each parent level\'s routes, without the last level\'s captures' do
+      result = nil
+      top = Class.new(Padrino::Application) do
+        set :logging, false
+        before { params['n'] = params['n'].to_i + 1 }
+        get('/x/:id') { result = params.to_h; '' }
+      end
+      middle = Class.new(top) { get('/x/:mid') { pass } }
+      @app = Class.new(middle) do
+        set :protect_from_csrf, false
+        get('/x/:low') { pass }
+      end
+      get '/x/5?n=10'
+      assert_equal({ 'id' => '5', 'n' => 11 }, result)
+    end
+
+    it 'should keep what a before filter set under a name the next route leaves as an empty capture' do
+      result = nil
+      mock_app do
+        before { params['page'] ||= '1' }
+        get(:c, map: '/s') { pass }
+        get(:d, map: '/s(/:page)?') { result = params.to_h; '' }
+      end
+      get '/s'
+      assert_equal({ 'page' => '1' }, result)
+    end
+
     it 'should keep a filter\'s change to a query value the passing route could have captured' do
       result = nil
       mock_app do

@@ -63,7 +63,7 @@ module Padrino
       # the request's path (+with:+, +parent:+, +map:+, +:name+, +{name}+, +*name+,
       # named Regexp groups) is kept, with the path's value (which wins over a query
       # or body value of that name) or whatever a before filter set; a name the
-      # path didn't capture on this request, and the unnamed splat, are dropped
+      # path didn't capture on this request, a splat and the format, are dropped
       # unless the list names them. A list entry for the name filters it like any
       # other key.
       #
