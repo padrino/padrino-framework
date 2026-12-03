@@ -1,0 +1,2 @@
+- WARN #2619 When a route calls `pass`, the next route now starts from the params as the app's before filters left them (a value they set, changed or deleted stays that way), as in Sinatra; before, it started again from the params the request came with. The next route still gets the values its own path captures, not the passing route's or a filter's change to them. (@nesquena)
+- FIX #2619 A query or body value named `splat` no longer replaces the splat a route captured from its path. (@nesquena)

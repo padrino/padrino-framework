@@ -1161,8 +1161,10 @@ module Padrino
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
           next if @_ran_filters[block]
+          next if Filter::SKIPPED.equal?(instance_eval(&block))
 
-          @_ran_filters[block] = true unless Filter::SKIPPED.equal?(instance_eval(&block))
+          @_ran_filters[block] = true
+          @_params_after_filters = Sinatra::IndifferentHash[@params]
         end
       end
 
@@ -1208,20 +1210,24 @@ module Padrino
         end
       end
 
-      def route!(base = settings, pass_block = nil)
+      def route!(base = settings, pass_block = nil, level_params = nil)
         Thread.current['padrino.instance'] = self
         first_time = true
+        params_before_level = level_params || Sinatra::IndifferentHash[@params]
 
         routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
-          original_params, parent_layout = @params.dup, @layout
+          # The before filters run again for a parent app's routes, so they start from params as the first level did.
+          @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
+          original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout
           returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
-          @params, @layout = original_params, parent_layout
+          # The next route starts from what the app's before filters made of params, as in Sinatra.
+          @params, @layout = @_params_after_filters || original_params, parent_layout
         end
 
         unless routes.empty?
@@ -1234,7 +1240,7 @@ module Padrino
         end
 
         if base.superclass.respond_to?(:router)
-          route!(base.superclass, pass_block)
+          route!(base.superclass, pass_block, params_before_level)
           return
         end
 
@@ -1247,21 +1253,36 @@ module Padrino
         @_path_params = path_params
         @route = request.route_obj = route
         captured_params = captures_from_params(params)
+        params_before_route = @params.dup
+        @_params_after_filters = nil
+        route_keys = []
 
-        # A value the path gave wins over the query or body; other query values are not overwritten.
-        unless params.empty?
-          @params.merge!(params) do |key, original, newval|
-            path_params.key?(key) || @route.significant_variable_names.include?(key) ? newval : original
-          end
+        # A value the path gave wins over the query or body. A query or body value is left as the
+        # before filters left it (a changed one isn't reset, a removed one isn't brought back).
+        params.each do |key, value|
+          next unless path_params.key?(key) || !@request.params.key?(key)
+          next if value.nil? && @params.key?(key) # an empty capture doesn't clear what a before filter set
+
+          @params[key] = value
+          route_keys << key
         end
 
-        @params[:format] = params[:format] if params[:format]
-        @params[:captures] = captured_params if !captured_params.empty? && route.path.is_a?(Regexp)
+        if !captured_params.empty? && route.path.is_a?(Regexp)
+          @params[:captures] = captured_params
+          route_keys << 'captures'
+        end
 
         @_ran_filters.clear if first_time
         passed = catch(:pass) do
           before_filter!
           :filtered
+        end
+        # This route's own values don't carry to the next one. A value a before filter set under a
+        # name this route's path left empty is the filter's, so it stays.
+        if @_params_after_filters
+          route_keys.reject! { |key| params.key?(key) && params[key].nil? && !@_params_after_filters[key].nil? }
+          @_params_after_filters.update(params_before_route.slice(*route_keys))
+          (route_keys - params_before_route.keys).each { |key| @_params_after_filters.delete(key) }
         end
         return passed unless passed == :filtered
 

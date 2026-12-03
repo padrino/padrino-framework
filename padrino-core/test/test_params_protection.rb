@@ -684,6 +684,7 @@ describe 'Padrino::ParamsProtection' do
       get('/ub/{id}') { result = params['id']; '' }
       get(%r{/ur/(?<id>\d+)}) { result = params['id']; '' }
       get('/uc/:id') { result = params['id']; '' }
+      get('/us/*') { result = params['splat']; '' }
     end
 
     get '/ub/5?id=9'
@@ -692,5 +693,7 @@ describe 'Padrino::ParamsProtection' do
     assert_equal '5', result
     get '/uc/5?id=9'
     assert_equal '5', result
+    get '/us/a/b?splat=q'
+    assert_equal ['a/b'], result
   end
 end
