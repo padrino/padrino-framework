@@ -596,8 +596,12 @@ module Padrino
         original = {}
         options = args.last.is_a?(Hash) ? args.pop.dup : {}
         options[:conditions] = @_conditions.merge(options[:conditions] || {}) if @_conditions
-        # params: nil allows no params, as it does on a route; an absent option or params: true leaves routes unfiltered.
-        options[:params] = [] if options.key?(:params) && options[:params].nil?
+        # params: nil allows no params, as it does on a route; an absent option inherits any enclosing controller's params:.
+        if options.key?(:params)
+          options[:params] = [] if options[:params].nil?
+        elsif defined?(@_params) && !@_params.nil?
+          options[:params] = @_params
+        end
 
         CONTROLLER_OPTIONS.each { |key| replace_instance_variable(original, "@_#{key}", options.delete(key)) }
         replace_instance_variable(original, :@_controller, args)
@@ -806,7 +810,6 @@ module Padrino
           options.delete(:params)
         elsif options.include?(:params)
           options[:params] ||= []
-          options[:params] |= Array(options[:with]) if options[:with]
         end
 
         # We need check if path is a symbol, if that it's a named route.
@@ -1209,13 +1212,13 @@ module Padrino
         Thread.current['padrino.instance'] = self
         first_time = true
 
-        routes = base.compiled_router.call(@request) do |route, params|
+        routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
           original_params, parent_layout = @params.dup, @layout
-          returned_pass_block = invoke_route(route, params, first_time)
+          returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
           @params, @layout = original_params, parent_layout
@@ -1239,15 +1242,16 @@ module Padrino
         route_missing
       end
 
-      def invoke_route(route, params, first_time)
+      def invoke_route(route, params, path_params, first_time)
         @_response_buffer = nil
+        @_path_params = path_params
         @route = request.route_obj = route
         captured_params = captures_from_params(params)
 
-        # Should not overwrite params by given query
+        # A value the path gave wins over the query or body; other query values are not overwritten.
         unless params.empty?
           @params.merge!(params) do |key, original, newval|
-            @route.significant_variable_names.include?(key) ? newval : original
+            path_params.key?(key) || @route.significant_variable_names.include?(key) ? newval : original
           end
         end
 

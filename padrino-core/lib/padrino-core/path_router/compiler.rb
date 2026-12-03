@@ -55,7 +55,10 @@ module Padrino
             pattern, slash_offsets = decode_pattern_with_slashes(path_info)
           end
           if (route = match?(offset, pattern))
-            yield(route, route.params_for(pattern, request.params, slash_offsets)) if route.verb == request.request_method
+            if route.verb == request.request_method
+              path_params = {}
+              yield(route, route.params_for(pattern, request.params, slash_offsets, path_params), path_params)
+            end
             route
           end
         end
