@@ -1,1 +1,0 @@
-- WARN #2614 Route params, splats and `provides:` formats are percent-decoded once, as in Sinatra 4: `/p/%2525` gives `"%25"` (was `"%"`), `/p/a%252Fb` gives `"a%2Fb"` (was `"a/b"`), and `/doc.%256Ason` no longer matches `provides: :json`. A client that double-encoded values to get them through should encode them once. (@nesquena)
