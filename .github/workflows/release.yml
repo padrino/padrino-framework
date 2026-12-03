@@ -23,11 +23,11 @@
 # write access create such a branch carrying its own copy of this file (master is protected; a new
 # stable branch is not).
 #
-# Prerelease versions (0.19.0.rc1) are refused by a dispatch, and a prerelease tag push doesn't start
-# this workflow at all; a stable branch needs this file on it before it can use it. Release those with
-# rake bump / rake publish. A tag pushed by rake publish also starts a run here: reject its "release"
-# deployment. Reject any run you won't approve: one waiting for approval holds the "release"
-# concurrency group, and a newer queued run replaces an older queued one.
+# A prerelease version (0.19.0.rc1) is released by a dispatch like any other version, with the version in the
+# version files and "== 0.19.0.rc1" at the top of CHANGES.rdoc; a prerelease tag push doesn't start this
+# workflow. A stable branch needs this file on it before it can use it. A tag pushed by rake publish also
+# starts a run here: reject its "release" deployment. Reject any run you won't approve: one waiting for
+# approval holds the "release" concurrency group, and a newer queued run replaces an older queued one.
 name: release
 
 on:
@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (already in the version files of this branch), e.g. 0.18.0'
+        description: 'Version to release (already in the version files of this branch), e.g. 0.18.0 or 0.19.0.rc1'
         required: true
         type: string
 
@@ -70,25 +70,28 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             version="$INPUT_VERSION"
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the version input is not a plain version like 1.2.3"; exit 1; }
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[a-z0-9]+)?$ ]] ||
+              { echo "::error::the version input is not a version like 1.2.3 or 1.2.3.rc1"; exit 1; }
+          else
+            version="$GITHUB_REF_NAME"
+          fi
+          series="$(cut -d. -f1-2 <<< "$version")-stable"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             case "$GITHUB_REF" in
-              refs/heads/master|"refs/heads/${version%.*}-stable") ;;
-              *) echo "::error::run this on master or ${version%.*}-stable, not $GITHUB_REF"; exit 1 ;;
+              refs/heads/master|"refs/heads/$series") ;;
+              *) echo "::error::run this on master or $series, not $GITHUB_REF"; exit 1 ;;
             esac
             top=$(grep -m1 '^== ' CHANGES.rdoc | cut -d' ' -f2)
             [ "$top" = "$version" ] || { echo "::error::CHANGES.rdoc starts with '== $top', not '== $version': merge the release PR first, and nothing after it"; exit 1; }
             tagged=$(git ls-remote origin "refs/tags/$version" "refs/tags/$version^{}" | cut -f1)
             [ -z "$tagged" ] || echo "$tagged" | grep -qx "$GITHUB_SHA" ||
               { echo "::error::tag $version already exists at another commit"; exit 1; }
-          else
-            version="$GITHUB_REF_NAME"
           fi
           [ -z "$(ls changes 2>/dev/null | grep -vx README.md)" ] ||
             { echo "::error::changes/ still has changelog entries: run rake changes in the release PR"; exit 1; }
           core=$(ruby -e 'puts File.read("padrino-core/lib/padrino-core/version.rb")[/VERSION = .([^\x27"]+)/, 1]')
           perf=$(ruby -e 'puts File.read("padrino-performance/lib/padrino-performance/version.rb")[/VERSION = .([^\x27"]+)/, 1]')
           [ "$version" = "$core" ] && [ "$version" = "$perf" ] || { echo "::error::version $version but version files say $core / $perf"; exit 1; }
-          series="${version%.*}-stable"
           on=""
           for b in master "$series"; do
             git merge-base --is-ancestor "$GITHUB_SHA" "origin/$b" 2>/dev/null && on="$b"
