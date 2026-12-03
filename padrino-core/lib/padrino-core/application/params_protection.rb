@@ -3,6 +3,9 @@ module Padrino
   # Padrino application module providing means for mass-assignment protection.
   #
   module ParamsProtection
+    # Path captures a params filter drops unless its list names them.
+    UNLISTED_PATH_PARAMS = %w[splat format].freeze
+
     class << self
       def registered(app)
         included(app)
@@ -71,7 +74,7 @@ module Padrino
           filtered = false
           # A name this request's route captured from the path is kept, unless the list says how to take it.
           allowed = allowed_params
-          @_path_params&.each_key { |key| allowed = allowed.merge(key => true) unless allowed.key?(key) }
+          @_path_params&.each_key { |key| allowed = allowed.merge(key => true) unless allowed.key?(key) || UNLISTED_PATH_PARAMS.include?(key) }
           begin
             filter_params!(params, allowed)
             filtered = true

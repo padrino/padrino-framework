@@ -2042,6 +2042,67 @@ describe 'Filters' do
       get '/x/5?n=1'
       assert_equal({ 'id' => '5', 'n' => '1x' }, result)
     end
+
+    it 'should keep a filter\'s change to a query value the passing route could have captured' do
+      result = nil
+      mock_app do
+        before do
+          params['page'] = params['page'].to_i if params['page']
+          params.delete('format')
+        end
+        get(:index, map: '/posts(/:page)?') { pass }
+        get(:other, map: '/posts') { result = params.to_h; '' }
+        get('/x/:id') { pass }
+        get('/x/:id') { result = params.to_h; '' }
+      end
+      get '/posts?page=2'
+      assert_equal({ 'page' => 2 }, result)
+      get '/x/5?format=csv&a=1'
+      assert_equal({ 'a' => '1', 'id' => '5' }, result)
+    end
+
+    it 'should give each route its own splat and Regexp captures, not a query value or the last route\'s' do
+      result = nil
+      mock_app do
+        before { params.delete('splat') }
+        get('/s/*') { pass }
+        get('/s/*') { result = params.to_h; '' }
+        get(%r{/r/(\d+)}) { pass }
+        get('/r/12') { result = params.to_h; '' }
+      end
+      get '/s/a/b?splat=q'
+      assert_equal({ 'splat' => ['a/b'] }, result)
+      get '/r/12'
+      assert_empty result
+    end
+
+    it 'should keep the filters\' changes through a route that runs no filter of its own' do
+      result = nil
+      runs = 0
+      mock_app do
+        before do
+          runs += 1
+          params['n'] = "#{params['n']}x"
+        end
+        get('/x') { pass }
+        get('/x') { pass }
+        get('/x') { result = params.to_h; '' }
+      end
+      get '/x?n=1'
+      assert_equal({ 'n' => '1x' }, result)
+      assert_equal 1, runs
+    end
+
+    it 'should show the filters\' changes to not_found after every route passed' do
+      mock_app do
+        before { params['f'] = 'set' }
+        get('/x') { pass }
+        not_found { params.to_h.inspect }
+      end
+      get '/x?q=1'
+      assert_equal 404, status
+      assert_equal({ 'q' => '1', 'f' => 'set' }.inspect, body)
+    end
   end
 
   describe 'subclass filter inheritance' do

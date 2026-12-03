@@ -1210,16 +1210,18 @@ module Padrino
         end
       end
 
-      def route!(base = settings, pass_block = nil)
+      def route!(base = settings, pass_block = nil, level_params = nil)
         Thread.current['padrino.instance'] = self
         first_time = true
-        params_before_level = @params.dup
+        params_before_level = level_params || @params.dup
 
         routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
+          # The before filters run again for a parent app's routes, so they start from params as the first level did.
+          @params = params_before_level if level_params && first_time
           original_params, parent_layout = @params.dup, @layout
           returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
@@ -1238,9 +1240,7 @@ module Padrino
         end
 
         if base.superclass.respond_to?(:router)
-          # The before filters run again for the parent's routes, so they start from params as this level did.
-          @params = params_before_level
-          route!(base.superclass, pass_block)
+          route!(base.superclass, pass_block, params_before_level)
           return
         end
 
@@ -1257,22 +1257,15 @@ module Padrino
         @_params_after_filters = nil
         route_keys = []
 
-        # A value the path gave wins over the query or body; other query values are not overwritten,
-        # and one a before filter removed isn't brought back.
+        # A value the path gave wins over the query or body. A query or body value is left as the
+        # before filters left it (a changed one isn't reset, a removed one isn't brought back).
         params.each do |key, value|
-          if @params.key?(key)
-            next unless path_params.key?(key) || @route.significant_variable_names.include?(key)
-          elsif @request.params.key?(key) && !path_params.key?(key)
-            next
-          end
+          next unless path_params.key?(key) || !@request.params.key?(key)
+
           @params[key] = value
           route_keys << key
         end
 
-        if params[:format]
-          @params[:format] = params[:format]
-          route_keys << 'format'
-        end
         if !captured_params.empty? && route.path.is_a?(Regexp)
           @params[:captures] = captured_params
           route_keys << 'captures'
