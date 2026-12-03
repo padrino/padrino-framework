@@ -2012,6 +2012,33 @@ describe 'Filters' do
       assert_equal({ 'id' => '5', 'keep' => 'ok', 'from_filter' => 'kept' }, result)
     end
 
+    it 'should not carry a route\'s change to a list param to the next route' do
+      result = nil
+      mock_app do
+        get('/y/:id') do
+          params['tags'] << 'r'
+          pass
+        end
+        get('/y/:id') { result = params.to_h; '' }
+      end
+      get '/y/5?tags[]=a'
+      assert_equal({ 'tags' => ['a'], 'id' => '5' }, result)
+    end
+
+    it 'should not carry a route\'s change to a list param past the filters\' changes' do
+      result = nil
+      mock_app do
+        before { params['f'] = 'set' }
+        get('/z/:id') do
+          params['tags'] << 'r'
+          pass
+        end
+        get('/z/:id') { result = params.to_h; '' }
+      end
+      get '/z/5?tags[]=a'
+      assert_equal({ 'tags' => ['a'], 'f' => 'set', 'id' => '5' }, result)
+    end
+
     it 'should keep what a named filter did for the next route, but not what a filter did before it passed' do
       result = nil
       mock_app do
@@ -2065,9 +2092,62 @@ describe 'Filters' do
         before { params['page'] ||= '1' }
         get(:c, map: '/s') { pass }
         get(:d, map: '/s(/:page)?') { result = params.to_h; '' }
+        get(:e, map: '/t(/:page)?') { pass }
+        get(:f, map: '/t(/:page)?') { result = params.to_h; '' }
       end
       get '/s'
       assert_equal({ 'page' => '1' }, result)
+      get '/t'
+      assert_equal({ 'page' => '1' }, result)
+    end
+
+    it 'should not carry an empty capture of a passing route to the next route' do
+      result = nil
+      mock_app do
+        before { params['f'] = 'set' }
+        get(:c, map: '/s(/:page)?') { pass }
+        get(:d, map: '/s') { result = params.to_h; '' }
+      end
+      get '/s'
+      assert_equal({ 'f' => 'set' }, result)
+    end
+
+    it 'should apply a filter\'s change to a list param once across a pass and on each parent app' do
+      result = nil
+      tries = 0
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        before do
+          params['tags'] << 'f'
+          tries += 1
+          pass if tries == 1
+        end
+        get('/x/:id') { pass }
+        get('/x/:id') { result = params.to_h; '' }
+      end
+      middle = Class.new(parent) { get('/x/:id') { pass } }
+      @app = Class.new(middle) do
+        set :protect_from_csrf, false
+        get('/x/:id') { pass }
+      end
+      get '/x/5?tags[]=a'
+      assert_equal({ 'tags' => %w[a f], 'id' => '5' }, result)
+    end
+
+    it 'should keep the filters\' changes for the second route of a parent app' do
+      result = nil
+      parent = Class.new(Padrino::Application) do
+        set :logging, false
+        before { params['n'] = "#{params['n']}x" }
+        get('/x/:id') { pass }
+        get('/x/:id') { result = params.to_h; '' }
+      end
+      @app = Class.new(parent) do
+        set :protect_from_csrf, false
+        get('/x/:id') { pass }
+      end
+      get '/x/5?n=1'
+      assert_equal({ 'id' => '5', 'n' => '1x' }, result)
     end
 
     it 'should keep a filter\'s change to a query value the passing route could have captured' do
