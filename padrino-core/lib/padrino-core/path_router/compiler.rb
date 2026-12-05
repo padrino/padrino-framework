@@ -23,6 +23,9 @@ module Padrino
           route.regexp = /\A(?:#{route.matcher.to_regexp})\z/
         end
         index_by_prefix!
+        # Route#index is reassigned by later compiles, so each engine keeps its own positions.
+        @positions = {}.compare_by_identity
+        @routes.each_with_index { |route, index| @positions[route] = index }
         @compiled = true
       end
 
@@ -163,7 +166,7 @@ module Padrino
         candidacies = []
         while (route = yield(offset))
           candidacies << route
-          offset = route.index.next
+          offset = @positions.fetch(route) { route.index }.next
         end
         candidacies
       end

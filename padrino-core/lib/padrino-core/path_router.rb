@@ -34,6 +34,9 @@ module Padrino
         route = Route.new(path, verb, options, &block)
         route.router = self
         @prepare_lock.synchronize do
+          # An engine reads the array it was compiled from, maybe in another thread right now,
+          # so the first route added after a compile goes into a copy.
+          @routes = @routes.dup if @routes.equal?(@compiled_routes)
           @routes << route
           @named_routes = nil
           @engine = nil
@@ -166,11 +169,13 @@ module Padrino
 
       def prepare_unlocked!
         unless @current_order.zero?
-          @routes.sort_by!(&:order)
+          # Into a new array: an earlier engine may still be reading the old one.
+          @routes = @routes.sort_by(&:order)
           @named_routes = nil
         end
         engine = Compiler.new(@routes)
         engine.compile!
+        @compiled_routes = @routes
         @engine = engine
       end
 

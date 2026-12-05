@@ -1,6 +1,7 @@
 require_relative 'helper'
 require 'tmpdir'
 require 'fileutils'
+require 'timeout'
 
 class FooError < RuntimeError; end
 
@@ -3954,6 +3955,32 @@ describe 'Routing' do
         readers.each(&:join)
       end
       assert_empty Array.new(errors.size) { errors.pop }.map(&:message)
+    end
+
+    it 'leaves the routes of a compiled engine alone when routes are added and sorted' do
+      router = Padrino::PathRouter.new
+      first = router.add(:get, '/one')
+      second = router.add(:get, '/two')
+      router.prepare!
+      engine = router.engine
+      compiled = engine.routes.dup
+      second.to { 'second' }
+      first.to { 'first' }
+      router.prepare!
+      router.add(:get, '/three')
+      assert_equal compiled, engine.routes
+    end
+
+    it 'ends a search on an earlier engine after the routes are sorted again' do
+      router = Padrino::PathRouter.new
+      first = router.add(:get, '/other')
+      second = router.add(:get, '/same')
+      router.prepare!
+      engine = router.engine
+      second.to { 'second' }
+      first.to { 'first' }
+      router.prepare!
+      assert_equal [second], Timeout.timeout(2) { engine.find_by_pattern('/same') }
     end
   end
 end
