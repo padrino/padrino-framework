@@ -134,7 +134,7 @@ module Padrino
         #   end
         #
         def email(mail_attributes = {}, &block)
-          message = _padrino_mailer::Message.new(self)
+          message = Padrino::Mailer.send(:build_message, _padrino_mailer, self)
           message.delivery_method(*delivery_settings)
           message.instance_eval(&block) if block_given?
           mail_attributes = mailer_defaults.merge(mail_attributes) if respond_to?(:mailer_defaults)

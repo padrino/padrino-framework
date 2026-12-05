@@ -79,6 +79,11 @@ module Padrino
 
           stop_for_model_without_login(model_path) if first_install && !options[:destroy]
 
+          if !options[:destroy] && tmp_ext.to_sym != :erb
+            say "Admin templates in #{tmp_ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
+                'Pass -e erb (or --renderer=erb) to generate ERB admin templates now; existing views keep working at runtime.', :yellow
+          end
+
           store_component_choice(:admin_renderer, tmp_ext)
 
           self.behavior = :revoke if options[:destroy]

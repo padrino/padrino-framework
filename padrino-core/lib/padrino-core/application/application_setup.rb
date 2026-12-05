@@ -79,6 +79,10 @@ module Padrino
       end
 
       def default_security
+        # Rack::Protection::PathTraversal turns %2F into / before routing, so a param that carries an encoded
+        # slash (/files/a%2Fb) no longer matches its route. Static files don't need it: static_file? serves only
+        # files inside public_folder (or the shared public/ for a sub-path mount). Route params keep any ../
+        # segments, so an app that builds a file path from params should check it.
         set :protection, except: :path_traversal
         set :sessions, false
         set :protect_from_csrf, false

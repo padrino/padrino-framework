@@ -554,6 +554,16 @@ describe 'ProjectGenerator' do
         assert_no_dir_exists("#{@apptmp}/sample_project")
       end
     end
+
+    %w[unicorn Puma bad'gem].push('').each do |server|
+      it "should stop naming the supported servers for unknown --server=#{server}" do
+        stop = nil
+        _, err = capture_io { stop = assert_raises(SystemExit) { generate(:project, 'sample_project', "--root=#{@apptmp}", "--server=#{server}") } }
+        assert_equal 1, stop.status
+        assert_match(/Unknown server '#{Regexp.escape(server)}'; use one of #{Padrino::SERVERS.join(', ')}\./, err)
+        assert_no_dir_exists("#{@apptmp}/sample_project")
+      end
+    end
   end
 
   describe 'the generator for orm components' do
@@ -1177,6 +1187,48 @@ describe 'ProjectGenerator' do
       assert_match_in_file(%r{mounted_apps\.each .*require_dependencies\(File\.join\(app\.app_root, '\{helpers\.rb,helpers/\*\*/\*\.rb\}'\)\)}, "#{@apptmp}/sample_project/test/test_config.rb")
       assert_match_in_file(/class ControllerTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/controllers/controllers_test.rb")
       assert_match_in_file(/class SampleProject::App::HelperTest < Test::Unit::TestCase/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
+    end
+  end
+  describe 'the project generator with a local template' do
+    it 'should stop with a non-zero exit when the template project call is refused' do
+      template_path = "#{@apptmp}/refused_template.rb"
+      File.write(template_path, <<~RUBY)
+        components = {
+          test: :shoulda,
+          orm: :activerecord,
+          renderer: :haml
+        }
+        project components
+        run_bundler
+      RUBY
+
+      exit_error = nil
+      out, err = capture_subprocess_io do
+        exit_error = assert_raises(SystemExit) do
+          generate(:project, 'sample_blog', "--root=#{@apptmp}", "-p=#{template_path}")
+        end
+      end
+      combined = out + err
+      assert_equal 1, exit_error.status
+      assert_match(/The shoulda test component was removed from Padrino/, combined)
+      refute_match(/Bundling application dependencies/, combined)
+      refute_match(/No such file or directory/, combined)
+      refute Dir.exist?("#{@apptmp}/sample_blog"), 'target directory should not be created when project is refused'
+    end
+
+    it 'should run a valid local template to completion' do
+      template_path = "#{@apptmp}/valid_template.rb"
+      File.write(template_path, <<~RUBY)
+        project orm: :none, test: :minitest
+        generate :controller, 'posts get:index'
+      RUBY
+
+      out, = capture_subprocess_io do
+        generate(:project, 'sample_valid', "--root=#{@apptmp}", "-p=#{template_path}")
+      end
+      refute_match(/could not be loaded/, out)
+      assert_file_exists("#{@apptmp}/sample_valid/Gemfile")
+      assert_file_exists("#{@apptmp}/sample_valid/app/controllers/posts.rb")
     end
   end
 end

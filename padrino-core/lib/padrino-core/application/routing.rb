@@ -86,14 +86,35 @@ module Padrino
       #
       # @api private
       def decode_route_path(path)
-        path.b.split(/%2F/i, -1).map { |segment| decode_path(segment) }.join('%2F').force_encoding(Encoding::UTF_8)
+        decode_route_path_with_slashes(path).first
+      end
+
+      ##
+      # decode_route_path, and the character offsets in its result of each '%2F' that stands for an
+      # encoded slash in +path+ (nil when there is none), as opposed to a '%2F' that decoding '%252F'
+      # gives, so the router turns only those back into '/' in the values it captures.
+      #
+      # @api private
+      def decode_route_path_with_slashes(path)
+        segments = path.b.split(/%2F/i, -1).map { |segment| decode_path(segment) }
+        slash_offsets = nil
+        if segments.size > 1
+          slash_offsets = []
+          offset = 0
+          segments[0...-1].each do |segment|
+            offset += segment.length
+            slash_offsets << offset
+            offset += 3
+          end
+        end
+        [segments.join('%2F').force_encoding(Encoding::UTF_8), slash_offsets]
       end
 
       ##
       # The forms a request path is compared in, router form first: as the
       # router matches it (decode_route_path), fully decoded (decode_path), and
-      # as route params receive it (the router form decoded again, as a splat
-      # or param value is). Invalid UTF-8 is scrubbed so Regexps can match it;
+      # the router form decoded again. Route params are decoded once; the last
+      # form keeps checks covering a path whose double-decoded form they refuse. Invalid UTF-8 is scrubbed so Regexps can match it;
       # duplicates are dropped. +route_path+ is decode_route_path(path), for a
       # caller that has it already.
       #
@@ -121,7 +142,7 @@ module Padrino
 
       ##
       # Whether a provides condition for +types+ accepts +format+, a Symbol
-      # decoded as route params receive it. :any accepts only the name of a
+      # decoded from the router form. :any accepts only the name of a
       # file extension with a registered MIME type, which the route answers with.
       #
       # @example
@@ -575,6 +596,12 @@ module Padrino
         original = {}
         options = args.last.is_a?(Hash) ? args.pop.dup : {}
         options[:conditions] = @_conditions.merge(options[:conditions] || {}) if @_conditions
+        # params: nil allows no params, as it does on a route; an absent option inherits any enclosing controller's params:.
+        if options.key?(:params)
+          options[:params] = [] if options[:params].nil?
+        elsif defined?(@_params) && !@_params.nil?
+          options[:params] = @_params
+        end
 
         CONTROLLER_OPTIONS.each { |key| replace_instance_variable(original, "@_#{key}", options.delete(key)) }
         replace_instance_variable(original, :@_controller, args)
@@ -730,7 +757,9 @@ module Padrino
           end
         end
 
-        # Add Sinatra conditions.
+        # Add Sinatra conditions. The params condition filters in place, so it goes last: a condition
+        # failing after it would pass the next route params narrowed by a list it never accepted.
+        options[:params] = options.delete(:params) if options.key?(:params)
         condition_options = nil
         options.each do |option, args|
           option = :provides_format if option == :provides
@@ -781,7 +810,6 @@ module Padrino
           options.delete(:params)
         elsif options.include?(:params)
           options[:params] ||= []
-          options[:params] |= Array(options[:with]) if options[:with]
         end
 
         # We need check if path is a symbol, if that it's a named route.
@@ -1133,9 +1161,29 @@ module Padrino
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
           next if @_ran_filters[block]
+          next if Filter::SKIPPED.equal?(instance_eval(&block))
 
-          @_ran_filters[block] = true unless Filter::SKIPPED.equal?(instance_eval(&block))
+          @_ran_filters[block] = true
+          @_params_after_filters = Sinatra::IndifferentHash[@params]
         end
+      end
+
+      # Returns only the route- and controller-level filters on +route_list+, excluding app-level
+      # filters of +type+ on +settings+ and every ancestor that defines +filters+ (which
+      # +before_filter!+ and +filter!+ already run).
+      def route_filters(route_list, type)
+        return route_list if route_list.empty?
+
+        result = route_list
+        cls = settings
+        while cls.respond_to?(:filters)
+          own = cls.filters[type]
+          result -= own unless own.empty?
+          return result if result.empty?
+
+          cls = cls.superclass
+        end
+        result
       end
 
       def dispatch!
@@ -1162,20 +1210,24 @@ module Padrino
         end
       end
 
-      def route!(base = settings, pass_block = nil)
+      def route!(base = settings, pass_block = nil, level_params = nil)
         Thread.current['padrino.instance'] = self
         first_time = true
+        params_before_level = level_params || Sinatra::IndifferentHash[@params]
 
-        routes = base.compiled_router.call(@request) do |route, params|
+        routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
-          original_params, parent_layout = @params.dup, @layout
-          returned_pass_block = invoke_route(route, params, first_time)
+          # The before filters run again for a parent app's routes, so they start from params as the first level did.
+          @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
+          original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout
+          returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
-          @params, @layout = original_params, parent_layout
+          # The next route starts from what the app's before filters made of params, as in Sinatra.
+          @params, @layout = @_params_after_filters || original_params, parent_layout
         end
 
         unless routes.empty?
@@ -1188,7 +1240,7 @@ module Padrino
         end
 
         if base.superclass.respond_to?(:router)
-          route!(base.superclass, pass_block)
+          route!(base.superclass, pass_block, params_before_level)
           return
         end
 
@@ -1196,38 +1248,55 @@ module Padrino
         route_missing
       end
 
-      def invoke_route(route, params, first_time)
+      def invoke_route(route, params, path_params, first_time)
         @_response_buffer = nil
+        @_path_params = path_params
         @route = request.route_obj = route
         captured_params = captures_from_params(params)
+        params_before_route = @params.dup
+        @_params_after_filters = nil
+        route_keys = []
 
-        # Should not overwrite params by given query
-        unless params.empty?
-          @params.merge!(params) do |key, original, newval|
-            @route.significant_variable_names.include?(key) ? newval : original
-          end
+        # A value the path gave wins over the query or body. A query or body value is left as the
+        # before filters left it (a changed one isn't reset, a removed one isn't brought back).
+        params.each do |key, value|
+          next unless path_params.key?(key) || !@request.params.key?(key)
+          next if value.nil? && @params.key?(key) # an empty capture doesn't clear what a before filter set
+
+          @params[key] = value
+          route_keys << key
         end
 
-        @params[:format] = params[:format] if params[:format]
-        @params[:captures] = captured_params if !captured_params.empty? && route.path.is_a?(Regexp)
+        if !captured_params.empty? && route.path.is_a?(Regexp)
+          @params[:captures] = captured_params
+          route_keys << 'captures'
+        end
 
         @_ran_filters.clear if first_time
         passed = catch(:pass) do
           before_filter!
           :filtered
         end
+        # This route's own values don't carry to the next one. A value a before filter set under a
+        # name this route's path left empty is the filter's, so it stays.
+        if @_params_after_filters
+          route_keys.reject! { |key| params.key?(key) && params[key].nil? && !@_params_after_filters[key].nil? }
+          @_params_after_filters.update(params_before_route.slice(*route_keys))
+          (route_keys - params_before_route.keys).each { |key| @_params_after_filters.delete(key) }
+        end
         return passed unless passed == :filtered
 
         catch(:pass) do
-          (route.before_filters - settings.filters[:before]).each { |block| instance_eval(&block) }
+          route_filters(route.before_filters, :before).each { |block| instance_eval(&block) }
           @layout = route.use_layout if route.use_layout
           route.custom_conditions.each { |block| pass if block.bind(self).call == false }
           env['sinatra.route'] = "#{@request.request_method} #{route.sinatra_pattern}"
           route_response = route.block[self, captured_params]
+          status(route_response.first) if route_response.instance_of?(Array) && route_response.first.is_a?(Integer)
           @_response_buffer = route_response.instance_of?(Array) ? route_response.last : route_response
           halt(route_response)
         ensure
-          (route.after_filters - settings.filters[:after]).each { |block| instance_eval(&block) }
+          route_filters(route.after_filters, :after).each { |block| instance_eval(&block) }
         end
       end
 

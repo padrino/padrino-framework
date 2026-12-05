@@ -20,6 +20,15 @@ def release_branch
   raise "Release from master or an X.Y-stable branch, not #{branch}"
 end
 
+# Every file in changes/ but its README (and dot files such as .DS_Store) is a changelog entry, whatever its
+# name, so a misnamed one is caught.
+def changelog_entry_files
+  dir = File.join(ROOT, 'changes')
+  return [] unless File.directory?(dir)
+
+  Dir.children(dir).reject { |name| name == 'README.md' || name.start_with?('.') }.map { |name| File.join(dir, name) }
+end
+
 def say(text, color = :magenta)
   n = { bold: 1, red: 31, green: 32, yellow: 33, blue: 34, magenta: 35 }.fetch(color, 0)
   puts format("\e[%dm%s\e[0m", n, text)
@@ -60,6 +69,7 @@ task :bump, [:version] do |_t, args|
   raise "#{branch} releases #{series}.x versions, not #{args.version}" if series && !args.version.start_with?("#{series}.")
   # A submodule left at another branch's commit shows up here too.
   raise 'Commit or stash local changes, and run git submodule update --init, before bumping' unless system('git diff --quiet && git diff --cached --quiet')
+  raise 'changes/ still has changelog entries: run rake changes and commit CHANGES.rdoc first' unless changelog_entry_files.empty?
   say "Updating Padrino to version #{args.version}"
   version_paths = %w[padrino-core/lib/padrino-core/version.rb padrino-performance/lib/padrino-performance/version.rb]
   version_paths.each do |path|
@@ -68,6 +78,44 @@ task :bump, [:version] do |_t, args|
     File.open(version_path, 'w') { |f| f.write version_text }
   end
   sh(format('git commit -m "Bumped version to %s" -- %s', args.version, version_paths.join(' ')))
+end
+
+desc 'Moves the changelog entries in changes/ to the top of the Unreleased section of CHANGES.rdoc'
+task :changes do
+  files = changelog_entry_files.sort_by { |f| -File.basename(f).to_i }
+  next say('No changelog entries in changes/') if files.empty?
+
+  entries = files.flat_map do |file|
+    raise "#{file}: name the file after the pull request, like changes/1234.rdoc" unless File.basename(file) =~ /\A\d+\.rdoc\z/
+
+    lines = File.readlines(file, chomp: true, encoding: 'UTF-8').reject { |line| line.strip.empty? }
+    bad = lines.grep_v(/\A- (NEW|FIX|SEC|REMOVE|WARN) #\d+ \S[^\r\x00]*\z/)
+    raise "#{file}: write each entry as '- FIX #1234 What changed (@handle)', not #{bad.first.inspect}" unless bad.empty?
+    raise "#{file} has no changelog entry" if lines.empty?
+
+    lines
+  end
+  changes = File.join(__dir__, 'CHANGES.rdoc')
+  text = File.read(changes, encoding: 'UTF-8')
+  header = "\n== Unreleased\n\n"
+  # CHANGES.rdoc is "= CHANGES", then an optional "== Unreleased" section, then one "== X.Y.Z" section per release.
+  # Any other heading (a misspelt or misplaced Unreleased) stops here instead of getting a second Unreleased heading.
+  raise 'CHANGES.rdoc must start with "= CHANGES" and a blank line' unless text.start_with?("= CHANGES\n\n")
+
+  headings = text.lines.drop(1).select { |line| line.start_with?('=') }
+  unreleased = headings.first == "== Unreleased\n"
+  odd = headings.drop(unreleased ? 1 : 0).grep_v(/\A== \d+\.\d+\.\d+/)
+  raise 'CHANGES.rdoc: "== Unreleased" can only be the first heading, once' if odd.include?("== Unreleased\n")
+  raise "CHANGES.rdoc: #{odd.first.delete_suffix("\n").dump} isn't \"== Unreleased\" or a release heading like \"== 1.2.3\"" unless odd.empty?
+  raise 'CHANGES.rdoc: put a blank line after "== Unreleased"' if unreleased && !text.include?(header)
+
+  text = text.sub("= CHANGES\n\n", "= CHANGES\n#{header}") unless unreleased
+  at = text.index(header) + header.size
+  # A blank line before the next section's heading when Unreleased had no entries yet.
+  text.insert(at, "#{entries.join("\n")}\n#{"\n" if text[at, 3] == '== '}")
+  File.write(changes, text)
+  FileUtils.rm(files)
+  say "Moved the changelog entries from #{files.size} file(s) in changes/ to CHANGES.rdoc"
 end
 
 desc 'Executes a fresh install removing all padrino version and then reinstall all gems'
@@ -89,6 +137,7 @@ end
 desc 'Pushes repository to GitHub'
 task push: :pull do
   raise 'Commit or stash local changes before releasing' unless system('git diff --quiet && git diff --cached --quiet')
+  raise 'changes/ has changelog entries the release would miss: run rake changes, commit, and bump again' unless changelog_entry_files.empty?
   committed = File.read(File.join(__dir__, 'padrino-core/lib/padrino-core/version.rb'))[/VERSION = '([^']+)'/, 1]
   branch = release_branch
   raise "#{branch} has version #{committed}, not #{Padrino.version}; run rake bump on #{branch}" unless committed == Padrino.version

@@ -154,7 +154,7 @@ module Padrino
     end
 
     # Whether the route serves +format+, as captured from the path the router matches: each of its
-    # provides conditions accepts it as route params receive it (provides_format?), or the app
+    # provides conditions accepts it decoded once more, a wider check than the route's (provided_format?), or the app
     # answers 406 for it itself instead of handing the request on (+accept+,
     # Routing.treat_format_as_accept?).
     def provided?(route, format, accept)

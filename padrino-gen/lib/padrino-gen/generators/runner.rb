@@ -22,7 +22,7 @@ module Padrino
         components = options.sort_by { |k, _v| k.to_s }.map { |component, value| "--#{component}=#{value}" }
         params = [name, *components].push("-r=#{destination_root('../')}")
         say "=> Executing: padrino-gen project #{params.join(' ')}", :magenta
-        Padrino.bin_gen(*params.unshift('project'))
+        Padrino.bin_gen(*params.unshift('project')) || exit(1)
       end
 
       ##

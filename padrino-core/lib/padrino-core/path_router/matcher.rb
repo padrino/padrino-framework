@@ -69,21 +69,23 @@ module Padrino
         handler.instance_of?(Mustermann::Sinatra)
       end
 
+      # Mustermann capture names that always return an Array even for a single match.
+      ALWAYS_ARRAY_PARAMS = %w[splat captures].freeze
+
       ##
       # Builds a parameters, and returns them.
       #
-      def params_for(pattern, others)
+      # Fills +path_params+, when given, with the values captured by name from the path itself (the
+      # unnamed splat and the format included), not a capture the path left empty (which +others+ may fill).
+      def params_for(pattern, others, slash_offsets = nil, path_params = nil)
         data = match(pattern)
         params = indifferent_hash
         if data.names.empty?
           params.merge!(captures: data.captures) unless data.captures.empty?
         else
-          if mustermann?
-            new_params = handler.params(pattern, captures: data)
-            params.merge!(new_params) if new_params
-          elsif data
-            params.merge!(Hash[names.zip(data.captures)])
-          end
+          captured = captures_by_name(data, slash_offsets)
+          captured.each { |name, value| path_params[name] = value unless value.nil? } if path_params
+          params.merge!(captured)
           params.merge!(others) { |_, old, new| old || new }
         end
         params
@@ -157,6 +159,47 @@ module Padrino
           @exact_keys = @exact_keys.merge(keys.freeze => exact).freeze
         end
         path
+      end
+
+      def captures_by_name(data, slash_offsets)
+        return mustermann_params(data, slash_offsets) || {} if mustermann?
+
+        Hash[names.zip(data.captures)]
+      end
+
+      # Extracts Mustermann captures from +data+ without calling Mustermann::Pattern#params, whose
+      # map_param unconditionally URI-unescapes values a second time even when uri_decode is false.
+      # Only '%2F' placeholders recorded in +slash_offsets+ (encoded slashes from the raw path) are
+      # decoded to '/'.
+      def mustermann_params(data, slash_offsets)
+        return unless data
+
+        handler.named_captures.each_with_object({}) do |(name, positions), result|
+          values = positions.map { |pos| decode_capture(data[pos], data.offset(pos), slash_offsets) }
+          values.flatten!
+          result[name] = values.size < 2 && !ALWAYS_ARRAY_PARAMS.include?(name) ? values.first : values
+        end
+      end
+
+      def decode_capture(value, offsets, slash_offsets)
+        return value if value.nil? || slash_offsets.nil? || slash_offsets.empty?
+
+        cap_start, cap_end = offsets
+        out = nil
+        cursor = cap_start
+        slash_offsets.each do |pos|
+          next if pos < cap_start
+          break if pos + 3 > cap_end
+
+          out ||= String.new(encoding: value.encoding)
+          out << value.slice(cursor - cap_start, pos - cursor)
+          out << '/'
+          cursor = pos + 3
+        end
+        return value unless out
+
+        out << value.slice(cursor - cap_start, cap_end - cursor) if cursor < cap_end
+        out
       end
 
       ##

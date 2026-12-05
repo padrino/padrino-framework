@@ -801,8 +801,87 @@ describe 'PadrinoCache' do
     end
 
     it 'should keep the cache directory of a Padrino app at tmp/<app_name>/cache' do
-      mock_app { register Padrino::Cache }
-      assert_equal Padrino.root('tmp', @app.app_name.to_s, 'cache'), store_adapter(@app).config.dir
+      app_class = Class.new(Padrino::Application)
+      Object.const_set(:CacheSpecNamedApp, app_class)
+      app_class.class_eval do
+        set :app_name, :custom_cache_name
+        register Padrino::Cache
+      end
+      adapter = store_adapter(app_class)
+      assert_kind_of Moneta::Adapters::File, adapter
+      assert_equal Padrino.root('tmp', 'custom_cache_name', 'cache'), adapter.config.dir
+
+      class ::CacheSpecDefaultNamedApp < Padrino::Application
+        register Padrino::Cache
+      end
+      default_adapter = store_adapter(::CacheSpecDefaultNamedApp)
+      assert_kind_of Moneta::Adapters::File, default_adapter
+      assert_equal Padrino.root('tmp', 'cache_spec_default_named_app', 'cache'), default_adapter.config.dir
+
+      late_app = Class.new(Padrino::Application)
+      Object.const_set(:CacheSpecLateNamedApp, late_app)
+      late_app.register Padrino::Cache
+      late_adapter = store_adapter(late_app)
+      assert_kind_of Moneta::Adapters::File, late_adapter
+      assert_equal Padrino.root('tmp', 'cache_spec_late_named_app', 'cache'), late_adapter.config.dir
+    ensure
+      %i[CacheSpecNamedApp CacheSpecDefaultNamedApp CacheSpecLateNamedApp].each do |name|
+        Object.send(:remove_const, name) if Object.const_defined?(name, false)
+      end
+    end
+
+    it 'should give an anonymous Padrino app an in-memory LRUHash store' do
+      app_a = Class.new(Padrino::Application) do
+        register Padrino::Cache
+        enable :caching
+        get('/foo', cache: true) { 'from A' }
+      end
+      app_b = Class.new(Padrino::Application) do
+        register Padrino::Cache
+        enable :caching
+        get('/foo', cache: true) { 'from B' }
+      end
+
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(app_a)
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(app_b)
+
+      @app = Rack::URLMap.new('/a' => app_a, '/b' => app_b)
+      2.times do
+        get '/a/foo'
+        assert_equal 'from A', body
+        get '/b/foo'
+        assert_equal 'from B', body
+      end
+    end
+
+    it 'should keep a file store for an anonymous Padrino app that sets its app_name' do
+      app_class = Class.new(Padrino::Application) do
+        set :app_name, :named_by_setting
+        register Padrino::Cache
+      end
+      adapter = store_adapter(app_class)
+      assert_kind_of Moneta::Adapters::File, adapter
+      assert_equal Padrino.root('tmp', 'named_by_setting', 'cache'), adapter.config.dir
+    end
+
+    it 'should give a class inside an anonymous module an in-memory LRUHash store' do
+      mod = Module.new
+      padrino_app = Class.new(Padrino::Application)
+      mod.const_set(:PadrinoApi, padrino_app)
+      padrino_app.register Padrino::Cache
+
+      class mod::PadrinoClassApi < Padrino::Application
+        register Padrino::Cache
+      end
+
+      sinatra_app = Class.new(Sinatra::Base)
+      mod.const_set(:SinatraApi, sinatra_app)
+      sinatra_app.register Padrino::Routing
+      sinatra_app.register Padrino::Cache
+
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(padrino_app)
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(mod::PadrinoClassApi)
+      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(sinatra_app)
     end
 
     it 'should give each named Sinatra app its own store' do
@@ -2296,5 +2375,222 @@ describe 'PadrinoCache' do
     direct.get '/exp-idx-route'
     direct.get '/idx'
     assert_equal 'idx 2', direct.last_response.body
+  end
+  it 'should only cache 200 responses and not cache [404, body], non-200 status, or halted 500 responses' do
+    calls = Hash.new(0)
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      set :raise_errors, false
+      set :show_exceptions, false
+
+      get('/arr404', cache: true) { [404, "missing #{calls[:arr404] += 1}"] }
+      get('/status404', cache: true) do
+        status 404
+        "status missing #{calls[:status404] += 1}"
+      end
+      get('/halt500', cache: true) { halt 500, "boom #{calls[:halt500] += 1}" }
+      get('/arr500', cache: true) { [500, "err #{calls[:arr500] += 1}"] }
+      get('/arr201', cache: true) { [201, "created #{calls[:arr201] += 1}"] }
+      get('/arr200', cache: true) { [200, "ok arr #{calls[:arr200] += 1}"] }
+      get('/ok200', cache: true) { "ok #{calls[:ok200] += 1}" }
+    end
+
+    get '/arr404'
+    assert_equal 404, status
+    assert_equal 'missing 1', body
+    get '/arr404'
+    assert_equal 404, status
+    assert_equal 'missing 2', body
+
+    get '/status404'
+    assert_equal 404, status
+    assert_equal 'status missing 1', body
+    get '/status404'
+    assert_equal 404, status
+    assert_equal 'status missing 2', body
+
+    get '/halt500'
+    assert_equal 500, status
+    assert_equal 'boom 1', body
+    get '/halt500'
+    assert_equal 500, status
+    assert_equal 'boom 2', body
+
+    get '/arr500'
+    assert_equal 500, status
+    assert_equal 'err 1', body
+    get '/arr500'
+    assert_equal 500, status
+    assert_equal 'err 2', body
+
+    get '/arr201'
+    assert_equal 201, status
+    assert_equal 'created 1', body
+    get '/arr201'
+    assert_equal 201, status
+    assert_equal 'created 2', body
+
+    get '/arr200'
+    assert_equal 200, status
+    assert_equal 'ok arr 1', body
+    get '/arr200'
+    assert_equal 200, status
+    assert_equal 'ok arr 1', body
+
+    get '/ok200'
+    assert_equal 200, status
+    assert_equal 'ok 1', body
+    get '/ok200'
+    assert_equal 200, status
+    assert_equal 'ok 1', body
+  end
+
+  describe 'when a response changes after the route has run' do
+    def counting_app(&block)
+      calls = Hash.new(0)
+      mock_app do
+        register Padrino::Cache
+        enable :caching
+        set :raise_errors, false
+        set :show_exceptions, false
+        instance_exec(calls, &block)
+      end
+      calls
+    end
+
+    it 'should not cache a page an app or controller after filter turns into a 404' do
+      counting_app do |calls|
+        after { status 404 if request.path == '/app-gone' }
+        get('/app-gone', cache: true) { "app #{calls[:app] += 1}" }
+        controller :items do
+          after { status 404 if request.path == '/items/gone' }
+          get(:gone, cache: true) { "item #{calls[:item] += 1}" }
+        end
+      end
+      2.times { get '/app-gone' }
+      assert_equal [404, 'app 2'], [status, body]
+      2.times { get '/items/gone' }
+      assert_equal [404, 'item 2'], [status, body]
+    end
+
+    it 'should not cache a page an after filter redirects or halts' do
+      counting_app do |calls|
+        after { redirect '/elsewhere' if @moved }
+        after { halt 503, "later #{calls[:busy]}" if @busy }
+        get('/moved', cache: true) { (@moved = true) && "moved #{calls[:moved] += 1}" }
+        get('/busy', cache: true) { (@busy = true) && "busy #{calls[:busy] += 1}" }
+      end
+      2.times { get '/moved' }
+      assert_equal 302, status
+      2.times { get '/busy' }
+      assert_equal [503, 'later 2'], [status, body]
+    end
+
+    it 'should not cache a page when an after filter raises' do
+      calls = counting_app do |c|
+        after { raise 'after failed' if request.path == '/fails' }
+        get('/fails', cache: true) { "fails #{c[:fails] += 1}" }
+      end
+      2.times { get '/fails' }
+      assert_equal 500, status
+      assert_equal 2, calls[:fails]
+    end
+
+    it 'should still cache a page that stays 200' do
+      counting_app do |calls|
+        after { headers 'x-seen' => '1' }
+        get('/ok', cache: true) { "ok #{calls[:ok] += 1}" }
+      end
+      2.times { get '/ok' }
+      assert_equal [200, 'ok 1'], [status, body]
+    end
+
+    it 'should not store the page of a route that passes from a controller after filter' do
+      counting_app do |calls|
+        controller :pages do
+          after { pass if @skip }
+          get(:skip, cache: true) { (@skip = true) && "skipped #{calls[:skip] += 1}" }
+        end
+        get('/pages/skip') { "fallback #{calls[:fallback] += 1}" }
+      end
+      get '/pages/skip'
+      assert_equal 'fallback 1', body
+      get '/pages/skip'
+      assert_equal 'fallback 2', body
+    end
+
+    it 'should not store the page of a route that passes to a pass block' do
+      counting_app do |calls|
+        controller :pages do
+          after { pass { "fallback #{calls[:fallback] += 1}" } if @skip }
+          get(:skip, cache: true) { (@skip = true) && "skipped #{calls[:skip] += 1}" }
+        end
+      end
+      get '/pages/skip'
+      assert_equal 'fallback 1', body
+      get '/pages/skip'
+      assert_equal 'fallback 2', body
+    end
+
+    it 'should not store the page of a route left by throw :pass' do
+      counting_app do |calls|
+        controller :pages do
+          after { throw :pass if @skip }
+          get(:thrown, cache: true) { (@skip = true) && "thrown #{calls[:thrown] += 1}" }
+        end
+        get('/pages/thrown') { "fallback #{calls[:fallback] += 1}" }
+      end
+      get '/pages/thrown'
+      assert_equal 'fallback 1', body
+      get '/pages/thrown'
+      assert_equal 'fallback 2', body
+    end
+
+    it 'should store the page of a route that calls an app answering 404' do
+      inner = Sinatra.new { set :show_exceptions, false }
+      counting_app do |calls|
+        get('/outer', cache: true) { inner.call(env); "outer #{calls[:outer] += 1}" }
+      end
+      2.times { get '/outer' }
+      assert_equal [200, 'outer 1'], [status, body]
+    end
+
+    it 'should not store the page when an error handler answers 200' do
+      counting_app do |calls|
+        error(RuntimeError) { status 200; "recovered #{calls[:recovered] += 1}" }
+        after { raise 'boom' if @raise }
+        get('/recover', cache: true) { (@raise = true) && "page #{calls[:page] += 1}" }
+      end
+      get '/recover'
+      assert_equal [200, 'recovered 1'], [status, body]
+      get '/recover'
+      assert_equal [200, 'recovered 2'], [status, body]
+    end
+
+    it 'should keep the body as the route returned it when an after filter changes it in place' do
+      counting_app do |calls|
+        after { response.body.first << '!' if request.path == '/bang' && response.body.first.respond_to?(:<<) && !response.body.first.frozen? }
+        get('/bang', cache: true) { +"bang #{calls[:bang] += 1}" }
+      end
+      get '/bang'
+      first = body
+      get '/bang'
+      assert_equal first, body
+    end
+
+    it 'should return the page when storing it fails' do
+      log = StringIO.new
+      counting_app do |calls|
+        store = Padrino::Cache.new(:LRUHash)
+        store.define_singleton_method(:store) { |*| raise IOError, 'store down' }
+        set :cache, store
+        helpers { define_method(:logger) { @logger ||= ::Logger.new(log) } }
+        get('/down', cache: true) { "down #{calls[:down] += 1}" }
+      end
+      get '/down'
+      assert_equal [200, 'down 1'], [status, body]
+      assert_match(/could not store .*IOError: store down/, log.string)
+    end
   end
 end

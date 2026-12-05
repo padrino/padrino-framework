@@ -1,4 +1,5 @@
 require_relative 'helper'
+require 'ostruct'
 require_relative 'fixtures/render_app/app'
 
 describe 'RenderHelpers' do

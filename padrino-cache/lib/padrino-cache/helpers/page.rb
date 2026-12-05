@@ -126,6 +126,26 @@ module Padrino
           end
         end
 
+        ##
+        # Stores the page a cache: true route recorded once the request is done, so a status set later (an after
+        # filter's status, halt or redirect, or an error) keeps a non-200 response out of the cache.
+        #
+        def call!(env)
+          @_page_cache_pending = nil
+          result = super
+          store_pending_page(result) if @_page_cache_pending
+          result
+        end
+
+        ##
+        # A route that passes (to another route, or to a pass block) didn't answer, so its page isn't stored.
+        # A route left by throw :pass is caught by store_pending_page, which checks the route that answered.
+        #
+        def pass(&block)
+          @_page_cache_pending = nil
+          super
+        end
+
         private
 
         def serve_cached_response
@@ -152,24 +172,36 @@ module Padrino
         end
 
         def save_cached_response(cache_expires)
-          return unless @_response_buffer.is_a?(String)
+          return unless response.status == 200 && @_response_buffer.is_a?(String)
 
           began_at = Time.now
           route_cache_key = page_cache_key
           return unless route_cache_key
 
           content = {
-            body: @_response_buffer,
+            body: @_response_buffer.dup,
             content_type: response.content_type
           }
 
-          settings.cache.store(route_cache_key, content, expires: cache_expires)
           # The lookup runs before the handler, so it can only use a key set by then (or one the route recorded
           # from an earlier request). Look pages up once that key is the one this page was stored under.
           target = page_cache_route
-          target.cache_lookup = (@_cache_key || target.cache_key) == (@_cache_lookup_key || target.cache_key)
+          lookup = (@_cache_key || target.cache_key) == (@_cache_lookup_key || target.cache_key)
+          @_page_cache_pending = [@route, env['sinatra.error'], route_cache_key, content, cache_expires, target, lookup, began_at]
+        end
 
+        # Stores the recorded page if its route answered with 200 and no error was raised after it was recorded.
+        def store_pending_page(result)
+          route, error, route_cache_key, content, cache_expires, target, lookup, began_at = @_page_cache_pending
+          return unless route.equal?(@route) && result[0] == 200 && env['sinatra.error'].equal?(error)
+
+          settings.cache.store(route_cache_key, content, expires: cache_expires)
+          target.cache_lookup = lookup
           logger.bench 'SET Cache', began_at, route_cache_key if defined?(logger) && logger.respond_to?(:bench) && logger.debug?
+        rescue StandardError => e
+          # The response is already built: a store that fails costs the cache entry, not the page.
+          message = "Padrino::Cache could not store #{route_cache_key}: #{e.class}: #{e.message}"
+          defined?(logger) && logger.respond_to?(:error) ? logger.error(message) : warn(message)
         end
 
         def page_cache_route
