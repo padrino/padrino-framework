@@ -1,6 +1,7 @@
 require_relative 'helper'
 require 'tmpdir'
 require 'fileutils'
+require 'timeout'
 
 class FooError < RuntimeError; end
 
@@ -3892,6 +3893,94 @@ describe 'Routing' do
         assert_equal '/opt/v1/2', @app.url(:opt, a: value, b: 2)
         assert_equal '/opt/false/2', @app.url(:opt, a: false, b: 2)
       end
+    end
+  end
+
+  describe 'routes added after the router compiled' do
+    it 'matches a route added after the first request' do
+      router = Padrino::PathRouter.new
+      router.add(:get, '/one', name: :one).to { 'one' }
+      assert_equal :one, router.recognize_path('/one')&.first
+      router.add(:get, '/two', name: :two).to { 'two' }
+      assert_equal :two, router.recognize_path('/two')&.first
+      assert_equal :one, router.recognize_path('/one')&.first
+    end
+
+    it 'tries the routes in the order they were given when they get it after the first request' do
+      router = Padrino::PathRouter.new
+      first = router.add(:get, '/same', name: :first)
+      second = router.add(:get, '/same', name: :second)
+      assert_equal :first, router.recognize_path('/same')&.first
+      second.to { 'second' }
+      first.to { 'first' }
+      assert_equal :second, router.recognize_path('/same')&.first
+    end
+
+    it 'matches a route added after reset! and the first request' do
+      router = Padrino::PathRouter.new
+      router.add(:get, '/old', name: :old).to { 'old' }
+      assert_equal :old, router.recognize_path('/old')&.first
+      router.reset!
+      assert_nil router.recognize_path('/old')
+      router.add(:get, '/new', name: :new).to { 'new' }
+      assert_equal :new, router.recognize_path('/new')&.first
+    end
+
+    it 'never fails a request that races reset!' do
+      router = Padrino::PathRouter.new
+      router.add(:get, '/page', name: :page).to { 'page' }
+      router.recognize_path('/page')
+      errors = Queue.new
+      running = true
+      readers = Array.new(4) do
+        Thread.new do
+          Thread.current.report_on_exception = false
+          while running
+            begin
+              router.recognize_path('/page')
+            rescue StandardError => e
+              errors << e
+            end
+          end
+        end
+      end
+      begin
+        2000.times do
+          router.reset!
+          router.add(:get, '/page', name: :page).to { 'page' }
+          router.prepare!
+        end
+      ensure
+        running = false
+        readers.each(&:join)
+      end
+      assert_empty Array.new(errors.size) { errors.pop }.map(&:message)
+    end
+
+    it 'leaves the routes of a compiled engine alone when routes are added and sorted' do
+      router = Padrino::PathRouter.new
+      first = router.add(:get, '/one')
+      second = router.add(:get, '/two')
+      router.prepare!
+      engine = router.engine
+      compiled = engine.routes.dup
+      second.to { 'second' }
+      first.to { 'first' }
+      router.prepare!
+      router.add(:get, '/three')
+      assert_equal compiled, engine.routes
+    end
+
+    it 'ends a search on an earlier engine after the routes are sorted again' do
+      router = Padrino::PathRouter.new
+      first = router.add(:get, '/other')
+      second = router.add(:get, '/same')
+      router.prepare!
+      engine = router.engine
+      second.to { 'second' }
+      first.to { 'first' }
+      router.prepare!
+      assert_equal [second], Timeout.timeout(2) { engine.find_by_pattern('/same') }
     end
   end
 

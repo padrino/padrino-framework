@@ -27,13 +27,20 @@ module Padrino
       end
 
       ##
-      # Adds a new route to routes.
+      # Adds a new route to routes, and drops the compiled engine so that the next request
+      # compiles the routes again, this one included.
       #
       def add(verb, path, options = {}, &block)
         route = Route.new(path, verb, options, &block)
         route.router = self
-        @routes << route
-        @named_routes = nil
+        @prepare_lock.synchronize do
+          # An engine reads the array it was compiled from, maybe in another thread right now,
+          # so the first route added after a compile goes into a copy.
+          @routes = @routes.dup if @routes.equal?(@compiled_routes)
+          @routes << route
+          @named_routes = nil
+          @engine = nil
+        end
         route
       end
 
@@ -94,15 +101,18 @@ module Padrino
           @routes = []
           @current_order = 0
           @engine = nil
-          @prepared = nil
         end
       end
 
       ##
-      # Increments the order.
+      # Increments the order. A route takes its order when it gets its block, after it was added,
+      # so the compiled engine, which sorted the routes by order, is dropped too.
       #
       def increment_order
-        @current_order += 1
+        @prepare_lock.synchronize do
+          @current_order += 1
+          @engine = nil
+        end
       end
 
       ##
@@ -146,31 +156,34 @@ module Padrino
       ##
       # Returns the compiled engine, preparing and compiling once under @prepare_lock.
       #
+      # @engine is the only state read without the lock, and it is read once: it is nil until
+      # the routes are compiled and again after reset!, add or increment_order. Reading a second
+      # variable (a "prepared" flag) could see it set after reset! cleared the engine.
+      #
       def prepared_engine
-        return @engine if @prepared
+        engine = @engine
+        return engine if engine
 
-        @prepare_lock.synchronize do
-          prepare_unlocked! unless @prepared
-          @engine
-        end
+        @prepare_lock.synchronize { @engine || prepare_unlocked! }
       end
 
       def prepare_unlocked!
         unless @current_order.zero?
-          @routes.sort_by!(&:order)
+          # Into a new array: an earlier engine may still be reading the old one.
+          @routes = @routes.sort_by(&:order)
           @named_routes = nil
         end
         engine = Compiler.new(@routes)
         engine.compile!
+        @compiled_routes = @routes
         @engine = engine
-        @prepared = true
       end
 
       ##
       # Returns true if the router has been prepared.
       #
       def prepared?
-        !!@prepared
+        !!@engine
       end
     end
   end
