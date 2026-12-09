@@ -47,6 +47,13 @@ describe 'AdminAppGenerator' do
       end
     end
 
+    it 'should mount the admin app in config/apps.rb under frozen string literals' do
+      capture_io { generate(:project, 'sample_project', '-d=sequel', '-e=erb', "--root=#{@apptmp}") }
+      capture_io { generate(:admin_app, '-e=erb', "-r=#{@apptmp}/sample_project") }
+      apps_rb = File.read("#{@apptmp}/sample_project/config/apps.rb")
+      assert_match(/\nPadrino\.mount\('SampleProject::Admin',/, apps_rb)
+    end
+
     it 'should fail outside app root' do
       out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "-r=#{@apptmp}") }.status }
       assert_match(/not at the root/, out)
