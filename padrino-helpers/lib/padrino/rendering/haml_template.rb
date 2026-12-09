@@ -1,21 +1,21 @@
 if defined?(Haml::VERSION) && Gem::Version.new(Haml::VERSION) < Gem::Version.new('6')
   Padrino::Utils.warn_deprecated('Haml 5 support', 'Upgrade to Haml 6 or later')
-end
 
-begin
-  require 'haml/helpers/xss_mods'
-  require 'haml/helpers/action_view_extensions'
+  begin
+    require 'haml/helpers/xss_mods'
+    require 'haml/helpers/action_view_extensions'
 
-  module Haml
-    Helpers.include(Helpers::XssMods)
-    Helpers.include(Helpers::ActionViewExtensions)
+    module Haml
+      Helpers.include(Helpers::XssMods)
+      Helpers.include(Helpers::ActionViewExtensions)
 
-    def Util.rails_xss_safe?
-      true
+      def Util.rails_xss_safe?
+        true
+      end
     end
+  rescue LoadError
+    # Haml 5 sub-modules unavailable
   end
-rescue LoadError
-  # Haml 6+ does not have these modules
 end
 
 module Padrino
