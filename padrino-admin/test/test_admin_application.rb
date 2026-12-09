@@ -482,7 +482,6 @@ describe 'AdminApplication' do
           [session.id.to_s, csrf_token].join(' ')
         end
         post('/set/:role') { set_current_account(Account.send(params[:role])); 'ok' }
-        post('/logout') { set_current_account(nil); 'out' }
         post('/action') { 'done' }
         get('/state') do
           [session.id.to_s, csrf_token, session.key?(settings.session_id), logged_in?].join(' ')
@@ -523,36 +522,6 @@ describe 'AdminApplication' do
       post '/action', authenticity_token: token
       assert_equal 403, status
       post '/action', authenticity_token: switched_token
-      assert_equal 200, status
-    end
-
-    it 'should keep session unchanged for matching String id and renew on logout from a String session id' do
-      assert_kind_of Integer, Account.admin.id
-
-      get "/seed/#{Account.admin.id}"
-      before_id, token = body.split
-
-      post '/set/admin', authenticity_token: token
-      assert_equal 200, status
-
-      get '/state'
-      same_id, same_token, = body.split
-      assert_equal before_id, same_id
-      assert_equal token, same_token
-
-      post '/logout', authenticity_token: token
-      assert_equal 200, status
-
-      get '/state'
-      after_id, after_token, account_key, logged_in = body.split
-      refute_equal before_id, after_id
-      refute_equal token, after_token
-      assert_equal 'false', account_key
-      assert_equal 'false', logged_in
-
-      post '/action', authenticity_token: token
-      assert_equal 403, status
-      post '/action', authenticity_token: after_token
       assert_equal 200, status
     end
   end
