@@ -1,1 +1,1 @@
-- FIX #2630 On Ruby 2.7 with `RUBYOPT=--enable-frozen-string-literal`, `mail_to` with mail options, form builders with a `namespace:`, generators that add a gem to the Gemfile and `padrino g admin` no longer raise `FrozenError` (@nesquena)
+- FIX #2630 On Ruby 2.7 with `RUBYOPT=--enable-frozen-string-literal`, `mail_to` with mail options, form builders with a `namespace:`, generators that add a gem to the Gemfile, `padrino g admin` and the `mi:translate` and `ar:translate` rake tasks no longer raise `FrozenError` (@nesquena)

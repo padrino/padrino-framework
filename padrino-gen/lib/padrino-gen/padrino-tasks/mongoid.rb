@@ -237,7 +237,7 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
               locale += "\n        #{c}: #{c.humanize}" unless locale.include?("#{c}:")
             end
           else
-            locale = <<~YAML
+            locale = +<<~YAML
               #{lang}:
                 models:
                   #{m}:
