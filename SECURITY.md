@@ -6,8 +6,8 @@ Security fixes ship in releases of the latest minor version. Until 1.0.0 is
 released, fixes for vulnerabilities that affect the 0.18 series also ship as
 0.18.x patch releases, so you can move to 0.19, which has breaking changes, when
 it suits you. Hardening that needs a breaking change ships only in 0.19 and
-later; `CHANGES.rdoc` marks it `SEC`. Other versions don't get fixes, so upgrade
-to a supported release to get them.
+later. Other versions don't get fixes, so upgrade to a supported release to get
+them.
 
 ## Reporting a vulnerability
 
