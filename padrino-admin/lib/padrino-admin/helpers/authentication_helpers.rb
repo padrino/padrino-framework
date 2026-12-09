@@ -22,11 +22,24 @@ module Padrino
         ##
         # Override the current_account, you must provide an instance of Account model.
         #
+        # When the logged-in account changes (logging in, logging out or switching accounts), the
+        # session gets a new id and keeps its other data. Logging out (no account) removes this
+        # app's account key from the session.
+        #
         # @example
         #     set_current_account(Account.authenticate(params[:email], params[:password])
         #
         def set_current_account(account = nil)
-          session[settings.session_id] = account&.id
+          account_id = account&.id
+          # Compared as strings, so an id that the session coder stored as a string still matches.
+          if session[settings.session_id].to_s != account_id.to_s
+            if account_id.nil?
+              session.delete(settings.session_id)
+            else
+              session[settings.session_id] = account_id
+            end
+            request.session_options[:renew] = true
+          end
           @current_account = account
         end
 
