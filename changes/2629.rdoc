@@ -1,0 +1,1 @@
+- FIX #2629 Loading padrino-helpers outside Bundler with both Haml 5 and Haml 6 or 7 installed no longer fails with `NoMethodError` on RubyGems 4.0: the Haml 5 helper files are only required when the loaded Haml is older than 6 (@nesquena)
