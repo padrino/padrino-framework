@@ -3,11 +3,10 @@
 ## Supported versions
 
 Security fixes ship in releases of the latest minor version. Until 1.0.0 is
-released, fixes for vulnerabilities that affect the 0.18 series also ship as
-0.18.x patch releases, so you can move to 0.19, which has breaking changes, when
-it suits you. Hardening that needs a breaking change ships only in 0.19 and
-later. Other versions don't get fixes, so upgrade to a supported release to get
-them.
+released, the 0.18 series also gets security fixes as 0.18.x patch releases, so
+you can take the breaking upgrade to 0.19 or later when it suits you. A fix
+that needs a breaking change ships only in 0.19 and later. Other versions don't
+get fixes, so upgrade to a supported release to get them.
 
 ## Reporting a vulnerability
 
