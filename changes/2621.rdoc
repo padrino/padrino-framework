@@ -1,0 +1,1 @@
+- NEW #2621 SECURITY.md: until 1.0.0 is released, the 0.18 series also gets security fixes as 0.18.x patch releases; a fix that needs a breaking change ships only in 0.19 and later (@nesquena)
