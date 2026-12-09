@@ -87,8 +87,8 @@ describe 'Router' do
       }, ['']]
     }
     map = Padrino::Router.new(
-      { path: '/bar',     to: api },
-      { path: '/bar',     to: app }
+      { path: '/bar', to: api },
+      { path: '/bar', to: app }
     )
 
     res = Rack::MockRequest.new(map).get('/werewolf')

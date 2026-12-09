@@ -75,7 +75,7 @@ module Padrino
           end
           File.join(public_folder, 'images')
         }
-        set :base_url,      'http://localhost'
+        set :base_url, 'http://localhost'
       end
 
       def default_security
