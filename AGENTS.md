@@ -62,7 +62,7 @@ bundle exec rubocop <files you changed>
   `smoke/combinations.yml`, nightly and on pull requests that touch
   padrino-gen or padrino-admin. On pull requests it is informational; a
   row that fails because of a known bug carries `allowed_failure: <issue>`.
-- CI doesn't run RuboCop.
+- `bundle exec rubocop` across the whole repository on Ruby 3.3.
 
 So, in code you add:
 
