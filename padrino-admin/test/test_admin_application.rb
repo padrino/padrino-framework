@@ -318,6 +318,83 @@ describe 'AdminApplication' do
     assert_equal 'foo', body
   end
 
+  describe 'sessions' do
+    def mock_session_app(store)
+      mock_app do
+        register Padrino::Admin::AccessControl
+        set :session_store, store
+        enable :sessions
+
+        get('/note') { session[:note] = 'kept'; session[:return_to] = '/posts'; session.id.to_s }
+        get('/login/:role') { set_current_account(Account.send(params[:role])); 'logged in' }
+        get('/logout') { set_current_account(nil); session.key?(settings.session_id).to_s }
+        get '/state' do
+          [session.id.to_s, session[:note].inspect, session[:return_to].inspect, session.key?(settings.session_id), logged_in?].join(' ')
+        end
+      end
+    end
+
+    def session_state
+      get '/state'
+      %i[id note return_to account_key logged_in].zip(body.split).to_h
+    end
+
+    [Rack::Session::Cookie, Rack::Session::Pool].each do |store|
+      it "should start a new session at login with #{store.name}, keeping its data" do
+        mock_session_app(store)
+        get '/note'
+        before_login = body
+        cookie = current_session.cookie_jar['rack.session']
+
+        get '/login/admin'
+        state = session_state
+        refute_equal before_login, state[:id]
+        refute_equal cookie, current_session.cookie_jar['rack.session']
+        assert_equal '"kept"', state[:note]
+        assert_equal 'true', state[:logged_in]
+      end
+
+      it "should start a new session when the account changes, not when it is set again, with #{store.name}" do
+        mock_session_app(store)
+        get '/login/admin'
+        logged_in_id = session_state[:id]
+
+        get '/login/admin'
+        assert_equal logged_in_id, session_state[:id]
+
+        get '/login/editor'
+        refute_equal logged_in_id, session_state[:id]
+      end
+
+      it "should remove only the account from the session at logout and start a new one with #{store.name}" do
+        mock_session_app(store)
+        get '/note'
+        get '/login/admin'
+        logged_in_id = session_state[:id]
+
+        get '/logout'
+        # Removed in the request itself, not set to nil.
+        assert_equal 'false', body
+        state = session_state
+        assert_equal 'false', state[:account_key]
+        assert_equal 'false', state[:logged_in]
+        assert_equal '"kept"', state[:note]
+        assert_equal '"/posts"', state[:return_to]
+        refute_equal logged_in_id, state[:id]
+      end
+
+      it "should leave the session alone when nobody was logged in with #{store.name}" do
+        mock_session_app(store)
+        get '/note'
+        before = session_state
+
+        get '/logout'
+        assert_equal before, session_state
+        assert_equal '"/posts"', before[:return_to]
+      end
+    end
+  end
+
   it 'should set advanced roles with store location and login page' do
     mock_app do
       register Padrino::Admin::AccessControl
