@@ -343,7 +343,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
           columns    = klass.columns.map(&:name)
           # If the lang file already exist we need to check it.
           if File.exist?(filename)
-            locale = File.open(filename).read
+            locale = File.read(filename)
             columns.each do |c|
               locale += "\n        #{c}: #{klass.human_attribute_name(c)}" unless locale.include?("#{c}:")
             end

@@ -544,7 +544,7 @@ module Padrino
 
       def rebase_url(url)
         if url.start_with?('/')
-          new_url = String.new
+          new_url = +''
           new_url << conformed_uri(:@_conformed_base_uri, ENV['RACK_BASE_URI']) if ENV['RACK_BASE_URI']
           new_url << conformed_uri(:@_conformed_uri_root, uri_root) if defined?(uri_root)
           new_url << url
