@@ -25,7 +25,7 @@ bundle exec rake test                     # every gem's suite
 cd padrino-core && bundle exec rake test  # one gem
 # one file, or one test by name:
 cd padrino-gen && bundle exec ruby -Ilib -Itest -I../padrino/test test/test_project_generator.rb -n '/minitest/'
-bundle exec rubocop <files you changed>
+bundle exec rubocop                       # what CI runs; must report no offenses
 ```
 
 - Run suites one at a time. Some tests use fixed paths under `/tmp`, so two
@@ -62,7 +62,7 @@ bundle exec rubocop <files you changed>
   `smoke/combinations.yml`, nightly and on pull requests that touch
   padrino-gen or padrino-admin. On pull requests it is informational; a
   row that fails because of a known bug carries `allowed_failure: <issue>`.
-- CI doesn't run RuboCop.
+- `bundle exec rubocop` across the whole repository on Ruby 3.3.
 
 So, in code you add:
 
@@ -94,8 +94,8 @@ So, in code you add:
   changes that can break existing apps). Don't edit `CHANGES.rdoc`: the
   release moves these files into it with `rake changes`, so open pull
   requests don't conflict over it.
-- **No new RuboCop offenses** in the lines you change. Some files have older
-  offenses; leave those for a separate PR.
+- **No RuboCop offenses.** CI runs `bundle exec rubocop` on the whole
+  repository and fails on any offense.
 - **Docs follow code.** A change to generator options, components or
   documented behaviour needs a matching PR on padrino-docs. There, regenerate
   `llms-full.txt` with `LC_ALL=C.UTF-8 ruby scripts/generate_llms_txt.rb`.

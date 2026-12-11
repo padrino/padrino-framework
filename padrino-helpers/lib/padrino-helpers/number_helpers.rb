@@ -97,12 +97,16 @@ module Padrino
         delimiter = options[:delimiter] || defaults[:delimiter]
 
         begin
+          # Keep + instead of interpolation: nil must raise into rescue (returning nil)
+          # and SafeBuffer inputs keep their class via SafeBuffer#+.
+          # rubocop:disable Style/StringConcatenation
           number_with_precision(
             number,
             precision: precision,
             separator: separator,
             delimiter: delimiter
           ) + '%'
+          # rubocop:enable Style/StringConcatenation
         rescue StandardError
           number
         end

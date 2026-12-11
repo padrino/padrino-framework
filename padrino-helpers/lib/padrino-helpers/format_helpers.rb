@@ -343,9 +343,9 @@ module Padrino
             minute_offset_for_leap_year = (distance_in_years / 4) * 1440
             remainder                   = ((distance_in_minutes - minute_offset_for_leap_year) % 525_600)
             if remainder < 131_400
-              [:about_x_years,  { count: distance_in_years }]
+              [:about_x_years, { count: distance_in_years }]
             elsif remainder < 394_200
-              [:over_x_years,   { count: distance_in_years }]
+              [:over_x_years, { count: distance_in_years }]
             else
               [:almost_x_years, { count: distance_in_years + 1 }]
             end

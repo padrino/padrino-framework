@@ -784,6 +784,17 @@ describe 'Routing' do
     assert_equal 'http://example.org/test/foo?id=1', body
   end
 
+  it 'should generate UTF-8 urls' do
+    mock_app do
+      set :uri_root, '/app'
+      get(:index) { '' }
+      get(:show, with: :id) { '' }
+    end
+    assert_equal Encoding::UTF_8, @app.url(:index).encoding
+    assert_equal Encoding::UTF_8, @app.url(:show, id: "caf\u00e9").encoding
+    assert_equal Encoding::UTF_8, @app.rebase_url('/foo').encoding
+  end
+
   it 'should rebase simple string urls to app uri_root' do
     mock_app do
       set :uri_root, '/app'
