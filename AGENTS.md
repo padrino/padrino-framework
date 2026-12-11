@@ -94,8 +94,8 @@ So, in code you add:
   changes that can break existing apps). Don't edit `CHANGES.rdoc`: the
   release moves these files into it with `rake changes`, so open pull
   requests don't conflict over it.
-- **No new RuboCop offenses** in the lines you change. Some files have older
-  offenses; leave those for a separate PR.
+- **No RuboCop offenses.** CI runs `bundle exec rubocop` on the whole
+  repository and fails on any offense.
 - **Docs follow code.** A change to generator options, components or
   documented behaviour needs a matching PR on padrino-docs. There, regenerate
   `llms-full.txt` with `LC_ALL=C.UTF-8 ruby scripts/generate_llms_txt.rb`.
