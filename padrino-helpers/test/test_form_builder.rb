@@ -91,6 +91,11 @@ describe 'FormBuilder' do
       assert_html_has_tag(actual_html, :input, type: 'text', name: 'user[role_types_attributes][0][name]', id: 'foo_user_role_types_attributes_0_name')
     end
 
+    it 'should accept a frozen namespace string under frozen string literals' do
+      actual_html = form_for(@user, '/update', namespace: 'foo'.freeze) { |f| f.text_field(:first_name) }
+      assert_html_has_tag(actual_html, :input, type: 'text', name: 'user[first_name]', id: 'foo_user_first_name')
+    end
+
     it 'should display correct form html with :as option' do
       actual_html = form_for(@user, '/update', as: :customer) do |f|
         f.text_field(:first_name) << f.fields_for(:role_types) { |role| role.text_field(:name) }

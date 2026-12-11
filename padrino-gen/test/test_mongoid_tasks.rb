@@ -336,4 +336,36 @@ describe 'Mongoid rake tasks' do
     assert status.success?, err
     assert_equal [%w[drop posts_old]], JSON.parse(out[/^LOG (.*)$/, 1])
   end
+
+  it 'should write a locale file for a model with no fields of its own' do
+    fake_mongoid = <<~RUBY
+      module Mongoid
+        VERSION = '9.1.1'
+        module Document; end
+      end
+      module I18n
+        def self.locale; :en; end
+      end
+      module Padrino
+        def self.root; Dir.pwd; end
+      end
+      at_exit { puts File.read('app/locale/models/tag/en.yml') if $!.nil? }
+      # Stand-ins for the ActiveSupport inflections Mongoid loads.
+      class String
+        def camelize; capitalize; end
+        def constantize; Object.const_get(self); end
+        def humanize; capitalize; end
+      end
+    RUBY
+    tag = <<~RUBY
+      class Tag
+        include Mongoid::Document
+        def self.fields; { '_id' => Struct.new(:name).new('_id') }; end
+        def self.model_name; Struct.new(:human).new('Tag'); end
+      end
+    RUBY
+    out, err, status = run_mongoid_task(fake_mongoid, { 'app/models/tag.rb' => tag }, 'mi:translate')
+    assert status.success?, err
+    assert_includes out, "en:\n  models:\n    tag:\n      name: Tag\n      attributes:\n"
+  end
 end

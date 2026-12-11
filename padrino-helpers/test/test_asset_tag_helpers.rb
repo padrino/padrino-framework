@@ -238,6 +238,11 @@ describe 'AssetTagHelpers' do
       refute_match(/&amp;amp;/, actual_html)
     end
 
+    it 'should accept frozen string arguments with mail options under frozen string literals' do
+      actual_html = mail_to('test@demo.com'.freeze, 'My Email'.freeze, subject: 'hello'.freeze)
+      assert_html_has_tag(actual_html, :a, href: 'mailto:test@demo.com?subject=hello', content: 'My Email')
+    end
+
     it 'should display mail link element in haml' do
       get '/haml/mail_to'
       assert_response_has_tag 'p.simple a', href: 'mailto:test@demo.com', content: 'test@demo.com'

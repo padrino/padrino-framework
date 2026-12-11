@@ -652,7 +652,7 @@ module Padrino
         end.join(', ')
         write_option  = gem_options.empty? ? '' : ", #{gem_options}"
         write_version = version ? ", '#{version}'" : ''
-        include_text  = "gem '#{name}'" << write_version << write_option << "\n"
+        include_text  = +"gem '#{name}'" << write_version << write_option << "\n"
         inject_into_file('Gemfile', include_text, after: after_pattern)
       end
 

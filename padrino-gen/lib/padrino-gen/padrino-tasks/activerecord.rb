@@ -348,7 +348,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
               locale += "\n        #{c}: #{klass.human_attribute_name(c)}" unless locale.include?("#{c}:")
             end
           else
-            locale = <<~YAML
+            locale = +<<~YAML
               #{lang}:
                 models:
                   #{m}:

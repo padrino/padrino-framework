@@ -34,4 +34,22 @@ describe 'Generator' do
       assert_match(/MissingThing/, error.message)
     end
   end
+
+  describe 'insert_into_gemfile' do
+    before do
+      @dir = Dir.mktmpdir
+      File.write(File.join(@dir, 'Gemfile'), "# Component requirements\n")
+      @actions = Padrino::Generators::Project.new(['sample'])
+      @actions.destination_root = @dir
+    end
+
+    after do
+      FileUtils.rm_rf(@dir)
+    end
+
+    it 'should insert a gem line with version and options under frozen string literals' do
+      capture_io { @actions.send(:insert_into_gemfile, 'sequel'.freeze, version: '~> 5.0'.freeze, require: false) }
+      assert_includes File.read(File.join(@dir, 'Gemfile')), "gem 'sequel', '~> 5.0', require: false\n"
+    end
+  end
 end
