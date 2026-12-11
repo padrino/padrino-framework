@@ -1,0 +1,1 @@
+- FIX #2629 Loading padrino-helpers with Haml 6 or 7 no longer tries to load Haml 5's helper files, which could raise an error when a Haml 5 gem was also installed (@nesquena)
