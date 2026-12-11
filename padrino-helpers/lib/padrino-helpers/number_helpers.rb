@@ -98,7 +98,7 @@ module Padrino
 
         begin
           # Keep + instead of interpolation: nil must raise into rescue (returning nil)
-          # and SafeBuffer inputs must preserve their subclass via String#+.
+          # and SafeBuffer inputs keep their class via SafeBuffer#+.
           # rubocop:disable Style/StringConcatenation
           number_with_precision(
             number,

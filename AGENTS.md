@@ -25,7 +25,7 @@ bundle exec rake test                     # every gem's suite
 cd padrino-core && bundle exec rake test  # one gem
 # one file, or one test by name:
 cd padrino-gen && bundle exec ruby -Ilib -Itest -I../padrino/test test/test_project_generator.rb -n '/minitest/'
-bundle exec rubocop <files you changed>
+bundle exec rubocop                       # what CI runs; must report no offenses
 ```
 
 - Run suites one at a time. Some tests use fixed paths under `/tmp`, so two
