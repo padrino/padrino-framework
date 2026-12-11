@@ -1,0 +1,1 @@
+- FIX #2632 `url` and the other url helpers return UTF-8 strings again instead of ASCII-8BIT ones, as before 0.17.0 (@nesquena)
