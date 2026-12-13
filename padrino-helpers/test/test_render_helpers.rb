@@ -245,6 +245,14 @@ describe 'RenderHelpers' do
       end
     end
 
+    it 'should render a collection through a render reached by method_missing' do
+      scope = Object.new.extend(Padrino::Helpers::RenderHelpers)
+      def scope.method_missing(name, *args) # rubocop:disable Style/MissingRespondToMissing
+        name == :render ? "#{args[1]}," : super
+      end
+      assert_equal '_item,_item,', scope.partial('item', collection: [1, 2])
+    end
+
     it 'should not override existing render methods' do
       class Standalone3
         def render(*)
