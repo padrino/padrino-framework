@@ -169,8 +169,11 @@ module Padrino
       def captures_by_name(data, slash_offsets)
         return mustermann_params(data, slash_offsets) || {} if mustermann?
 
-        # A Regexp's by name, so a repeated name takes the group that matched.
-        return names.to_h { |name| [name, data[name]] } if handler.is_a?(Regexp)
+        # A Regexp's by name: a repeated name takes the first of its groups that matched.
+        if handler.is_a?(Regexp)
+          @named_groups ||= handler.named_captures
+          return @named_groups.to_h { |name, groups| [name, data[groups.find { |group| data[group] } || groups.first]] }
+        end
 
         Hash[names.zip(data.captures)]
       end
