@@ -288,6 +288,16 @@ describe 'RenderHelpers' do
       assert_equal ['_item'], lookups
     end
 
+    it 'should render a collection with an explicit engine when two engines have the template' do
+      create_template('_twin', 'erb<%= twin %>;')
+      create_template('_twin', "haml\#{twin}\n", format: :haml)
+      mock_app do
+        get('/') { partial 'twin', collection: [1, 2], engine: :haml }
+      end
+      get '/'
+      assert_equal "haml1\nhaml2\n", body
+    end
+
     it 'should not look the template up for an empty collection' do
       mock_app do
         get('/') { "[#{partial 'missing', collection: []}]" }
