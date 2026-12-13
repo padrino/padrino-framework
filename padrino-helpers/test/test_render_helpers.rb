@@ -266,6 +266,37 @@ describe 'RenderHelpers' do
     end
   end
 
+  describe 'for #partial looking up its template' do
+    attr_reader :app
+
+    def teardown
+      remove_views
+    end
+
+    it 'should look the template up once for a collection' do
+      create_template('_item', '<%= item_counter %>:<%= item %>,')
+      lookups = []
+      mock_app do
+        define_method(:resolve_template) do |path, *args|
+          lookups << path.to_s
+          super(path, *args)
+        end
+        get('/') { partial 'item', collection: %w[a b c] }
+      end
+      get '/'
+      assert_equal '1:a,2:b,3:c,', body
+      assert_equal ['_item'], lookups
+    end
+
+    it 'should not look the template up for an empty collection' do
+      mock_app do
+        get('/') { "[#{partial 'missing', collection: []}]" }
+      end
+      get '/'
+      assert_equal '[]', body
+    end
+  end
+
   describe 'partial in an application with layout' do
     it 'should not render with default layout' do
       get '/'
