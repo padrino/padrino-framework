@@ -298,6 +298,20 @@ describe 'RenderHelpers' do
       assert_equal "haml1\nhaml2\n", body
     end
 
+    it 'should render a collection in an app with a helper named method' do
+      create_template('_item', '<%= item %>,')
+      mock_app do
+        helpers do
+          def method
+            request.request_method
+          end
+        end
+        get('/') { partial('item', collection: [1, 2]) + method }
+      end
+      get '/'
+      assert_equal '1,2,GET', body
+    end
+
     it 'should not look the template up for an empty collection' do
       mock_app do
         get('/') { "[#{partial 'missing', collection: []}]" }

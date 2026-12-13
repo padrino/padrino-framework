@@ -50,8 +50,9 @@ module Padrino
         # looks nothing up), with the content type and locale in effect then; when render is
         # Padrino::Rendering's own: a render that wraps it (a mailer's, which sets its views) gets
         # the name. With raise_exceptions: false and nothing found, each item looks it up as before.
+        # (Kernel#method itself: an app may have a helper named method.)
         resolve = !explicit_engine && defined?(Padrino::Rendering::InstanceMethods) &&
-                  method(:render).owner == Padrino::Rendering::InstanceMethods
+                  ::Kernel.instance_method(:method).bind_call(self, :render).owner == Padrino::Rendering::InstanceMethods
         items.each_with_object(SafeBuffer.new) do |item, html|
           if resolve
             resolve = false
