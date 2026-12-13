@@ -127,6 +127,9 @@ module Padrino
       def capture_length
         if mustermann?
           handler.named_captures.inject(0) { |count, (_, capture)| count + capture.length }
+        elsif handler.is_a?(Regexp)
+          # An empty alternative always matches, and the match has one entry per capture group.
+          Regexp.new("#{handler.source}|", handler.options).match('').captures.length
         else
           handler.inspect.scan(GROUP_REGEXP).length
         end
