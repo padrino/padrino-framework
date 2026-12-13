@@ -3315,6 +3315,19 @@ describe 'Routing' do
     assert_equal 'escaped=6', body
   end
 
+  it 'should pass a Regexp route the matched value of a repeated capture name' do
+    mock_app do
+      get(%r{/dup/(?<a>x)|/dup/(?<a>y)}) { |a| "a=#{a}" }
+      get(%r{/n/(?<b>x|(?<b>y))}) { |b| "b=#{b}" }
+    end
+    get '/dup/y'
+    assert_equal 'a=y', body
+    get '/dup/x'
+    assert_equal 'a=x', body
+    get '/n/y'
+    assert_equal 'b=y', body
+  end
+
   it 'should define a binary Regexp route with a byte that is not valid UTF-8' do
     mock_app do
       get(%r{/\xff/(\d+)}n) { |id| id }
