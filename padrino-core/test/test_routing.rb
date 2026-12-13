@@ -3301,34 +3301,15 @@ describe 'Routing' do
     assert_equal 'ahead=9', body
   end
 
-  it 'should count only the capture groups of a Regexp route with named or escaped groups' do
+  it 'should count only the capture groups of a Regexp route with escaped parentheses' do
     mock_app do
       get(%r{/plain}) { 'plain' }
-      get(%r{/(?<id>\d+)/(x)}) { |id| "named=#{id}" } # rubocop:disable Lint/MixedRegexpCaptureTypes
       get(%r{/a\(b\)/(\d+)}) { |id| "escaped=#{id}" }
     end
     get '/plain'
     assert_equal 'plain', body
-    get '/5/x'
-    assert_equal 'named=5', body
     get '/a(b)/6'
     assert_equal 'escaped=6', body
-  end
-
-  it 'should pass a Regexp route the first matched group of a repeated capture name' do
-    mock_app do
-      get(%r{/dup/(?<a>x)|/dup/(?<a>y)}) { |a| "a=#{a}:#{params[:a]}" }
-      get(%r{/seq/(?<b>\w+)/(?<b>\w+)}) { |b| "b=#{b}" }
-      get(%r{/nest/(?<c>a(?<c>x)?)}) { |c| "c=#{c}" }
-    end
-    get '/dup/y'
-    assert_equal 'a=y:y', body
-    get '/dup/x'
-    assert_equal 'a=x:x', body
-    get '/seq/x/y'
-    assert_equal 'b=x', body
-    get '/nest/ax'
-    assert_equal 'c=ax', body
   end
 
   it 'should define a binary Regexp route with a byte that is not valid UTF-8' do

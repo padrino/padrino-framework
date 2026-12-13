@@ -127,11 +127,10 @@ module Padrino
       def capture_length
         if mustermann?
           handler.named_captures.inject(0) { |count, (_, capture)| count + capture.length }
-        elsif handler.is_a?(Regexp)
-          # A named Regexp passes one value per name (a repeated name too). Otherwise: an empty
-          # alternative always matches, and the match has one entry per capture group. Interpolated
-          # as the handler is built (JRuby can't re-parse a /n source with Regexp.new).
-          names.empty? ? /#{handler}|/.match('').captures.length : names.length
+        elsif handler.is_a?(Regexp) && names.empty?
+          # An empty alternative always matches, and the match has one entry per capture group.
+          # Interpolated as the handler is built (JRuby can't re-parse a /n source with Regexp.new).
+          /#{handler}|/.match('').captures.length
         else
           handler.inspect.scan(GROUP_REGEXP).length
         end
@@ -168,12 +167,6 @@ module Padrino
 
       def captures_by_name(data, slash_offsets)
         return mustermann_params(data, slash_offsets) || {} if mustermann?
-
-        # A Regexp's by name: a repeated name takes the first of its groups that matched.
-        if handler.is_a?(Regexp)
-          @named_groups ||= handler.named_captures
-          return @named_groups.to_h { |name, groups| [name, data[groups.find { |group| data[group] } || groups.first]] }
-        end
 
         Hash[names.zip(data.captures)]
       end
