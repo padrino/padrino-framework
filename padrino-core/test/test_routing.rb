@@ -3301,10 +3301,37 @@ describe 'Routing' do
     assert_equal 'ahead=9', body
   end
 
+  it 'should count only the capture groups of a Regexp route with named or escaped groups' do
+    mock_app do
+      get(%r{/plain}) { 'plain' }
+      get(%r{/(?<id>\d+)/(x)}) { |id| "named=#{id}" } # rubocop:disable Lint/MixedRegexpCaptureTypes
+      get(%r{/a\(b\)/(\d+)}) { |id| "escaped=#{id}" }
+    end
+    get '/plain'
+    assert_equal 'plain', body
+    get '/5/x'
+    assert_equal 'named=5', body
+    get '/a(b)/6'
+    assert_equal 'escaped=6', body
+  end
+
+  it 'should define a binary Regexp route with a byte that is not valid UTF-8' do
+    mock_app do
+      get(%r{/\xff/(\d+)}n) { |id| id }
+    end
+    get '/plain-miss'
+    assert_equal 404, status
+  end
+
   it 'should raise an exception if block arity is not the Regexp capture count' do
     assert_raises(Padrino::Routing::BlockArityError) do
       mock_app do
         get(%r{/(?:x|y)/(\d+)}) { |a, b| }
+      end
+    end
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/plain}) { |a| }
       end
     end
   end
