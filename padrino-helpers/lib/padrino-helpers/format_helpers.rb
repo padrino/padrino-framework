@@ -322,7 +322,7 @@ module Padrino
               when 0..4   then [:less_than_x_seconds, { count: 5 }]
               when 5..9   then [:less_than_x_seconds, { count: 10 }]
               when 10..19 then [:less_than_x_seconds, { count: 20 }]
-              when 20..39 then [:half_a_minute]
+              when 20..39 then [:half_a_minute, {}]
               when 40..59 then [:less_than_x_minutes, { count: 1 }]
               else             [:x_minutes,           { count: 1 }]
               end
