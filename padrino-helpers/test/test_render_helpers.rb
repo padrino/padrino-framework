@@ -245,6 +245,14 @@ describe 'RenderHelpers' do
       end
     end
 
+    it 'should render a collection through a render reached by method_missing' do
+      scope = Object.new.extend(Padrino::Helpers::RenderHelpers)
+      def scope.method_missing(name, *args) # rubocop:disable Style/MissingRespondToMissing
+        name == :render ? "#{args[1]}," : super
+      end
+      assert_equal '_item,_item,', scope.partial('item', collection: [1, 2])
+    end
+
     it 'should not override existing render methods' do
       class Standalone3
         def render(*)
@@ -263,6 +271,61 @@ describe 'RenderHelpers' do
         include Padrino::Helpers::RenderHelpers
       end
       assert_equal '_none', Standalone4.new.partial('none')
+    end
+  end
+
+  describe 'for #partial looking up its template' do
+    attr_reader :app
+
+    def teardown
+      remove_views
+    end
+
+    it 'should look the template up once for a collection' do
+      create_template('_item', '<%= item_counter %>:<%= item %>,')
+      lookups = []
+      mock_app do
+        define_method(:resolve_template) do |path, *args|
+          lookups << path.to_s
+          super(path, *args)
+        end
+        get('/') { partial 'item', collection: %w[a b c] }
+      end
+      get '/'
+      assert_equal '1:a,2:b,3:c,', body
+      assert_equal ['_item'], lookups
+    end
+
+    it 'should render a collection with an explicit engine when two engines have the template' do
+      create_template('_twin', 'erb<%= twin %>;')
+      create_template('_twin', "haml\#{twin}\n", format: :haml)
+      mock_app do
+        get('/') { partial 'twin', collection: [1, 2], engine: :haml }
+      end
+      get '/'
+      assert_equal "haml1\nhaml2\n", body
+    end
+
+    it 'should render a collection in an app with a helper named method' do
+      create_template('_item', '<%= item %>,')
+      mock_app do
+        helpers do
+          def method
+            request.request_method
+          end
+        end
+        get('/') { partial('item', collection: [1, 2]) + method }
+      end
+      get '/'
+      assert_equal '1,2,GET', body
+    end
+
+    it 'should not look the template up for an empty collection' do
+      mock_app do
+        get('/') { "[#{partial 'missing', collection: []}]" }
+      end
+      get '/'
+      assert_equal '[]', body
     end
   end
 
