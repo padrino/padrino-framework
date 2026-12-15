@@ -1,0 +1,1 @@
+- FIX #2637 A Regexp route that repeats a capture name, such as `%r{/(?<a>x)|/(?<a>y)}`, takes one block parameter per name instead of raising BlockArityError, and the name gets the value of the group that matched (@nesquena)
