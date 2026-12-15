@@ -3339,7 +3339,7 @@ describe 'Routing' do
 
   it 'should count only the names of a Regexp route with named and other groups' do
     mock_app do
-      get(%r{/mix/(?<a>\w+)/(\d+)}) { |a| "a=#{a}" }
+      get(Regexp.new('/mix/(?<a>\\w+)/(\\d+)')) { |a| "a=#{a}" }
       get(%r{/nest/(?<a>(?<b>x)y)}) { |a, b| "#{a}-#{b}" }
     end
     get '/mix/q/5'
