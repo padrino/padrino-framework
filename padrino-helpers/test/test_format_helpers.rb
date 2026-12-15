@@ -355,6 +355,15 @@ describe 'FormatHelpers' do
     it 'should display now as a minute ago' do
       assert_equal '1 minute', time_ago_in_words(Time.now - 60)
     end
+    it 'should round to the nearest minute' do
+      from_time = Time.utc(2020, 1, 1)
+      assert_equal 'less than a minute', distance_of_time_in_words(from_time, from_time + 29)
+      assert_equal '1 minute', distance_of_time_in_words(from_time, from_time + 30)
+      assert_equal '3 minutes', distance_of_time_in_words(from_time, from_time + (2 * 60) + 30)
+      assert_equal 'about 1 hour', distance_of_time_in_words(from_time, from_time + (44 * 60) + 30)
+      assert_equal 'about 2 hours', distance_of_time_in_words(from_time, from_time + (89 * 60) + 30)
+      assert_equal '1 day', distance_of_time_in_words(from_time, from_time + (1439 * 60) + 30)
+    end
     it 'should display a few minutes ago' do
       assert_equal '4 minutes', time_ago_in_words(Time.now - 4 * 60)
     end
