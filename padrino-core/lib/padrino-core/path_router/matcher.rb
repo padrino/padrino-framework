@@ -127,6 +127,10 @@ module Padrino
       def capture_length
         if mustermann?
           handler.named_captures.inject(0) { |count, (_, capture)| count + capture.length }
+        elsif handler.is_a?(Regexp) && names.empty?
+          # An empty alternative always matches, and the match has one entry per capture group.
+          # Interpolated as the handler is built (JRuby can't re-parse a /n source with Regexp.new).
+          /#{handler}|/.match('').captures.length
         else
           handler.inspect.scan(GROUP_REGEXP).length
         end

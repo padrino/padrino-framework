@@ -3287,6 +3287,52 @@ describe 'Routing' do
     end
   end
 
+  it 'should pass Regexp captures as block parameters when the Regexp has other groups' do
+    mock_app do
+      get(%r{/(?:x|y)/(\d+)}) { |id| "id=#{id}" }
+      get(%r{/(?i:case)/(\d+)/(\w+)}) { |id, name| "#{id}-#{name}" }
+      get(%r{/look(?=ahead)ahead/(\d+)}) { |id| "ahead=#{id}" }
+    end
+    get '/y/7'
+    assert_equal 'id=7', body
+    get '/CASE/8/ada'
+    assert_equal '8-ada', body
+    get '/lookahead/9'
+    assert_equal 'ahead=9', body
+  end
+
+  it 'should count only the capture groups of a Regexp route with escaped parentheses' do
+    mock_app do
+      get(%r{/plain}) { 'plain' }
+      get(%r{/a\(b\)/(\d+)}) { |id| "escaped=#{id}" }
+    end
+    get '/plain'
+    assert_equal 'plain', body
+    get '/a(b)/6'
+    assert_equal 'escaped=6', body
+  end
+
+  it 'should define a binary Regexp route with a byte that is not valid UTF-8' do
+    mock_app do
+      get(%r{/\xff/(\d+)}n) { |id| id }
+    end
+    get '/plain-miss'
+    assert_equal 404, status
+  end
+
+  it 'should raise an exception if block arity is not the Regexp capture count' do
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/(?:x|y)/(\d+)}) { |a, b| }
+      end
+    end
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/plain}) { |a| }
+      end
+    end
+  end
+
   it 'should pass format value as a block parameter' do
     mock_app do
       get '/sample/:a/:b', provides: :xml do |a, b, format|
