@@ -1,0 +1,1 @@
+- FIX #2636 A route with named parameters no longer raises NoMethodError when the query string has a `captures[]` value (@nesquena)
