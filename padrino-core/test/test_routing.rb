@@ -3337,6 +3337,17 @@ describe 'Routing' do
     assert_equal 'n=y:y', body
   end
 
+  it 'should count only the names of a Regexp route with named and other groups' do
+    mock_app do
+      get(%r{/mix/(?<a>\w+)/(\d+)}) { |a| "a=#{a}" }
+      get(%r{/nest/(?<a>(?<b>x)y)}) { |a, b| "#{a}-#{b}" }
+    end
+    get '/mix/q/5'
+    assert_equal 'a=q', body
+    get '/nest/xy'
+    assert_equal 'xy-x', body
+  end
+
   it 'should raise an exception if block arity is not the Regexp capture count' do
     assert_raises(Padrino::Routing::BlockArityError) do
       mock_app do
