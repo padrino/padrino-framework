@@ -3320,6 +3320,23 @@ describe 'Routing' do
     assert_equal 404, status
   end
 
+  it 'should pass one value per name for a Regexp route with a repeated capture name' do
+    mock_app do
+      get(%r{/alt/(?<a>x)|/alt/(?<a>y)}) { |a| "a=#{a}:#{params[:a]}" }
+      get(%r{/seq/(?<b>\w+)/(?<b>\w+)}) { |b| "b=#{b}" }
+      get(%r{/after/(?<c>x)|/after/(?<c>y)/(?<z>\d+)}) { |c, z| "c=#{c} z=#{z}:#{params[:z]}" }
+      get(%r{/uni/(?<ñ>x)|/uni/(?<ñ>y)}) { |n| "n=#{n}:#{params['ñ']}" }
+    end
+    get '/alt/y'
+    assert_equal 'a=y:y', body
+    get '/seq/x/y'
+    assert_equal 'b=x', body
+    get '/after/y/7'
+    assert_equal 'c=y z=7:7', body
+    get '/uni/y?%C3%B1=q'
+    assert_equal 'n=y:y', body
+  end
+
   it 'should raise an exception if block arity is not the Regexp capture count' do
     assert_raises(Padrino::Routing::BlockArityError) do
       mock_app do
@@ -3329,6 +3346,11 @@ describe 'Routing' do
     assert_raises(Padrino::Routing::BlockArityError) do
       mock_app do
         get(%r{/plain}) { |a| }
+      end
+    end
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/(?<a>x)|/(?<a>y)}) { |a, b| }
       end
     end
   end
