@@ -277,6 +277,27 @@ describe 'Dependencies' do
       assert_includes RetryingPresenters::Post.ancestors, RetryingFormatting
     end
 
+    it 'should remove the nested classes of an app file that failed partway when its path is not normalized' do
+      dir = Padrino.root('fixtures/dependencies/untracked_dotted')
+      capture_io do
+        Padrino.require_dependencies(File.join(dir, '..', 'untracked_dotted', 'a.rb'), File.join(dir, 'b.rb'), app: true)
+      end
+      assert_includes UntrackedDotted::Point.ancestors, UntrackedDottedFormat
+    end
+
+    it 'should keep the files an app file that failed partway required loaded, without running them again' do
+      Object.const_set(:UNTRACKED_REQUIRED_RUNS, [])
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_required/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_required/b.rb'),
+          app: true
+        )
+      end
+      assert_equal [:presenter], UNTRACKED_REQUIRED_RUNS
+      assert_equal UntrackedRequired::Base, UntrackedRequired::Presenter.superclass
+    end
+
     it 'should remove the nested classes of a file that failed partway in a mounted Sinatra app before retrying it' do
       Padrino::Mounter.new('SinatraRetryingDemo', app_file: Padrino.root('fixtures/dependencies/apps/sinatra_retrying/app.rb'))
       capture_io { SinatraRetryingDemo.setup_application! }

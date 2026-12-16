@@ -236,7 +236,7 @@ module Padrino
       begin
         required = with_silence { require(file) }
       rescue Exception
-        rollback_untracked(file, $LOADED_FEATURES - features, app: app)
+        app ? remove_classes_defined_in(File.expand_path(file)) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
@@ -445,16 +445,12 @@ module Padrino
     ##
     # Like Storage.rollback, removes classes defined by a file that failed partway and by
     # the app files it required, so they can be required again. Only the failure pays for
-    # walking Object.constants, which keeps boot as fast as a plain require. An app's own
-    # file (+app+) gets what Storage.rollback would do had it been tracked: every class whose
-    # constant the files set goes, nested ones included, found by walking the class tree.
+    # walking Object.constants, which keeps boot as fast as a plain require.
     #
-    def rollback_untracked(file, features, app: false)
+    def rollback_untracked(file, features)
       features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
       features.each { |feature| $LOADED_FEATURES.delete(feature) }
       files = Set.new(features << file)
-      return remove_classes_defined_in(files) if app
-
       Object.constants.each do |name|
         next if Object.autoload?(name)
         next unless files.include?(Object.const_source_location(name)&.first)
@@ -464,12 +460,14 @@ module Padrino
     end
 
     ##
-    # Removes every class whose constant one of the files set. Best effort: a class whose own
-    # methods raise while it's looked at is kept, and the retry goes on.
+    # Removes every class whose constant an app file that failed partway set, nested ones
+    # included, so the file can run again; the files it required stay loaded. Only the failure
+    # pays for walking the class tree. Best effort: a class whose own methods raise while it's
+    # looked at is kept, and the retry goes on.
     #
-    def remove_classes_defined_in(files)
+    def remove_classes_defined_in(file)
       Storage.send(:all_classes).each do |klass|
-        remove_constant(klass) if files.include?(constant_location(klass)&.first)
+        remove_constant(klass) if constant_location(klass)&.first == file
       rescue StandardError => e
         logger.devel "Kept #{constant_name(klass)} on retry: #{e.class}"
       end
