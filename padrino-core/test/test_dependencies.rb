@@ -172,6 +172,16 @@ describe 'Dependencies' do
       assert_includes PartialPoint.ancestors, PartialConcern
     end
 
+    it 'should remove nested classes of a file that failed partway before retrying it' do
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_nested/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_nested/b.rb')
+        )
+      end
+      assert_includes UntrackedNested::Form.ancestors, UntrackedNestedConcern
+    end
+
     it 'should load files required by a file that failed partway again on retry' do
       capture_io do
         Padrino.require_dependencies(
@@ -230,6 +240,17 @@ describe 'Dependencies' do
       assert_equal %i[forced forced], FORCED_LOADS
     end
 
+    it 'should keep tracking a tracked file that is required again without tracking' do
+      file = Padrino.root('fixtures/dependencies/reload/shared.rb')
+      Object.const_set(:SHARED_LOADS, [])
+      Padrino::Reloader.safe_load(file)
+      # As when an app that doesn't reload requires the files of one that does.
+      Padrino.require_dependencies(file)
+      Padrino.require_dependencies(file, force: true)
+      assert_equal %i[shared shared], SHARED_LOADS
+      refute_match(/Skipping reload/, @io.string)
+    end
+
     it 'should not force reload files loaded without tracking' do
       file = Padrino.root('fixtures/dependencies/reload/untracked_forced.rb')
       Object.const_set(:UNTRACKED_FORCED_LOADS, [])
@@ -252,6 +273,17 @@ describe 'Dependencies' do
       UntrackedFilesDemo.reload!
       get '/'
       assert_equal 'untracked', body
+      refute_match(/Skipping reload/, @io.string)
+    end
+
+    it 'should run the files of an application again on reload! once reloading is enabled' do
+      Padrino::Mounter.new('SwitchedFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/switched/app.rb'))
+      SwitchedFilesDemo.setup_application!
+      Padrino::Reloader.enabled = true
+      SwitchedFilesDemo.reload!
+      @app = SwitchedFilesDemo
+      get '/'
+      assert_equal 'switched', body
       refute_match(/Skipping reload/, @io.string)
     end
 

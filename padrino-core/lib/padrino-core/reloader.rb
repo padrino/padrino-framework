@@ -226,14 +226,27 @@ module Padrino
       file = figure_path(file)
       features = $LOADED_FEATURES.dup
       begin
-        with_silence { require(file) }
+        required = with_silence { require(file) }
       rescue Exception
         rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
+      # A file the reloader loaded before keeps its state: an app that reloads may track it.
+      return if !required && MTIMES.key?(file)
       update_modification_time(file)
       untracked_files << file
+    end
+
+    ##
+    # Forgets that the files were loaded without tracking, so that requiring them again,
+    # tracked or not, runs them again.
+    #
+    def forget_untracked(files)
+      files.each do |file|
+        file = figure_path(file)
+        remove_feature(file) if untracked_files.delete?(file)
+      end
     end
 
     ##
@@ -434,18 +447,15 @@ module Padrino
 
     ##
     # Like Storage.rollback, removes classes defined by a file that failed partway and by
-    # the app files it required, so they can be required again. Only the failure pays for
-    # walking Object.constants, which keeps boot as fast as a plain require.
+    # the app files it required, nested ones included, so they can be required again. Only
+    # the failure pays for walking the classes, which keeps boot as fast as a plain require.
     #
     def rollback_untracked(file, features)
       features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
       features.each { |feature| $LOADED_FEATURES.delete(feature) }
       files = Set.new(features << file)
-      Object.constants.each do |name|
-        next if Object.autoload?(name)
-        next unless files.include?(Object.const_source_location(name)&.first)
-        klass = Object.const_get(name)
-        remove_constant(klass) if klass.is_a?(Class)
+      Storage.send(:all_classes).each do |klass|
+        remove_constant(klass) if files.include?(constant_location(klass)&.first)
       end
     end
 

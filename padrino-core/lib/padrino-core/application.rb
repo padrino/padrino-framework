@@ -72,7 +72,7 @@ module Padrino
         # ceiling: the classes they defined are kept, so a file that gives a class a new
         # superclass each run (class Point < Struct.new(:x)) raises a superclass mismatch.
         # Upgrade path: set :reload, true or Padrino::Reloader.enabled = true, so they load tracked.
-        dependencies.each { |file| Reloader.remove_feature(file) } unless Reloader.track?(self)
+        Reloader.forget_untracked(dependencies)
         require_dependencies
         default_routes
         default_errors

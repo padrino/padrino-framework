@@ -1,0 +1,1 @@
+SwitchedFilesDemo.get('/') { 'switched' }
