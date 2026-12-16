@@ -254,9 +254,9 @@ module Padrino
       return if constant_excluded?(const)
       base, _, object = name.rpartition('::')
       base = base.empty? ? Object : Inflections.constantize(base)
-      return if base.autoload?(object, false) || !base.const_defined?(object, false)
-      return unless base.const_get(object, false).equal?(const)
-      base.send :remove_const, object
+      return if module_call(base, :autoload?, object, false) || !module_call(base, :const_defined?, object, false)
+      return unless module_call(base, :const_get, object, false).equal?(const)
+      module_call(base, :remove_const, object)
       logger.devel "Removed constant #{name} from #{constant_name(base)}"
     rescue NameError
       # no const to remove
@@ -463,11 +463,11 @@ module Padrino
     #
     def remove_classes_defined_in(files, namespace, seen, root)
       return unless seen.add?(namespace)
-      namespace.constants(false).each do |name|
-        next if namespace.autoload?(name, false)
-        location = namespace.const_source_location(name)&.first
+      module_call(namespace, :constants, false).each do |name|
+        next if module_call(namespace, :autoload?, name, false)
+        location = module_call(namespace, :const_source_location, name)&.first
         next unless location && (files.include?(location) || location.start_with?(root))
-        value = namespace.const_get(name, false)
+        value = module_call(namespace, :const_get, name, false)
         case value # case doesn't call value, which can be a BasicObject
         when ::Class
           if !files.include?(location)
@@ -650,7 +650,7 @@ module Padrino
       base, _, object = constant_name(const).to_s.rpartition('::')
       return if object.empty?
       base = base.empty? ? Object : Inflections.constantize(base)
-      base.const_source_location(object)
+      module_call(base, :const_source_location, object)
     rescue NameError, ArgumentError # JRuby's Java packages raise ArgumentError
       nil
     end
@@ -714,12 +714,18 @@ module Padrino
       $-v = verbosity_level
     end
 
-    # Module#name as Ruby defines it, so a class that overrides +name+ is still found by its constant.
-    MODULE_NAME = ::Module.instance_method(:name)
-    private_constant :MODULE_NAME
+    # Module's own methods as Ruby defines them, so a class or module that overrides one
+    # (+name+, +constants+, ...) is still found by its constant and can't break a reload.
+    MODULE_METHODS = %i[name constants autoload? const_defined? const_get const_source_location remove_const]
+                     .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
+    private_constant :MODULE_METHODS
+
+    def module_call(mod, method, *args)
+      MODULE_METHODS.fetch(method).bind_call(mod, *args)
+    end
 
     def constant_name(constant)
-      MODULE_NAME.bind_call(constant)
+      module_call(constant, :name)
     end
   end
 end

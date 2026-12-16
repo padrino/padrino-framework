@@ -216,6 +216,18 @@ describe 'Dependencies' do
       assert_includes UntrackedNamespaceUser::Form.ancestors, UntrackedNamespaceConcern
     end
 
+    it 'should remove nested classes in a namespace that overrides the methods of Module before retrying' do
+      require Padrino.root('fixtures/dependencies/untracked_override/colors.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_override/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_override/b.rb')
+        )
+      end
+      assert_includes UntrackedColors::Form.ancestors, UntrackedColorsConcern
+      assert_equal %i[RED GREEN], UntrackedColors.constants
+    end
+
     it 'should keep a class that a file that failed partway refers to by a top-level alias' do
       require Padrino.root('fixtures/dependencies/untracked_top_alias/target.rb')
       capture_io do
@@ -415,6 +427,21 @@ describe 'Dependencies' do
       end
       assert_equal %i[shared loaded], REFUSING_FILES_LOADS
       assert_equal 1, @io.string.scan(/Skipping reload of RefusingFilesDemo/).size
+    end
+
+    it 'should reload every application that depends on a changed file when one keeps itself' do
+      file = Padrino.root('fixtures/dependencies/apps/refusing/lib/shared.rb')
+      reloaded = []
+      apps = [false, true].each_with_index.map do |result, index|
+        app = Object.new
+        app.define_singleton_method(:dependencies) { [file] }
+        app.define_singleton_method(:reload!) { (reloaded << index) && result }
+        Struct.new(:app_obj).new(app)
+      end
+      Padrino.stub(:mounted_apps, []) do
+        Padrino::Reloader.stub(:reloadable_apps, apps) { Padrino::Reloader.send(:reload_regular, file) }
+      end
+      assert_equal [0, 1], reloaded
     end
 
     it 'should track and reload the files of an application while reloading is enabled' do
