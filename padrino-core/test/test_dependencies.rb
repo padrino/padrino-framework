@@ -172,22 +172,24 @@ describe 'Dependencies' do
       assert_includes PartialPoint.ancestors, PartialConcern
     end
 
-    it 'should remove nested classes of a file that failed partway before retrying it' do
+    it 'should remove the nested classes of an app file that failed partway before retrying it' do
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_nested/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_nested/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_nested/b.rb'),
+          app: true
         )
       end
       assert_includes UntrackedNested::Form.ancestors, UntrackedNestedConcern
     end
 
-    it 'should remove nested classes in a namespace another file defined before retrying' do
+    it 'should remove the nested classes of an app file in a namespace another file defined before retrying' do
       require Padrino.root('fixtures/dependencies/untracked_namespace/forms.rb')
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_namespace/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_namespace/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_namespace/b.rb'),
+          app: true
         )
       end
       assert_includes UntrackedForms::Form.ancestors, UntrackedFormsConcern
@@ -198,19 +200,21 @@ describe 'Dependencies' do
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_alias/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_alias/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_alias/b.rb'),
+          app: true
         )
       end
       assert_same UntrackedAliasTarget, UntrackedAlias::Target
       assert_includes UntrackedAlias::Form.ancestors, UntrackedAliasConcern
     end
 
-    it 'should remove nested classes in a class another file defined before retrying' do
+    it 'should remove the nested classes of an app file in a class another file defined before retrying' do
       require Padrino.root('fixtures/dependencies/untracked_class_namespace/user.rb')
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_class_namespace/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_class_namespace/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_class_namespace/b.rb'),
+          app: true
         )
       end
       assert_includes UntrackedNamespaceUser::Form.ancestors, UntrackedNamespaceConcern
@@ -221,7 +225,8 @@ describe 'Dependencies' do
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_override/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_override/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_override/b.rb'),
+          app: true
         )
       end
       assert_includes UntrackedColors::Form.ancestors, UntrackedColorsConcern
@@ -233,7 +238,8 @@ describe 'Dependencies' do
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_identity/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_identity/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_identity/b.rb'),
+          app: true
         )
       end
       assert_includes UntrackedGravatar::Form.ancestors, UntrackedGravatarConcern
@@ -244,13 +250,14 @@ describe 'Dependencies' do
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_reflection/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_reflection/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_reflection/b.rb'),
+          app: true
         )
       end
       assert_includes UntrackedPayments::Payment.ancestors, UntrackedPaymentsConcern
     end
 
-    it 'should keep a nested class with a named superclass that a later file reopens before retrying' do
+    it 'should keep the nested classes of a dependency file, which a later file can reopen, before retrying' do
       require Padrino.root('fixtures/dependencies/untracked_reopen/base.rb')
       capture_io do
         Padrino.require_dependencies(
@@ -262,12 +269,21 @@ describe 'Dependencies' do
       assert_includes UntrackedReopen::Gateway.ancestors, UntrackedReopen::Gateway::Signing
     end
 
+    it 'should remove the nested classes of a file that failed partway in an app before retrying it' do
+      mounter = Padrino::Mounter.new('RetryingFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/retrying/app.rb'))
+      Padrino.stub(:dependency_paths, []) do
+        Padrino.stub(:mounted_apps, [mounter]) { capture_io { RetryingFilesDemo.setup_application! } }
+      end
+      assert_includes RetryingPresenters::Post.ancestors, RetryingFormatting
+    end
+
     it 'should keep a class that a file that failed partway refers to by a top-level alias' do
       require Padrino.root('fixtures/dependencies/untracked_top_alias/target.rb')
       capture_io do
         Padrino.require_dependencies(
           Padrino.root('fixtures/dependencies/untracked_top_alias/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked_top_alias/b.rb')
+          Padrino.root('fixtures/dependencies/untracked_top_alias/b.rb'),
+          app: true
         )
       end
       assert_same UntrackedTopTarget, UntrackedTopRef

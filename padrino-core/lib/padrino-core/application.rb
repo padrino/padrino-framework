@@ -200,7 +200,7 @@ module Padrino
       # only if the application can reload (see Padrino::Reloader.track?).
       #
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: Reloader.track?(self))
+        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
       end
     end
   end

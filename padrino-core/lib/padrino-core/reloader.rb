@@ -230,13 +230,13 @@ module Padrino
     # A Kernel::require for when tracking is disabled. Only the modification time is
     # recorded, so later changes are detected but the file is not reloaded.
     #
-    def untracked_load(file)
+    def untracked_load(file, app: false)
       file = figure_path(file)
       features = $LOADED_FEATURES.dup
       begin
         required = with_silence { require(file) }
       rescue Exception
-        rollback_untracked(file, $LOADED_FEATURES - features)
+        rollback_untracked(file, $LOADED_FEATURES - features, app: app)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
@@ -444,55 +444,35 @@ module Padrino
 
     ##
     # Like Storage.rollback, removes classes defined by a file that failed partway and by
-    # the app files it required, nested ones included, so they can be required again. Only
-    # the failure pays for walking the constants, which keeps boot as fast as a plain require.
+    # the app files it required, so they can be required again. Only the failure pays for
+    # walking Object.constants, which keeps boot as fast as a plain require. An app's own
+    # file (+app+) gets what Storage.rollback would do had it been tracked: every class whose
+    # constant the files set goes, nested ones included, found by walking the class tree.
     #
-    def rollback_untracked(file, features)
+    def rollback_untracked(file, features, app: false)
       features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
       features.each { |feature| $LOADED_FEATURES.delete(feature) }
-      remove_classes_defined_in(Set.new(features << file), Object, Set.new.compare_by_identity, File.join(Padrino.root, ''))
-    end
+      files = Set.new(features << file)
+      return remove_classes_defined_in(files) if app
 
-    ##
-    # Removes the classes in the namespace whose constant one of the files defined, and looks
-    # in the namespaces defined under root (Padrino.root, with a trailing slash) for nested ones.
-    # It's best effort: a constant whose own methods raise is kept, as it would be without
-    # this, and the retry goes on.
-    #
-    # ceiling: a class nested in a namespace first defined outside Padrino.root (a gem's) is
-    # kept, so retrying its file can raise a superclass mismatch. Upgrade path: look up every
-    # class (Storage's all_classes) by its full name, which costs about 1.5 ms per failure.
-    #
-    def remove_classes_defined_in(files, namespace, seen, root)
-      return unless seen.add?(namespace)
-      module_call(namespace, :constants, false).each do |name|
-        next if module_call(namespace, :autoload?, name, false)
-        location = module_call(namespace, :const_source_location, name)&.first
-        next unless location && (files.include?(location) || location.start_with?(root))
-        value = module_call(namespace, :const_get, name, false)
-        case value # case doesn't call value, which can be a BasicObject
-        when ::Class
-          if !files.include?(location)
-            remove_classes_defined_in(files, value, seen, root)
-          elsif ::Object.equal?(namespace) ? constant_name(value) == name.to_s : retry_needs_removal?(value, namespace, name)
-            remove_constant(value) # not through an alias such as Ref = ::Account
-          end
-        when ::Module
-          remove_classes_defined_in(files, value, seen, root)
-        end
-      rescue StandardError => e
-        logger.devel "Kept #{name} in #{constant_name(namespace)} on retry: #{e.class}"
+      Object.constants.each do |name|
+        next if Object.autoload?(name)
+        next unless files.include?(Object.const_source_location(name)&.first)
+        klass = Object.const_get(name)
+        remove_constant(klass) if klass.is_a?(Class)
       end
     end
 
     ##
-    # Tells if a nested class must go before its file runs again: only one whose superclass has
-    # no name (Struct.new(...), Class.new), since its retry can't match. Others are kept, so a
-    # deeper file that reopens the class without its superclass still works.
+    # Removes every class whose constant one of the files set. Best effort: a class whose own
+    # methods raise while it's looked at is kept, and the retry goes on.
     #
-    def retry_needs_removal?(klass, namespace, name)
-      constant_name(klass) == "#{constant_name(namespace)}::#{name}" &&
-        constant_name(module_call(klass, :superclass)).nil?
+    def remove_classes_defined_in(files)
+      Storage.send(:all_classes).each do |klass|
+        remove_constant(klass) if files.include?(constant_location(klass)&.first)
+      rescue StandardError => e
+        logger.devel "Kept #{constant_name(klass)} on retry: #{e.class}"
+      end
     end
 
     ##
@@ -728,11 +708,10 @@ module Padrino
       $-v = verbosity_level
     end
 
-    # Module's own methods (and Class#superclass) as Ruby defines them, so a class or module that overrides one
-    # (+name+, +constants+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name constants autoload? const_defined? const_get const_source_location remove_const]
-                     .to_h { |method| [method, ::Module.instance_method(method)] }
-                     .merge(superclass: ::Class.instance_method(:superclass)).freeze
+    # Module's own methods as Ruby defines them, so a class or module that overrides one
+    # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
+    MODULE_METHODS = %i[name autoload? const_defined? const_get const_source_location remove_const]
+                     .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS
 
     def module_call(mod, method, *args)
