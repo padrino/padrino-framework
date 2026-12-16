@@ -182,6 +182,29 @@ describe 'Dependencies' do
       assert_includes UntrackedNested::Form.ancestors, UntrackedNestedConcern
     end
 
+    it 'should remove nested classes in a namespace another file defined before retrying' do
+      require Padrino.root('fixtures/dependencies/untracked_namespace/forms.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_namespace/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_namespace/b.rb')
+        )
+      end
+      assert_includes UntrackedForms::Form.ancestors, UntrackedFormsConcern
+    end
+
+    it 'should keep a class that a file that failed partway refers to by an alias' do
+      require Padrino.root('fixtures/dependencies/untracked_alias/target.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_alias/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_alias/b.rb')
+        )
+      end
+      assert_same UntrackedAliasTarget, UntrackedAlias::Target
+      assert_includes UntrackedAlias::Form.ancestors, UntrackedAliasConcern
+    end
+
     it 'should load files required by a file that failed partway again on retry' do
       capture_io do
         Padrino.require_dependencies(
@@ -363,6 +386,12 @@ describe 'Dependencies' do
       get '/'
       assert_equal 'tracked', body
       assert_nil last_response.headers['X-Kept']
+
+      # Its files were tracked, so it still reloads them once reloading is off.
+      Padrino::Reloader.enabled = false
+      assert TrackedFilesDemo.reload!
+      get '/'
+      assert_equal 'tracked', body
       refute_match(/Skipping reload/, @io.string)
     end
   end

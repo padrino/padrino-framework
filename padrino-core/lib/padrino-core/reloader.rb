@@ -470,7 +470,11 @@ module Padrino
         value = namespace.const_get(name, false)
         case value # case doesn't call value, which can be a BasicObject
         when ::Class
-          files.include?(location) ? remove_constant(value) : remove_classes_defined_in(files, value, seen, root)
+          if !files.include?(location)
+            remove_classes_defined_in(files, value, seen, root)
+          elsif constant_name(value) == (namespace.equal?(Object) ? name.to_s : "#{constant_name(namespace)}::#{name}")
+            remove_constant(value) # not through an alias such as Ref = ::Account
+          end
         when ::Module
           remove_classes_defined_in(files, value, seen, root)
         end
