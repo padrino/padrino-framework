@@ -68,6 +68,14 @@ module Padrino
     end
 
     ##
+    # Returns the files among +files+ that were loaded without tracking, which a reload
+    # would not run again.
+    #
+    def untracked(files)
+      files.select { |file| untracked_files.include?(figure_path(file)) }
+    end
+
+    ##
     # Specified constants can be excluded from the code unloading process.
     #
     def exclude_constants
@@ -236,17 +244,6 @@ module Padrino
       return if !required && MTIMES.key?(file)
       update_modification_time(file)
       untracked_files << file
-    end
-
-    ##
-    # Forgets that the files were loaded without tracking, so that requiring them again,
-    # tracked or not, runs them again.
-    #
-    def forget_untracked(files)
-      files.each do |file|
-        file = figure_path(file)
-        remove_feature(file) if untracked_files.delete?(file)
-      end
     end
 
     ##
@@ -448,14 +445,35 @@ module Padrino
     ##
     # Like Storage.rollback, removes classes defined by a file that failed partway and by
     # the app files it required, nested ones included, so they can be required again. Only
-    # the failure pays for walking the classes, which keeps boot as fast as a plain require.
+    # the failure pays for walking the constants, which keeps boot as fast as a plain require.
     #
     def rollback_untracked(file, features)
       features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
       features.each { |feature| $LOADED_FEATURES.delete(feature) }
-      files = Set.new(features << file)
-      Storage.send(:all_classes).each do |klass|
-        remove_constant(klass) if files.include?(constant_location(klass)&.first)
+      remove_classes_defined_in(Set.new(features << file), Object, Set.new, File.join(Padrino.root, ''))
+    end
+
+    ##
+    # Removes the classes in the namespace whose constant one of the files defined, and looks
+    # in the namespaces defined under root (Padrino.root, with a trailing slash) for nested ones.
+    #
+    # ceiling: a class nested in a namespace first defined outside Padrino.root (a gem's) is
+    # kept, so retrying its file can raise a superclass mismatch. Upgrade path: look up every
+    # class (Storage's all_classes) by its full name, which costs about 1.5 ms per failure.
+    #
+    def remove_classes_defined_in(files, namespace, seen, root)
+      return unless seen.add?(namespace)
+      namespace.constants(false).each do |name|
+        next if namespace.autoload?(name, false)
+        location = namespace.const_source_location(name)&.first
+        next unless location && (files.include?(location) || location.start_with?(root))
+        value = namespace.const_get(name, false)
+        case value # case doesn't call value, which can be a BasicObject
+        when ::Class
+          files.include?(location) ? remove_constant(value) : remove_classes_defined_in(files, value, seen, root)
+        when ::Module
+          remove_classes_defined_in(files, value, seen, root)
+        end
       end
     end
 

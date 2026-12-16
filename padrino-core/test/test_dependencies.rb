@@ -268,22 +268,44 @@ describe 'Dependencies' do
       @app = UntrackedFilesDemo
       get '/'
       assert_equal 'untracked', body
-
-      # An explicit reload! still runs them again.
-      UntrackedFilesDemo.reload!
-      get '/'
-      assert_equal 'untracked', body
-      refute_match(/Skipping reload/, @io.string)
     end
 
-    it 'should run the files of an application again on reload! once reloading is enabled' do
+    it 'should warn and keep an application whose files were loaded without tracking on reload!' do
+      Padrino::Mounter.new('KeptFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/kept/app.rb'))
+      KeptFilesDemo.setup_application!
+      KeptFilesDemo.before { response['X-Kept'] = 'yes' }
+      @app = KeptFilesDemo
+      2.times do
+        refute KeptFilesDemo.reload!
+        get '/'
+        assert_equal 'kept', body
+        assert_equal 'yes', last_response.headers['X-Kept']
+      end
+      assert_equal 2, @io.string.scan(/Skipping reload of KeptFilesDemo.*set :reload, true/).size
+    end
+
+    it 'should warn and keep an application on reload! when reloading is enabled after its files loaded' do
       Padrino::Mounter.new('SwitchedFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/switched/app.rb'))
       SwitchedFilesDemo.setup_application!
+      SwitchedFilesDemo.before { response['X-Kept'] = 'yes' }
       Padrino::Reloader.enabled = true
-      SwitchedFilesDemo.reload!
+      refute SwitchedFilesDemo.reload!
       @app = SwitchedFilesDemo
       get '/'
       assert_equal 'switched', body
+      assert_equal 'yes', last_response.headers['X-Kept']
+      assert_match(/Skipping reload of SwitchedFilesDemo/, @io.string)
+    end
+
+    it 'should reload! an application that reloads' do
+      Padrino::Mounter.new('ReloadableFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/reloadable/app.rb'))
+      ReloadableFilesDemo.setup_application!
+      ReloadableFilesDemo.before { response['X-Kept'] = 'yes' }
+      assert ReloadableFilesDemo.reload!
+      @app = ReloadableFilesDemo
+      get '/'
+      assert_equal 'reloadable', body
+      assert_nil last_response.headers['X-Kept']
       refute_match(/Skipping reload/, @io.string)
     end
 
@@ -335,10 +357,13 @@ describe 'Dependencies' do
       Padrino::Reloader::Storage.stub(:prepare, record) { TrackedFilesDemo.setup_application! }
       assert_includes prepared, file
 
-      TrackedFilesDemo.reload!
+      TrackedFilesDemo.before { response['X-Kept'] = 'yes' }
+      assert TrackedFilesDemo.reload!
       @app = TrackedFilesDemo
       get '/'
       assert_equal 'tracked', body
+      assert_nil last_response.headers['X-Kept']
+      refute_match(/Skipping reload/, @io.string)
     end
   end
 
