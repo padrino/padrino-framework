@@ -228,6 +228,28 @@ describe 'Dependencies' do
       assert_equal %i[RED GREEN], UntrackedColors.constants
     end
 
+    it 'should remove nested classes in a namespace that overrides hash and equal? before retrying' do
+      require Padrino.root('fixtures/dependencies/untracked_identity/gravatar.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_identity/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_identity/b.rb')
+        )
+      end
+      assert_includes UntrackedGravatar::Form.ancestors, UntrackedGravatarConcern
+    end
+
+    it 'should retry a file whose class raises when the reloader looks at it' do
+      require Padrino.root('fixtures/dependencies/untracked_reflection/payments.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_reflection/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_reflection/b.rb')
+        )
+      end
+      assert_includes UntrackedPayments::Payment.ancestors, UntrackedPaymentsConcern
+    end
+
     it 'should keep a class that a file that failed partway refers to by a top-level alias' do
       require Padrino.root('fixtures/dependencies/untracked_top_alias/target.rb')
       capture_io do

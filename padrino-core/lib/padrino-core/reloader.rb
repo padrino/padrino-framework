@@ -450,12 +450,14 @@ module Padrino
     def rollback_untracked(file, features)
       features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
       features.each { |feature| $LOADED_FEATURES.delete(feature) }
-      remove_classes_defined_in(Set.new(features << file), Object, Set.new, File.join(Padrino.root, ''))
+      remove_classes_defined_in(Set.new(features << file), Object, Set.new.compare_by_identity, File.join(Padrino.root, ''))
     end
 
     ##
     # Removes the classes in the namespace whose constant one of the files defined, and looks
     # in the namespaces defined under root (Padrino.root, with a trailing slash) for nested ones.
+    # It's best effort: a constant whose own methods raise is kept, as it would be without
+    # this, and the retry goes on.
     #
     # ceiling: a class nested in a namespace first defined outside Padrino.root (a gem's) is
     # kept, so retrying its file can raise a superclass mismatch. Upgrade path: look up every
@@ -472,12 +474,14 @@ module Padrino
         when ::Class
           if !files.include?(location)
             remove_classes_defined_in(files, value, seen, root)
-          elsif constant_name(value) == (namespace.equal?(Object) ? name.to_s : "#{constant_name(namespace)}::#{name}")
+          elsif constant_name(value) == (::Object.equal?(namespace) ? name.to_s : "#{constant_name(namespace)}::#{name}")
             remove_constant(value) # not through an alias such as Ref = ::Account
           end
         when ::Module
           remove_classes_defined_in(files, value, seen, root)
         end
+      rescue StandardError => e
+        logger.devel "Kept #{name} in #{constant_name(namespace)} on retry: #{e.class}"
       end
     end
 

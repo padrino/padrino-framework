@@ -1,0 +1,2 @@
+module UntrackedGravatarConcern
+end
