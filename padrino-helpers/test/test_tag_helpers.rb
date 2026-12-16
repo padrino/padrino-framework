@@ -550,6 +550,32 @@ describe 'TagHelpers' do
       assert_equal %(#{nonce}<div nonce="#{nonce}" />), body
     end
 
+    it 'should share the nonce with an app the request is forwarded to' do
+      inner = Sinatra.new(Sinatra::Base) do
+        register Padrino::Helpers
+        get('/') { content_tag(:script, 'start()', nonce: true) }
+      end
+      outer = Sinatra.new(Sinatra::Base) do
+        register Padrino::Helpers
+        before { response['Content-Security-Policy'] = "script-src 'nonce-#{csp_nonce}'" }
+        get('/') { forward }
+      end
+      @app = Rack::Builder.new do
+        use outer
+        run inner
+      end
+      get '/'
+      assert_equal "script-src 'nonce-#{nonces(body).first}'", last_response.headers['Content-Security-Policy']
+      assert_equal 1, nonces(body).size
+    end
+
+    it 'should return nil for an application instance outside a request' do
+      mock_app {}
+      instance = @app.new!
+      assert_nil instance.csp_nonce
+      assert_equal '<script>start()</script>', instance.content_tag(:script, 'start()', nonce: true)
+    end
+
     it 'should return nil outside a request and write no nonce for nonce: true' do
       helpers = Class.new { include Padrino::Helpers }.new
       assert_nil helpers.csp_nonce
