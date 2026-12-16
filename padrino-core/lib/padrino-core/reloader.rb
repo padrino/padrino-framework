@@ -34,10 +34,12 @@ module Padrino
     # its own Thread.current): the number of requests the thread is serving (nested calls, or
     # fibers), the number of its reloads waiting for their turn, and whether one of them runs.
     # A thread counts in @readers while it serves and neither reloads nor waits to.
+    # The frame labels of a file's own code while it loads (MRI, then JRuby).
+    TOP_LEVEL_LABELS = ['<top (required)>', '<main>'].freeze
     SERVING = :padrino_reloader_serving
     WAITING = :padrino_reloader_waiting
     RELOADING = :padrino_reloader_reloading
-    private_constant :SERVING, :WAITING, :RELOADING
+    private_constant :TOP_LEVEL_LABELS, :SERVING, :WAITING, :RELOADING
 
     ##
     # Specified folders can be excluded from the code reload detection process.
@@ -446,7 +448,8 @@ module Padrino
     ##
     # The app files that were still loading when +error+ was raised inside a load: a nested
     # require, require_relative or load that failed partway never reaches $LOADED_FEATURES.
-    # Only a file's own top-level frames count, and only above +depth+, the load's callers.
+    # Only a file's own top-level frames count (not a block it defined, which can run after
+    # it loaded), and only above +depth+, the load's callers.
     #
     def files_still_loading(error, depth)
       locations = error.backtrace_locations
@@ -454,7 +457,7 @@ module Padrino
 
       locations.first([locations.size - depth, 0].max).filter_map do |location|
         path = location.absolute_path
-        path if path && TOP_LEVEL_LABELS.include?(location.base_label) && !feature_excluded?(path)
+        path if path && TOP_LEVEL_LABELS.include?(location.label)
       end
     end
 
@@ -726,9 +729,6 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    # The frame labels of a file's own code while it loads (MRI, then JRuby).
-    TOP_LEVEL_LABELS = ['<top (required)>', '<main>'].freeze
-
     MODULE_METHODS = %i[name autoload? const_defined? const_get const_source_location remove_const]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS

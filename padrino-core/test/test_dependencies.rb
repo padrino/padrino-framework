@@ -305,6 +305,20 @@ describe 'Dependencies' do
       assert_same kept, UntrackedMethodUtil::Kept
     end
 
+    it 'should keep the classes of a loaded file whose top-level block an app file that failed partway called' do
+      require Padrino.root('fixtures/dependencies/untracked_block/registry.rb')
+      base = UntrackedBlockPresenters::Base
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_block/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_block/b.rb'),
+          app: true
+        )
+      end
+      assert_same base, UntrackedBlockPresenters::Base
+      assert_same UntrackedBlockPresenters::Card, UNTRACKED_BLOCK_CARD
+    end
+
     it 'should remove the nested classes of a file that failed partway in a mounted Sinatra app before retrying it' do
       Padrino::Mounter.new('SinatraRetryingDemo', app_file: Padrino.root('fixtures/dependencies/apps/sinatra_retrying/app.rb'))
       capture_io { SinatraRetryingDemo.setup_application! }
