@@ -250,6 +250,18 @@ describe 'Dependencies' do
       assert_includes UntrackedPayments::Payment.ancestors, UntrackedPaymentsConcern
     end
 
+    it 'should keep a nested class with a named superclass that a later file reopens before retrying' do
+      require Padrino.root('fixtures/dependencies/untracked_reopen/base.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_reopen/gateway.rb'),
+          Padrino.root('fixtures/dependencies/untracked_reopen/signing.rb')
+        )
+      end
+      assert_equal UntrackedReopenBase, UntrackedReopen::Gateway.superclass
+      assert_includes UntrackedReopen::Gateway.ancestors, UntrackedReopen::Gateway::Signing
+    end
+
     it 'should keep a class that a file that failed partway refers to by a top-level alias' do
       require Padrino.root('fixtures/dependencies/untracked_top_alias/target.rb')
       capture_io do

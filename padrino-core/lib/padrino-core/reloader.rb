@@ -474,7 +474,7 @@ module Padrino
         when ::Class
           if !files.include?(location)
             remove_classes_defined_in(files, value, seen, root)
-          elsif constant_name(value) == (::Object.equal?(namespace) ? name.to_s : "#{constant_name(namespace)}::#{name}")
+          elsif ::Object.equal?(namespace) ? constant_name(value) == name.to_s : retry_needs_removal?(value, namespace, name)
             remove_constant(value) # not through an alias such as Ref = ::Account
           end
         when ::Module
@@ -483,6 +483,16 @@ module Padrino
       rescue StandardError => e
         logger.devel "Kept #{name} in #{constant_name(namespace)} on retry: #{e.class}"
       end
+    end
+
+    ##
+    # Tells if a nested class must go before its file runs again: only one whose superclass has
+    # no name (Struct.new(...), Class.new), since its retry can't match. Others are kept, so a
+    # deeper file that reopens the class without its superclass still works.
+    #
+    def retry_needs_removal?(klass, namespace, name)
+      constant_name(klass) == "#{constant_name(namespace)}::#{name}" &&
+        constant_name(module_call(klass, :superclass)).nil?
     end
 
     ##
@@ -718,10 +728,11 @@ module Padrino
       $-v = verbosity_level
     end
 
-    # Module's own methods as Ruby defines them, so a class or module that overrides one
+    # Module's own methods (and Class#superclass) as Ruby defines them, so a class or module that overrides one
     # (+name+, +constants+, ...) is still found by its constant and can't break a reload.
     MODULE_METHODS = %i[name constants autoload? const_defined? const_get const_source_location remove_const]
-                     .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
+                     .to_h { |method| [method, ::Module.instance_method(method)] }
+                     .merge(superclass: ::Class.instance_method(:superclass)).freeze
     private_constant :MODULE_METHODS
 
     def module_call(mod, method, *args)
