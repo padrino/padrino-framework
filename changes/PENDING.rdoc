@@ -1,0 +1,1 @@
+- NEW #PENDING `csp_nonce` returns a random nonce for a Content-Security-Policy header, the same for the whole request and new on each one (nil outside a request, as in mail views); `nonce: true` on `javascript_include_tag`, `stylesheet_link_tag`, `javascript_importmap_tag`, `preload_link_tag`, `content_tag` and `tag` writes it on the tag (@nesquena)

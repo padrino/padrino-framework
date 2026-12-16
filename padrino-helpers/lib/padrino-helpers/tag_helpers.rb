@@ -1,3 +1,5 @@
+require 'securerandom'
+
 module Padrino
   module Helpers
     ##
@@ -83,11 +85,13 @@ module Padrino
       # * empty_value: enumerated attributes whose empty value is a state, so +true+ writes "" (popover="" is auto).
       # * false_value: attributes with a "false" keyword (HTML, and the WAI-ARIA true/false, tristate and
       #   token states), so +false+ is written rather than dropped.
+      # * nonce: +true+ writes the request's #csp_nonce, and nothing outside a request.
       ATTRIBUTE_RULES = {
         **attribute_rules.call(:boolean, BOOLEAN_ATTRIBUTES),
         **attribute_rules.call(:class, %i[class]),
         **attribute_rules.call(:empty_value, %i[autocorrect crossorigin popover preload translate]),
-        **attribute_rules.call(:false_value, false_value_attributes)
+        **attribute_rules.call(:false_value, false_value_attributes),
+        **attribute_rules.call(:nonce, %i[nonce])
       }.freeze
       private_constant :ATTRIBUTE_RULES
 
@@ -200,6 +204,8 @@ module Padrino
       #     Specifies whether or not the element is draggable. (true, false, :auto)
       #   @option options [Boolean] :contenteditable
       #     Specifies whether or not the element is editable.
+      #   @option options [String, Boolean] :nonce
+      #     The nonce a Content Security Policy allows the element by; +true+ writes the request's {#csp_nonce}.
       #
       # @return [String]
       #   Generated HTML with specified +options+.
@@ -425,6 +431,33 @@ module Padrino
         class_name_tokens(args).uniq.join(' ')
       end
 
+      ##
+      # Returns a random nonce for a Content Security Policy: the same one for the whole request,
+      # a new one for each request. Put it in the policy header, and write it on the script and
+      # style tags the policy allows with +nonce: true+ on +javascript_include_tag+,
+      # +stylesheet_link_tag+, +javascript_importmap_tag+, +preload_link_tag+, {#content_tag} or {#tag}.
+      # Outside a request (a mailer view) there is none: this returns nil and +nonce: true+ writes no nonce.
+      #
+      # @return [String, nil]
+      #   16 random bytes in strict Base64, or nil outside a request.
+      #
+      # @example
+      #   before do
+      #     response['Content-Security-Policy'] = "script-src 'self' 'nonce-#{csp_nonce}'"
+      #   end
+      #
+      #   # In the layout:
+      #   javascript_include_tag 'application', nonce: true
+      #   # Generates: <script src="/javascripts/application.js?1269008689" nonce="Yx3vQ8u0nVb1RkT4e5Wl2A=="></script>
+      #   content_tag :script, 'start()', nonce: true
+      #   # Generates: <script nonce="Yx3vQ8u0nVb1RkT4e5Wl2A==">start()</script>
+      #
+      def csp_nonce
+        return unless respond_to?(:request) && request
+
+        request.env['padrino.csp_nonce'] ||= SecureRandom.base64(16)
+      end
+
       SAFE_URI_SCHEMES = %w[http https mailto tel ftp].freeze
 
       ##
@@ -475,6 +508,7 @@ module Padrino
           when :class then value = class_value(value) if value.is_a?(Array) || value.is_a?(Hash)
           when :empty_value then value = '' if value == true
           when :false_value then value = 'false' if value == false
+          when :nonce then value = csp_nonce if value == true
           end
           next unless value
 
