@@ -437,6 +437,8 @@ module Padrino
       # style tags the policy allows with +nonce: true+ on +javascript_include_tag+,
       # +stylesheet_link_tag+, +javascript_importmap_tag+, +preload_link_tag+, {#content_tag} or {#tag}.
       # Outside a request (a mailer view) there is none: this returns nil and +nonce: true+ writes no nonce.
+      # A cached page or fragment (padrino-cache) keeps the nonce it was rendered with, so leave markup
+      # that carries a nonce out of the cache.
       #
       # @return [String, nil]
       #   16 random bytes in strict Base64, or nil outside a request.
