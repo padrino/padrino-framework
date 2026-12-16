@@ -205,6 +205,29 @@ describe 'Dependencies' do
       assert_includes UntrackedAlias::Form.ancestors, UntrackedAliasConcern
     end
 
+    it 'should remove nested classes in a class another file defined before retrying' do
+      require Padrino.root('fixtures/dependencies/untracked_class_namespace/user.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_class_namespace/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_class_namespace/b.rb')
+        )
+      end
+      assert_includes UntrackedNamespaceUser::Form.ancestors, UntrackedNamespaceConcern
+    end
+
+    it 'should keep a class that a file that failed partway refers to by a top-level alias' do
+      require Padrino.root('fixtures/dependencies/untracked_top_alias/target.rb')
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_top_alias/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_top_alias/b.rb')
+        )
+      end
+      assert_same UntrackedTopTarget, UntrackedTopRef
+      assert_includes UntrackedTopForm.ancestors, UntrackedTopConcern
+    end
+
     it 'should load files required by a file that failed partway again on retry' do
       capture_io do
         Padrino.require_dependencies(
@@ -365,6 +388,33 @@ describe 'Dependencies' do
       end
       assert_equal %i[loaded loaded], RELOADING_FILES_LOADS
       refute_match(/Skipping reload/, @io.string)
+    end
+
+    it 'should not run a changed file again when its application keeps itself on reload' do
+      file = Padrino.root('fixtures/dependencies/apps/refusing/controllers/main.rb')
+      Object.const_set(:REFUSING_FILES_LOADS, [])
+      # Another path loads one of the application's files first, without tracking.
+      Padrino.require_dependencies(Padrino.root('fixtures/dependencies/apps/refusing/lib/shared.rb'))
+      mounter = Padrino::Mounter.new('RefusingFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/refusing/app.rb'))
+      Padrino.stub(:dependency_paths, []) do
+        Padrino.stub(:mounted_apps, [mounter]) do
+          Padrino::Reloader.stub(:special_files, Set.new) do
+            RefusingFilesDemo.setup_application!
+            routes = RefusingFilesDemo.routes.size
+
+            mtime = File.mtime(file)
+            File.utime(mtime + 60, mtime + 60, file)
+            begin
+              2.times { Padrino.reload! }
+            ensure
+              File.utime(mtime, mtime, file)
+            end
+            assert_equal routes, RefusingFilesDemo.routes.size
+          end
+        end
+      end
+      assert_equal %i[shared loaded], REFUSING_FILES_LOADS
+      assert_equal 1, @io.string.scan(/Skipping reload of RefusingFilesDemo/).size
     end
 
     it 'should track and reload the files of an application while reloading is enabled' do

@@ -510,10 +510,10 @@ module Padrino
     def reload_regular(file)
       apps = mounted_apps_of(file)
       if apps.empty?
-        reloadable_apps.each do |app|
-          app.app_obj.reload! if app.app_obj.dependencies.include?(file)
-        end
-        safe_load(file)
+        dependents = reloadable_apps.select { |app| app.app_obj.dependencies.include?(file) }
+        # An app that keeps itself (its reload! returns false) doesn't want the file run again on top.
+        kept = dependents.select { |app| app.app_obj.reload! == false }
+        kept.empty? ? safe_load(file) : update_modification_time(file)
       else
         apps.each { |app| app.app_obj.reload! }
         update_modification_time(file)
