@@ -277,6 +277,40 @@ describe 'Dependencies' do
       assert_includes RetryingPresenters::Post.ancestors, RetryingFormatting
     end
 
+    it 'should remove the nested classes of a file an app file required or loaded that failed partway before retrying it' do
+      mounter = Padrino::Mounter.new('RetryingSupportDemo', app_file: Padrino.root('fixtures/dependencies/apps/retrying_support/app.rb'))
+      Padrino.stub(:dependency_paths, []) do
+        Padrino.stub(:mounted_apps, [mounter]) { capture_io { RetryingSupportDemo.setup_application! } }
+      end
+      assert_includes RetryingSupport::PostPresenter.ancestors, RetryingSupportText
+      assert_includes RetryingSupport::CardPresenter.ancestors, RetryingSupportText
+    end
+
+    it 'should keep the classes of a file that is still loading the app file that failed partway' do
+      capture_io { require Padrino.root('fixtures/dependencies/untracked_caller/caller.rb') }
+      assert Object.const_defined?(:UntrackedCallerKept)
+      assert_includes UntrackedCallerForms::Form.ancestors, UntrackedCallerFormat
+    end
+
+    it 'should keep the classes of a loaded file whose method an app file that failed partway called' do
+      load Padrino.root('fixtures/dependencies/untracked_method/util.rb')
+      kept = UntrackedMethodUtil::Kept
+      capture_io do
+        Padrino.require_dependencies(
+          Padrino.root('fixtures/dependencies/untracked_method/a.rb'),
+          Padrino.root('fixtures/dependencies/untracked_method/b.rb'),
+          app: true
+        )
+      end
+      assert_same kept, UntrackedMethodUtil::Kept
+    end
+
+    it 'should remove the nested classes of a file that failed partway in a mounted Sinatra app before retrying it' do
+      Padrino::Mounter.new('SinatraRetryingDemo', app_file: Padrino.root('fixtures/dependencies/apps/sinatra_retrying/app.rb'))
+      capture_io { SinatraRetryingDemo.setup_application! }
+      assert_includes SinatraRetryingForms::Form.ancestors, SinatraRetryingFormat
+    end
+
     it 'should keep a class that a file that failed partway refers to by a top-level alias' do
       require Padrino.root('fixtures/dependencies/untracked_top_alias/target.rb')
       capture_io do

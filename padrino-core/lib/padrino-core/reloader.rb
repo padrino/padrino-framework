@@ -235,8 +235,9 @@ module Padrino
       features = $LOADED_FEATURES.dup
       begin
         required = with_silence { require(file) }
-      rescue Exception
-        rollback_untracked(file, $LOADED_FEATURES - features, app: app)
+      rescue Exception => e
+        loading = app ? files_still_loading(e, caller_locations(0).size) : []
+        rollback_untracked(file, $LOADED_FEATURES - features + loading, app: app)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
@@ -443,10 +444,25 @@ module Padrino
     end
 
     ##
+    # The app files that were still loading when +error+ was raised inside a load: a nested
+    # require, require_relative or load that failed partway never reaches $LOADED_FEATURES.
+    # Only a file's own top-level frames count, and only above +depth+, the load's callers.
+    #
+    def files_still_loading(error, depth)
+      locations = error.backtrace_locations
+      return [] unless locations
+
+      locations.first([locations.size - depth, 0].max).filter_map do |location|
+        path = location.absolute_path
+        path if path && TOP_LEVEL_LABELS.include?(location.base_label) && !feature_excluded?(path)
+      end
+    end
+
+    ##
     # Like Storage.rollback, removes classes defined by a file that failed partway and by
     # the app files it required, so they can be required again. Only the failure pays for
     # walking Object.constants, which keeps boot as fast as a plain require. An app's own
-    # file (+app+) gets what Storage.rollback would do had it been tracked: every class whose
+    # file (+app+) also counts the files still loading when it failed, and every class whose
     # constant the files set goes, nested ones included, found by walking the class tree.
     #
     def rollback_untracked(file, features, app: false)
@@ -710,6 +726,9 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
+    # The frame labels of a file's own code while it loads (MRI, then JRuby).
+    TOP_LEVEL_LABELS = ['<top (required)>', '<main>'].freeze
+
     MODULE_METHODS = %i[name autoload? const_defined? const_get const_source_location remove_const]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS
