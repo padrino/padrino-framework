@@ -59,6 +59,15 @@ module Padrino
     end
 
     ##
+    # Tells if an application's own files are tracked as they load, so they can be reloaded:
+    # when reloading is enabled, or the application reloads (+set :reload, true+). Otherwise
+    # they load like a plain require, which keeps boot fast.
+    #
+    def track?(app)
+      enabled? || app_reloads?(app)
+    end
+
+    ##
     # Specified constants can be excluded from the code unloading process.
     #
     def exclude_constants
@@ -652,8 +661,15 @@ module Padrino
     def reloadable_apps
       Padrino.mounted_apps.select do |app|
         next unless path_inside?(app.app_file, Padrino.root)
-        app.app_obj.respond_to?(:reload) && app.app_obj.reload?
+        app_reloads?(app.app_obj)
       end
+    end
+
+    ##
+    # Tells if the application reloads its files when they change (its +reload+ setting).
+    #
+    def app_reloads?(app)
+      app.respond_to?(:reload) && app.reload?
     end
 
     ##

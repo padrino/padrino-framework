@@ -66,6 +66,13 @@ module Padrino
         reset!
         reset_router!
         Padrino.require_dependencies(settings.app_file, force: true)
+        # Files loaded untracked (see require_dependencies) are forgotten first, so that
+        # requiring them runs them again.
+        #
+        # ceiling: the classes they defined are kept, so a file that gives a class a new
+        # superclass each run (class Point < Struct.new(:x)) raises a superclass mismatch.
+        # Upgrade path: set :reload, true or Padrino::Reloader.enabled = true, so they load tracked.
+        dependencies.each { |file| Reloader.remove_feature(file) } unless Reloader.track?(self)
         require_dependencies
         default_routes
         default_errors
@@ -186,10 +193,11 @@ module Padrino
       protected
 
       ##
-      # Requires all files within the application load paths.
+      # Requires all files within the application load paths, tracked for reloading
+      # only if the application can reload (see Padrino::Reloader.track?).
       #
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: true)
+        Padrino.require_dependencies(dependencies, force: Reloader.track?(self))
       end
     end
   end

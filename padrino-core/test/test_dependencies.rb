@@ -238,6 +238,76 @@ describe 'Dependencies' do
       assert_equal [:untracked_forced], UNTRACKED_FORCED_LOADS
       assert_match(/Skipping reload of .*untracked_forced\.rb/, @io.string)
     end
+
+    it 'should load the files of an application that does not reload without tracking them' do
+      Padrino::Mounter.new('UntrackedFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/untracked/app.rb'))
+      Padrino::Reloader::Storage.stub(:prepare, ->(*) { flunk 'should not track files' }) do
+        UntrackedFilesDemo.setup_application!
+      end
+      @app = UntrackedFilesDemo
+      get '/'
+      assert_equal 'untracked', body
+
+      # An explicit reload! still runs them again.
+      UntrackedFilesDemo.reload!
+      get '/'
+      assert_equal 'untracked', body
+      refute_match(/Skipping reload/, @io.string)
+    end
+
+    it 'should load the files of a mounted Sinatra application without tracking them' do
+      Padrino::Mounter.new('UntrackedSinatraDemo', app_file: Padrino.root('fixtures/dependencies/apps/sinatra/app.rb'))
+      Padrino::Reloader::Storage.stub(:prepare, ->(*) { flunk 'should not track files' }) do
+        UntrackedSinatraDemo.setup_application!
+      end
+      @app = UntrackedSinatraDemo
+      get '/'
+      assert_equal 'sinatra', body
+    end
+
+    it 'should track and reload the files of an application that reloads' do
+      file = Padrino.root('fixtures/dependencies/apps/reloading/controllers/main.rb')
+      Object.const_set(:RELOADING_FILES_LOADS, [])
+      mounter = Padrino::Mounter.new('ReloadingFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/reloading/app.rb'))
+      # Only the fixture app is checked for changes.
+      Padrino.stub(:dependency_paths, []) do
+        Padrino.stub(:mounted_apps, [mounter]) do
+          Padrino::Reloader.stub(:special_files, Set.new) do
+            ReloadingFilesDemo.setup_application!
+            refute Padrino::Reloader.changed?
+
+            mtime = File.mtime(file)
+            File.utime(mtime + 60, mtime + 60, file)
+            begin
+              Padrino.reload!
+            ensure
+              File.utime(mtime, mtime, file)
+            end
+          end
+        end
+      end
+      assert_equal %i[loaded loaded], RELOADING_FILES_LOADS
+      refute_match(/Skipping reload/, @io.string)
+    end
+
+    it 'should track and reload the files of an application while reloading is enabled' do
+      file = Padrino.root('fixtures/dependencies/apps/tracked/controllers/main.rb')
+      Padrino::Reloader.enabled = true
+      Padrino::Mounter.new('TrackedFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/tracked/app.rb'))
+      prepare = Padrino::Reloader::Storage.method(:prepare)
+      prepared = []
+      record = lambda do |name|
+        prepared << name
+        prepare.call(name)
+      end
+      Padrino::Reloader::Storage.stub(:prepare, record) { TrackedFilesDemo.setup_application! }
+      assert_includes prepared, file
+
+      TrackedFilesDemo.reload!
+      @app = TrackedFilesDemo
+      get '/'
+      assert_equal 'tracked', body
+    end
   end
 
   describe 'Padrino::Reloader.enabled?' do
