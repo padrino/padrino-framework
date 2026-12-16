@@ -34,12 +34,10 @@ module Padrino
     # its own Thread.current): the number of requests the thread is serving (nested calls, or
     # fibers), the number of its reloads waiting for their turn, and whether one of them runs.
     # A thread counts in @readers while it serves and neither reloads nor waits to.
-    # The frame labels of a file's own code while it loads (MRI, then JRuby).
-    TOP_LEVEL_LABELS = ['<top (required)>', '<main>'].freeze
     SERVING = :padrino_reloader_serving
     WAITING = :padrino_reloader_waiting
     RELOADING = :padrino_reloader_reloading
-    private_constant :TOP_LEVEL_LABELS, :SERVING, :WAITING, :RELOADING
+    private_constant :SERVING, :WAITING, :RELOADING
 
     ##
     # Specified folders can be excluded from the code reload detection process.
@@ -237,9 +235,8 @@ module Padrino
       features = $LOADED_FEATURES.dup
       begin
         required = with_silence { require(file) }
-      rescue Exception => e
-        loading = app ? files_still_loading(e, caller_locations(0).size) : []
-        rollback_untracked(file, $LOADED_FEATURES - features + loading, app: app)
+      rescue Exception
+        rollback_untracked(file, $LOADED_FEATURES - features, app: app)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
@@ -446,26 +443,10 @@ module Padrino
     end
 
     ##
-    # The app files that were still loading when +error+ was raised inside a load: a nested
-    # require, require_relative or load that failed partway never reaches $LOADED_FEATURES.
-    # Only a file's own top-level frames count (not a block it defined, which can run after
-    # it loaded), and only above +depth+, the load's callers.
-    #
-    def files_still_loading(error, depth)
-      locations = error.backtrace_locations
-      return [] unless locations
-
-      locations.first([locations.size - depth, 0].max).filter_map do |location|
-        path = location.absolute_path
-        path if path && TOP_LEVEL_LABELS.include?(location.label)
-      end
-    end
-
-    ##
     # Like Storage.rollback, removes classes defined by a file that failed partway and by
     # the app files it required, so they can be required again. Only the failure pays for
     # walking Object.constants, which keeps boot as fast as a plain require. An app's own
-    # file (+app+) also counts the files still loading when it failed, and every class whose
+    # file (+app+) gets what Storage.rollback would do had it been tracked: every class whose
     # constant the files set goes, nested ones included, found by walking the class tree.
     #
     def rollback_untracked(file, features, app: false)
