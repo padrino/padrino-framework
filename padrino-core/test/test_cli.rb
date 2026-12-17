@@ -215,7 +215,7 @@ describe 'Padrino::Cli' do
     assert_includes out.lines.map(&:strip), 'URL /runner/hello'
   end
 
-  it 'should fail loudly when VERSION is used for migrations and accept MIGRATION_VERSION' do
+  it 'should refuse a migration version given in VERSION and read MIGRATION_VERSION' do
     out, err, status = run_in_project(<<~RUBY)
       require 'rake'
       load 'padrino-core/cli/rake_tasks.rb'
@@ -228,6 +228,8 @@ describe 'Padrino::Cli' do
       end
       ENV['VERSION'] = ''
       puts "EMPTY \#{env_migration_version.inspect}"
+      ENV['VERSION'] = '1.2.3'
+      puts "NOT A MIGRATION \#{env_migration_version.inspect}"
       ENV['VERSION'] = '3'
       ENV['MIGRATION_VERSION'] = '4'
       puts "MIGRATION_VERSION \#{env_migration_version.inspect}"
@@ -235,8 +237,9 @@ describe 'Padrino::Cli' do
       puts "INVALID \#{env_migration_version.inspect}"
     RUBY
     assert status.success?, err
-    assert_includes out.lines.map(&:strip), 'RAISED The VERSION environment variable for migrations was removed in Padrino 1.0. Use MIGRATION_VERSION instead.'
+    assert_includes out.lines.map(&:strip), 'RAISED Padrino no longer reads the migration version from VERSION since 1.0. Use MIGRATION_VERSION=3 instead.'
     assert_includes out.lines.map(&:strip), 'EMPTY nil'
+    assert_includes out.lines.map(&:strip), 'NOT A MIGRATION nil'
     assert_includes out.lines.map(&:strip), 'MIGRATION_VERSION 4'
     assert_includes out.lines.map(&:strip), 'INVALID nil'
     assert_includes err, 'Environment variable MIGRATION_VERSION=three should be non-existant or Integer'

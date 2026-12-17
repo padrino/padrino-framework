@@ -115,12 +115,13 @@ describe 'Core' do
       refute_includes err, 'images_path'
     end
 
-    it 'should fail loudly when PADRINO_ENV env var or constant is set' do
-      {
-        "ENV['PADRINO_ENV'] = 'staging'" => 'The PADRINO_ENV environment variable was removed in Padrino 1.0. Set RACK_ENV instead.',
-        "ENV['RACK_ENV'] = 'development'; ENV['PADRINO_ENV'] = 'production'" => 'The PADRINO_ENV environment variable was removed in Padrino 1.0. Set RACK_ENV instead.',
-        "PADRINO_ENV = 'staging'" => 'The PADRINO_ENV constant was removed in Padrino 1.0. Remove it and set RACK_ENV instead.'
-      }.each do |padrino_env, message|
+    it 'should refuse to start when PADRINO_ENV names another environment than RACK_ENV' do
+      [
+        "ENV['PADRINO_ENV'] = 'staging'",
+        "ENV['RACK_ENV'] = 'development'; ENV['PADRINO_ENV'] = 'production'",
+        "PADRINO_ENV = 'staging'",
+        "ENV['RACK_ENV'] = 'production'; PADRINO_ENV = 'staging'"
+      ].each do |padrino_env|
         _out, err, status = run_script(<<~RUBY)
           ENV.delete('RACK_ENV')
           ENV.delete('PADRINO_ENV')
@@ -128,20 +129,27 @@ describe 'Core' do
           require 'padrino-core'
         RUBY
         refute status.success?, "expected failure for #{padrino_env}"
-        assert_includes err, message
+        assert_match(/Padrino no longer reads PADRINO_ENV \("(staging|production)"\) since 1.0. Set RACK_ENV=\1 instead and remove PADRINO_ENV./, err)
       end
     end
 
-    it 'should ignore an empty PADRINO_ENV environment variable' do
-      out, err, status = run_script(<<~RUBY)
-        ENV['RACK_ENV'] = 'test'
-        ENV['PADRINO_ENV'] = ''
-        require 'padrino-core'
-        print RACK_ENV
-      RUBY
-      assert status.success?, err
-      assert_equal 'test', out.lines.last
-      refute_includes err, 'PADRINO_ENV'
+    it 'should start when PADRINO_ENV is empty or names the same environment as RACK_ENV' do
+      [
+        "ENV['RACK_ENV'] = 'test'; ENV['PADRINO_ENV'] = ''",
+        "ENV['RACK_ENV'] = 'test'; ENV['PADRINO_ENV'] = 'test'",
+        "ENV['RACK_ENV'] = 'test'; PADRINO_ENV = 'test'"
+      ].each do |padrino_env|
+        out, err, status = run_script(<<~RUBY)
+          ENV.delete('RACK_ENV')
+          ENV.delete('PADRINO_ENV')
+          #{padrino_env}
+          require 'padrino-core'
+          print RACK_ENV
+        RUBY
+        assert status.success?, err
+        assert_equal 'test', out.lines.last
+        refute_includes err, 'PADRINO_ENV'
+      end
     end
   end
 end
