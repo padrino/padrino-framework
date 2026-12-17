@@ -69,7 +69,7 @@ describe 'LegacyAdmin' do
     @commands.puts(JSON.generate(payload))
     @commands.flush
     line = @answers.gets if @answers.wait_readable(120)
-    flunk "The project stopped without answering:\n#{File.read(@log.path)}" unless line
+    flunk "The project stopped, or didn't answer within 120 seconds:\n#{File.read(@log.path)}" unless line
     answer = begin
       JSON.parse(line)
     rescue JSON::ParserError
@@ -174,6 +174,15 @@ describe 'LegacyAdmin' do
     assert_status 200
     assert_includes page_text, 'Padrino is a ruby framework'
     assert_in_menu '/admin/posts', 'Posts'
+
+    account_id = in_project("Account.first(email: 'ada@example.com').id")
+    ['/admin/accounts', '/admin/accounts/new', "/admin/accounts/edit/#{account_id}"].each do |path|
+      visit(:get, path)
+      assert_status 200
+    end
+    visit(:get, '/admin/no-such-page')
+    assert_status 404
+    assert_includes html.at_css('title')&.text.to_s, 'Error 404'
 
     visit(:get, '/admin/posts')
     assert_status 200
