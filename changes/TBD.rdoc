@@ -1,0 +1,1 @@
+- REMOVE #TBD Remove the deprecated `Padrino.set_encoding` method, the default `images_path` application setting, loading ActiveSupport extensions via `AS_VERSION`, the `PADRINO_ENV` environment variable/constant (now fails loudly; set `RACK_ENV` instead), and the `VERSION` migration environment variable (now fails loudly; set `MIGRATION_VERSION` instead) (@nesquena)

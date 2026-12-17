@@ -12,7 +12,6 @@ describe 'Core' do
       assert_respond_to Padrino, :root
       assert_respond_to Padrino, :env
       assert_respond_to Padrino, :application
-      assert_respond_to Padrino, :set_encoding
       assert_respond_to Padrino, :load!
       assert_respond_to Padrino, :reload!
       assert_respond_to Padrino, :version
@@ -87,85 +86,62 @@ describe 'Core' do
     end
   end
 
-  describe 'for deprecated shims' do
-    def setup
-      super
-      @warned = Padrino::Utils.instance_variable_get(:@warned_deprecations)
-      Padrino::Utils.instance_variable_set(:@warned_deprecations, nil)
-    end
-
-    def teardown
-      Padrino::Utils.instance_variable_set(:@warned_deprecations, @warned)
-    end
-
-    # Runs script in a new process, as PADRINO_ENV is read when padrino-core loads, and returns
-    # the last line it prints (the Gemfile may print first) and its stderr.
+  describe 'for removed shims' do
+    # Runs script in a new process, as PADRINO_ENV is read when padrino-core loads.
     def run_script(script)
       Dir.mktmpdir do |dir|
         env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
         lib = File.expand_path('../lib', __dir__)
-        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', lib, '-e', script, chdir: dir)
-        assert status.success?, err
-        [out.lines.last, err]
+        Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', lib, '-e', script, chdir: dir)
       end
     end
 
-    it 'should warn once that Padrino.set_encoding is removed in Padrino 1.0, naming the first call, and return nil' do
-      _out, err = capture_io do
-        assert_nil Padrino.set_encoding
-        assert_nil Padrino.set_encoding
-      end
-      assert_equal 1, err.scan('Padrino.set_encoding is deprecated').size, err
-      assert_includes err, "will be removed in Padrino 1.0. It does nothing, as Padrino no longer manages Ruby default encodings: remove the call (first used at #{__FILE__}:#{__LINE__ - 4})."
+    it 'should not define Padrino.set_encoding' do
+      refute_respond_to Padrino, :set_encoding
+      assert_raises(NoMethodError) { Padrino.set_encoding }
     end
 
-    it 'should warn about Padrino.set_encoding while warnings are off and without a caller' do
-      verbose = $VERBOSE
-      $VERBOSE = nil
-      _out, err = capture_io { assert_nil Fiber.new(&Padrino.method(:set_encoding)).resume }
-      assert_includes err, 'Padrino.set_encoding is deprecated'
-    ensure
-      $VERBOSE = verbose
-    end
-
-    it 'should warn once that the default images_path is removed in Padrino 1.0, naming the first use' do
+    it 'should not define a default images_path setting' do
       mock_app
-      _out, err = capture_io do
-        assert_equal File.join(@app.public_folder, 'images'), @app.images_path
-        assert @app.images_path?
-      end
-      assert_equal 1, err.scan('The images_path setting is deprecated').size, err
-      assert_includes err, "will be removed in Padrino 1.0. Use File.join(settings.public_folder, 'images') instead, or set :images_path yourself (first used at #{__FILE__}:#{__LINE__ - 4})."
+      refute_respond_to @app, :images_path
+      refute_respond_to @app, :images_path?
+      assert_raises(NoMethodError) { @app.images_path }
     end
 
-    it 'should name the caller of images_path? as the first use of images_path' do
-      mock_app
-      _out, err = capture_io { @app.images_path? }
-      assert_includes err, "(first used at #{__FILE__}:#{__LINE__ - 1})"
-    end
-
-    it 'should not warn about an images_path the app sets itself' do
+    it 'should still allow an app to set images_path itself without warnings' do
       mock_app { set :images_path, 'pictures' }
       _out, err = capture_io { assert_equal 'pictures', @app.images_path }
+      assert @app.images_path?
       refute_includes err, 'images_path'
     end
 
-    it 'should copy PADRINO_ENV into RACK_ENV and warn once that it is removed in Padrino 1.0' do
+    it 'should fail loudly when PADRINO_ENV env var or constant is set' do
       {
-        "ENV['PADRINO_ENV'] = 'staging'" => 'The PADRINO_ENV environment variable is deprecated and will be removed in Padrino 1.0. Set RACK_ENV instead.',
-        "PADRINO_ENV = 'staging'" => 'The PADRINO_ENV constant is deprecated and will be removed in Padrino 1.0. Remove it and set RACK_ENV instead.'
-      }.each do |padrino_env, warning|
-        out, err = run_script(<<~RUBY)
+        "ENV['PADRINO_ENV'] = 'staging'" => 'The PADRINO_ENV environment variable was removed in Padrino 1.0. Set RACK_ENV instead.',
+        "ENV['RACK_ENV'] = 'development'; ENV['PADRINO_ENV'] = 'production'" => 'The PADRINO_ENV environment variable was removed in Padrino 1.0. Set RACK_ENV instead.',
+        "PADRINO_ENV = 'staging'" => 'The PADRINO_ENV constant was removed in Padrino 1.0. Remove it and set RACK_ENV instead.'
+      }.each do |padrino_env, message|
+        _out, err, status = run_script(<<~RUBY)
           ENV.delete('RACK_ENV')
           ENV.delete('PADRINO_ENV')
           #{padrino_env}
           require 'padrino-core'
-          print [RACK_ENV, ENV['RACK_ENV'], ENV['PADRINO_ENV']].inspect
         RUBY
-        assert_equal %w[staging staging staging].inspect, out
-        assert_equal 1, err.scan('PADRINO_ENV').size, err
-        assert_includes err, warning
+        refute status.success?, "expected failure for #{padrino_env}"
+        assert_includes err, message
       end
+    end
+
+    it 'should ignore an empty PADRINO_ENV environment variable' do
+      out, err, status = run_script(<<~RUBY)
+        ENV['RACK_ENV'] = 'test'
+        ENV['PADRINO_ENV'] = ''
+        require 'padrino-core'
+        print RACK_ENV
+      RUBY
+      assert status.success?, err
+      assert_equal 'test', out.lines.last
+      refute_includes err, 'PADRINO_ENV'
     end
   end
 end

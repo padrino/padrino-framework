@@ -16,11 +16,11 @@ require 'padrino-core/server'
 require 'padrino-core/tasks'
 require 'padrino-core/module'
 
-if ENV['PADRINO_ENV'] || defined?(PADRINO_ENV)
-  padrino_env_variable = ENV['PADRINO_ENV']
-  ENV['RACK_ENV'] ||= ENV['PADRINO_ENV'] ||= PADRINO_ENV
-  Padrino::Utils.warn_deprecated('The PADRINO_ENV environment variable', 'Set RACK_ENV instead') if padrino_env_variable
-  Padrino::Utils.warn_deprecated('The PADRINO_ENV constant', 'Remove it and set RACK_ENV instead') if defined?(PADRINO_ENV)
+if ENV['PADRINO_ENV'] && !ENV['PADRINO_ENV'].empty?
+  raise 'The PADRINO_ENV environment variable was removed in Padrino 1.0. Set RACK_ENV instead.'
+end
+if defined?(PADRINO_ENV)
+  raise 'The PADRINO_ENV constant was removed in Padrino 1.0. Remove it and set RACK_ENV instead.'
 end
 RACK_ENV = ENV['RACK_ENV'] ||= 'development' unless defined?(RACK_ENV)
 PADRINO_ROOT = ENV['PADRINO_ROOT'] ||= File.dirname(Padrino.first_caller) unless defined?(PADRINO_ROOT)
@@ -105,18 +105,6 @@ module Padrino
     #
     def global_configurations
       @_global_configurations ||= []
-    end
-
-    ##
-    # Does nothing: Padrino no longer manages Ruby default encodings.
-    #
-    # @deprecated Removed in Padrino 1.0. Remove the call.
-    #
-    # @return [NilClass]
-    #
-    def set_encoding
-      Padrino::Utils.warn_deprecated('Padrino.set_encoding', 'It does nothing, as Padrino no longer manages Ruby default encodings: remove the call', caller_locations(1, 1).first)
-      nil
     end
 
     ##
