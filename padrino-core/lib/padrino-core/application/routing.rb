@@ -1306,7 +1306,9 @@ module Padrino
       end
 
       def captures_from_params(params)
-        if params[:captures].instance_of?(Array) && !params[:captures].empty?
+        # The router sets :captures (a Symbol) only for a Regexp without names. A query value named
+        # captures is a String key, which params[:captures] would also read.
+        if params.key?(:captures)
           params.delete(:captures)
         else
           params.values_at(*route.matcher.names).flatten
