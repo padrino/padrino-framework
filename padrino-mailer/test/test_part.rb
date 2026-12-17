@@ -3,7 +3,7 @@ require_relative 'helper'
 describe 'Part' do
   describe 'the part' do
     it 'should use correctly parts' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views   "#{__dir__}/fixtures/views/mailers"
         to      'padrino@test.lindsaar.net'
         subject 'nested multipart'
@@ -36,7 +36,7 @@ describe 'Part' do
     end
 
     it 'should works with multipart templates' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views   "#{__dir__}/fixtures/views/mailers"
         to      'padrino@test.lindsaar.net'
         subject 'nested multipart'
@@ -61,7 +61,7 @@ describe 'Part' do
     end
 
     it 'should works with less explict multipart templates' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views   "#{__dir__}/fixtures/views/mailers"
         to      'padrino@test.lindsaar.net'
         subject 'nested multipart'
@@ -81,7 +81,7 @@ describe 'Part' do
     end
 
     it 'should works with provides' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views    "#{__dir__}/fixtures/views/mailers"
         to       'padrino@test.lindsaar.net'
         subject  'nested multipart'
@@ -99,7 +99,7 @@ describe 'Part' do
     end
 
     # it 'should provide a way to instantiate a new part as you go down' do
-    #   message = Mail::Message.new do
+    #   message = Padrino::Mailer::Message.new do
     #     to           'padrino@test.lindsaar.net'
     #     subject      'nested multipart'
     #     from         'test@example.com'

@@ -12,7 +12,7 @@ require 'rack/test'
 require 'padrino-core'
 require 'padrino-helpers'
 require 'padrino/rendering'
-require 'padrino-mailer/ext'
+require 'padrino-mailer/message'
 require 'padrino-mailer'
 require 'padrino-mailer/mime'
 
@@ -46,7 +46,7 @@ class Minitest::Spec
       next unless mail_message.respond_to?(key)
       actual = mail_message.send(key)
       actual = actual.to_s.chomp if key == :body
-      actual = mail_message.content_type_without_symbol.split(';').first if key == :content_type
+      actual = mail_message.mime_type if key == :content_type
       assert_equal expected, actual, "Mail failure at field '#{key}'"
     end
     Mail::TestMailer.deliveries.clear

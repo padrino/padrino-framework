@@ -205,7 +205,7 @@ describe 'Email' do
     end
 
     def build_message(mailer_name)
-      message = @app.settings._padrino_mailer::Message.new(@app)
+      message = Padrino::Mailer::Message.new(@app)
       message.mailer_name = mailer_name
       message
     end
