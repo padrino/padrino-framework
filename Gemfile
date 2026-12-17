@@ -52,6 +52,7 @@ group :development do
   gem 'minitest',         '>= 4.0'
   gem 'minitest-mock',    '>= 1.0' if RUBY_VERSION >= '3.1'
   gem 'mocha',            '>= 2.0'
+  gem 'moneta',           '~> 1.6'
   gem 'nokogiri',         '>= 1.13'
   gem 'ostruct',          '>= 0.6'
   gem 'rack',             '~> 3'

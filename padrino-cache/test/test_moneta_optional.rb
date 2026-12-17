@@ -1,0 +1,403 @@
+require_relative 'helper'
+require 'open3'
+require 'tmpdir'
+
+describe 'Padrino::Cache optional moneta' do
+  def run_without_moneta(script)
+    Dir.mktmpdir do |dir|
+      env = ENV.keys.grep(/\ABUNDLE|\ARUBY(OPT|LIB)\z/).to_h { |key| [key, nil] }
+      env['GEM_HOME'] = dir
+      env['GEM_PATH'] = dir
+      paths = $LOAD_PATH.reject { |path| File.exist?(File.join(path, 'moneta.rb')) || path.include?('/moneta-') }
+      args = paths.flat_map { |path| ['-I', path] } + ['-e', script]
+      Open3.capture3(env, RbConfig.ruby, *args, chdir: dir)
+    end
+  end
+
+  it 'runs built-in stores and page/fragment/object caching when moneta is not installed' do
+    out, err, status = run_without_moneta(<<~'RUBY')
+      begin
+        require 'moneta'
+        abort 'moneta unexpectedly loadable'
+      rescue LoadError
+        # expected
+      end
+
+      require 'tmpdir'
+      require 'rack/test'
+      require 'padrino-cache'
+
+      abort 'Moneta constant should not be defined' if defined?(Moneta)
+
+      Padrino.cache['global'] = 'ok'
+      abort 'global store failed' unless Padrino.cache['global'] == 'ok'
+
+      Dir.mktmpdir do |dir|
+        stores = [
+          Padrino::Cache.new(:LRUHash),
+          Padrino::Cache.new(:Memory),
+          Padrino::Cache.new(:File, dir: dir)
+        ]
+        stores.each do |store|
+          store['k'] = 'v'
+          store['nil_key'] = nil
+          abort "value mismatch in #{store.class}" unless store['k'] == 'v'
+          abort "nil key missing in #{store.class}" unless store.key?('nil_key') && store['nil_key'].nil?
+          store.delete('k')
+          abort "delete failed in #{store.class}" if store.key?('k')
+          store.store('ttl', 'temp', expires: 10)
+          abort "ttl value missing in #{store.class}" unless store['ttl'] == 'temp'
+        end
+
+        calls = 0
+        app = Class.new(Padrino::Application) do
+          register Padrino::Cache
+          register Padrino::Helpers
+          enable :caching
+          set :cache, Padrino::Cache.new(:File, dir: File.join(dir, 'app_cache'))
+
+          get('/page', cache: true) { "page #{calls += 1}" }
+          get('/frag') { erb '<%= cache(:f) { "<b>safe</b>".html_safe } %>' }
+          get('/obj') { cache_object(:o) { { n: 7 } }[:n].to_s }
+          get('/exp') { expire('/page'); 'expired' }
+        end
+
+        session = Rack::Test::Session.new(Rack::MockSession.new(app))
+        results = [
+          session.get('/page').body,
+          session.get('/page').body,
+          session.get('/exp').body,
+          session.get('/page').body,
+          session.get('/frag').body,
+          session.get('/frag').body,
+          session.get('/obj').body,
+          session.get('/obj').body
+        ]
+        print results.join('|')
+      end
+    RUBY
+
+    assert status.success?, err
+    assert_equal 'page 1|page 1|expired|page 2|<b>safe</b>|<b>safe</b>|7|7', out
+    assert_equal '', err
+  end
+
+  it 'raises a clear LoadError for Moneta adapters and Moneta-only options when moneta is not installed' do
+    out, err, status = run_without_moneta(<<~'RUBY')
+      require 'padrino-cache'
+
+      messages = []
+      [
+        -> { Padrino::Cache.new(:Redis) },
+        -> { Padrino::Cache.new(:Memcached, server: '127.0.0.1:11211') },
+        -> { Padrino::Cache.new(:Memory, prefix: 'app:') },
+        -> { Padrino::Cache.new(:Memory, dir: '/tmp') },
+        -> { Padrino::Cache.new(Object.new) }
+      ].each do |call|
+        begin
+          call.call
+          abort 'expected LoadError'
+        rescue LoadError => e
+          messages << e.message
+        end
+      end
+
+      print messages.join("\n")
+    RUBY
+
+    assert status.success?, err
+    lines = out.lines.map(&:chomp)
+    assert_equal 5, lines.size
+    assert_includes lines[0], ':Redis'
+    assert_includes lines[0], "gem 'moneta'"
+    assert_includes lines[1], ':Memcached'
+    assert_includes lines[1], "gem 'moneta'"
+    assert_includes lines[2], ':Memory'
+    assert_includes lines[2], ':prefix'
+    assert_includes lines[2], "gem 'moneta'"
+    assert_includes lines[3], ':Memory'
+    assert_includes lines[3], ':dir'
+    assert_includes lines[3], "gem 'moneta'"
+    assert_includes lines[4], "gem 'moneta'"
+    assert_equal '', err
+  end
+
+  it 'does not load moneta when using built-in stores even if moneta is installed' do
+    Dir.mktmpdir do |dir|
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+      script = <<~'RUBY'
+        require 'tmpdir'
+        require 'padrino-cache'
+        Dir.mktmpdir do |cache_dir|
+          Padrino::Cache.new(:LRUHash)
+          Padrino::Cache.new(:Memory)
+          Padrino::Cache.new(:File, dir: cache_dir)
+          print defined?(Moneta).inspect
+        end
+      RUBY
+      out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: dir)
+      assert status.success?, err
+      assert_equal 'nil', out
+      refute_includes err, 'deprecated'
+    end
+  end
+
+  it 'supports full CRUD, expiration, create, increment, each_key, and re-entrant locking across built-in stores' do
+    Dir.mktmpdir do |dir|
+      stores = [
+        Padrino::Cache.new(:Memory, expires: 10),
+        Padrino::Cache.new(:LRUHash, expires: 10),
+        Padrino::Cache.new(:File, dir: File.join(dir, 'file_store'), expires: 10, threadsafe: true)
+      ]
+
+      stores.each do |store|
+        now = Time.now
+        Time.stub(:now, now) do
+          store['a'] = 'alpha'
+          store[:a] = 'symbol-alpha'
+          store['nil_val'] = nil
+          assert_equal 'alpha', store['a']
+          assert_equal 'alpha', store['a'.b]
+          assert_equal 'symbol-alpha', store[:a]
+          assert store.key?('nil_val')
+          assert_nil store['nil_val']
+
+          assert_equal 'fallback', store.fetch('missing', 'fallback')
+          assert_equal 'computed:missing', store.fetch('missing') { |k| "computed:#{k}" }
+          assert_equal 'alpha', store.fetch('a', 'fallback')
+
+          refute store.create('a', 'other')
+          assert store.create('created', 'yes')
+          assert_equal 'yes', store['created']
+
+          assert_equal 1, store.increment('counter')
+          assert_equal 4, store.increment('counter', 3)
+          assert_equal 2, store.decrement('counter', 2)
+
+          store.store('forever', 'kept', expires: false)
+          store.store('short', 'gone', expires: 2)
+
+          # Re-entrant lock check: reading/deleting inside each_key must not deadlock.
+          seen = []
+          store.each_key do |k|
+            seen << k
+            store[k]
+          end
+          assert_includes seen, 'a'
+          assert_includes seen, :a
+          assert_includes seen, 'forever'
+        end
+
+        Time.stub(:now, now + 5) do
+          refute store.key?('short')
+          assert_nil store['short']
+          assert_equal 'alpha', store['a']
+          assert_equal 'kept', store['forever']
+        end
+
+        Time.stub(:now, now + 15) do
+          refute store.key?('a')
+          assert_nil store['a']
+          assert_equal 'kept', store['forever']
+        end
+
+        assert_raises(ArgumentError) { store.store('bad', 'v', expires: -1) }
+        assert_raises(ArgumentError) { store.store('bad', 'v', expires: 'soon') }
+
+        store.clear
+        assert_empty store.each_key.to_a
+        assert_nil store.close
+      end
+    end
+  end
+
+  it 'evicts least-recently-used entries in Store::LRUHash and drops oversized values' do
+    store = Padrino::Cache::Store::LRUHash.new(expires: true, threadsafe: true, max_count: 2, max_size: 120)
+    store['a'] = '1'
+    store['b'] = '2'
+    assert_equal '1', store['a'] # refresh 'a'
+    store['c'] = '3' # evicts 'b'
+    assert_equal '1', store['a']
+    assert_nil store['b']
+    assert_equal '3', store['c']
+
+    store['huge'] = 'x' * 200
+    assert_nil store['huge']
+  end
+
+  it 'accepts max_count and max_size on Padrino::Cache.new(:LRUHash) without moneta' do
+    out, err, status = run_without_moneta(<<~'RUBY')
+      require 'padrino-cache'
+
+      store = Padrino::Cache.new(:LRUHash, max_count: 2, max_size: 120)
+      store['a'] = '1'
+      store['b'] = '2'
+      store['a']
+      store['c'] = '3'
+      store['huge'] = 'x' * 200
+
+      unbounded = Padrino::Cache.new(:LRUHash, max_count: nil, max_size: nil)
+      unbounded['big'] = 'y' * 200
+
+      print [store.class.name, store['a'], store['b'], store['c'], store['huge'], unbounded['big'].bytesize].map(&:inspect).join('|')
+    RUBY
+
+    assert status.success?, err
+    assert_equal '"Padrino::Cache::Store::LRUHash"|"1"|nil|"3"|nil|200', out
+    assert_equal '', err
+  end
+
+  it 'validates :dir and isolates unsafe or long keys in Store::File' do
+    assert_raises(ArgumentError) { Padrino::Cache.new(:File) }
+    assert_raises(ArgumentError) { Padrino::Cache.new(:File, dir: '') }
+
+    Dir.mktmpdir do |dir|
+      cache_dir = File.join(dir, 'cache')
+      store = Padrino::Cache.new(:File, dir: cache_dir)
+      weird_keys = ['../../escape', '/leading/slash', "null\0byte", 'k' * 500, :sym_key]
+      weird_keys.each_with_index do |key, i|
+        store[key] = "v#{i}"
+        assert_equal "v#{i}", store[key]
+      end
+
+      assert_equal weird_keys.size, Dir.children(cache_dir).size
+      refute File.exist?(File.join(dir, 'escape'))
+    end
+  end
+
+  it 'caches and expires pages, fragments, and timed entries in an app without moneta' do
+    out, err, status = run_without_moneta(<<~'RUBY')
+      require 'tmpdir'
+      require 'rack/test'
+      require 'padrino-cache'
+
+      Dir.mktmpdir do |dir|
+        page_hits = 0
+        frag_hits = 0
+        ttl_hits = 0
+
+        app = Class.new(Padrino::Application) do
+          register Padrino::Cache
+          register Padrino::Helpers
+          enable :caching
+          set :cache, Padrino::Cache.new(:File, dir: File.join(dir, 'app_cache'))
+          define_method(:next_frag) { frag_hits += 1 }
+
+          get('/page', cache: true) { "page-#{page_hits += 1}" }
+          get('/frag') { erb '<% cache("my_frag") do %>frag-<%= next_frag %><% end %>' }
+          get('/ttl', cache: true) do
+            expires 0.05
+            "ttl-#{ttl_hits += 1}"
+          end
+          get('/expire') do
+            expire('/page')
+            expire('my_frag')
+            'expired'
+          end
+        end
+
+        session = Rack::Test::Session.new(Rack::MockSession.new(app))
+        results = [
+          session.get('/page').body,
+          session.get('/page').body,
+          session.get('/frag').body,
+          session.get('/frag').body,
+          session.get('/expire').body,
+          session.get('/page').body,
+          session.get('/frag').body,
+          session.get('/ttl').body,
+          session.get('/ttl').body
+        ]
+        sleep 0.08
+        results << session.get('/ttl').body
+        print results.join('|')
+      end
+    RUBY
+
+    assert status.success?, err
+    assert_equal 'page-1|page-1|frag-1|frag-1|expired|page-2|frag-2|ttl-1|ttl-1|ttl-2', out
+    assert_equal '', err
+  end
+
+  it 'handles concurrent reads and writes across threads in built-in memory, lru_hash, and file stores' do
+    Dir.mktmpdir do |dir|
+      stores = [
+        Padrino::Cache.new(:Memory),
+        Padrino::Cache.new(:LRUHash),
+        Padrino::Cache.new(:File, dir: File.join(dir, 'file_default')),
+        Padrino::Cache.new(:File, dir: File.join(dir, 'file_threadsafe'), threadsafe: true)
+      ]
+
+      stores.each do |store|
+        assert_kind_of Padrino::Cache::Store::Base, store
+        errors = Queue.new
+        threads = Array.new(8) do |ti|
+          Thread.new do
+            40.times do |i|
+              own_key = "k_#{ti}_#{i % 4}"
+              shared_key = "shared_#{i % 3}"
+              store[own_key] = "v_#{ti}_#{i}"
+              raise "unexpected own value for #{own_key}" unless store[own_key] == "v_#{ti}_#{i}"
+
+              store[shared_key] = "s_#{ti}_#{i}"
+              shared_val = store[shared_key]
+              raise "corrupt shared value #{shared_val.inspect}" unless shared_val.nil? || shared_val.start_with?('s_')
+
+              store.delete(own_key) if (i % 7).zero?
+              store.increment("cnt_#{ti}")
+            end
+          rescue StandardError => e
+            errors << e
+          end
+        end
+
+        threads.each(&:join)
+        assert_empty Array.new(errors.size) { errors.pop }
+        8.times { |ti| assert_equal 40, store["cnt_#{ti}"] }
+      end
+    end
+  end
+
+  it 'shares a built-in file store across two processes without corrupting reads or writes' do
+    Dir.mktmpdir do |dir|
+      shared_dir = File.join(dir, 'shared_file_store')
+      parent_store = Padrino::Cache.new(:File, dir: shared_dir)
+      assert_kind_of Padrino::Cache::Store::File, parent_store
+      parent_store['from_parent'] = 'hello_child'
+
+      child_script = <<~RUBY
+        require 'padrino-cache'
+        store = Padrino::Cache.new(:File, dir: #{shared_dir.inspect})
+        seen = store['from_parent']
+        store['from_child'] = 'hello_parent'
+        created = store.create('once_key', 'child')
+        60.times do |i|
+          store["race_\#{i % 4}"] = "child_\#{i}"
+          val = store["race_\#{i % 4}"]
+          abort "corrupt child read: \#{val.inspect}" unless val.nil? || val.start_with?('child_', 'parent_')
+        end
+        print "\#{seen}|\#{created}"
+      RUBY
+
+      child_result = nil
+      child_thread = Thread.new { child_result = run_without_moneta(child_script) }
+
+      parent_created = parent_store.create('once_key', 'parent')
+      60.times do |i|
+        parent_store["race_#{i % 4}"] = "parent_#{i}"
+        val = parent_store["race_#{i % 4}"]
+        assert(val.nil? || val.start_with?('child_', 'parent_'), "corrupt parent read: #{val.inspect}")
+      end
+
+      child_thread.join
+      out, err, status = child_result
+      assert status.success?, err
+      assert_equal '', err
+
+      child_seen, child_created = out.split('|')
+      assert_equal 'hello_child', child_seen
+      assert_equal 'hello_parent', parent_store['from_child']
+      assert_equal 1, [parent_created, child_created == 'true'].count(true)
+    end
+  end
+end

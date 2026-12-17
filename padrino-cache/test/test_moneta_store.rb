@@ -97,3 +97,106 @@ describe 'Padrino::Cache - thread safety' do
     end
   end
 end
+
+describe 'Padrino::Cache - Moneta adapters when moneta is installed' do
+  it 'delegates Moneta adapters and Moneta-only options without deprecation warnings' do
+    _, err = capture_io do
+      null_store = Padrino::Cache.new(:Null)
+      assert_nil null_store['missing']
+
+      prefixed = Padrino::Cache.new(:Memory, prefix: 'app:')
+      prefixed['k'] = 'v'
+      assert_equal 'v', prefixed['k']
+      assert_kind_of Moneta::Proxy, prefixed
+    end
+    assert_equal '', err
+  end
+
+  it 'caches and expires pages, fragments, and timed entries when a Moneta store is passed as :cache' do
+    require 'moneta'
+    Dir.mktmpdir do |dir|
+      page_hits = 0
+      frag_hits = 0
+      ttl_hits = 0
+
+      _, err = capture_io do
+        app = Class.new(Padrino::Application) do
+          register Padrino::Cache
+          register Padrino::Helpers
+          enable :caching
+          set :cache, Moneta.new(:File, dir: File.join(dir, 'moneta_cache'), expires: true)
+          define_method(:next_frag) { frag_hits += 1 }
+
+          get('/page', cache: true) { "page-#{page_hits += 1}" }
+          get('/frag') { erb '<% cache("my_frag") do %>frag-<%= next_frag %><% end %>' }
+          get('/ttl', cache: true) do
+            expires 0.05
+            "ttl-#{ttl_hits += 1}"
+          end
+          get('/expire') do
+            expire('/page')
+            expire('my_frag')
+            'expired'
+          end
+        end
+
+        assert_kind_of Moneta::Proxy, app.cache
+        session = Rack::Test::Session.new(Rack::MockSession.new(app))
+        assert_equal 'page-1', session.get('/page').body
+        assert_equal 'page-1', session.get('/page').body
+        assert_equal 'frag-1', session.get('/frag').body
+        assert_equal 'frag-1', session.get('/frag').body
+        assert_equal 'expired', session.get('/expire').body
+        assert_equal 'page-2', session.get('/page').body
+        assert_equal 'frag-2', session.get('/frag').body
+        assert_equal 'ttl-1', session.get('/ttl').body
+        assert_equal 'ttl-1', session.get('/ttl').body
+        sleep 0.08
+        assert_equal 'ttl-2', session.get('/ttl').body
+      end
+
+      assert_equal '', err
+    end
+  end
+
+  it 'treats legacy Moneta :File entries in the same folder as cache misses without breaking 1.0 reads, writes, or clear' do
+    require 'moneta'
+    Dir.mktmpdir do |dir|
+      legacy = Moneta.new(:File, dir: dir, expires: true)
+      legacy['plain_key'] = 'v019'
+      legacy['/page'] = { body: '<h1>old</h1>', content_type: 'text/html' }
+      legacy.store('expiring', 'bye', expires: 60)
+
+      store = Padrino::Cache.new(:File, dir: dir)
+      assert_kind_of Padrino::Cache::Store::File, store
+      assert_nil store['plain_key']
+      refute store.key?('plain_key')
+      assert_nil store['/page']
+      assert_nil store['expiring']
+
+      store['plain_key'] = 'v100'
+      assert_equal 'v100', store['plain_key']
+
+      store.clear
+      assert_empty Dir.children(dir)
+    end
+  end
+
+  it 'skips non-64-hex legacy Moneta :File entries in each_key without misreading or raising' do
+    require 'moneta'
+    Dir.mktmpdir do |dir|
+      legacy = Moneta.new(:File, dir: dir, expires: true)
+      legacy['plain_key'] = 'v019'
+      legacy['/page'] = { body: '<h1>old</h1>', content_type: 'text/html' }
+      legacy.store('expiring', 'bye', expires: 60)
+      legacy.increment('raw_counter')
+      legacy['arr3'] = [1, 2, 'not_a_time']
+
+      store = Padrino::Cache.new(:File, dir: dir)
+      assert_kind_of Padrino::Cache::Store::File, store
+      store['v10_key'] = 'ok'
+
+      assert_equal ['v10_key'], store.each_key.to_a
+    end
+  end
+end

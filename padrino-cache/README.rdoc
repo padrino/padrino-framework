@@ -5,8 +5,10 @@
 This component enables caching of an application's response contents on
 both page- and fragment-levels. Output cached in this manner is
 persisted, until it expires or is actively expired, in a configurable store
-of your choosing. Most popular key/value stores work out of the box. Take a look
-at the {Moneta documentation}[http://rubydoc.info/gems/moneta] for a list of all supported stores.
+of your choosing. The built-in <tt>:File</tt>, <tt>:LRUHash</tt> and <tt>:Memory</tt> stores work
+out of the box with no extra gems. For other backends (such as <tt>:Redis</tt>, <tt>:Memcached</tt>
+or <tt>:Mongo</tt>) or Moneta-specific options, add <tt>gem 'moneta'</tt> to your Gemfile; see the
+{Moneta documentation}[http://rubydoc.info/gems/moneta] for a list of supported adapters.
 
 == Caching Quickstart
 
@@ -276,7 +278,7 @@ You can manage your cache from anywhere in your app:
   Padrino.cache.delete('val')
   Padrino.cache.clear
 
-The Padrino cache constructor `Padrino::Cache.new` calls `Moneta.new` to create a cache instance. Please refer to the [Moneta documentation](http://rubydoc.info/gems/moneta) if you
+The Padrino cache constructor `Padrino::Cache.new` uses Padrino's built-in `:File`, `:LRUHash` and `:Memory` stores by default, and delegates other adapters or Moneta-specific options to `Moneta.new` (requiring `gem 'moneta'` in your Gemfile). Please refer to the [Moneta documentation](http://rubydoc.info/gems/moneta) if you
 have special requirements, for example if you want to configure the marshalling mechanism or use a more exotic backend.
 
 === Application Caching Options

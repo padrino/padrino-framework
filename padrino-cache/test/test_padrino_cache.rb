@@ -778,9 +778,7 @@ describe 'PadrinoCache' do
       register Padrino::Cache
     end
 
-    adapter = @app.cache.adapter
-    adapter = adapter.adapter while adapter.respond_to?(:adapter)
-    assert_kind_of Moneta::Adapters::Memory, adapter
+    assert_kind_of Padrino::Cache::Store::Memory, @app.cache
   end
 
   describe 'default store' do
@@ -794,12 +792,6 @@ describe 'PadrinoCache' do
       base
     end
 
-    def store_adapter(app)
-      adapter = app.cache.adapter
-      adapter = adapter.adapter while adapter.respond_to?(:adapter)
-      adapter
-    end
-
     it 'should keep the cache directory of a Padrino app at tmp/<app_name>/cache' do
       app_class = Class.new(Padrino::Application)
       Object.const_set(:CacheSpecNamedApp, app_class)
@@ -807,23 +799,20 @@ describe 'PadrinoCache' do
         set :app_name, :custom_cache_name
         register Padrino::Cache
       end
-      adapter = store_adapter(app_class)
-      assert_kind_of Moneta::Adapters::File, adapter
-      assert_equal Padrino.root('tmp', 'custom_cache_name', 'cache'), adapter.config.dir
+      assert_kind_of Padrino::Cache::Store::File, app_class.cache
+      assert_equal Padrino.root('tmp', 'custom_cache_name', 'cache'), app_class.cache.dir
 
       class ::CacheSpecDefaultNamedApp < Padrino::Application
         register Padrino::Cache
       end
-      default_adapter = store_adapter(::CacheSpecDefaultNamedApp)
-      assert_kind_of Moneta::Adapters::File, default_adapter
-      assert_equal Padrino.root('tmp', 'cache_spec_default_named_app', 'cache'), default_adapter.config.dir
+      assert_kind_of Padrino::Cache::Store::File, ::CacheSpecDefaultNamedApp.cache
+      assert_equal Padrino.root('tmp', 'cache_spec_default_named_app', 'cache'), ::CacheSpecDefaultNamedApp.cache.dir
 
       late_app = Class.new(Padrino::Application)
       Object.const_set(:CacheSpecLateNamedApp, late_app)
       late_app.register Padrino::Cache
-      late_adapter = store_adapter(late_app)
-      assert_kind_of Moneta::Adapters::File, late_adapter
-      assert_equal Padrino.root('tmp', 'cache_spec_late_named_app', 'cache'), late_adapter.config.dir
+      assert_kind_of Padrino::Cache::Store::File, late_app.cache
+      assert_equal Padrino.root('tmp', 'cache_spec_late_named_app', 'cache'), late_app.cache.dir
     ensure
       %i[CacheSpecNamedApp CacheSpecDefaultNamedApp CacheSpecLateNamedApp].each do |name|
         Object.send(:remove_const, name) if Object.const_defined?(name, false)
@@ -842,8 +831,8 @@ describe 'PadrinoCache' do
         get('/foo', cache: true) { 'from B' }
       end
 
-      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(app_a)
-      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(app_b)
+      assert_kind_of Padrino::Cache::Store::LRUHash, app_a.cache
+      assert_kind_of Padrino::Cache::Store::LRUHash, app_b.cache
 
       @app = Rack::URLMap.new('/a' => app_a, '/b' => app_b)
       2.times do
@@ -859,9 +848,8 @@ describe 'PadrinoCache' do
         set :app_name, :named_by_setting
         register Padrino::Cache
       end
-      adapter = store_adapter(app_class)
-      assert_kind_of Moneta::Adapters::File, adapter
-      assert_equal Padrino.root('tmp', 'named_by_setting', 'cache'), adapter.config.dir
+      assert_kind_of Padrino::Cache::Store::File, app_class.cache
+      assert_equal Padrino.root('tmp', 'named_by_setting', 'cache'), app_class.cache.dir
     end
 
     it 'should give a class inside an anonymous module an in-memory LRUHash store' do
@@ -879,9 +867,9 @@ describe 'PadrinoCache' do
       sinatra_app.register Padrino::Routing
       sinatra_app.register Padrino::Cache
 
-      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(padrino_app)
-      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(mod::PadrinoClassApi)
-      assert_kind_of Moneta::Adapters::LRUHash, store_adapter(sinatra_app)
+      assert_kind_of Padrino::Cache::Store::LRUHash, padrino_app.cache
+      assert_kind_of Padrino::Cache::Store::LRUHash, mod::PadrinoClassApi.cache
+      assert_kind_of Padrino::Cache::Store::LRUHash, sinatra_app.cache
     end
 
     it 'should give each named Sinatra app its own store' do
@@ -902,7 +890,7 @@ describe 'PadrinoCache' do
         get '/blog/foo'
         assert_equal 'blog', body
       end
-      assert_equal Padrino.root('tmp', 'cache_spec_ns', 'cache_spec_shop', 'cache'), store_adapter(CacheSpecNs::CacheSpecShop).config.dir
+      assert_equal Padrino.root('tmp', 'cache_spec_ns', 'cache_spec_shop', 'cache'), CacheSpecNs::CacheSpecShop.cache.dir
     ensure
       %i[CacheSpecShop CacheSpecNs CacheSpecBlog].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
     end

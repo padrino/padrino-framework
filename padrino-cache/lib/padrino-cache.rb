@@ -2,7 +2,10 @@ require 'fileutils' unless defined?(FileUtils)
 require 'padrino-core'
 require 'padrino-helpers'
 Padrino::FileSet.glob_require('padrino-cache/{helpers}/*.rb', __FILE__)
-require 'moneta'
+require_relative 'padrino-cache/store/base'
+require_relative 'padrino-cache/store/memory'
+require_relative 'padrino-cache/store/lru_hash'
+require_relative 'padrino-cache/store/file'
 
 module Padrino
   class << self
@@ -24,7 +27,7 @@ module Padrino
     # Set the caching engine.
     #
     # @param value
-    #   Instance of Moneta store
+    #   Instance of a cache store (built-in or Moneta)
     #
     # @example
     #   Padrino.cache = Padrino::Cache.new(:LRUHash) # default choice
@@ -133,45 +136,55 @@ module Padrino
       end
     end
 
-    BUILTIN_STORES = %i[File LRUHash Memory].freeze
+    BUILTIN_STORES = {
+      File: Store::File,
+      LRUHash: Store::LRUHash,
+      Memory: Store::Memory
+    }.freeze
     private_constant :BUILTIN_STORES
 
-    BUILTIN_STORE_OPTIONS = %i[dir expires threadsafe].freeze
+    BUILTIN_STORE_OPTIONS = {
+      File: %i[dir expires threadsafe].freeze,
+      LRUHash: %i[expires threadsafe max_size max_count].freeze,
+      Memory: %i[expires threadsafe].freeze
+    }.freeze
     private_constant :BUILTIN_STORE_OPTIONS
 
     def self.new(name, options = {})
+      options = options.dup
       # Activate expiration by default
       options[:expires] = true unless options.include?(:expires)
       # Lock the stores that keep their data in a Hash in this process, which concurrent requests share.
       # ceiling: other adapters Moneta lists as not thread-safe (PStore, YAML, Daybreak, DBM, ...) still
       # need threadsafe: true from the caller; add them here if Padrino starts recommending one.
       options[:threadsafe] = true if %i[LRUHash Memory].include?(name) && !options.include?(:threadsafe)
-      warn_moneta_adapter(name, options)
+
+      store_class = BUILTIN_STORES[name]
+      if store_class
+        allowed = BUILTIN_STORE_OPTIONS[name]
+        extra_options = options.keys.reject { |key| allowed.include?(key) }
+        return store_class.new(options) if extra_options.empty?
+      end
+
+      require_moneta!(name, extra_options)
       Moneta.new(name, options)
     end
 
-    def self.warn_moneta_adapter(name, options)
-      adapter = name.respond_to?(:to_sym) ? name.to_sym : name
-      return if BUILTIN_STORES.include?(adapter) && options.each_key.all? { |key| BUILTIN_STORE_OPTIONS.include?(key) }
-      return if moneta_in_gemfile?
+    def self.require_moneta!(name, extra_options = nil)
+      require 'moneta'
+    rescue ::LoadError => e
+      raise unless e.path == 'moneta' || e.message.include?('moneta')
 
-      Padrino::Utils.warn_deprecated(
-        'Implicitly bundling moneta for Padrino::Cache',
-        "Add gem 'moneta' to your Gemfile to keep using Moneta adapters or options",
-        caller_locations(2, 1).first
-      )
+      detail = if extra_options && !extra_options.empty?
+                 " with options #{extra_options.map(&:inspect).join(', ')}"
+               else
+                 ''
+               end
+      raise ::LoadError,
+            "Padrino::Cache.new(#{name.inspect})#{detail} requires the 'moneta' gem. " \
+            "Add gem 'moneta' to your Gemfile."
     end
-    private_class_method :warn_moneta_adapter
-
-    def self.moneta_in_gemfile?
-      # Only once bundler/setup has run: Bundler.definition would otherwise load a Gemfile and change the gem paths.
-      return false unless defined?(Bundler) && Bundler.respond_to?(:definition) && !ENV['BUNDLE_GEMFILE'].to_s.empty?
-
-      Bundler.definition.dependencies.any? { |dep| dep.name == 'moneta' }
-    rescue StandardError
-      false
-    end
-    private_class_method :moneta_in_gemfile?
+    private_class_method :require_moneta!
 
     Padrino.cache = Padrino::Cache.new(:LRUHash)
   end
