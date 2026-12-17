@@ -1,7 +1,8 @@
 # Boots the Padrino project in the current directory and serves requests for test_legacy_admin.rb, which
 # runs it in a separate process under the repository's bundle. Each command is one JSON line on stdin;
-# each answer is one JSON line on the original stdout.
+# each answer is one JSON line on file descriptor 3.
 ENV['RACK_ENV'] = 'test'
+answers = IO.new(3, 'w')
 require 'json'
 require 'rack/test'
 require 'sequel'
@@ -20,10 +21,6 @@ module BCrypt
     alias is_password? ==
   end
 end
-
-# Whatever the project prints goes to stderr, so it can't be taken for an answer.
-answers = $stdout.dup
-$stdout.reopen($stderr)
 
 Sequel.extension :migration
 Sequel.sqlite('db/legacy_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }

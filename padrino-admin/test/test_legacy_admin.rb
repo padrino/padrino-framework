@@ -3,7 +3,6 @@ require 'fileutils'
 require 'io/wait'
 require 'json'
 require 'nokogiri'
-require 'open3'
 require 'tempfile'
 require 'tmpdir'
 require 'uri'
@@ -28,26 +27,42 @@ describe 'LegacyAdmin' do
   end
 
   # Boots a copy of the project in a separate process (legacy_admin_runner.rb), so its apps, models
-  # and database connection stay out of this one.
+  # and database connection stay out of this one. It answers on its file descriptor 3, so nothing the
+  # project prints can be taken for an answer; its own output goes to the log.
   def boot_project
     stop_project
     @log = Tempfile.new('padrino-legacy-admin')
     env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../Gemfile', __dir__) }
     runner = File.expand_path('legacy_admin_runner.rb', __dir__)
-    @commands, @answers, @project = Open3.popen2(env, RbConfig.ruby, '-rbundler/setup', runner, chdir: @root, err: @log.path)
+    commands_in, @commands = IO.pipe
+    @answers, answers_out = IO.pipe
+    @project = Process.spawn(env, RbConfig.ruby, '-rbundler/setup', runner,
+                             chdir: @root, in: commands_in, out: @log.path, err: %i[child out], 3 => answers_out)
+    commands_in.close
+    answers_out.close
   end
 
   def stop_project
     return unless @project
 
     @commands.close
-    unless @project.join(30)
-      Process.kill('KILL', @project.pid)
-      @project.join
+    unless wait_for_project(30)
+      Process.kill('KILL', @project)
+      Process.wait(@project)
     end
     @answers.close
     @log.close!
     @project = nil
+  end
+
+  def wait_for_project(seconds)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    loop do
+      return true if Process.wait(@project, Process::WNOHANG)
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
   end
 
   def command(payload)
@@ -55,7 +70,11 @@ describe 'LegacyAdmin' do
     @commands.flush
     line = @answers.gets if @answers.wait_readable(120)
     flunk "The project stopped without answering:\n#{File.read(@log.path)}" unless line
-    answer = JSON.parse(line)
+    answer = begin
+      JSON.parse(line)
+    rescue JSON::ParserError
+      flunk "The project answered #{line.inspect}:\n#{File.read(@log.path)}"
+    end
     flunk "The project raised #{answer['error']}" if answer['error']
     answer
   end
