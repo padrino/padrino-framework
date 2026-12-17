@@ -304,4 +304,20 @@ describe 'ActiveRecord tasks' do
       refute File.exist?(File.join(@root, 'one.sql'))
     end
   end
+
+  it 'should not define ActiveRecord < 6.0 compatibility helpers' do
+    libs = %w[padrino-core padrino-gen].flat_map { |name| ['-I', File.expand_path("../../#{name}/lib", __dir__)] }
+    env = { 'RACK_ENV' => 'development', 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+    script = <<~RUBY
+      require 'rake'
+      require 'padrino-core/cli/rake'
+      require 'active_record'
+      PadrinoTasks.use(:activerecord)
+      PadrinoTasks.init
+      print [defined?(less_than_active_record_5_2?), defined?(less_than_active_record_6_0?)].inspect
+    RUBY
+    out, err, status = Open3.capture3(env, RbConfig.ruby, *libs, '-e', script, chdir: @root)
+    assert status.success?, err
+    assert_equal [nil, nil].inspect, out.lines.last
+  end
 end

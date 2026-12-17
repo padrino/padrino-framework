@@ -31,15 +31,6 @@ AR = <<~AR unless defined?(AR)
   # Setup our logger
   ActiveRecord::Base.logger = logger
 
-  if ActiveRecord::VERSION::MAJOR.to_i < 4
-    # Raise exception on mass assignment protection for Active Record models.
-    ActiveRecord::Base.mass_assignment_sanitizer = :strict
-
-    # Log the query plan for queries taking more than this (works
-    # with SQLite, MySQL, and PostgreSQL).
-    ActiveRecord::Base.auto_explain_threshold_in_seconds = 0.5
-  end
-
   # Doesn't include Active Record class name as root for JSON serialized output.
   ActiveRecord::Base.include_root_in_json = false
 
@@ -54,11 +45,7 @@ AR = <<~AR unless defined?(AR)
   ActiveSupport.escape_html_entities_in_json = false
 
   # Now we can establish connection with our db.
-  if ActiveRecord::VERSION::MAJOR.to_i < 6
-    ActiveRecord::Base.establish_connection(ActiveRecord::Base.configurations[Padrino.env])
-  else
-    ActiveRecord::Base.establish_connection(Padrino.env)
-  end
+  ActiveRecord::Base.establish_connection(Padrino.env)
 AR
 
 MYSQL2 = <<-MYSQL2.chomp unless defined?(MYSQL2)
@@ -118,7 +105,7 @@ end
 # the project's own. A switch to or from trilogy, which Active Record added in 7.1, moves the floor the
 # generator wrote; any other requirement stays, with a warning when it may not suit trilogy.
 def require_activerecord(adapter)
-  floor = adapter == 'trilogy' ? '>= 7.1' : '>= 3.1'
+  floor = adapter == 'trilogy' ? '>= 7.1' : '>= 6.0'
   line = File.read(destination_root('Gemfile'))[/^[ \t]*gem[ \t(]+['"]activerecord['"].*$/]
   return require_dependencies('activerecord', require: 'active_record', version: floor) unless line
 
@@ -127,7 +114,7 @@ def require_activerecord(adapter)
 
   return unless (previous == 'trilogy') != (adapter == 'trilogy')
 
-  if line.strip == ar_gem_line(floor == '>= 7.1' ? '>= 3.1' : '>= 7.1')
+  if line.strip == ar_gem_line(floor == '>= 7.1' ? '>= 6.0' : '>= 7.1')
     gsub_file('Gemfile', line, line.sub(line.strip, ar_gem_line(floor)), verbose: false)
   elsif adapter == 'trilogy'
     say("Keeping the Gemfile line #{line.strip}; the #{adapter} adapter is generated with '#{floor}'.", :yellow)
@@ -189,7 +176,7 @@ def create_model_file(name, options = {})
   create_file(model_path, model_contents, skip: true)
 end
 
-if defined?(ActiveRecord::Migration) && ActiveRecord::Migration.respond_to?(:[])
+if defined?(ActiveRecord::Migration)
   AR_MIGRATION = <<~MIGRATION unless defined?(AR_MIGRATION)
     class !FILECLASS! < ActiveRecord::Migration[#{ActiveRecord::Migration.current_version}]
       def self.up

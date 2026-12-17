@@ -17,12 +17,7 @@ MONGOID = <<~MONGO unless defined?(MONGOID)
     { default: { hosts: ["#\{host\}:#\{port\}"], database: database_name} }
   end
 
-  case Mongoid::VERSION
-  when /^(3|4)/
-    Mongoid::Config.sessions = database_settings
-  else
-    Mongoid::Config.load_configuration clients: database_settings
-  end
+  Mongoid::Config.load_configuration clients: database_settings
 
   # Mongoid 9 reads times from strings and dates in Time.zone, which only Rails sets.
   # zone_default applies to every thread; change 'UTC' to use another zone.
@@ -34,21 +29,21 @@ MONGOID = <<~MONGO unless defined?(MONGOID)
   #
   # And add a config/database.yml file like this:
   #   development:
-  #     clients: #Replace clients with sessions to work with Mongoid version 3.x or 4.x
+  #     clients:
   #       default:
   #         database: !NAME!_development
   #         hosts:
   #           - localhost:27017
   #
   #   production:
-  #     clients: #Replace clients with sessions to work with Mongoid version 3.x or 4.x
+  #     clients:
   #       default:
   #         database: !NAME!_production
   #         hosts:
   #           - localhost:27017
   #
   #   test:
-  #     clients: #Replace clients with sessions to work with Mongoid version 3.x or 4.x
+  #     clients:
   #       default:
   #         database: !NAME!_test
   #         hosts:
@@ -59,7 +54,7 @@ MONGOID = <<~MONGO unless defined?(MONGOID)
 MONGO
 
 def setup_orm
-  require_dependencies 'mongoid', version: '>= 3.0.0'
+  require_dependencies 'mongoid', version: '>= 7.0'
   mongoid = MONGOID.gsub(/!NAME!/, @project_name.underscore)
   if falcon_server?
     mongoid = <<~FIBER + mongoid
