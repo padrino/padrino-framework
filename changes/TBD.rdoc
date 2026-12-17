@@ -1,0 +1,1 @@
+- REMOVE #TBD Make `Kernel#logger` private: calling `logger` without a receiver keeps working, while calling `obj.logger` on an object without its own `logger` method now raises `NoMethodError` (or reaches `method_missing`) and `respond_to?(:logger)` returns `false`; call `Padrino.logger` instead (@nesquena)
