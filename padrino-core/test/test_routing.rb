@@ -324,6 +324,23 @@ describe 'Routing' do
     end
   end
 
+  it 'should not take a query value named captures as the route captures' do
+    mock_app do
+      get('/u/:id') { |id| "id=#{id}" }
+      get('/n/:id') { "n=#{params[:id]}" }
+      get(%r{/r/(\d+)}) { |num| "r=#{num}:#{params[:captures].inspect}" }
+      get(%r{/nr/(?<id>\d+)}) { |id| "nr=#{id}" }
+    end
+    get '/u/5?captures[]=7'
+    assert_equal 'id=5', body
+    get '/n/5?captures[]=7'
+    assert_equal 'n=5', body
+    get '/r/5?captures[]=7'
+    assert_equal 'r=5:["5"]', body
+    get '/nr/5?captures[]=7'
+    assert_equal 'nr=5', body
+  end
+
   it 'should accept regexp routes' do
     mock_app do
       get(%r{/fob|/baz}) { 'regexp' }
