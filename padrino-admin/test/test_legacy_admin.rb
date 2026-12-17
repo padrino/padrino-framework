@@ -97,10 +97,11 @@ describe 'LegacyAdmin' do
   end
 
   # Submits the form on the last page whose action matches +action+, as a browser would: with its
-  # hidden fields (the method override among them) and +fields+.
+  # hidden fields (the method override among them) and +fields+, each of which the form must have.
   def submit(action, fields = {})
     form = html.css('form').find { |node| node['action'].to_s.match?(action) }
     flunk "No form posting to #{action.inspect} on the page:\n#{@page['body']}" unless form
+    fields.each_key { |name| assert form.at_css("[name='#{name}']"), "No #{name} field in the form posting to #{action.inspect}" }
     hidden = form.css('input[type=hidden]').map { |input| [input['name'], input['value'].to_s] }.to_h
     visit(form['method'] || 'get', form['action'], hidden.merge(fields))
   end
