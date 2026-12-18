@@ -56,17 +56,27 @@ module Padrino
       # This method is used from our Padrino Reloader during development mode
       # in order to reload the source files.
       #
-      # @return [TrueClass]
+      # An application whose files were loaded without tracking (see require_dependencies)
+      # can't run them again, so it logs a warning and stays as it is.
+      #
+      # @return [Boolean] false if the application was left as it is.
       #
       # @example
       #   MyApp.reload!
       #
       def reload!
+        untracked = Reloader.untracked(dependencies)
+        unless untracked.empty?
+          logger.warn "Skipping reload of #{settings}: #{untracked.size} of its files were loaded without " \
+                      'reloader tracking. To reload it, add set :reload, true to the app or set ' \
+                      'Padrino::Reloader.enabled = true before Padrino.load!'
+          return false
+        end
         logger.devel "Reloading application #{settings}"
         reset!
         reset_router!
         Padrino.require_dependencies(settings.app_file, force: true)
-        require_dependencies
+        Padrino.require_dependencies(dependencies, force: true)
         default_routes
         default_errors
         I18n.reload! if defined?(I18n)
@@ -186,10 +196,11 @@ module Padrino
       protected
 
       ##
-      # Requires all files within the application load paths.
+      # Requires all files within the application load paths, tracked for reloading
+      # only if the application can reload (see Padrino::Reloader.track?).
       #
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: true)
+        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
       end
     end
   end
