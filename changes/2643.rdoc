@@ -1,0 +1,1 @@
+- FIX #2643 The development reloader checks for changed files on the first request after the app starts even when the clock hasn't moved on since it started (JRuby's millisecond clock), instead of skipping that check (@nesquena)
