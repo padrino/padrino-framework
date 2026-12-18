@@ -1,4 +1,5 @@
 require_relative 'helper'
+require 'tmpdir'
 
 describe 'Dependencies' do
   describe 'when we require a dependency that have another dependency' do
@@ -283,6 +284,17 @@ describe 'Dependencies' do
         Padrino.require_dependencies(File.join(dir, '..', 'untracked_dotted', 'a.rb'), File.join(dir, 'b.rb'), app: true)
       end
       assert_includes UntrackedDotted::Point.ancestors, UntrackedDottedFormat
+    end
+
+    it 'should remove the nested classes of an app file that failed partway when its path goes through a symlink' do
+      Dir.mktmpdir('symlinked', Padrino.root) do |tmp|
+        link = File.join(tmp, 'linked')
+        File.symlink(Padrino.root('fixtures/dependencies/untracked_symlinked'), link)
+        capture_io do
+          Padrino.require_dependencies(File.join(link, 'a.rb'), File.join(link, 'b.rb'), app: true)
+        end
+      end
+      assert_includes UntrackedSymlinked::Point.ancestors, UntrackedSymlinkedFormat
     end
 
     it 'should keep the files an app file that failed partway required loaded, without running them again' do

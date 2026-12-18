@@ -236,7 +236,7 @@ module Padrino
       begin
         required = with_silence { require(file) }
       rescue Exception
-        app ? remove_classes_defined_in(File.expand_path(file)) : rollback_untracked(file, $LOADED_FEATURES - features)
+        app ? remove_classes_defined_in(file) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
@@ -466,8 +466,14 @@ module Padrino
     # looked at is kept, and the retry goes on.
     #
     def remove_classes_defined_in(file)
+      paths = [File.expand_path(file)]
+      begin
+        paths << File.realpath(file) # JRuby reports source locations with symlinks resolved
+      rescue SystemCallError
+        nil
+      end
       Storage.send(:all_classes).each do |klass|
-        remove_constant(klass) if constant_location(klass)&.first == file
+        remove_constant(klass) if paths.include?(constant_location(klass)&.first)
       rescue StandardError => e
         logger.devel "Kept #{constant_name(klass)} on retry: #{e.class}"
       end
