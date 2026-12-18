@@ -1,1 +1,0 @@
-- REMOVE #TBD Remove Haml 5 support from `padrino-helpers`; loading Haml < 6 with `padrino-helpers` now raises an error instructing to upgrade to Haml 6 or later (@nesquena)

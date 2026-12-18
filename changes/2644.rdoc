@@ -1,0 +1,1 @@
+- REMOVE #2644 Haml 5 support is removed. Loading padrino-helpers with Haml older than 6 now raises an error; upgrade to Haml 6 or later (@nesquena)
