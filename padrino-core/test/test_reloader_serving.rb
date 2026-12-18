@@ -301,6 +301,19 @@ describe 'Reloader while serving' do
     end
   end
 
+  it 'checks for changes on every request when the cooldown is zero, even when the clock has not ticked' do
+    reloads = 0
+    inner = ->(_env) { [200, {}, ['ok']] }
+    now = Time.now
+    Time.stub(:now, now) do
+      middleware = Padrino::Reloader::Rack.new(inner, 0)
+      Padrino.stub(:reload!, -> { reloads += 1 }) do
+        3.times { middleware.call({}) }
+      end
+    end
+    assert_equal 3, reloads
+  end
+
   it 'waits for the requests in progress before a request reloads the code' do
     Padrino::Reloader.max_wait = 10
     entered = Queue.new
