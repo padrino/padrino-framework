@@ -1,0 +1,1 @@
+UntrackedSinatraDemo.get('/') { 'sinatra' }

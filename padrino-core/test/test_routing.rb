@@ -324,6 +324,23 @@ describe 'Routing' do
     end
   end
 
+  it 'should not take a query value named captures as the route captures' do
+    mock_app do
+      get('/u/:id') { |id| "id=#{id}" }
+      get('/n/:id') { "n=#{params[:id]}" }
+      get(%r{/r/(\d+)}) { |num| "r=#{num}:#{params[:captures].inspect}" }
+      get(%r{/nr/(?<id>\d+)}) { |id| "nr=#{id}" }
+    end
+    get '/u/5?captures[]=7'
+    assert_equal 'id=5', body
+    get '/n/5?captures[]=7'
+    assert_equal 'n=5', body
+    get '/r/5?captures[]=7'
+    assert_equal 'r=5:["5"]', body
+    get '/nr/5?captures[]=7'
+    assert_equal 'nr=5', body
+  end
+
   it 'should accept regexp routes' do
     mock_app do
       get(%r{/fob|/baz}) { 'regexp' }
@@ -3294,6 +3311,85 @@ describe 'Routing' do
     assert_raises(Padrino::Routing::BlockArityError) do
       mock_app do
         get('/sample/:a/:b') { |a| }
+      end
+    end
+  end
+
+  it 'should pass Regexp captures as block parameters when the Regexp has other groups' do
+    mock_app do
+      get(%r{/(?:x|y)/(\d+)}) { |id| "id=#{id}" }
+      get(%r{/(?i:case)/(\d+)/(\w+)}) { |id, name| "#{id}-#{name}" }
+      get(%r{/look(?=ahead)ahead/(\d+)}) { |id| "ahead=#{id}" }
+    end
+    get '/y/7'
+    assert_equal 'id=7', body
+    get '/CASE/8/ada'
+    assert_equal '8-ada', body
+    get '/lookahead/9'
+    assert_equal 'ahead=9', body
+  end
+
+  it 'should count only the capture groups of a Regexp route with escaped parentheses' do
+    mock_app do
+      get(%r{/plain}) { 'plain' }
+      get(%r{/a\(b\)/(\d+)}) { |id| "escaped=#{id}" }
+    end
+    get '/plain'
+    assert_equal 'plain', body
+    get '/a(b)/6'
+    assert_equal 'escaped=6', body
+  end
+
+  it 'should define a binary Regexp route with a byte that is not valid UTF-8' do
+    mock_app do
+      get(%r{/\xff/(\d+)}n) { |id| id }
+    end
+    get '/plain-miss'
+    assert_equal 404, status
+  end
+
+  it 'should pass one value per name for a Regexp route with a repeated capture name' do
+    mock_app do
+      get(%r{/alt/(?<a>x)|/alt/(?<a>y)}) { |a| "a=#{a}:#{params[:a]}" }
+      get(%r{/seq/(?<b>\w+)/(?<b>\w+)}) { |b| "b=#{b}" }
+      get(%r{/after/(?<c>x)|/after/(?<c>y)/(?<z>\d+)}) { |c, z| "c=#{c} z=#{z}:#{params[:z]}" }
+      get(%r{/uni/(?<ñ>x)|/uni/(?<ñ>y)}) { |n| "n=#{n}:#{params['ñ']}" }
+    end
+    get '/alt/y'
+    assert_equal 'a=y:y', body
+    get '/seq/x/y'
+    assert_equal 'b=x', body
+    get '/after/y/7'
+    assert_equal 'c=y z=7:7', body
+    get '/uni/y?%C3%B1=q'
+    assert_equal 'n=y:y', body
+  end
+
+  it 'should count only the names of a Regexp route with named and other groups' do
+    mock_app do
+      get(Regexp.new('/mix/(?<a>\\w+)/(\\d+)')) { |a| "a=#{a}" }
+      get(%r{/nest/(?<a>(?<b>x)y)}) { |a, b| "#{a}-#{b}" }
+    end
+    get '/mix/q/5'
+    assert_equal 'a=q', body
+    get '/nest/xy'
+    assert_equal 'xy-x', body
+  end
+
+  it 'should raise an exception if block arity is not the Regexp capture count' do
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/(?:x|y)/(\d+)}) { |a, b| }
+      end
+    end
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/plain}) { |a| }
+      end
+    end
+    assert_raises(Padrino::Routing::BlockArityError) do
+      mock_app do
+        get(%r{/(?<a>x)|/(?<a>y)}) { |a, b| }
       end
     end
   end
