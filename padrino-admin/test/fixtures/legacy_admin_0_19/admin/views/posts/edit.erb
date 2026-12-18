@@ -1,0 +1,10 @@
+<ul class="nav nav-tabs">
+  <li> <%= link_to tag_icon(:list, pat(:list)), url(:posts, :index) %></li>
+  <li> <%= link_to tag_icon(:plus, pat(:new)), url(:posts, :new) %></li>
+  <li class="active"> <%= link_to tag_icon(:edit, pat(:edit)), url(:posts, :edit, id: @post.id) %></li>
+</ul>
+<div class="tabs-content">
+  <% form_for :post, url(:posts, :update, id: @post.id), method: :put, class: 'form-horizontal' do |f| %>
+    <%= partial 'posts/form', locals: { f: f } %>
+  <% end %>
+</div>
