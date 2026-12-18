@@ -152,21 +152,32 @@ describe 'Reloader while serving' do
   # the block is true for it).
   def wait_for_turn(thread, &waiting)
     waiting ||= method(:waiting_for_turn?)
-    deadline = Time.now + 5
-    Thread.pass until !thread.alive? || waiting.call(thread) || Time.now > deadline
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    loop do
+      return true if waiting.call(thread)
+      return false if !thread.alive? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      thread.join(0.005)
+    end
   end
 
-  # True while the thread sleeps at Padrino::Reloader's gate, waiting for its turn to change:
-  # the gate's wait is among its innermost frames, above only the condition variable and the
-  # interrupt mask. A thread only blocked on the gate's mutex doesn't count, since it may go on
-  # without waiting.
+  # True while the thread is inside wait_at_gate (waiting on @gate_changed). Because wait_at_gate
+  # is only called while holding @gate, acquiring @gate makes the check atomic with respect to the
+  # thread entering or leaving wait_at_gate (including spurious ConditionVariable wakeups) and
+  # excludes threads merely blocked on @gate's mutex before entering wait_at_gate.
   def waiting_for_turn?(thread)
-    sleeping_in?(thread, 'wait_at_gate')
+    Padrino::Reloader.instance_variable_get(:@gate).synchronize do
+      thread.alive? && thread.backtrace_locations.to_a.first(6).any? { |location| location.base_label == 'wait_at_gate' }
+    end
   end
 
   # True while the thread sleeps with the named method among its innermost frames.
+  # Checking status on both sides of backtrace_locations avoids a false positive on JRuby when
+  # the thread wakes from an earlier sleep and enters the named method between the two reads.
   def sleeping_in?(thread, label)
-    thread.status == 'sleep' && thread.backtrace_locations.to_a.first(6).any? { |location| location.base_label == label }
+    thread.status == 'sleep' &&
+      thread.backtrace_locations.to_a.first(6).any? { |location| location.base_label == label } &&
+      thread.status == 'sleep'
   end
 
   # Returns the threads' values, failing if one doesn't finish in time.
@@ -273,6 +284,21 @@ describe 'Reloader while serving' do
     assert_empty values_of(*clients).flatten
     assert_equal resets, overlaps, 'no request came in during a reload'
     assert_empty warnings
+  end
+
+  it 'checks for changes on the first request even when the clock has not ticked since initialize' do
+    reloads = 0
+    inner = ->(_env) { [200, {}, ['ok']] }
+    now = Time.now
+    Time.stub(:now, now) do
+      middleware = Padrino::Reloader::Rack.new(inner, 1)
+      Padrino.stub(:reload!, -> { reloads += 1 }) do
+        assert_equal [200, {}, ['ok']], middleware.call({})
+        assert_equal 1, reloads
+        assert_equal [200, {}, ['ok']], middleware.call({})
+        assert_equal 1, reloads
+      end
+    end
   end
 
   it 'waits for the requests in progress before a request reloads the code' do

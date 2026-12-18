@@ -10,7 +10,7 @@ module Padrino
       def initialize(app, cooldown = 1)
         @app = app
         @cooldown = cooldown
-        @last = (Time.now - cooldown)
+        @last = nil
       end
 
       # Invoked in order to perform the reload as part of the request stack. The request runs
@@ -21,7 +21,7 @@ module Padrino
       #
       def call(env)
         Reloader.serve do
-          if @cooldown && Time.now > @last + @cooldown
+          if @cooldown && (@last.nil? || Time.now >= @last + @cooldown)
             Padrino.reload!
             @last = Time.now
           end
