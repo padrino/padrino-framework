@@ -4,6 +4,8 @@ require 'open3'
 describe 'Rendering Extensions' do
   describe 'for haml' do
     it 'should not require Haml 5 files when Haml 6 or later is loaded' do
+      skip 'requires Haml' unless defined?(Haml::VERSION)
+
       helpers_lib = File.expand_path('../lib', __dir__)
       support_lib = File.expand_path('../../padrino-support/lib', __dir__)
       script = <<~'RUBY'

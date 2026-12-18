@@ -1,1 +1,1 @@
-- REMOVE #2644 Haml 5 support is removed. Loading padrino-helpers with Haml older than 6 now raises an error; upgrade to Haml 6 or later (@nesquena)
+- REMOVE #2644 Haml 5 support is removed. Loading padrino-helpers with Haml older than 6 in the bundle now raises an error, also when the app renders with Hamlit or doesn't use Haml; upgrade Haml to 6 or later, or remove it from the bundle (@nesquena)
