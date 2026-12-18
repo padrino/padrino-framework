@@ -471,4 +471,117 @@ describe 'TagHelpers' do
       assert_equal '<hr class="a&quot; b" />', tag(:hr, class: class_names('a"', :b, 'a"'))
     end
   end
+
+  describe 'for #csp_nonce method' do
+    def app
+      Rack::Lint.new(@app)
+    end
+
+    def nonces(html)
+      html.scan(/ nonce="([^"]*)"/).flatten
+    end
+
+    it 'should return one nonce for the whole request and write it for nonce: true' do
+      mock_app do
+        before { response['Content-Security-Policy'] = "script-src 'self' 'nonce-#{csp_nonce}'" }
+        get '/' do
+          [
+            csp_nonce,
+            javascript_include_tag('app', nonce: true),
+            stylesheet_link_tag('site', nonce: true),
+            javascript_importmap_tag('app', imports: { 'app' => '/app.js' }, preload: true, nonce: true),
+            preload_link_tag('app.js', nonce: true),
+            content_tag(:script, 'start()', nonce: true),
+            content_tag(:style, 'p { color: red }', nonce: true),
+            tag(:link, rel: 'stylesheet', href: '/x.css', 'nonce' => true),
+            csp_nonce
+          ].join("\n")
+        end
+      end
+      get '/'
+      lines = body.split("\n")
+      nonce = lines.first
+      assert_equal 16, nonce.unpack1('m0').bytesize
+      assert_equal "script-src 'self' 'nonce-#{nonce}'", last_response.headers['Content-Security-Policy']
+      assert_equal nonce, lines.last
+      assert_equal [nonce] * 9, nonces(body)
+      assert_equal %(<script nonce="#{nonce}">start()</script>), lines[5]
+    end
+
+    it 'should return a new nonce on each request' do
+      mock_app do
+        get('/') { content_tag(:script, 'start()', nonce: true) }
+      end
+      get '/'
+      first = nonces(body)
+      get '/'
+      second = nonces(body)
+      assert_equal 1, first.size
+      assert_equal 1, second.size
+      refute_equal first, second
+    end
+
+    it 'should keep a given nonce and write none for false or nil' do
+      mock_app do
+        get '/' do
+          [
+            content_tag(:script, 'a()', nonce: true),
+            javascript_include_tag('/given.js', nonce: 'r4nd"om'),
+            stylesheet_link_tag('/off.css', nonce: false),
+            content_tag(:script, 'b()', nonce: nil)
+          ].join("\n")
+        end
+      end
+      get '/'
+      lines = body.split("\n")
+      assert_equal 1, nonces(lines[0]).size
+      refute_equal 'true', nonces(lines[0]).first
+      assert_equal '<script src="/given.js" nonce="r4nd&quot;om"></script>', lines[1]
+      assert_equal '<link href="/off.css" rel="stylesheet" />', lines[2]
+      assert_equal '<script>b()</script>', lines[3]
+    end
+
+    it 'should put the nonce on other tags given nonce: true, since it is a global attribute' do
+      mock_app do
+        get('/') { csp_nonce + tag(:div, nonce: true) }
+      end
+      get '/'
+      nonce = body[0, 24]
+      assert_equal %(#{nonce}<div nonce="#{nonce}" />), body
+    end
+
+    it 'should share the nonce with an app the request is forwarded to' do
+      inner = Sinatra.new(Sinatra::Base) do
+        register Padrino::Helpers
+        get('/') { content_tag(:script, 'start()', nonce: true) }
+      end
+      outer = Sinatra.new(Sinatra::Base) do
+        register Padrino::Helpers
+        before { response['Content-Security-Policy'] = "script-src 'nonce-#{csp_nonce}'" }
+        get('/') { forward }
+      end
+      @app = Rack::Builder.new do
+        use outer
+        run inner
+      end
+      get '/'
+      assert_equal "script-src 'nonce-#{nonces(body).first}'", last_response.headers['Content-Security-Policy']
+      assert_equal 1, nonces(body).size
+    end
+
+    it 'should return nil for an application instance outside a request' do
+      mock_app {}
+      instance = @app.new!
+      assert_nil instance.csp_nonce
+      assert_equal '<script>start()</script>', instance.content_tag(:script, 'start()', nonce: true)
+    end
+
+    it 'should return nil outside a request and write no nonce for nonce: true' do
+      helpers = Class.new { include Padrino::Helpers }.new
+      assert_nil helpers.csp_nonce
+      assert_equal '<script>start()</script>', helpers.content_tag(:script, 'start()', nonce: true)
+      assert_equal '<script src="/app.js"></script>', helpers.javascript_include_tag('/app.js', nonce: true)
+      assert_equal '<link href="/site.css" rel="stylesheet" />', helpers.stylesheet_link_tag('/site.css', nonce: true)
+    end
+  end
 end
