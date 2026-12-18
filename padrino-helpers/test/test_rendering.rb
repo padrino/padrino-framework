@@ -945,7 +945,7 @@ describe 'Rendering' do
         File.write(File.join(dir, 'haml.rb'), "module Haml\n  VERSION = '5.2.2'\nend\n")
         _out, err, status = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-I', dir, '-e', "require 'padrino-helpers'")
         refute status.success?, "expected Haml 5 to fail loading padrino-helpers, got exit 0:\n#{err}"
-        assert_includes err, 'Haml 5.2.2 is not supported in Padrino 1.0 (requires Haml 6 or later). Upgrade to Haml 6 or later.'
+        assert_includes err, 'Padrino needs Haml 6 or later, and Haml 5.2.2 is loaded. Upgrade Haml.'
       end
 
       _out, err, status = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-e', "require 'padrino-helpers'")

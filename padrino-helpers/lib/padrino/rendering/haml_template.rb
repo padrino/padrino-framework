@@ -1,5 +1,5 @@
 if defined?(Haml::VERSION) && Gem::Version.new(Haml::VERSION) < Gem::Version.new('6')
-  raise "Haml #{Haml::VERSION} is not supported in Padrino 1.0 (requires Haml 6 or later). Upgrade to Haml 6 or later."
+  raise "Padrino needs Haml 6 or later, and Haml #{Haml::VERSION} is loaded. Upgrade Haml."
 end
 
 module Padrino
