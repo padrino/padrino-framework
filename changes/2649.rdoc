@@ -1,1 +1,2 @@
 - REMOVE #2649 Drop the compatibility code for Active Record below 6.0 and Mongoid before 5 from generated database configs and the database tasks, and raise generated Gemfile floors to `activerecord >= 6.0` (`>= 7.1` with Trilogy), `activesupport >= 6.0` and `mongoid >= 7.0`. Upgrade Active Record to 6.0 or later and Mongoid to 7 or later before moving to Padrino 1.0 (@nesquena)
+- FIX #2649 Running `padrino g component --orm=mongoid` again no longer adds a second `gem 'mongoid'` line next to one already in the Gemfile, which Bundler refused (@nesquena)
