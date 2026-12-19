@@ -8,7 +8,6 @@ answers = IO.new(3, 'w')
 require 'json'
 require 'rack/test'
 require 'sequel'
-require 'erubi'
 
 # bcrypt isn't bundled for the tests, so this stands in for the BCrypt::Password the account model uses.
 module BCrypt
