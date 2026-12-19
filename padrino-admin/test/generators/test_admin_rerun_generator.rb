@@ -178,7 +178,7 @@ describe 'AdminRerun' do
         capture_io { generate(:app, 'admin', "-r=#{@project}") }
         capture_io { with_answers(*['y'] * 50) { generate(:admin_app, "--root=#{@project}") } }
         assert_match_in_file(/gem 'bcrypt'/, "#{@project}/Gemfile")
-        assert_match_in_file(/gem 'activesupport'/, "#{@project}/Gemfile")
+        assert_match_in_file(/^gem 'activesupport', '>= 6\.0'$/, "#{@project}/Gemfile")
         assert_equal 1, File.read("#{@project}/config/apps.rb").scan(/^Padrino\.mount\('SampleProject::Admin'/).size
         assert_match_in_file(%r{role\.project_module :accounts, '/accounts'}, "#{@project}/admin/app.rb")
       end
