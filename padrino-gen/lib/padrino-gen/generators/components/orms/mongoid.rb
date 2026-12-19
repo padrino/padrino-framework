@@ -53,8 +53,18 @@ MONGOID = <<~MONGO unless defined?(MONGOID)
   # More installation and setup notes are on https://docs.mongodb.org/ecosystem/tutorial/mongoid-installation/
 MONGO
 
+# Lists mongoid once: Bundler refuses a gem listed with two requirements, and an existing line may be the
+# project's own. The floor generators before 1.0 wrote ('>= 3.0.0') moves to the current one; any other line stays.
+def require_mongoid
+  line = File.read(destination_root('Gemfile'))[/^[ \t]*gem[ \t(]+['"]mongoid['"].*$/]
+  return require_dependencies('mongoid', version: '>= 7.0') unless line
+
+  old_line = "gem 'mongoid', '>= 3.0.0'"
+  gsub_file('Gemfile', line, line.sub(old_line, "gem 'mongoid', '>= 7.0'"), verbose: false) if line.strip == old_line
+end
+
 def setup_orm
-  require_dependencies 'mongoid', version: '>= 7.0'
+  require_mongoid
   mongoid = MONGOID.gsub(/!NAME!/, @project_name.underscore)
   if falcon_server?
     mongoid = <<~FIBER + mongoid

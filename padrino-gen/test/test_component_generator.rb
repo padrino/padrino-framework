@@ -782,6 +782,22 @@ describe 'ComponentGenerator' do
       assert_equal 1, database.scan(/^Time\.zone_default \|\|= Time\.find_zone!\('UTC'\)$/).size
     end
 
+    it 'should move the mongoid floor written before 1.0 when the orm is added again' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=mongoid') }
+      gemfile = "#{@apptmp}/sample_project/Gemfile"
+      File.write(gemfile, File.read(gemfile).sub("gem 'mongoid', '>= 7.0'", "gem 'mongoid', '>= 3.0.0'"))
+      capture_io { generate(:component, '--orm=mongoid', "-r=#{@apptmp}/sample_project") }
+      assert_equal ["gem 'mongoid', '>= 7.0'"], File.readlines(gemfile, chomp: true).grep(/mongoid/)
+    end
+
+    it 'should keep a pinned mongoid line when the orm is added again' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=mongoid') }
+      gemfile = "#{@apptmp}/sample_project/Gemfile"
+      File.write(gemfile, File.read(gemfile).sub("gem 'mongoid', '>= 7.0'", "gem 'mongoid', '~> 8.0'"))
+      capture_io { generate(:component, '--orm=mongoid', "-r=#{@apptmp}/sample_project") }
+      assert_equal ["gem 'mongoid', '~> 8.0'"], File.readlines(gemfile, chomp: true).grep(/mongoid/)
+    end
+
     it 'should not enable fiber concurrency when adding an orm to another project' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--server=puma') }
       capture_io { generate(:component, '--orm=sequel', "-r=#{@apptmp}/sample_project") }
