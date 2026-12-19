@@ -180,7 +180,7 @@ describe 'Padrino::ParamsProtection' do
   it 'should successfully filter hashes' do
     result = nil
     mock_app do
-      post :family, params: [persons: [:name]] do
+      post :family, params: [{ persons: [:name] }] do
         result = params
         ''
       end
@@ -192,7 +192,7 @@ describe 'Padrino::ParamsProtection' do
   it 'should pass arrays' do
     result = nil
     mock_app do
-      post :family, params: [names: []] do
+      post :family, params: [{ names: [] }] do
         result = params
         ''
       end
@@ -204,7 +204,7 @@ describe 'Padrino::ParamsProtection' do
   it 'should tolerate weird inflections' do
     result = nil
     mock_app do
-      post :i, params: [gotta: [:what]] do
+      post :i, params: [{ gotta: [:what] }] do
         result = params
         ''
       end
@@ -216,7 +216,7 @@ describe 'Padrino::ParamsProtection' do
   it 'should drop the key if the data type does not match route configuration' do
     result = nil
     mock_app do
-      post :i, params: [gotta: [:what]] do
+      post :i, params: [{ gotta: [:what] }] do
         result = params
         ''
       end

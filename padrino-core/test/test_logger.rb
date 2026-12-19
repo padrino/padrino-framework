@@ -378,7 +378,7 @@ describe 'stdlib logger without Padrino::Logger::Extensions' do
     Padrino.logger.extend(Padrino::Logger::Extensions)
     Padrino.logger.colorize!
     Padrino.logger.bench('GET', Time.now, '/blog')
-    assert_match(%r{\e\[0;33m +GET\e\[0m}, @log.string)
+    assert_match(/\e\[0;33m +GET\e\[0m/, @log.string)
   end
 
   it 'should add a public fallback when the logger only has a private one' do
