@@ -104,7 +104,7 @@ module Padrino
       def capture(stream)
         begin
           stream = stream.to_s
-          # internal helper: callers pass :stdout or :stderr
+          # stream names a global ($stdout or $stderr); Ruby can't assign a global by name, hence eval.
           eval "$#{stream} = StringIO.new" # rubocop:disable Security/Eval
           yield
           result = eval("$#{stream}").string # rubocop:disable Security/Eval
