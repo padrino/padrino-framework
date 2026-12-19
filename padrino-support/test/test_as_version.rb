@@ -3,9 +3,9 @@ require 'open3'
 require 'tmpdir'
 
 describe 'AS_VERSION' do
-  # Runs script in a new process, as padrino-support reads AS_VERSION when it loads, and returns
+  # Runs script in a new process so require 'padrino-support' runs cleanly, and returns
   # the last line it prints (the Gemfile may print first) and its stderr. The script sets
-  # AS_VERSION after Bundler has read the Gemfile, which reads it too.
+  # AS_VERSION after Bundler has read the Gemfile, which still reads it.
   def run_script(script)
     Dir.mktmpdir do |dir|
       env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
@@ -29,14 +29,6 @@ describe 'AS_VERSION' do
     RUBY
     skip 'activesupport is not in the bundle' if out == 'no activesupport'
     assert_equal 'false', out
-    refute_includes err, 'AS_VERSION'
-  end
-
-  it 'should not warn without AS_VERSION' do
-    _out, err = run_script(<<~RUBY)
-      ENV.delete('AS_VERSION')
-      require 'padrino-support'
-    RUBY
     refute_includes err, 'AS_VERSION'
   end
 end

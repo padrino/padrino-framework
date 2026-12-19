@@ -220,12 +220,17 @@ describe 'Padrino::Cli' do
       require 'rake'
       load 'padrino-core/cli/rake_tasks.rb'
       ENV.delete('MIGRATION_VERSION')
-      ENV['VERSION'] = '3'
-      begin
-        env_migration_version
-      rescue RuntimeError => e
-        puts "RAISED \#{e.message}"
+      %w[3 05 +3 1_000 0x10].concat([' 5']).each do |val|
+        ENV['VERSION'] = val
+        begin
+          env_migration_version
+          puts "ALLOWED \#{val}"
+        rescue RuntimeError => e
+          puts "RAISED \#{val}: \#{e.message}"
+        end
       end
+      ENV['VERSION'] = '08'
+      puts "INVALID OCTAL \#{env_migration_version.inspect}"
       ENV['VERSION'] = ''
       puts "EMPTY \#{env_migration_version.inspect}"
       ENV['VERSION'] = '1.2.3'
@@ -237,11 +242,15 @@ describe 'Padrino::Cli' do
       puts "INVALID \#{env_migration_version.inspect}"
     RUBY
     assert status.success?, err
-    assert_includes out.lines.map(&:strip), 'RAISED Padrino no longer reads the migration version from VERSION since 1.0. Use MIGRATION_VERSION=3 instead.'
-    assert_includes out.lines.map(&:strip), 'EMPTY nil'
-    assert_includes out.lines.map(&:strip), 'NOT A MIGRATION nil'
-    assert_includes out.lines.map(&:strip), 'MIGRATION_VERSION 4'
-    assert_includes out.lines.map(&:strip), 'INVALID nil'
+    lines = out.lines.map(&:strip)
+    %w[3 05 +3 1_000 0x10].concat([' 5']).each do |val|
+      assert_includes lines, "RAISED #{val}: Padrino no longer reads the migration version from VERSION since 1.0. Use MIGRATION_VERSION=#{val} instead."
+    end
+    assert_includes lines, 'INVALID OCTAL nil'
+    assert_includes lines, 'EMPTY nil'
+    assert_includes lines, 'NOT A MIGRATION nil'
+    assert_includes lines, 'MIGRATION_VERSION 4'
+    assert_includes lines, 'INVALID nil'
     assert_includes err, 'Environment variable MIGRATION_VERSION=three should be non-existant or Integer'
   end
 end

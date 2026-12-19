@@ -48,7 +48,7 @@ end
 def env_migration_version
   version = ENV['MIGRATION_VERSION']
   # Padrino 1.0 no longer reads VERSION: refuse to migrate to the latest version when it names a target.
-  if version.nil? && ENV['VERSION'].to_s.match?(/\A\d+\z/)
+  if version.nil? && ENV['VERSION'] && Integer(ENV['VERSION'], exception: false)
     raise "Padrino no longer reads the migration version from VERSION since 1.0. Use MIGRATION_VERSION=#{ENV['VERSION']} instead."
   end
   version ? Integer(version) : nil

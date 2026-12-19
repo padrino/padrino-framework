@@ -141,7 +141,9 @@ describe 'Core' do
         "RACK_ENV = 'test'; ENV['PADRINO_ENV'] = 'staging'" => 'test',
         "ENV['PADRINO_ENV'] = 'development'" => 'development',
         "ENV['PADRINO_ENV'] = 'Development'" => 'development',
-        "ENV['PADRINO_ENV'] = ''" => 'development'
+        "ENV['PADRINO_ENV'] = ''" => 'development',
+        "ENV['PADRINO_ENV'] = ''; PADRINO_ENV = 'staging'" => 'development',
+        "PADRINO_ENV = ''" => 'development'
       }.each do |padrino_env, rack_env|
         out, err, status = run_script(<<~RUBY)
           ENV.delete('RACK_ENV')

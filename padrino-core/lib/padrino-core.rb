@@ -19,8 +19,8 @@ require 'padrino-core/module'
 # Padrino 1.0 no longer reads PADRINO_ENV. Before 1.0 it named the environment when RACK_ENV was set nowhere, so refuse
 # to start there rather than run in another environment than it names.
 unless defined?(RACK_ENV) || ENV['RACK_ENV']
-  padrino_env = ENV['PADRINO_ENV'].to_s.empty? ? (PADRINO_ENV if defined?(PADRINO_ENV)) : ENV['PADRINO_ENV']
-  if padrino_env && padrino_env.to_s.downcase != 'development'
+  padrino_env = ENV['PADRINO_ENV'] || (PADRINO_ENV if defined?(PADRINO_ENV))
+  if padrino_env && !padrino_env.to_s.empty? && padrino_env.to_s.downcase != 'development'
     raise "Padrino no longer reads PADRINO_ENV (#{padrino_env.inspect}) since 1.0. Set RACK_ENV=#{padrino_env} instead and remove PADRINO_ENV."
   end
 end
