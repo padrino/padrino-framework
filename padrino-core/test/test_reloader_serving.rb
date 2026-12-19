@@ -161,10 +161,11 @@ describe 'Reloader while serving' do
     end
   end
 
-  # True while the thread is inside wait_at_gate (waiting on @gate_changed). Because wait_at_gate
-  # is only called while holding @gate, acquiring @gate makes the check atomic with respect to the
-  # thread entering or leaving wait_at_gate (including spurious ConditionVariable wakeups) and
-  # excludes threads merely blocked on @gate's mutex before entering wait_at_gate.
+  # True while the thread is inside wait_at_gate (waiting on @gate_changed). wait_at_gate is only
+  # entered and left while holding @gate, so holding @gate here keeps the thread from entering or
+  # leaving it during the check, and a thread still blocked on @gate's mutex before entering it
+  # doesn't count. A thread woken by broadcast still counts until it has re-taken @gate, since it
+  # is still inside ConditionVariable#wait.
   def waiting_for_turn?(thread)
     Padrino::Reloader.instance_variable_get(:@gate).synchronize do
       thread.alive? && thread.backtrace_locations.to_a.first(6).any? { |location| location.base_label == 'wait_at_gate' }
