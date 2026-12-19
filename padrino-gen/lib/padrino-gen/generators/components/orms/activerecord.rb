@@ -103,7 +103,8 @@ end
 
 # Lists activerecord once: Bundler refuses a gem listed with two requirements, and an existing line may be
 # the project's own. A switch to or from trilogy, which Active Record added in 7.1, moves the floor the
-# generator wrote; any other requirement stays, with a warning when it may not suit trilogy.
+# generator wrote (generators before 1.0 wrote '>= 3.1'); any other requirement stays, with a warning when
+# it may not suit trilogy.
 def require_activerecord(adapter)
   floor = adapter == 'trilogy' ? '>= 7.1' : '>= 6.0'
   line = File.read(destination_root('Gemfile'))[/^[ \t]*gem[ \t(]+['"]activerecord['"].*$/]
@@ -114,7 +115,8 @@ def require_activerecord(adapter)
 
   return unless (previous == 'trilogy') != (adapter == 'trilogy')
 
-  if line.strip == ar_gem_line(floor == '>= 7.1' ? '>= 6.0' : '>= 7.1')
+  generated = floor == '>= 7.1' ? ['>= 6.0', '>= 3.1'] : ['>= 7.1']
+  if generated.any? { |written| line.strip == ar_gem_line(written) }
     gsub_file('Gemfile', line, line.sub(line.strip, ar_gem_line(floor)), verbose: false)
   elsif adapter == 'trilogy'
     say("Keeping the Gemfile line #{line.strip}; the #{adapter} adapter is generated with '#{floor}'.", :yellow)

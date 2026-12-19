@@ -451,6 +451,15 @@ describe 'ComponentGenerator' do
         end
       end
 
+      it 'should move the floor written before 1.0 when switching from mysql2 to trilogy' do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql2') }
+        edit_gemfile("'>= 6.0'", "'>= 3.1'")
+        Readline.stubs(:readline).returns('yes')
+        out, = capture_io { generate(:component, '--orm=activerecord', '--adapter=trilogy', "-r=#{@apptmp}/sample_project") }
+        assert_equal ["gem 'activerecord', '>= 7.1', require: 'active_record'"], activerecord_lines
+        refute_includes out, 'Keeping the Gemfile line'
+      end
+
       it 'should keep a raised activerecord floor when rerun on a mysql2 project' do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql2') }
         edit_gemfile("'>= 6.0'", "'>= 7.1'")
