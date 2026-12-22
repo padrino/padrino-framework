@@ -247,5 +247,14 @@ describe 'Application' do
         assert_equal 1, @app.filters[:after].size
       end
     end
+
+    describe 'Padrino::ShowExceptions#frame_class' do
+      it 'anchors /bin/ matching to end of filename with \z' do
+        middleware = Padrino::ShowExceptions.new(nil)
+        frame = Struct.new(:filename)
+        assert_equal 'system', middleware.send(:frame_class, frame.new('/usr/bin/rackup'))
+        assert_equal 'app', middleware.send(:frame_class, frame.new("/bin/ruby\napp.rb"))
+      end
+    end
   end # application functionality
 end

@@ -9,7 +9,7 @@ module Padrino
     def frame_class(frame)
       if frame.filename =~ %r{lib/sinatra.*\.rb|lib/padrino.*\.rb}
         'framework'
-      elsif (defined?(Gem) && frame.filename.include?(Gem.dir)) || frame.filename =~ %r{/bin/(\w+)$|Ruby/Gems}
+      elsif (defined?(Gem) && frame.filename.include?(Gem.dir)) || frame.filename =~ %r{/bin/(\w+)\z|Ruby/Gems}
         'system'
       else
         'app'
