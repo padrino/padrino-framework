@@ -65,8 +65,9 @@
     }
   });
 
+  /* On every page view: after Back, the browser restores the checkboxes only once this script has run. */
   if (selectAll || bulkBtn) {
-    syncSelection();
+    window.addEventListener('pageshow', syncSelection);
   }
 
   /* Native <dialog> confirmation for delete and bulk-delete forms. */
