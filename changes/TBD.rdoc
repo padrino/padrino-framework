@@ -1,0 +1,2 @@
+- NEW #TBD `padrino g admin` generates an admin with a new design on Bootstrap 5.3, without jQuery, that works on phones and has light and dark themes. An admin you already have keeps its pages, and `padrino g admin_page` keeps generating matching ones for it (@nesquena)
+- WARN #TBD A new admin's pages are always ERB, also in a Haml, Slim or Liquid project; `padrino g admin -e haml` and `-e slim` stop with a message. The rest of the project can keep using another template engine, and an admin you already have in Haml or Slim keeps working (@nesquena)
