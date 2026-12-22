@@ -45,12 +45,7 @@ describe 'Padrino::FileSet' do
 end
 
 describe 'FileSet' do
-  def deprecation
-    'The top-level FileSet constant is deprecated'
-  end
-
-  # Runs script in a new process (the deprecation warns once per process) and returns the last
-  # line it prints (the Gemfile may print first) and its stderr.
+  # Runs script in a new process and returns the last line it prints (the Gemfile may print first) and its stderr.
   def run_script(script)
     Dir.mktmpdir do |dir|
       env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
@@ -60,99 +55,30 @@ describe 'FileSet' do
     end
   end
 
-  it 'should warn once, naming Padrino::FileSet and the line, when top-level FileSet is used' do
+  it 'should not define or autoload top-level FileSet' do
     out, err = run_script(<<~'RUBY')
       require 'padrino-support'
-      a = FileSet.glob('*.rb', __FILE__)
-      b = ::FileSet.glob('*.rb', __FILE__)
-      print a == b && FileSet.equal?(Padrino::FileSet)
+      raised = begin
+        ::FileSet
+        false
+      rescue NameError
+        true
+      end
+      print [Object.const_defined?(:FileSet, false), Object.autoload?(:FileSet), raised].inspect
     RUBY
-    assert_equal 'true', out
-    assert_equal 1, err.scan(deprecation).size, err
-    assert_includes err, 'Padrino 1.0'
-    assert_includes err, 'Use Padrino::FileSet instead (first used at -e:2)'
+    assert_equal [false, nil, true].inspect, out
+    refute_includes err, 'FileSet'
   end
 
-  it 'should warn while warnings are off, as they are while the reloader loads app files' do
-    _out, err = run_script(<<~'RUBY')
-      require 'padrino-support'
-      $VERBOSE = nil
-      FileSet.glob('*.rb', __FILE__)
-    RUBY
-    assert_includes err, deprecation
-  end
-
-  it 'should not warn when loading Padrino gems or using Padrino::FileSet' do
+  it 'should load all Padrino gems without top-level FileSet' do
     out, err = run_script(<<~'RUBY')
       require 'padrino'
       require 'padrino-gen'
       Padrino::FileSet.glob('*.rb', __FILE__)
-      print [defined?(FileSet), Object.autoload?(:FileSet) ? 'not loaded' : 'loaded'].join(':')
+      print [Object.const_defined?(:FileSet, false), Object.autoload?(:FileSet)].inspect
     RUBY
-    refute_includes err, deprecation
-    assert_equal 'constant:not loaded', out
-  end
-
-  it 'should warn once when padrino-support/file_set is required directly' do
-    out, err = run_script(<<~'RUBY')
-      require 'padrino-support/file_set'
-      print FileSet.equal?(Padrino::FileSet)
-    RUBY
-    assert_equal 'true', out
-    assert_equal 1, err.scan(deprecation).size, err
-    assert_includes err, 'Use Padrino::FileSet instead (first used at -e:2)'
-  end
-
-  it 'should name the reference, not a require wrapper, and warn once if loaded again' do
-    out, err = run_script(<<~'RUBY')
-      require 'padrino-support'
-      module Wrapper
-        def load_dependency(file)
-          yield
-        end
-
-        def require(file)
-          load_dependency(file) { super }
-        end
-      end
-      Object.include(Wrapper)
-      FileSet.glob('*.rb', __FILE__)
-      load Object.const_source_location(:FileSet).first if Object.respond_to?(:const_source_location)
-      print 'done'
-    RUBY
-    assert_equal 'done', out
-    assert_equal 1, err.scan(deprecation).size, err
-    assert_includes err, '(first used at -e:12)'
-  end
-
-  it 'should name a reference at the top of a required file or in a method named like require' do
-    [['FILES = FileSet.glob("*.rb", __FILE__)', 'thing.rb:1'],
-     ["def require_files\n  FileSet.glob('*.rb', __FILE__)\nend\nrequire_files", 'thing.rb:2']].each do |code, location|
-      Dir.mktmpdir do |dir|
-        File.write(File.join(dir, 'thing.rb'), code)
-        _out, err = run_script(<<~RUBY)
-          require 'padrino-support'
-          require #{File.join(dir, 'thing').inspect}
-        RUBY
-        assert_includes err, "(first used at #{File.join(dir, location)})", err
-      end
-    end
-  end
-
-  it 'should stay defined when the warning raises, as with warnings turned into errors' do
-    out, _err = run_script(<<~'RUBY')
-      require 'padrino-support'
-      def Warning.warn(message, *)
-        raise message
-      end
-      begin
-        FileSet
-      rescue RuntimeError
-        nil
-      end
-      print FileSet.equal?(Padrino::FileSet)
-    RUBY
-    assert_equal 'true', out
+    assert_equal [false, nil].inspect, out
+    refute_includes err, 'FileSet'
   end
 
   it 'should not overwrite a top-level FileSet already defined before padrino-support loads' do
@@ -163,6 +89,6 @@ describe 'FileSet' do
       print FileSet.equal?(custom) && !FileSet.equal?(Padrino::FileSet)
     RUBY
     assert_equal 'true', out
-    refute_includes err, deprecation
+    refute_includes err, 'FileSet'
   end
 end
