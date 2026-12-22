@@ -169,7 +169,8 @@ describe 'AdminUiV2' do
           require 'rack/test'
           require 'thor/group'
           require 'padrino-admin'
-          require 'padrino-gen'
+          require 'thor/group'
+      require 'padrino-gen'
           Padrino::Generators.load_components!
 
           module BCrypt
@@ -490,5 +491,142 @@ describe 'AdminUiV2' do
     assert_includes layout, '<span class="admin-nav-email">'
     assert_match(/\.admin-navbar-nav\s*\{[^}]*flex-wrap:\s*wrap;/m, css)
     assert_match(/\.admin-nav-email\s*\{[^}]*text-overflow:\s*ellipsis;/m, css)
+  end
+
+  it 'should shorten long and multibyte first text columns in flash, titles, headings, aria-labels, and confirm dialogs' do
+    skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+    saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+    capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-a=sqlite', '-e=erb') }
+    project = "#{@apptmp}/sample_project"
+    capture_io { generate(:admin_app, "--root=#{project}") }
+    capture_io { generate(:model, 'entry', 'body:text', "--root=#{project}") }
+
+    db_path = File.join(project, 'db/sample_project_test.sqlite3')
+    File.write(File.join(project, 'config/database.rb'), "Sequel::Model.db = Sequel.sqlite(#{db_path.inspect})\n")
+
+    require 'sequel'
+    Sequel.extension :migration
+    db = Sequel.sqlite(db_path)
+    Sequel::Migrator.run(db, File.join(project, 'db/migrate'))
+    db.disconnect
+
+    script = <<~'RUBY'
+      require 'json'
+      require 'nokogiri'
+      require 'rack/test'
+      require 'sequel'
+      require File.expand_path('config/boot')
+
+      # Generate admin_page for Entry (whose first text column is body)
+      require 'thor/group'
+      require 'padrino-gen'
+      require 'padrino-gen/generators/cli'
+      Padrino::Generators.load_components!
+      Padrino::Generators::AdminPage.start(['entry', "-r=#{Dir.pwd}"])
+    RUBY
+    env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__), 'RACK_ENV' => 'test' }
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: project)
+    assert status.success?, "setup failed:\n#{out}\n#{err}"
+
+    verify_script = <<~'RUBY'
+      require 'json'
+      require 'nokogiri'
+      require 'rack/test'
+      require 'sequel'
+      module BCrypt
+        class Password < String
+          def self.create(secret); new("hashed:#{secret}"); end
+          def ==(other); to_s == "hashed:#{other}"; end
+        end
+      end
+      require File.expand_path('config/boot')
+
+      admin = Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com',
+                             password: 'password123', password_confirmation: 'password123', role: 'admin')
+
+      session = Rack::Test::Session.new(Padrino.application)
+      # Sign in through real cookie session so Rack::Session::Cookie enforces the 4 KB limit
+      session.get '/admin/sessions/new'
+      session.post '/admin/sessions/create', email: 'ada@example.com', password: 'password123'
+      abort "login failed: #{session.last_response.status}" unless session.last_response.status == 302
+
+      long_body = "<script>alert(1)</script> #{'lorem ipsum ' * 400}"
+      session.post '/admin/entries/create', entry: { body: long_body }
+      create_status = session.last_response.status
+      session.get session.last_response['Location']
+      list_doc = Nokogiri::HTML(session.last_response.body)
+      flash_el = list_doc.at_css('.alert-success')
+      flash_text = flash_el ? flash_el.text.strip : ''
+
+      entry = Entry.first
+      cb_label = list_doc.at_css("input.admin-row-checkbox[value='#{entry.id}']")['aria-label']
+      edit_label = list_doc.at_css("a[href='/admin/entries/edit/#{entry.id}']")['aria-label']
+      del_form = list_doc.at_css("form[action='/admin/entries/destroy/#{entry.id}']")
+      del_confirm = del_form['data-confirm']
+      del_label = del_form.at_css('button')['aria-label']
+
+      session.get "/admin/entries/edit/#{entry.id}"
+      edit_doc = Nokogiri::HTML(session.last_response.body)
+      edit_title = edit_doc.at_css('title').text.strip
+      edit_h1 = edit_doc.at_css('h1').text.strip
+      edit_has_raw_script = edit_doc.css('script').any? { |s| s.text.include?('alert(1)') }
+
+      # Multibyte text (Japanese + Cyrillic + 4-byte emoji)
+      mb_body = "#{'日本語テスト' * 5}#{'🚀привет' * 10}"
+      session.post '/admin/entries/create', entry: { body: mb_body }
+      session.get session.last_response['Location']
+      mb_list_doc = Nokogiri::HTML(session.last_response.body)
+      mb_flash = mb_list_doc.at_css('.alert-success')&.text.to_s.strip
+      mb_entry = Entry.order(:id).last
+      mb_confirm = mb_list_doc.at_css("form[action='/admin/entries/destroy/#{mb_entry.id}']")['data-confirm']
+      session.get "/admin/entries/edit/#{mb_entry.id}"
+      mb_h1 = Nokogiri::HTML(session.last_response.body).at_css('h1').text.strip
+
+      puts "RESULTS #{JSON.generate(
+        create_status: create_status,
+        flash_present: !flash_text.empty?,
+        flash_text: flash_text,
+        cb_label: cb_label,
+        edit_label: edit_label,
+        del_confirm: del_confirm,
+        del_label: del_label,
+        edit_title: edit_title,
+        edit_h1: edit_h1,
+        edit_has_raw_script: edit_has_raw_script,
+        mb_flash: mb_flash,
+        mb_confirm: mb_confirm,
+        mb_h1: mb_h1,
+        mb_valid_utf8: [mb_flash, mb_confirm, mb_h1].all?(&:valid_encoding?)
+      )}"
+    RUBY
+
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', verify_script, chdir: project)
+    raw = out[/^RESULTS (.*)$/, 1]
+    assert raw, "#{status}\n#{out}\n#{err}"
+    r = JSON.parse(raw)
+
+    assert_equal 302, r['create_status']
+    assert r['flash_present'], 'expected success flash to survive session cookie limit for 4,500-char body'
+    assert_operator r['flash_text'].length, :<=, 120
+    assert_includes r['flash_text'], '<script>alert(1)</script>'
+    assert_includes r['flash_text'], "\u2026"
+    refute r['edit_has_raw_script']
+    assert_operator r['edit_h1'].length, :<=, 100
+    assert_includes r['edit_h1'], "\u2026"
+    assert_operator r['edit_title'].length, :<=, 120
+    assert_operator r['cb_label'].length, :<=, 100
+    assert_operator r['edit_label'].length, :<=, 100
+    assert_operator r['del_confirm'].length, :<=, 100
+    assert_operator r['del_label'].length, :<=, 100
+
+    assert r['mb_valid_utf8']
+    assert_includes r['mb_flash'], '日本語テスト'
+    assert_includes r['mb_flash'], "\u2026"
+    assert_operator r['mb_h1'].length, :<=, 100
+    assert_includes r['mb_h1'], '🚀'
+    assert_includes r['mb_confirm'], "\u2026"
+  ensure
+    Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+    Object.const_set(:Account, saved_account) if saved_account
   end
 end
