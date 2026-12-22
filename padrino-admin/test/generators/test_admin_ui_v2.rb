@@ -33,20 +33,44 @@ describe 'AdminUiV2' do
         erb_out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
         refute_includes erb_out, 'no longer supported'
         assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.erb")
-        assert_equal 2, YAML.load_file("#{@apptmp}/sample_project/.components")[:admin_ui]
+        assert_equal({ 'admin' => 2 }, YAML.load_file("#{@apptmp}/sample_project/.components")[:admin_ui])
       end
     end
 
-    it 'stops in g admin_page if a UI 2 project has a non-ERB admin_renderer in .components' do
-      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-      components_path = "#{@apptmp}/sample_project/.components"
+    it 'always generates ERB pages for a UI 2 admin even when a legacy sibling admin uses haml' do
+      capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      components_path = "#{project}/.components"
+
+      # Existing legacy Haml admin (no admin_ui entry)
+      FileUtils.mkdir_p("#{project}/admin")
+      File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n    access_control.roles_for :admin do |role|\n    end\n  end\nend\n")
       config = YAML.load_file(components_path)
       config[:admin_renderer] = 'haml'
       File.write(components_path, config.to_yaml)
 
-      out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'account', "--root=#{@apptmp}/sample_project") }.status }
-      assert_includes out, 'ERB-only'
+      # Second admin (UI 2, ERB) leaves legacy admin_renderer untouched
+      Thor::LineEditor.stubs(:readline).returns(nil)
+      capture_io { generate(:admin_app, '-a=StaffPanel', '-e=erb', "--root=#{project}") }
+      assert_equal 'haml', YAML.load_file(components_path)[:admin_renderer]
+      assert_equal({ 'staff_panel' => 2 }, YAML.load_file(components_path)[:admin_ui])
+
+      # Generating pages for each admin uses its own template set and renderer
+      columns = [Padrino::Admin::Generators::Orm::Column.new(:id, :integer), Padrino::Admin::Generators::Orm::Column.new(:title, :string)]
+      fields = [{ name: :title, field_type: :text_field }]
+      capture_io do
+        staff_page = Padrino::Generators::AdminPage.new(['post'], root: project, admin_name: 'StaffPanel')
+        staff_page.default_orm = Padrino::Admin::Generators::Orm.new('post', :sequel, columns, fields)
+        staff_page.invoke_all
+
+        legacy_page = Padrino::Generators::AdminPage.new(['post'], root: project)
+        legacy_page.default_orm = Padrino::Admin::Generators::Orm.new('post', :sequel, columns, fields)
+        legacy_page.invoke_all
+      end
+      assert_file_exists("#{project}/staff_panel/views/posts/index.erb")
+      assert_match_in_file 'bulk-delete-form', "#{project}/staff_panel/views/posts/index.erb"
+      assert_file_exists("#{project}/admin/views/posts/index.haml")
+      assert_match_in_file 'list-menu-popover', "#{project}/admin/views/posts/index.haml"
     end
   end
 

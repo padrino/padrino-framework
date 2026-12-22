@@ -850,41 +850,59 @@ describe 'AdminPageGenerator' do
     end
 
     describe 'admin_ui template set selection' do
-      it 'should select legacy or new templates per admin app and fall back to legacy when absent, hand-edited, or missing' do
+      it 'should generate legacy or v2 files per admin app and fall back to legacy when absent, hand-edited, or missing' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         project = "#{@apptmp}/sample_project"
         components_path = "#{project}/.components"
+        capture_io { generate(:admin_app, "--root=#{project}") }
 
-        gen = Padrino::Generators::AdminPage.new(['friend'], root: project)
-        gen.destination_root = project
-        assert_equal 'v2', gen.admin_template_set
+        # New UI 2 admin generates v2 ERB pages
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'bulk-delete-form', "#{project}/admin/views/friends/index.erb"
+        assert_no_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
 
         # Another admin app without an entry stays legacy
-        staff_gen = Padrino::Generators::AdminPage.new(['friend'], root: project, admin_name: 'StaffPanel')
-        staff_gen.destination_root = project
-        assert_equal 'legacy', staff_gen.admin_template_set
+        FileUtils.mkdir_p("#{project}/staff_panel")
+        File.write("#{project}/staff_panel/app.rb", "module SampleProject\n  class StaffPanel < Padrino::Application\n    access_control.roles_for :admin do |role|\n    end\n  end\nend\n")
+        capture_io { generate(:admin_page, 'friend', '-a=StaffPanel', "--root=#{project}") }
+        assert_match_in_file 'list-menu-popover', "#{project}/staff_panel/views/friends/index.erb"
+        assert_no_match_in_file 'bulk-delete-form', "#{project}/staff_panel/views/friends/index.erb"
 
-        # Hand-edited symbol/capitalized map keys resolve for the matching admin only
+        # Hand-edited capitalized/string map entry selects v2 for StaffPanel only, leaving admin legacy
         config = YAML.load_file(components_path)
         config[:admin_ui] = { 'StaffPanel' => '2' }
         File.write(components_path, config.to_yaml)
-        assert_equal 'v2', staff_gen.admin_template_set
-        assert_equal 'legacy', gen.admin_template_set
+        FileUtils.rm_rf("#{project}/staff_panel/views/friends")
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_page, 'friend', '-a=StaffPanel', "--root=#{project}") }
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'bulk-delete-form', "#{project}/staff_panel/views/friends/index.erb"
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
 
-        # Hand-edited non-hash or non-2 falls back to legacy
+        # Hand-edited non-hash admin_ui falls back to legacy
         config[:admin_ui] = 2
         File.write(components_path, config.to_yaml)
-        assert_equal 'legacy', gen.admin_template_set
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
 
         # Missing admin_ui key (pre-1.0 project) falls back to legacy
         config.delete(:admin_ui)
         File.write(components_path, config.to_yaml)
-        assert_equal 'legacy', gen.admin_template_set
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
 
         # Missing .components file falls back to legacy without raising
         File.delete(components_path)
-        assert_equal 'legacy', gen.admin_template_set
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        capture_io do
+          page_gen = Padrino::Generators::AdminPage.new(['friend'], root: project)
+          page_gen.default_orm = Padrino::Admin::Generators::Orm.new('friend', :sequel)
+          page_gen.invoke_all
+        end
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.haml"
       end
     end
   end

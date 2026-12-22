@@ -50,11 +50,6 @@ module Padrino
           @admin_model = admin_model_name
           warned_renderer = false
           uses_new_ui = admin_ui == CURRENT_ADMIN_UI
-          if !options[:destroy] && uses_new_ui && ext != :erb
-            say "<= Admin templates in #{ext} are no longer supported: new Padrino admins are ERB-only. " \
-                'Use -e erb (or --renderer=erb) when generating the admin; existing views keep working at runtime.', :yellow
-            exit 1
-          end
           models.each do |model|
             @orm = default_orm || Padrino::Admin::Generators::Orm.new(model, adapter)
             if options[:destroy]

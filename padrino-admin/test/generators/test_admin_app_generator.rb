@@ -529,20 +529,19 @@ describe 'AdminAppGenerator' do
 
       it 'should keep a legacy admin without admin_ui on legacy templates when g admin runs again' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-        components_path = "#{@apptmp}/sample_project/.components"
+        project = "#{@apptmp}/sample_project"
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        components_path = "#{project}/.components"
         config = YAML.load_file(components_path)
         config.delete(:admin_ui)
         File.write(components_path, config.to_yaml)
+        File.delete("#{project}/admin/views/layouts/application.erb")
 
         Thor::LineEditor.stubs(:readline).returns(nil)
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate(:admin_app, "--root=#{project}") }
         refute YAML.load_file(components_path).key?(:admin_ui)
-
-        gen = Padrino::Generators::AdminApp.new([], root: "#{@apptmp}/sample_project")
-        gen.destination_root = "#{@apptmp}/sample_project"
-        assert_nil gen.admin_ui
-        assert_equal 'legacy', gen.admin_template_set
+        assert_match_in_file 'jquery-3.7.1.min', "#{project}/admin/views/layouts/application.erb"
+        assert_no_match_in_file 'data-bs-theme', "#{project}/admin/views/layouts/application.erb"
       end
 
       it 'should isolate admin_ui per admin app, preserve legacy admin_renderer, and clean up only the destroyed app' do
