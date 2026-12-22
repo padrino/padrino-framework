@@ -178,7 +178,9 @@ module Padrino
               raise unless searching && admin_list_database_error?(orm, e) &&
                            admin_list_works_unsearched?(orm, normalized_scope, sort_col, sort_dir, pk, keep_scope_order, per_page)
 
-              Padrino.logger&.error("The search for #{query.inspect} in #{allowed_search.join(', ')} failed: #{e.message}")
+              # Some databases give their message as raw bytes, which can't join the text of a search.
+              reason = e.message.dup.force_encoding(Encoding::UTF_8).scrub
+              Padrino.logger&.error("The search for #{query.inspect} in #{allowed_search.join(', ')} failed: #{reason}")
               search_failed = true
               [1, [], false, 0, false]
             end
@@ -325,7 +327,7 @@ module Padrino
           str = admin_list_clean_string(raw)
           return nil unless str
 
-          str.length > MAX_QUERY_LENGTH ? str[0, MAX_QUERY_LENGTH] : str
+          str[0, MAX_QUERY_LENGTH].rstrip
         end
 
         def admin_list_parse_page(raw)
