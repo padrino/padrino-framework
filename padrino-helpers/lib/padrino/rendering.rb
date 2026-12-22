@@ -208,6 +208,7 @@ module Padrino
         content_type    = options.delete(:content_type)   || content_type
         layout_engine   = options.delete(:layout_engine)  || engine
         scope           = options.delete(:scope)          || self
+        options.delete(:exclude_outvar)
         options.delete(:layout)
 
         # set some defaults

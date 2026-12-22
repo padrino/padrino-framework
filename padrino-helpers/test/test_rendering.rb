@@ -1010,4 +1010,42 @@ describe 'Rendering' do
       end
     end
   end
+
+  describe 'exclude_outvar option handling' do
+    it 'strips :exclude_outvar before passing options to Tilt and preserves engine buffer settings' do
+      seen_options = nil
+      spy_template = Class.new(Tilt::Template) do
+        define_method(:prepare) { seen_options = options.dup }
+        define_method(:evaluate) { |_scope, _locals, &_block| data }
+      end
+
+      Tilt.register(spy_template, 'padrino_spy_test')
+      begin
+        mock_app do
+          set :slim, { buffer: '@_custom_slim_buf' }
+          get('/spy') { render :padrino_spy_test, 'ok', layout: false, exclude_outvar: true }
+          get('/haml') { render :haml, "%p ok\n", layout: false, exclude_outvar: true }
+          get('/slim') { render :slim, "p= defined?(@_custom_slim_buf) ? 'custom' : 'default'\n", layout: false, exclude_outvar: true }
+        end
+
+        get '/spy'
+        assert_equal 200, status
+        assert_equal 'ok', body
+        refute seen_options.key?(:exclude_outvar), "expected :exclude_outvar to be stripped, got #{seen_options.inspect}"
+
+        _out, err = capture_io do
+          get '/haml'
+          assert_equal 200, status
+          assert_equal "<p>ok</p>\n", body
+
+          get '/slim'
+          assert_equal 200, status
+          assert_equal '<p>custom</p>', body
+        end
+        refute_match(/exclude_outvar/, err)
+      ensure
+        Tilt.default_mapping.unregister('padrino_spy_test')
+      end
+    end
+  end
 end
