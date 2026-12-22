@@ -20,8 +20,14 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
-        # Column types whose values a plain text input cannot edit without losing or corrupting data.
-        UNEDITABLE_TYPES = %i[binary blob json jsonb hstore hash array set].freeze
+        # Types whose value isn't the text a form field sends back, so saving one from a text field
+        # damages it. Sequel gives most of them only with the extension that converts the column;
+        # without it, a JSON or array column is plain text.
+        UNEDITABLE_TYPES = {
+          activerecord: /\A(binary|jsonb?|hstore|cidr|interval|point|(int4|int8|num|ts|tstz|date)(multi)?range)\z/,
+          sequel: /\A(blob|jsonb?|hstore|\w+_array|(int4|int8|num|ts|tstz|date)(multi)?range)\z/,
+          mongoid: /\A(hash|array|set|range|binary)\z/
+        }.freeze
 
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
 
@@ -34,6 +40,7 @@ module Padrino
           @name_plural    = @name_singular.pluralize
           @orm            = orm.to_sym
           @columns        = columns
+          @given_columns  = !columns.nil?
           @column_fields  = column_fields
         end
 
@@ -70,36 +77,30 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
-        # Whether a text box can hold the column's value: saving one over bytes, a hash or a list loses it.
+        # Whether a text field can show the column's value and save it back unchanged.
         def text_editable?(name)
           column = columns.find { |candidate| candidate.name.to_s == name.to_s }
           return true if column.nil?
 
-          type = type_name(column.type)
-          !UNEDITABLE_TYPES.include?(type) &&
-            !type.to_s.end_with?('_array') &&
-            !(column.respond_to?(:array) && column.array) &&
-            !converted_column?(name)
-        end
+          type = column.type
+          list = column.respond_to?(:array) && column.array
+          # With given columns the model's table may not exist yet, as when padrino g admin runs first.
+          if orm == :activerecord && !@given_columns
+            type = @klass.type_for_attribute(name.to_s)
+            type = type.cast_type if type.respond_to?(:cast_type) # an encrypted attribute
+            return false if type.is_a?(::ActiveRecord::Type::Serialized)
 
-        # Names of the columns a generated form leaves out.
-        def uneditable_columns
-          column_fields.map { |column| column[:name].to_s }.reject { |name| text_editable?(name) }
-        end
-
-        # Whether saving a record without a value for the column fails.
-        def required_column?(name)
-          return true if presence_validated?(name)
-
-          case orm
-          when :activerecord
-            column = columns.find { |candidate| candidate.name.to_s == name.to_s }
-            column.respond_to?(:null) && column.null == false && column.default.nil? && column.default_function.nil?
-          when :sequel
-            schema = @klass.db_schema[name.to_sym] if @klass.respond_to?(:db_schema)
-            !schema.nil? && schema[:allow_null] == false && schema[:default].nil?
-          else false
+            list &&= type.respond_to?(:subtype) # not when the model reads the list as something else
+            type = type.type
+          elsif orm == :sequel && @klass.respond_to?(:serialization_map)
+            return false if @klass.serialization_map.key?(name.to_sym)
           end
+          !list && !UNEDITABLE_TYPES.fetch(orm).match?(type_name(type).to_s)
+        end
+
+        # The columns a generated form has fields for.
+        def form_columns
+          column_fields.select { |column| text_editable?(column[:name]) }
         end
 
         def columns
@@ -107,7 +108,7 @@ module Padrino
             case orm
             when :activerecord then @klass.columns
             when :mongoid      then @klass.fields.values.reject { |col| %w[_id _type].include?(col.name) }
-            when :sequel       then @klass.db_schema.map { |k, v| Column.new(k, sequel_column_type(v)) }
+            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/; Column.new(k, v[:type]) }
             else raise OrmError, "Adapter #{orm} is not yet supported!"
             end
         end
@@ -220,36 +221,6 @@ module Padrino
         def type_name(type)
           return :string if type.nil?
           type.is_a?(Symbol) ? type : Padrino::Inflections.demodulize(type).downcase.to_sym
-        end
-
-        # Sequel gives a type it doesn't know, such as JSON on SQLite, as nil.
-        def sequel_column_type(schema)
-          db_type = schema[:db_type].to_s
-          return :text if db_type =~ /\Atext\b/i && !db_type.end_with?('[]')
-          return schema[:type] if schema[:type]
-
-          case db_type
-          when /\A(jsonb?|hstore)\z/i then Regexp.last_match(1).downcase.to_sym
-          when /\[\]\z/ then :array
-          end
-        end
-
-        # Whether the model turns a text column into a hash, a list or another object.
-        def converted_column?(name)
-          case orm
-          when :activerecord
-            return false unless @klass.respond_to?(:type_for_attribute)
-
-            type = @klass.type_for_attribute(name.to_s)
-            type.is_a?(::ActiveRecord::Type::Serialized) || UNEDITABLE_TYPES.include?(type.type)
-          when :sequel
-            @klass.respond_to?(:serialization_map) && @klass.serialization_map.key?(name.to_sym)
-          else false
-          end
-        end
-
-        def presence_validated?(name)
-          @klass.respond_to?(:validators_on) && @klass.validators_on(name.to_sym).any? { |validator| validator.kind == :presence }
         end
 
         # Returns nil when the model is not defined. A model that failed to load keeps its error in

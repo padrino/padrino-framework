@@ -73,7 +73,7 @@ module Padrino
             template "templates/#{ext}/page/index.#{ext}.tt", destination_root("#{@admin_path}/views/#{@orm.name_plural}/index.#{ext}")
             template "templates/#{ext}/page/new.#{ext}.tt",   destination_root("#{@admin_path}/views/#{@orm.name_plural}/new.#{ext}")
 
-            warn_about_left_out_columns unless options[:destroy]
+            report_uneditable_columns unless options[:destroy]
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
         else
@@ -83,15 +83,15 @@ module Padrino
 
       private
 
-      def warn_about_left_out_columns
-        left_out = @orm.uneditable_columns
-        return if left_out.empty?
+      # A form that was kept (a re-run) or comes from the project's own template may have them.
+      def report_uneditable_columns
+        names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name].to_s }
+        form = destination_root("#{@admin_path}/views/#{@orm.name_plural}/_form.#{ext}")
+        source = File.exist?(form) ? File.binread(form) : ''
+        present, left_out = names.partition { |name| source.match?(/:#{Regexp.escape(name.b)}\b/n) }
 
-        say "Left out of the #{@orm.klass_name} form, because a text field can't hold the value: #{left_out.join(', ')}", :yellow
-        required = left_out.select { |name| @orm.required_column?(name) }
-        return if required.empty?
-
-        say "Saving a new #{@orm.klass_name} needs a value for: #{required.join(', ')}. Add a field of your own or a default.", :yellow
+        say "Left out of the #{@orm.klass_name} form, because a text field can't hold the value: #{left_out.join(', ')}. If a record needs one, add a field of your own.", :yellow if left_out.any?
+        say "The #{@orm.klass_name} form has fields for: #{present.join(', ')}. A text field can't hold these values and overwrites them when the form is saved.", :yellow if present.any?
       end
     end
   end
