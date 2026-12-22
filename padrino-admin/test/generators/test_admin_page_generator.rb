@@ -694,5 +694,198 @@ describe 'AdminPageGenerator' do
       out, = capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
     end
+
+    describe 'uneditable structured and binary columns' do
+      it 'should mark json, jsonb, hstore, array, hash, set, serialized, and binary columns uneditable across ORMs' do
+        pg_array_col = Struct.new(:name, :type, :array).new('tags', :string, true)
+        ar_cols = [
+          Padrino::Admin::Generators::Orm::Column.new('title', :string),
+          Padrino::Admin::Generators::Orm::Column.new('meta', :json),
+          Padrino::Admin::Generators::Orm::Column.new('meta_b', :jsonb),
+          Padrino::Admin::Generators::Orm::Column.new('kv', :hstore),
+          Padrino::Admin::Generators::Orm::Column.new('payload', :binary),
+          pg_array_col
+        ]
+        ar_orm = Padrino::Admin::Generators::Orm.new('gadget', :activerecord, ar_cols)
+        assert ar_orm.text_editable?('title')
+        %w[meta meta_b kv payload tags].each { |col| refute ar_orm.text_editable?(col), col }
+
+        sq_cols = [
+          Padrino::Admin::Generators::Orm::Column.new(:title, :string),
+          Padrino::Admin::Generators::Orm::Column.new(:meta, :json),
+          Padrino::Admin::Generators::Orm::Column.new(:items, :string_array),
+          Padrino::Admin::Generators::Orm::Column.new(:payload, :blob)
+        ]
+        sq_orm = Padrino::Admin::Generators::Orm.new('gadget', :sequel, sq_cols)
+        assert sq_orm.text_editable?(:title)
+        %i[meta items payload].each { |col| refute sq_orm.text_editable?(col), col.to_s }
+
+        binary_cls = Class.new.tap { |klass| klass.define_singleton_method(:to_s) { 'BSON::Binary' } }
+        set_cls = Class.new.tap { |klass| klass.define_singleton_method(:to_s) { 'Set' } }
+        mg_cols = [
+          Padrino::Admin::Generators::Orm::Column.new('title', String),
+          Padrino::Admin::Generators::Orm::Column.new('meta', Hash),
+          Padrino::Admin::Generators::Orm::Column.new('tags', Array),
+          Padrino::Admin::Generators::Orm::Column.new('flags', set_cls),
+          Padrino::Admin::Generators::Orm::Column.new('raw', binary_cls)
+        ]
+        mg_orm = Padrino::Admin::Generators::Orm.new('gadget', :mongoid, mg_cols)
+        assert mg_orm.text_editable?('title')
+        %w[meta tags flags raw].each { |col| refute mg_orm.text_editable?(col), col }
+      end
+
+      %w[erb haml slim].each do |renderer|
+        it "should leave json, jsonb, hstore, and binary columns out of #{renderer} forms and warn when required" do
+          capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+
+          db = Sequel.sqlite
+          db.create_table!(:sq_json_items) do
+            primary_key :id
+            column :req_meta, :json, null: false
+            column :opt_meta, :json
+            column :meta_b, :jsonb
+            column :kv, :hstore
+            column :ser_meta, :text
+            File :payload
+            String :title
+          end
+          Object.const_set(:SqJsonItem, Class.new(Sequel::Model(db[:sq_json_items])) do
+            plugin :serialization, :json, :ser_meta
+          end)
+
+          out, = capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }
+          form_path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
+          form = File.read(form_path)
+          %w[req_meta opt_meta meta_b kv ser_meta payload].each do |col|
+            refute_includes form, ":#{col}", "expected #{col} to be omitted from #{form_path}"
+          end
+          assert_includes form, 'text_field :title'
+          assert_includes form, 'autofocus: true'
+          assert_includes out, 'req_meta'
+          refute_includes out, 'opt_meta'
+
+          destroy_out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
+          refute_includes destroy_out, 'req_meta'
+        ensure
+          Object.send(:remove_const, :SqJsonItem) if Object.const_defined?(:SqJsonItem, false)
+        end
+      end
+
+      it 'should preserve Active Record json and binary columns on untouched edit saves in erb, haml, and slim' do
+        skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+        %w[erb haml slim].each do |renderer|
+          proj = "ar_json_#{renderer}"
+          capture_io { generate(:project, proj, "-e=#{renderer}", "--root=#{@apptmp}", '-d=activerecord') }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/#{proj}") }
+
+          script = <<~RUBY
+            require 'cgi'
+            require 'json'
+            require 'active_record'
+            require 'thor/group'
+            require 'padrino-admin'
+            require 'padrino-gen'
+            Padrino::Generators.load_components!
+            begin
+              ActiveSupport::JSON.encode('x')
+              ActiveSupport::JSON.decode('"x"')
+            rescue ArgumentError
+              # ActiveSupport 7.1 passes quirks_mode: true, removed in json 3.x.
+              ActiveSupport::JSON::Encoding.json_encoder = Class.new(ActiveSupport::JSON::Encoding::JSONGemEncoder) do
+                def stringify(jsonified)
+                  ::JSON.generate(jsonified, max_nesting: false)
+                end
+              end
+              ActiveSupport::JSON.singleton_class.define_method(:decode) { |json| ::JSON.parse(json) }
+            end
+            ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
+            ActiveRecord::Schema.verbose = false
+            ActiveRecord::Schema.define do
+              create_table :gadgets do |t|
+                t.json :meta
+                t.json :req_meta, null: false
+                t.binary :payload
+                t.string :title
+              end
+            end
+            class Gadget < ActiveRecord::Base
+              validates :meta, presence: false
+            end
+            Padrino::Generators::AdminPage.start(['gadget', '-r', Dir.pwd])
+
+            module #{proj.camelize}
+              class Admin < Padrino::Application
+                register Padrino::Helpers
+                enable :sessions
+                helpers Padrino::Admin::Helpers::ViewHelpers
+                set :views, File.expand_path('admin/views')
+              end
+            end
+            layout_ext = #{renderer.inspect}
+            layout_body = case layout_ext
+                          when 'erb'  then '<%= yield %>'
+                          when 'haml' then '= yield'
+                          else '= yield'
+                          end
+            File.write("admin/views/layouts/application.\#{layout_ext}", layout_body)
+            load 'admin/controllers/gadgets.rb'
+            browser = Rack::MockRequest.new(#{proj.camelize}::Admin)
+
+            cases = [
+              ['hash', { 'a' => 1 }],
+              ['array', %w[x y]],
+              ['nested', { 'a' => [1, { 'b' => true }] }],
+              ['nil', nil],
+              ['string', 'hello']
+            ]
+            raw_bytes = "\\x89PNG\\r\\n\\x1a\\n\\x00\\xFF\\xFE".b
+            out_cases = {}
+            cases.each do |label, val|
+              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, payload: raw_bytes)
+              get_res = browser.request('GET', "/gadgets/edit/\#{g.id}", lint: true)
+              html = get_res.body
+              submitted = {}
+              html.scan(/<input\\b([^>]*)>/im) do |attrs,|
+                name = attrs[/\\bname=["']([^"']*)["']/i, 1]
+                next unless name && name =~ /\\Agadget\\[([^\\]]+)\\]\\z/
+                field = Regexp.last_match(1)
+                type = (attrs[/\\btype=["']([^"']*)["']/i, 1] || 'text').downcase
+                next if %w[submit button reset image].include?(type)
+                v = attrs[/\\bvalue=["']([^"']*)["']/i, 1]
+                submitted[field] = v ? CGI.unescapeHTML(v) : ''
+              end
+              put_res = browser.request('PUT', "/gadgets/update/\#{g.id}", params: { 'gadget' => submitted }, lint: true)
+              g.reload
+              out_cases[label] = {
+                get: get_res.status,
+                put: put_res.status,
+                meta_kept: g.meta == val,
+                req_meta_kept: g.req_meta == { 'k' => 1 },
+                payload_kept: g.payload == raw_bytes,
+                submitted_keys: submitted.keys.sort
+              }
+            end
+            puts "RESULTS \#{JSON.generate(out_cases)}"
+          RUBY
+
+          env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
+          out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
+          assert_includes out, 'req_meta', "expected required column warning for #{renderer}\n#{out}\n#{err}"
+          results = out[/^RESULTS (.*)$/, 1]
+          assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
+          parsed = JSON.parse(results)
+          parsed.each do |label, res|
+            assert_equal 200, res['get'], "#{renderer}/#{label}"
+            assert_equal 303, res['put'], "#{renderer}/#{label}"
+            assert res['meta_kept'], "#{renderer}/#{label} meta was corrupted"
+            assert res['req_meta_kept'], "#{renderer}/#{label} req_meta was corrupted"
+            assert res['payload_kept'], "#{renderer}/#{label} payload was corrupted"
+            assert_equal ['title'], res['submitted_keys'], "#{renderer}/#{label}"
+          end
+        end
+      end
+    end
   end
 end

@@ -73,6 +73,14 @@ module Padrino
             template "templates/#{ext}/page/index.#{ext}.tt", destination_root("#{@admin_path}/views/#{@orm.name_plural}/index.#{ext}")
             template "templates/#{ext}/page/new.#{ext}.tt",   destination_root("#{@admin_path}/views/#{@orm.name_plural}/new.#{ext}")
 
+            unless options[:destroy]
+              required_skipped = @orm.required_uneditable_columns
+              if required_skipped.any?
+                say "Warning: left required column(s) #{required_skipped.join(', ')} out of #{@orm.klass_name}'s form " \
+                    'because a plain text input cannot edit them. Add custom inputs or database defaults so saving can succeed.', :yellow
+              end
+            end
+
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
         else
