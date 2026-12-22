@@ -580,7 +580,7 @@ describe 'AdminPageGenerator' do
       assert_equal ['kept', 'published', 3], results['saved']
     end
 
-    it 'should answer a missing record with 404 and still find existing ones with activerecord' do
+    it 'should answer a missing record with 404, and still find and delete existing ones with activerecord' do
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
@@ -635,6 +635,9 @@ describe 'AdminPageGenerator' do
             status.call('DELETE', "/#{plural}/destroy/#{id}"),
             model.exists?(id)
           ]
+          selected = %w[first second].map { |title| model.create!(title: title).id }
+          model.create!(title: 'third')
+          results[plural] << status.call('DELETE', "/#{plural}/destroy_many", "#{param}_ids" => selected.join(',')) << model.pluck(:title)
         end
         puts "RESULTS #{JSON.generate(results)}"
       RUBY
@@ -642,7 +645,7 @@ describe 'AdminPageGenerator' do
       out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
       results = out[/^RESULTS (.*)$/, 1]
       assert results, "#{status}\n#{out}\n#{err}"
-      expected = [200, 303, 'changed', 404, 404, 404, 303, false]
+      expected = [200, 303, 'changed', 404, 404, 404, 303, false, 303, ['third']]
       assert_equal({ 'posts' => expected, 'entries' => expected }, JSON.parse(results))
     end
 

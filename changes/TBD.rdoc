@@ -1,0 +1,1 @@
+- FIX #TBD "Delete selected" in an Active Record admin deletes the selected records: the admin said they were deleted but kept them (with Active Record 6.1 it raised `KeyError`). In an existing admin, change `Post.destroy posts` to `posts.each(&:destroy)` in the `destroy_many` action of each controller in `admin/controllers`, `accounts.rb` included (@nesquena)
