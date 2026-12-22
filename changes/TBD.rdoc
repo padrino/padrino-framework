@@ -1,1 +1,1 @@
-- FIX #TBD `padrino g project -s jquery` and `padrino g component -s jquery` copy jQuery and its UJS script from the padrino-gen gem instead of downloading them from GitHub, so they work offline. A `jquery.js` or `jquery-ujs.js` the project already has is kept (@nesquena)
+- FIX #TBD `padrino g project -s jquery` and `padrino g component -s jquery` copy jQuery and its UJS script from the padrino-gen gem and no longer request them from GitHub. A `jquery.js` or `jquery-ujs.js` the project already has is kept, without a prompt to overwrite it (@nesquena)
