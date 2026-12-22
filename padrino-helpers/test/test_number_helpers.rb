@@ -248,6 +248,8 @@ describe 'NumberHelpers' do
       assert_equal '1 MB',    number_to_human_size(kilobytes(1023.6), precision: 0)
       assert_equal '1023.6 KB', number_to_human_size(kilobytes(1023.6), precision: 2)
       assert_equal '1024 TB', number_to_human_size(terabytes(1024) - 1)
+      assert_equal 5000 / 1024.0, number_to_human_size(5000, precision: 2**31)
+      assert_equal 1_048_575 / 1024.0, number_to_human_size(1_048_575, precision: '1')
     end
   end
 end

@@ -305,7 +305,7 @@ module Padrino
           exponent = (Math.log(number) / Math.log(1024)).to_i # Convert to base 1024
           exponent = max_exp if exponent > max_exp # we need this to avoid overflow for the highest unit
           number  /= 1024**exponent
-          if exponent < max_exp && precision.is_a?(Integer) && number.round(precision) >= 1024
+          if exponent < max_exp && precision.is_a?(Integer) && precision.between?(0, 15) && number.round(precision) >= 1024
             exponent += 1
             number /= 1024
           end
