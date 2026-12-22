@@ -17,7 +17,8 @@
 
 <div class="admin-card admin-form-card p-4">
   <%% form_for :<%= @model_singular %>, url(:profile, :update), method: :put do |f| %>
-    <%% other_errors = admin_other_errors(@<%= @model_singular %>, :<%= @model_singular %>, %i[name surname email password password_confirmation]) %>
+    <%% fields = %i[name surname email].select { |field| admin_field_editable?(@<%= @model_singular %>, field) } %>
+    <%% other_errors = admin_other_errors(@<%= @model_singular %>, :<%= @model_singular %>, fields + %i[password password_confirmation]) %>
     <%% if other_errors.any? %>
       <div class="alert alert-danger" role="alert">
         <%% other_errors.each do |message| %>
@@ -25,7 +26,7 @@
         <%% end %>
       </div>
     <%% end %>
-    <%% if @<%= @model_singular %>.respond_to?(:name=) %>
+    <%% if fields.include?(:name) %>
       <%% error = <%= err_expr.call(:name) %> %>
       <div class="mb-3">
         <%%= f.label :name, caption: mat(:<%= @model_singular %>, :name), class: 'form-label' %>
@@ -36,7 +37,7 @@
       </div>
     <%% end %>
 
-    <%% if @<%= @model_singular %>.respond_to?(:surname=) %>
+    <%% if fields.include?(:surname) %>
       <%% error = <%= err_expr.call(:surname) %> %>
       <div class="mb-3">
         <%%= f.label :surname, caption: mat(:<%= @model_singular %>, :surname), class: 'form-label' %>
@@ -47,7 +48,7 @@
       </div>
     <%% end %>
 
-    <%% if @<%= @model_singular %>.respond_to?(:email=) %>
+    <%% if fields.include?(:email) %>
       <%% error = <%= err_expr.call(:email) %> %>
       <div class="mb-3">
         <%%= f.label :email, caption: mat(:<%= @model_singular %>, :email), class: 'form-label' %>

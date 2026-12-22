@@ -515,7 +515,7 @@ describe 'AdminFields' do
       form_src = File.read("#{project}/admin/views/posts/_form.erb")
       assert_includes form_src, 'admin_field_association(f, :team_id, ::Team, include_blank: false'
       assert_includes form_src, 'admin_field_association(f, :category_id, ::Category, include_blank: true'
-      refute_match(/admin_field_association\(f, :(team_slug|language_code|keyless_id)/, form_src)
+      refute_match(/admin_field_association\(f, :(team_slug|slot_at|language_code|keyless_id)/, form_src)
 
       script = <<~'RUBY'
         ENV['RACK_ENV'] = 'test'
@@ -581,12 +581,6 @@ describe 'AdminFields' do
         large_html = Nokogiri::HTML(browser.last_response.body)
         team_queries_large = queries.count { |sql| sql.include?('`teams`') || sql.include?('"teams"') }
 
-        # A key that is a time is one value, not the list of numbers Array() makes of it.
-        2.times { |i| Slot.create(starts_at: Time.utc(2026, 1, 1, 9 + i), name: "Slot #{i}") }
-        post.update(slot_at: Slot.order(:starts_at).last.starts_at)
-        browser.get("/admin/posts/edit/#{post.id}")
-        time_key = Nokogiri::HTML(browser.last_response.body).css('select[name="post[slot_at]"] option[selected]').map(&:text)
-
         # A linked record the list leaves out, here a deleted one, stays selected.
         cat1.db.run('PRAGMA foreign_keys = OFF')
         cat1.delete
@@ -599,7 +593,7 @@ describe 'AdminFields' do
 
         puts "RESULTS #{JSON.generate(
           blank_links: blank_links, template_options: template_options,
-          gone: gone && [gone['value'], gone.text], time_key: time_key,
+          gone: gone && [gone['value'], gone.text],
           new_status: new_status,
           team_queries_small: team_queries_small,
           status_input_type: new_html.at_css('input[name="post[status]"]')&.[]('type'),
@@ -647,7 +641,6 @@ describe 'AdminFields' do
       assert_includes large_hint, "Current: #{last_name}"
 
       assert_equal %w[1 #1], res['gone']
-      assert_equal ['Slot 1'], res['time_key']
 
       email_type, has_crypted, roles = res['account']
       assert_equal %w[text email], email_type
