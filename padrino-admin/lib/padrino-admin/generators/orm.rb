@@ -30,7 +30,7 @@ module Padrino
         SEARCHABLE_TYPES = %i[string text citext object].freeze
 
         # Columns never included in generated v2 list search.
-        NON_SEARCHABLE_COLUMNS = %w[id _id crypted_password password_digest password_hash salt].freeze
+        NON_SEARCHABLE_COLUMNS = %w[id _id password crypted_password encrypted_password password_digest password_hash password_salt salt].freeze
 
         # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
         # arrays a type only with the extension that converts them; without it they are plain text.
@@ -196,16 +196,28 @@ module Padrino
           end
         end
 
-        # First non-sensitive text/string column suitable as a display label and show link.
+        # First non-sensitive text/string column suitable as a display label and show link. A key, such as a
+        # UUID that points at another record, would name the wrong one.
         def display_column
           columns.find do |column|
             name = column.name.to_s
             !NON_SEARCHABLE_COLUMNS.include?(name) &&
               !%w[created_at updated_at].include?(name) &&
               !enum?(column.name) &&
+              !foreign_key?(name) &&
               text_editable?(column.name) &&
               %i[text_field text_area].include?(field_type(column.type))
           end
+        end
+
+        # The column whose value links to the record in the list: its name, else its id, else one that isn't a
+        # password or another record's key. Mongoid's columns leave out _id, and a key can have another name.
+        def link_column
+          shown = columns.reject { |column| binary_column?(column.name) }
+          display_column ||
+            shown.find { |column| column.name.to_s == 'id' } ||
+            shown.find { |column| !NON_SEARCHABLE_COLUMNS.include?(column.name.to_s) && !foreign_key?(column.name.to_s) && !decimal?(column.type) && field_type(column.type) != :check_box } ||
+            shown.first
         end
 
         # Columns shown on a generated v2 show page: every column the list shows except
@@ -217,12 +229,12 @@ module Padrino
             next if hidden.include?(col_name) || binary_column?(col_name)
 
             assoc = nil
-            kind = if field_type(column.type) == :check_box
+            kind = if enum?(column.name)
+                     :enum
+                   elsif field_type(column.type) == :check_box
                      :boolean
                    elsif decimal?(column.type)
                      :decimal
-                   elsif enum?(column.name)
-                     :enum
                    elsif (assoc = belongs_to_association(column))
                      :association
                    else
@@ -380,6 +392,19 @@ module Padrino
             v.class.name.to_s.end_with?('PresenceValidator') &&
               v.options[:if].nil? && v.options[:unless].nil? && v.options[:on].nil?
           end
+        end
+
+        # Whether the column links to another record, also through an association no menu can offer.
+        def foreign_key?(name)
+          keys = case orm
+                 when :activerecord
+                   @klass.respond_to?(:reflect_on_all_associations) ? @klass.reflect_on_all_associations(:belongs_to).map(&:foreign_key) : []
+                 when :sequel
+                   @klass.respond_to?(:association_reflections) ? @klass.association_reflections.values.select { |ref| ref[:type] == :many_to_one }.map { |ref| ref[:key] } : []
+                 when :mongoid
+                   @klass.respond_to?(:relations) ? @klass.relations.values.select { |rel| rel.class.name.to_s.end_with?('BelongsTo') }.map(&:foreign_key) : []
+                 end
+          keys.flatten.map(&:to_s).include?(name)
         end
 
         def belongs_to_association(column)

@@ -1,7 +1,7 @@
 <%
   columns = @orm.columns.reject { |column| @orm.binary_column?(column.name) }
   display_col = @orm.display_column
-  link_col = display_col || columns.find { |c| %w[id _id].include?(c.name.to_s) }
+  link_col = @orm.link_column
   row_label_expr = display_col ? "admin_record_label(#{@orm.name_singular}, :#{display_col.name})" : "admin_record_label(#{@orm.name_singular})"
 -%>
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
@@ -67,7 +67,7 @@
               </td>
               <%- columns.each do |column| -%>
               <%- if column == link_col -%>
-              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h((text = admin_short_text(<%= @orm.name_singular %>.<%= column.name %>, limit: 120)).empty? ? "##{<%= @orm.name_singular %>.id}" : text) %></a></td>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h(admin_record_label(<%= @orm.name_singular %>, :<%= column.name %>, limit: 120)) %></a></td>
               <%- elsif column.name.to_s == 'created_at' || column.name.to_s == 'updated_at' -%>
               <td class="text-nowrap"><%%= h(time_ago_in_words(<%= @orm.name_singular %>.<%= column.name %>)) if <%= @orm.name_singular %>.<%= column.name %> %></td>
               <%- elsif @orm.field_type(column.type) == :check_box -%>

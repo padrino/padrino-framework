@@ -41,6 +41,9 @@ describe 'AdminShowPage' do
         Padrino::Admin::Generators::Orm::Column.new(:password_digest, :string),
         Padrino::Admin::Generators::Orm::Column.new(:password_hash, :string),
         Padrino::Admin::Generators::Orm::Column.new(:salt, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:encrypted_password, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:password_salt, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:password, :string),
         Padrino::Admin::Generators::Orm::Column.new(:email, :string)
       ]
       orm = Padrino::Admin::Generators::Orm.new('not_loaded_secret_user', :activerecord, columns)
@@ -71,6 +74,12 @@ describe 'AdminShowPage' do
             end
             create_table :categories do |t|
               t.string :title, null: false
+            end
+            create_table :texts do |t|
+              t.string :author_code
+              t.string :mood
+              t.string :title
+              t.boolean :answer
             end
             create_table :articles do |t|
               t.string :title
@@ -104,6 +113,13 @@ describe 'AdminShowPage' do
         end
       RUBY
       File.write("#{project}/models/metric.rb", "class Metric < ActiveRecord::Base\nend\n")
+      File.write("#{project}/models/text.rb", <<~'RUBY')
+        class Text < ActiveRecord::Base
+          enum :answer, { positive: true, negative: false }
+          enum :mood, { warm: 'warm', cold: 'cold' }
+          belongs_to :author, class_name: 'MissingAuthor', foreign_key: :author_code, optional: true
+        end
+      RUBY
 
       script = <<~'RUBY'
         require 'json'
@@ -135,10 +151,10 @@ describe 'AdminShowPage' do
         Dir[File.expand_path('models/*.rb')].sort.each { |f| require f }
 
         $stdout = StringIO.new
-        Padrino::Generators::AdminPage.start(['article', 'metric', "-r=#{Dir.pwd}"])
+        Padrino::Generators::AdminPage.start(['article', 'metric', 'text', "-r=#{Dir.pwd}"])
         $stdout = STDOUT
 
-        %w[Account Author Category Article Metric].each do |c|
+        %w[Account Author Category Article Metric Text].each do |c|
           Object.send(:remove_const, c.to_sym) if Object.const_defined?(c.to_sym, false)
         end
         $LOADED_FEATURES.reject! { |f| f.start_with?(File.expand_path('models')) }
@@ -214,6 +230,15 @@ describe 'AdminShowPage' do
         metric_doc = Nokogiri::HTML(c.last_response.body)
         metric_link = metric_doc.at_css('a.admin-record-link')
 
+        # A model's name can't clash with a name in the view, a link never shows another record's key, and an
+        # enum kept in a boolean column shows its name.
+        text = Text.create!(author_code: 'ada', mood: :warm, title: 'Greeting', answer: :negative)
+        c.get '/admin/texts'
+        text_page = [c.last_response.status, Nokogiri::HTML(c.last_response.body).at_css('a.admin-record-link')&.text]
+        c.get "/admin/texts/show/#{text.id}"
+        text_doc = Nokogiri::HTML(c.last_response.body)
+        text_page += [text_doc.at_css('h1').text.strip, text_doc.css('dl.admin-show-list dd').last.text.strip]
+
         # Show page for a1 with SQL query counting
         queries = []
         sub = ActiveSupport::Notifications.subscribe('sql.active_record') do |_n, _s, _f, _id, payload|
@@ -268,6 +293,7 @@ describe 'AdminShowPage' do
           actions_present: actions_present,
           metric_href: metric_link&.[]('href'),
           metric_text: metric_link&.text,
+          text_page: text_page,
           show1_status: show1_status,
           show1_h1: show1_doc.at_css('h1').text.strip,
           show1_labels: dl1.keys,
@@ -311,7 +337,8 @@ describe 'AdminShowPage' do
       assert_includes res['alpha_href'], 'sort=-title'
       assert_includes res['alpha_href'], 'q=Alpha'
       assert_equal 'Alpha <b>Title</b>', res['alpha_text']
-      assert_match(/\A#\d+\z/, res['blank_text'])
+      assert_match(/\A\d+\z/, res['blank_text'])
+      assert_equal [200, 'Greeting', 'Text: Greeting', 'Negative'], res['text_page']
       assert res['actions_present']
       assert_match(%r{\A/admin/metrics/show/\d+\z}, res['metric_href'])
       assert_match(/\A\d+\z/, res['metric_text'])
@@ -402,6 +429,7 @@ describe 'AdminShowPage' do
             end
             create_table :metrics do
               primary_key :id
+              String :author_code
               Integer :count, null: false
             end
           end
@@ -419,7 +447,7 @@ describe 'AdminShowPage' do
           many_to_one :template
         end
       RUBY
-      File.write("#{project}/models/metric.rb", "class Metric < Sequel::Model\nend\n")
+      File.write("#{project}/models/metric.rb", "class Metric < Sequel::Model\n  many_to_one :author, key: :author_code\nend\n")
 
       script = <<~'RUBY'
         require 'json'
@@ -491,7 +519,7 @@ describe 'AdminShowPage' do
           template_id: gone_id
         )
         cat_gone.destroy
-        metric = Metric.create(count: 7)
+        metric = Metric.create(author_code: 'ada', count: 7)
 
         c = Rack::Test::Session.new(Padrino.application)
         c.env('rack.session', SqShowApp::Admin.session_id => admin.id)
@@ -619,13 +647,13 @@ describe 'AdminShowPage' do
         define_singleton_method(:fields) do
           {
             '_id' => field_struct.new('_id', String),
+            'created_at' => field_struct.new('created_at', Time),
+            'author_id' => field_struct.new('author_id', String),
             'title' => field_struct.new('title', String),
             'price' => field_struct.new('price', BigDecimal),
             'published' => field_struct.new('published', Mongoid::Boolean),
-            'author_id' => field_struct.new('author_id', String),
             'crypted_password' => field_struct.new('crypted_password', String),
-            'salt' => field_struct.new('salt', String),
-            'created_at' => field_struct.new('created_at', Time)
+            'salt' => field_struct.new('salt', String)
           }
         end
         define_singleton_method(:relations) do
@@ -634,10 +662,24 @@ describe 'AdminShowPage' do
       end
       Object.const_set(:MongoidShowArticle, article_klass)
 
+      metric_klass = Class.new do
+        include Mongoid::Document
+        define_singleton_method(:fields) do
+          {
+            'active' => field_struct.new('active', Mongoid::Boolean),
+            'password_digest' => field_struct.new('password_digest', String),
+            'author_id' => field_struct.new('author_id', String),
+            'count' => field_struct.new('count', Integer)
+          }
+        end
+        define_singleton_method(:relations) { { 'author' => Mongoid::MockBelongsTo.new(klass: MongoidShowAuthor, foreign_key: 'author_id') } }
+      end
+      Object.const_set(:MongoidShowMetric, metric_klass)
+
       project = "#{@apptmp}/mg_show_app"
       capture_io { generate(:project, 'mg_show_app', "--root=#{@apptmp}", '-d=mongoid', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{project}") }
-      capture_io { generate(:admin_page, 'mongoid_show_article', "--root=#{project}") }
+      capture_io { generate(:admin_page, 'mongoid_show_article', 'mongoid_show_metric', "--root=#{project}") }
 
       ctrl = File.read("#{project}/admin/controllers/mongoid_show_articles.rb")
       show = File.read("#{project}/admin/views/mongoid_show_articles/show.erb")
@@ -653,11 +695,14 @@ describe 'AdminShowPage' do
       refute_includes show, 'crypted_password'
       refute_includes show, '.salt'
       assert_includes index, 'url(:mongoid_show_articles, :show, admin_list_params(id: mongoid_show_article.id))'
+      assert_includes index, 'admin_record_label(mongoid_show_article, :title, limit: 120)'
+      assert_match(/admin-record-link.*mongoid_show_metric, :count/, File.read("#{project}/admin/views/mongoid_show_metrics/index.erb"))
 
       capture_io { generate(:admin_page, 'mongoid_show_article', "--root=#{project}", '-d') }
       assert_no_file_exists("#{project}/admin/views/mongoid_show_articles/show.erb")
     ensure
       Object.send(:remove_const, :MongoidShowArticle) if Object.const_defined?(:MongoidShowArticle, false)
+      Object.send(:remove_const, :MongoidShowMetric) if Object.const_defined?(:MongoidShowMetric, false)
       Object.send(:remove_const, :MongoidShowAuthor) if Object.const_defined?(:MongoidShowAuthor, false)
       Object.send(:remove_const, :Mongoid) if !saved_mongoid && Object.const_defined?(:Mongoid, false)
     end
