@@ -149,7 +149,11 @@ describe 'Padrino::Reloader::Storage' do
   end
 
   describe 're-entrant safe_load and rollback' do
+    before { @verbose = $VERBOSE }
+
     after do
+      # safe_load turns warnings off while it loads, and two threads at once can leave them off.
+      $VERBOSE = @verbose
       Padrino.clear!
       Padrino::Reloader.clear!
       %i[ReentrantPartialClass ReentrantMountApp ReentrantOkClass DeletedMidLoadClass].each do |const|
