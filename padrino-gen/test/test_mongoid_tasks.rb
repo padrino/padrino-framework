@@ -199,92 +199,6 @@ describe 'Mongoid rake tasks' do
     RUBY
   end
 
-  def fake_mongoid4
-    <<~'RUBY'
-      require 'json'
-
-      class String
-        def classify; capitalize; end
-        def constantize; Object.const_get(self); end
-      end
-
-      # Mongoid 4 runs on Moped 2, which uses bson 3 (top-level BSON, no Moped::BSON).
-      module Moped; end
-
-      module BSON
-        class ObjectId
-          def self.from_string(str)
-            "BSON_OID(#{str})"
-          end
-        end
-      end
-
-      module FakeMoped
-        class Cursor
-          def initialize(docs); @docs = docs; end
-          def sort(_spec); self; end
-          def each(&block); @docs.each(&block); end
-        end
-
-        class AdminSession
-          def initialize(log); @log = log; end
-          def command(cmd); @log << ['command', cmd]; end
-        end
-
-        class Session
-          attr_reader :log
-
-          def initialize
-            @log = []
-            @collections = {
-              'posts' => Collection.new(self, 'posts', [{ '_id' => '507f1f77bcf86cd799439011', 'title' => 'hi' }]),
-              'system.indexes' => Collection.new(self, 'system.indexes')
-            }
-          end
-
-          def collections; @collections.values; end
-          def [](name); @collections[name] ||= Collection.new(self, name); end
-
-          def with(database:)
-            raise "expected :admin" unless database == :admin
-            yield AdminSession.new(@log)
-          end
-        end
-
-        class Collection
-          attr_reader :name, :database
-
-          def initialize(session, name, docs = [])
-            @session = session
-            @database = Struct.new(:name, :session).new('demo_test', session)
-            @name = name
-            @docs = docs
-          end
-
-          def drop; @session.log << ['drop', @name]; end
-          def find; Cursor.new(@docs); end
-          def insert(documents, _flags = nil); @session.log << ['insert', @name, documents]; end
-        end
-      end
-
-      module Mongoid
-        VERSION = '4.0.2'
-        module Document
-          def self.included(base)
-            base.define_singleton_method(:embedded) { false }
-            base.define_singleton_method(:collection) { Struct.new(:name).new('posts') }
-          end
-        end
-
-        def self.default_session
-          @default_session ||= FakeMoped::Session.new
-        end
-      end
-
-      at_exit { puts "LOG #{JSON.generate(Mongoid.default_session.log)}" if $!.nil? }
-    RUBY
-  end
-
   def post_model
     "class Post\n  include Mongoid::Document\nend\n"
   end
@@ -321,20 +235,12 @@ describe 'Mongoid rake tasks' do
     assert_equal [%w[drop posts_old]], log
   end
 
-  it 'should keep working with Mongoid.default_session on Mongoid 3/4' do
-    out, err, status = run_mongoid_task(fake_mongoid4, { 'models/post.rb' => post_model }, 'mi:drop')
+  it 'should use Mongoid.default_client unconditionally without branching on Mongoid::VERSION' do
+    # Without VERSION defined on Mongoid, pre-5 version checks would raise NameError.
+    mongoid_without_version = fake_mongoid9.sub("VERSION = '9.1.1'", '')
+    out, err, status = run_mongoid_task(mongoid_without_version, { 'models/post.rb' => post_model }, 'mi:drop')
     assert status.success?, err
     assert_equal [%w[drop posts]], JSON.parse(out[/^LOG (.*)$/, 1])
-
-    out, err, status = run_mongoid_task(fake_mongoid4, { 'models/post.rb' => post_model }, 'mi:objectid_convert')
-    assert status.success?, err
-    log = JSON.parse(out[/^LOG (.*)$/, 1])
-    assert_equal ['insert', 'posts_new', { '_id' => 'BSON_OID(507f1f77bcf86cd799439011)', 'title' => 'hi' }], log[1]
-    assert_equal ['command', { 'renameCollection' => 'demo_test.posts_new', 'to' => 'demo_test.posts', 'dropTarget' => true }], log[4]
-
-    out, err, status = run_mongoid_task(fake_mongoid4, { 'models/post.rb' => post_model }, 'mi:cleanup_old_collections')
-    assert status.success?, err
-    assert_equal [%w[drop posts_old]], JSON.parse(out[/^LOG (.*)$/, 1])
   end
 
   it 'should write a locale file for a model with no fields of its own' do
