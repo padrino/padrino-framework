@@ -312,11 +312,12 @@ describe 'Router' do
       assert_kind_of Sinatra::NotFound, @env['sinatra.error']
     end
 
-    it 'should keep an error that was in env before the router' do
+    it 'should keep the error and static file that were in env before the router' do
       outer = RuntimeError.new('outer')
+      state = { 'sinatra.error' => outer, 'sinatra.error.params' => { 'a' => '1' }, 'sinatra.static_file' => '/a' }
       %w[/only_first /ok].each do |path|
-        assert_equal 200, call(@router, path, 'sinatra.error' => outer).first
-        assert_same outer, @env['sinatra.error']
+        assert_equal 200, call(@router, path, state).first
+        state.each { |key, value| assert_same value, @env[key], key }
       end
     end
 
