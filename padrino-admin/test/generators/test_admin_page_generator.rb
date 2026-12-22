@@ -169,6 +169,34 @@ describe 'AdminPageGenerator' do
       assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/friends/index.haml")
     end
 
+    it "should keep the check on deleting your own account with a project's own controller template" do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      template = "#{@apptmp}/sample_project/generators/templates/page/controller.rb.tt"
+      FileUtils.mkdir_p(File.dirname(template))
+      # As the page template was up to Padrino 0.19.
+      File.write(template, <<~'ERB')
+        delete :destroy do
+          if <%= @orm.destroy %>
+          end
+        end
+        delete :destroy_many do
+          <% if @orm.name_singular == @admin_model %>
+          if <%= @orm.name_plural %>.include? current_account
+          <% end %>
+        end
+      ERB
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      controller = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
+      assert_includes controller, 'if account != current_account && account.destroy'
+      assert_includes controller, 'if accounts.include? current_account'
+    end
+
+    it 'should look up and delete the selected records of a Mongoid model by criteria' do
+      orm = Padrino::Admin::Generators::Orm.new('blog/note', :mongoid, [])
+      assert_equal 'Blog::Note.in(_id: ids)', orm.find_by_ids('ids')
+      assert_equal 'notes.map(&:destroy).all?', orm.multiple_destroy('notes')
+    end
+
     describe 'renderers' do
       it 'should correctly generate a new page with haml' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
@@ -706,7 +734,8 @@ describe 'AdminPageGenerator' do
       assert_equal({ 'posts' => expected, 'entries' => expected, 'notes' => expected, 'accounts' => expected_accounts }, JSON.parse(results))
     end
 
-    it 'should guard only the configured admin_model when admin_page is run by hand with -m' do
+    it 'should guard the model the admin signs in with when admin_page is run by hand' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
       saved_user = Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
       saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
@@ -719,6 +748,7 @@ describe 'AdminPageGenerator' do
       File.delete("#{@apptmp}/sample_project/admin/controllers/users.rb")
       FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/users")
       capture_io { generate(:admin_page, 'user', 'account', "--root=#{@apptmp}/sample_project") }
+      assert_includes File.read("#{@apptmp}/sample_project/admin/app.rb"), "set :admin_model, 'User'"
       users_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/users.rb")
       accounts_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
       assert_includes users_ctrl, 'if user != current_account && user.destroy'
@@ -732,13 +762,17 @@ describe 'AdminPageGenerator' do
     end
 
     it 'should delete selected records on a Sequel model with a custom primary key' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
       saved_app = Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
       saved_entry = Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       db = Sequel.sqlite
       db.create_table(:sequel_entries) { primary_key :code; String :title }
-      entry_model = Class.new(Sequel::Model(db[:sequel_entries]))
+      entry_model = Class.new(Sequel::Model(db[:sequel_entries])) do
+        self.raise_on_save_failure = false # as in a generated project
+        define_method(:before_destroy) { title == 'locked' ? cancel_action : super() }
+      end
       Object.const_set(:SequelEntry, entry_model)
       capture_io { generate(:admin_page, 'sequel_entry', "--root=#{@apptmp}/sample_project") }
       mock_app do
@@ -750,6 +784,14 @@ describe 'AdminPageGenerator' do
       load "#{@apptmp}/sample_project/admin/controllers/sequel_entries.rb"
       first = entry_model.create(title: 'first')
       second = entry_model.create(title: 'second')
+      locked = entry_model.create(title: 'locked')
+
+      [[locked], [second, locked]].each do |entries|
+        delete '/sequel_entries/destroy_many', sequel_entry_ids: entries.map(&:pk).join(',')
+        assert_equal 302, last_response.status
+        assert_equal 'error', last_response['x-flash']
+      end
+      assert_equal %w[first locked], entry_model.select_map(:title)
 
       delete '/sequel_entries/destroy_many', sequel_entry_ids: ''
       assert_equal 302, last_response.status
@@ -762,7 +804,7 @@ describe 'AdminPageGenerator' do
       delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},999"
       assert_equal 302, last_response.status
       assert_equal 'success', last_response['x-flash']
-      assert_equal [second.pk], entry_model.select_map(:code)
+      assert_equal [locked.pk], entry_model.select_map(:code)
     ensure
       Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
       Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
