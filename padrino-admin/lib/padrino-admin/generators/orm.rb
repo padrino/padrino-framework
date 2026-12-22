@@ -73,6 +73,21 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
+        # Whether the column holds bytes, which a page can't show or edit as text.
+        def binary_column?(name)
+          column = columns.find { |candidate| candidate.name.to_s == name.to_s }
+          !column.nil? && %i[binary blob].include?(type_name(column.type))
+        end
+
+        # The first text column, which names a record in the pages and messages.
+        def display_column
+          columns.find do |column|
+            !%w[id _id created_at updated_at].include?(column.name.to_s) &&
+              !binary_column?(column.name) &&
+              %i[text_field text_area].include?(field_type(column.type))
+          end
+        end
+
         def columns
           @columns ||=
             case orm
@@ -104,7 +119,7 @@ module Padrino
           fields = []
           columns.each do |column|
             col_name = column.name.to_s
-            next if excluded_columns.include?(col_name)
+            next if excluded_columns.include?(col_name) || binary_column?(col_name)
 
             if is_admin_model && col_name == 'crypted_password'
               fields << { name: :password, field_type: :password_field }
@@ -155,7 +170,7 @@ module Padrino
         end
 
         def sortable_columns
-          columns.map { |column| column.name.to_s }
+          columns.map { |column| column.name.to_s }.reject { |name| binary_column?(name) }
         end
 
         def searchable_columns
