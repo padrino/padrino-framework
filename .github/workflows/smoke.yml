@@ -70,8 +70,6 @@ jobs:
       SMOKE_BUNDLE_PATH: ${{ github.workspace }}/vendor/smoke-bundle
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: true
     - uses: ruby/setup-ruby@v1
       with:
         ruby-version: ${{ matrix.ruby }}

@@ -1,1 +1,1 @@
-- FIX #TBD Vendor jQuery 3.7.1 and the jQuery UJS adapter in `padrino-gen` so `padrino g project -s jquery` and `padrino g component -s jquery` work offline without fetching from GitHub (@nesquena)
+- FIX #TBD `padrino g project -s jquery` and `padrino g component -s jquery` copy jQuery and its UJS script from the padrino-gen gem instead of downloading them from GitHub, so they work offline. A `jquery.js` or `jquery-ujs.js` the project already has is kept (@nesquena)

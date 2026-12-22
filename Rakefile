@@ -67,8 +67,7 @@ task :bump, [:version] do |_t, args|
   branch = release_branch
   series = branch[/\A(\d+\.\d+)-stable\z/, 1]
   raise "#{branch} releases #{series}.x versions, not #{args.version}" if series && !args.version.start_with?("#{series}.")
-  # A submodule left at another branch's commit shows up here too.
-  raise 'Commit or stash local changes, and run git submodule update --init, before bumping' unless system('git diff --quiet && git diff --cached --quiet')
+  raise 'Commit or stash local changes before bumping' unless system('git diff --quiet && git diff --cached --quiet')
   raise 'changes/ still has changelog entries: run rake changes and commit CHANGES.rdoc first' unless changelog_entry_files.empty?
   say "Updating Padrino to version #{args.version}"
   version_paths = %w[padrino-core/lib/padrino-core/version.rb padrino-performance/lib/padrino-performance/version.rb]
@@ -121,17 +120,10 @@ end
 desc 'Executes a fresh install removing all padrino version and then reinstall all gems'
 task fresh: %i[uninstall install clean]
 
-desc 'Pulls latest commits and updates submodules'
+desc 'Pulls latest commits'
 task :pull do
   say 'Pulling latest commits'
-  branch = release_branch
-  sh "git pull --ff-only origin #{branch}"
-  say 'Updating submodules'
-  sh 'git submodule sync'
-  sh 'git submodule update --init'
-  # A maintenance release ships the static files its branch pins.
-  sh 'git submodule foreach git pull origin master' if branch == 'master'
-  sh 'ls padrino-gen/lib/padrino-gen/generators/templates/static/README.rdoc'
+  sh "git pull --ff-only origin #{release_branch}"
 end
 
 desc 'Pushes repository to GitHub'
