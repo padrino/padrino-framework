@@ -73,7 +73,7 @@
       flash[:error] = pat(:destroy_many_error, model: '<%= @orm.name_singular %>')
       redirect(url(:<%= @orm.name_plural %>, :index))
     end
-    ids = params[:<%= @orm.name_param %>_ids].split(',').map(&:strip)
+    ids = params[:<%= @orm.name_singular %>_ids].split(',').map(&:strip)
     <%= @orm.name_plural %> = <%= @orm.find_by_ids("ids") %>
     <% if @orm.name_singular == @admin_model %>
     if <%= @orm.name_plural %>.include? current_account
@@ -83,6 +83,8 @@
     if <%= @orm.multiple_destroy(@orm.name_plural) %>
     <% end %>
       flash[:success] = pat(:destroy_many_success, model: '<%= @orm.name_plural.capitalize %>', ids: ids.join(', '))
+    else
+      flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
     end
     redirect url(:<%= @orm.name_plural %>, :index)
   end

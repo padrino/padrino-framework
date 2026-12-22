@@ -598,24 +598,34 @@ describe 'AdminPageGenerator' do
         ActiveRecord::Schema.define do
           create_table(:posts) { |t| t.string :title }
           create_table(:entries, id: false) { |t| t.primary_key :code; t.string :title }
+          create_table(:notes) { |t| t.string :title }
         end
-        class Post < ActiveRecord::Base; end
-        class Entry < ActiveRecord::Base
+        class Record < ActiveRecord::Base
+          self.abstract_class = true
+          before_destroy { throw :abort if title == 'locked' }
+        end
+        class Post < Record; end
+        class Entry < Record
           self.primary_key = 'code'
         end
-        Padrino::Generators::AdminPage.start(%w[post entry -r=.])
+        module Blog
+          class Note < Record; end
+        end
+        Padrino::Generators::AdminPage.start(%w[post entry blog/note -r=.])
         module SampleProject
           Admin = Sinatra.new(Padrino::Application) do
             register Padrino::Helpers
             enable :sessions
             helpers Padrino::Admin::Helpers::ViewHelpers
             set :views, File.expand_path('admin/views')
+            after { headers 'x-flash' => flash.next.keys.join }
           end
         end
         # The admin layout needs the whole admin app (accounts, sessions, project modules).
         File.write('admin/views/layouts/application.erb', '<%= yield %>')
         load 'admin/controllers/posts.rb'
         load 'admin/controllers/entries.rb'
+        load 'admin/controllers/notes.rb'
         browser = Rack::MockRequest.new(SampleProject::Admin)
         status = lambda do |verb, path, params = {}|
           browser.request(verb, path, params: params, lint: true).status
@@ -623,7 +633,7 @@ describe 'AdminPageGenerator' do
           "#{e.class.name}: #{e.message}"
         end
         results = {}
-        { 'posts' => [Post, 'post'], 'entries' => [Entry, 'entry'] }.each do |plural, (model, param)|
+        { 'posts' => [Post, 'post'], 'entries' => [Entry, 'entry'], 'notes' => [Blog::Note, 'blog_note'] }.each do |plural, (model, param)|
           id = model.create!(title: 'kept').id
           results[plural] = [
             status.call('GET', "/#{plural}/edit/#{id}"),
@@ -635,9 +645,12 @@ describe 'AdminPageGenerator' do
             status.call('DELETE', "/#{plural}/destroy/#{id}"),
             model.exists?(id)
           ]
-          selected = %w[first second].map { |title| model.create!(title: title).id }
-          model.create!(title: 'third')
-          results[plural] << status.call('DELETE', "/#{plural}/destroy_many", "#{param}_ids" => selected.join(',')) << model.pluck(:title)
+          ids = %w[first second third fourth locked].to_h { |title| [title, model.create!(title: title).id] }
+          [%w[first], %w[second third], %w[locked], %w[fourth locked]].each do |titles|
+            params = { "#{param.delete_prefix('blog_')}_ids" => ids.values_at(*titles).join(',') }
+            response = browser.request('DELETE', "/#{plural}/destroy_many", params: params, lint: true)
+            results[plural] << [response.status, response['x-flash'], model.pluck(:title)]
+          end
         end
         puts "RESULTS #{JSON.generate(results)}"
       RUBY
@@ -645,8 +658,14 @@ describe 'AdminPageGenerator' do
       out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
       results = out[/^RESULTS (.*)$/, 1]
       assert results, "#{status}\n#{out}\n#{err}"
-      expected = [200, 303, 'changed', 404, 404, 404, 303, false, 303, ['third']]
-      assert_equal({ 'posts' => expected, 'entries' => expected }, JSON.parse(results))
+      expected = [
+        200, 303, 'changed', 404, 404, 404, 303, false,
+        [303, 'success', %w[second third fourth locked]],
+        [303, 'success', %w[fourth locked]],
+        [303, 'error', %w[fourth locked]],
+        [303, 'error', %w[locked]]
+      ]
+      assert_equal({ 'posts' => expected, 'entries' => expected, 'notes' => expected }, JSON.parse(results))
     end
 
     it 'should correctly generate a new padrino admin application with multiple models at the same time' do

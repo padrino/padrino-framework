@@ -141,7 +141,7 @@ module Padrino
         def multiple_destroy(params = nil)
           case orm
           when :sequel then "#{params}.destroy"
-          else "#{params}.each(&:destroy)"
+          else "#{params}.map(&:destroy).all?"
           end
         end
 
