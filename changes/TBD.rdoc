@@ -1,1 +1,0 @@
-- FIX #TBD When a file that loads itself again while it loads fails, such as a single-file app that calls `Padrino.mount` before it defines its class, its own error is shown instead of `undefined method '[]' for nil` (@nesquena)

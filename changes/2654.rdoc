@@ -1,0 +1,1 @@
+- FIX #2654 When a file that loads itself again while it loads fails, such as a single-file app that calls `Padrino.mount` before it defines its class, loading stops with the file's own error instead of `undefined method '[]' for nil`. In development, the app could sometimes go on with that file half loaded (@nesquena)
