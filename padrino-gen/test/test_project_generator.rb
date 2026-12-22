@@ -858,7 +858,7 @@ describe 'ProjectGenerator' do
       WebMock.reset_executed_requests!
       out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=jquery') }
       assert_match(/applying.*?jquery.*?script/, out)
-      assert_match_in_file(/jQuery v/, "#{@apptmp}/sample_project/public/javascripts/jquery.js")
+      assert_match_in_file(/jQuery v3\.8\.0\b/, "#{@apptmp}/sample_project/public/javascripts/jquery.js")
       assert_match_in_file(/Padrino Javascript Jquery Adapter/, "#{@apptmp}/sample_project/public/javascripts/jquery-ujs.js")
       assert_file_exists("#{@apptmp}/sample_project/public/javascripts/application.js")
       WebMock::API.assert_not_requested(:get, /padrino-static/)
