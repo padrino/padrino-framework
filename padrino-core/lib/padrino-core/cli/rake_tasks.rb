@@ -47,16 +47,13 @@ end
 
 def env_migration_version
   version = ENV['MIGRATION_VERSION']
-  if version.nil? && ENV['VERSION']
-    deprecated = true
-    # A task that calls this without loading Padrino first (no :skeleton) has no padrino-support yet.
-    require 'padrino-support/utils'
-    Padrino::Utils.warn_deprecated('The VERSION environment variable for migrations', 'Use MIGRATION_VERSION instead')
-    version = ENV['VERSION']
+  # Padrino 1.0 no longer reads VERSION: refuse to migrate to the latest version when it names a target.
+  if version.nil? && ENV['VERSION'] && Integer(ENV['VERSION'], exception: false)
+    raise "Padrino no longer reads the migration version from VERSION since 1.0. Use MIGRATION_VERSION=#{ENV['VERSION']} instead."
   end
   version ? Integer(version) : nil
 rescue ArgumentError
-  warn "Environment variable #{deprecated ? '' : 'MIGRATION_'}VERSION=#{version} should be non-existant or Integer"
+  warn "Environment variable MIGRATION_VERSION=#{version} should be non-existant or Integer"
   nil
 end
 
