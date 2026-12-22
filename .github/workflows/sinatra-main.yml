@@ -1,0 +1,28 @@
+name: Sinatra main
+
+# Runs the test suite against Sinatra's main branch via the Gemfile's SINATRA_EDGE switch.
+# Informational: runs weekly and on demand, never on pull requests.
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sinatra-main:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      SINATRA_EDGE: '1'
+      HAML_VERSION: '7'
+    steps:
+    - uses: actions/checkout@v7
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '3.3'
+        bundler-cache: false
+    - run: bundle install
+    - run: bundle exec rake test
