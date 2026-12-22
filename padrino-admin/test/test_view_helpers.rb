@@ -1,0 +1,39 @@
+require_relative 'helper'
+
+describe 'ViewHelpers' do
+  describe 'for #admin_record_label method' do
+    let(:view) { Object.new.extend(Padrino::Admin::Helpers::ViewHelpers) }
+
+    def label(title, **options)
+      view.admin_record_label(Struct.new(:id, :title).new(7, title), :title, **options)
+    end
+
+    it 'should use the value on one line, and the id without one' do
+      assert_equal 'Hello wide world', label("  Hello \n wide\tworld ")
+      assert_equal '42', label(42)
+      [nil, '', " \n", "\u00a0\u3000"].each { |blank| assert_equal '7', label(blank) }
+      assert_equal '7', view.admin_record_label(Struct.new(:id).new(7))
+    end
+
+    it 'should shorten a long value between whole characters' do
+      assert_equal 'a' * 60, label('a' * 60)
+      assert_equal "#{'a' * 59}\u2026", label('a' * 61)
+      assert_equal "ab\u2026", label("abe\u0301de", limit: 4)
+      assert_equal "a\u2026", label("a\u{1F468}\u200D\u{1F469}\u200D\u{1F467}bcd", limit: 4)
+    end
+
+    it 'should give a label that joins other text for invalid, binary and other encodings' do
+      values = ["caf\xE9", "caf\xE9".b, "caf\xE9 #{'x' * 80}".dup.force_encoding('ISO-8859-1'), "caf\u00e9 #{'x' * 80}".encode('UTF-16LE'),
+                "\xFF\xD8\xFF\xE0\x00".b * 40]
+      values.each do |value|
+        encoding = value.encoding
+        text = label(value.freeze)
+        assert_predicate "\u00dcber #{text}", :valid_encoding?
+        assert_operator text.length, :<=, 60
+        assert_equal encoding, value.encoding
+      end
+      assert_equal "caf\uFFFD", label("caf\xE9")
+      assert_equal "caf\u00e9", label("caf\u00e9".b)
+    end
+  end
+end
