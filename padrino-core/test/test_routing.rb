@@ -4326,4 +4326,38 @@ describe 'Routing' do
       assert_equal 'rf ct=nil', body
     end
   end
+
+  describe 'frozen params in dispatch!' do
+    it 'handles frozen string, array, and hash param values from middleware without FrozenError' do
+      frozen_val = "caf\xC3\xA9".b.freeze
+      frozen_arr = ["\xC3\xA9".b.freeze].freeze
+      frozen_hash = { 'inner' => "ok\xC3\xA9".b.freeze }.freeze
+
+      mw = Class.new do
+        define_method(:initialize) { |app| @app = app }
+        define_method(:call) do |env|
+          env['rack.request.query_string'] = 'a=1'
+          env['rack.request.query_hash'] = { 'a' => frozen_val, 'arr' => frozen_arr, 'h' => frozen_hash, 'num' => 7 }
+          @app.call(env)
+        end
+      end
+
+      mock_app do
+        use mw
+        get('/frz') do
+          [
+            "#{params[:a]}:#{params[:a].encoding.name}",
+            "#{params[:arr].first}:#{params[:arr].first.encoding.name}",
+            "#{params[:h][:inner]}:#{params[:h][:inner].encoding.name}",
+            params[:num].to_s
+          ].join('|')
+        end
+      end
+
+      get '/frz?a=1'
+      assert_equal 200, status
+      assert_equal 'café:UTF-8|é:UTF-8|oké:UTF-8|7', body.dup.force_encoding(Encoding::UTF_8)
+      assert_equal Encoding::ASCII_8BIT, frozen_val.encoding
+    end
+  end
 end

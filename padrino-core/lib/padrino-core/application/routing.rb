@@ -1191,7 +1191,7 @@ module Padrino
       def dispatch!
         @_ran_filters = {}.compare_by_identity
         @params = Sinatra::IndifferentHash[@request.params]
-        force_encoding(@params)
+        force_encoding_params(@params)
         invoke do
           static! if settings.static? && (request.get? || request.head?)
           route!
@@ -1209,6 +1209,20 @@ module Padrino
           else
             invoke { handle_exception!(e) }
           end
+        end
+      end
+
+      def force_encoding_params(data)
+        if data.respond_to?(:force_encoding)
+          force_encoding(data.frozen? ? data.dup : data)
+        elsif data.is_a?(Hash)
+          data = data.dup if data.frozen?
+          data.each { |key, value| data[key] = force_encoding_params(value) }
+        elsif data.is_a?(Array)
+          data = data.dup if data.frozen?
+          data.map! { |value| force_encoding_params(value) }
+        else
+          data
         end
       end
 
