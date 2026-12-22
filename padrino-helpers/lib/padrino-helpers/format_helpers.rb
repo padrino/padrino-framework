@@ -407,7 +407,7 @@ module Padrino
 
       JS_ESCAPE_MAP = {
         '\\' => '\\\\',
-        '</' => '<\/',
+        '<' => '\u003c',
         "\r\n" => '\n',
         "\n" => '\n',
         "\r" => '\n',
@@ -416,7 +416,7 @@ module Padrino
         '`' => '\\`',
         '$' => '\\$'
       }.freeze
-      JS_ESCAPE_REGEXP = %r{(\\|</|\r\n|[\n\r"'`$])}.freeze
+      JS_ESCAPE_REGEXP = /(\\|\r\n|[\n\r"'`$<])/.freeze
 
       JS_UTF8_ESCAPE_MAP = {
         "\u2028" => '\u2028',
@@ -434,6 +434,7 @@ module Padrino
       #
       # @example
       #   js_escape_html("<h1>Hey</h1>")
+      #   # => '\u003ch1>Hey\u003c/h1>'
       #
       def js_escape_html(html_content)
         return '' unless html_content
