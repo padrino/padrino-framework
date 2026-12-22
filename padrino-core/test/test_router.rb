@@ -260,73 +260,91 @@ describe 'Router' do
     assert_equal '/foo', env['path']
   end
 
-  it 'should clear sinatra.error before cascading to the next app and keep the last app error' do
-    app1 = Class.new(Padrino::Application) do
-      disable :raise_errors, :show_exceptions, :dump_errors
-      set :cascade, true
-      get('/only1') { 'from1' }
+  describe 'when a request passes from one app to the next' do
+    before do
+      @first = Class.new(Padrino::Application) do
+        disable :raise_errors, :show_exceptions, :dump_errors
+        set :cascade, true
+        get('/only_first') { 'first' }
+      end
+      @second = Class.new(Padrino::Application) do
+        disable :raise_errors, :show_exceptions, :dump_errors
+        set :cascade, true
+        not_found { 'second not_found' }
+        error(403) { 'second 403' }
+        error(RuntimeError) { "second error: #{env['sinatra.error'].message}" }
+        get('/halt404') { halt 404 }
+        get('/halt403') { halt 403 }
+        get('/ok') { 'ok' }
+        get('/after_boom') { @boom = true; 'ok' }
+        get('/boom') { raise 'boom' }
+        after { raise 'after boom' if @boom }
+      end
+      @router = Padrino::Router.new({ path: '/', to: @first }, { path: '/', to: @second })
     end
 
-    app2 = Class.new(Padrino::Application) do
-      disable :raise_errors, :show_exceptions, :dump_errors
-      not_found { 'app2 not_found' }
-      error(403) { 'app2 403' }
-      error(RuntimeError) { "app2 err: #{env['sinatra.error'].message}" }
-      get('/halt404') { halt 404 }
-      get('/halt403') { halt 403 }
-      get('/ok') { 'ok' }
-      get('/after_boom') { @boom = true; 'ok' }
-      get('/app2_boom') { raise 'boom2' }
-      after { raise 'after boom' if @boom }
+    def call(app, path, env = {})
+      @env = Rack::MockRequest.env_for(path, env)
+      status, _headers, body = app.call(@env)
+      text = +''
+      body.each { |part| text << part }
+      [status, text]
     end
 
-    router = Padrino::Router.new({ path: '/', to: app1 }, { path: '/', to: app2 })
+    it 'should run the not_found and error blocks of the next app after a halt' do
+      assert_equal [404, 'second not_found'], call(@router, '/halt404')
+      assert_nil @env['sinatra.error']
+      assert_equal [403, 'second 403'], call(@router, '/halt403')
+      assert_nil @env['sinatra.error']
+    end
 
-    env = Rack::MockRequest.env_for('/halt404')
-    status, _headers, body = router.call(env)
-    assert_equal 404, status
-    assert_equal 'app2 not_found', body.join
-    assert_nil env['sinatra.error']
+    it 'should answer 500 when an after filter of the next app raises' do
+      assert_equal [500, 'second error: after boom'], call(@router, '/after_boom')
+      assert_equal 'after boom', @env['sinatra.error'].message
+    end
 
-    env = Rack::MockRequest.env_for('/halt403')
-    status, _headers, body = router.call(env)
-    assert_equal 403, status
-    assert_equal 'app2 403', body.join
-    assert_nil env['sinatra.error']
+    it 'should leave only the error of the last app in env' do
+      assert_equal [200, 'ok'], call(@router, '/ok')
+      assert_nil @env['sinatra.error']
+      assert_equal [500, 'second error: boom'], call(@router, '/boom')
+      assert_equal 'boom', @env['sinatra.error'].message
+      assert_equal 404, call(Padrino::Router.new(path: '/', to: @first), '/missing').first
+      assert_kind_of Sinatra::NotFound, @env['sinatra.error']
+    end
 
-    env = Rack::MockRequest.env_for('/after_boom')
-    status, _headers, body = router.call(env)
-    assert_equal 500, status
-    assert_equal 'app2 err: after boom', body.join
-    assert_kind_of RuntimeError, env['sinatra.error']
-    assert_equal 'after boom', env['sinatra.error'].message
+    it 'should keep an error that was in env before the router' do
+      outer = RuntimeError.new('outer')
+      %w[/only_first /ok].each do |path|
+        assert_equal 200, call(@router, path, 'sinatra.error' => outer).first
+        assert_same outer, @env['sinatra.error']
+      end
+    end
 
-    env = Rack::MockRequest.env_for('/ok')
-    status, _headers, body = router.call(env)
-    assert_equal 200, status
-    assert_equal 'ok', body.join
-    assert_nil env['sinatra.error']
+    it 'should call the last app once when a not_found block outside calls the router' do
+      runs = 0
+      @second.post('/once') { runs += 1; halt 404 }
+      router = @router
+      outside = Class.new(Sinatra::Base) do
+        disable :raise_errors, :show_exceptions, :dump_errors
+        not_found { router.call(env) }
+      end
+      assert_equal 404, call(outside, '/once', method: 'POST').first
+      assert_equal 1, runs
+    end
 
-    env = Rack::MockRequest.env_for('/app2_boom')
-    status, _headers, body = router.call(env)
-    assert_equal 500, status
-    assert_equal 'app2 err: boom2', body.join
-    assert_kind_of RuntimeError, env['sinatra.error']
-    assert_equal 'boom2', env['sinatra.error'].message
+    it 'should run the after filters of the next app when the last one was sending a static file' do
+      Dir.mktmpdir do |dir|
+        File.write("#{dir}/ok", 'file')
+        @first.set :static, true
+        @first.set :public_folder, dir
+        @first.set :cascade, [416]
+        filtered = false
+        @second.after { filtered = true }
 
-    # When only one app matches (even with cascade: true), its sinatra.error stays in env afterwards,
-    # and a pre-existing env['sinatra.error'] is left untouched when no cascade happens.
-    solo = Padrino::Router.new({ path: '/', to: app1 })
-    env = Rack::MockRequest.env_for('/missing')
-    status, = solo.call(env)
-    assert_equal 404, status
-    assert_kind_of Sinatra::NotFound, env['sinatra.error']
-
-    pre = RuntimeError.new('outer')
-    env = Rack::MockRequest.env_for('/only1', 'sinatra.error' => pre)
-    status, = router.call(env)
-    assert_equal 200, status
-    assert_same pre, env['sinatra.error']
+        assert_equal 200, call(@router, '/ok', 'HTTP_RANGE' => 'bytes=100-200').first
+        assert filtered
+      end
+    end
   end
 
   it 'should clear sinatra.error.params before cascading to the next app' do

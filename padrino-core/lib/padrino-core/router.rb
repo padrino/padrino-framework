@@ -26,6 +26,10 @@ module Padrino
   #
   # @api semipublic
   class Router
+    # What an app leaves in env about its own request: its error, and the static file it was sending.
+    PER_APP_KEYS = %w[sinatra.error sinatra.error.params sinatra.static_file].freeze
+    private_constant :PER_APP_KEYS
+
     def initialize(*mapping, &block)
       @mapping = []
       mapping.each { |m| map(m) }
@@ -71,6 +75,7 @@ module Padrino
       script_name = env['SCRIPT_NAME']
       http_host = env['HTTP_HOST']
       outer_host = env['padrino.router.host']
+      outer_state = env.values_at(*PER_APP_KEYS)
       last_result = nil
 
       @mapping.each do |host, path, match, app|
@@ -80,10 +85,8 @@ module Padrino
 
         rest = '/' if rest.empty?
 
-        if last_result
-          env.delete('sinatra.error')
-          env.delete('sinatra.error.params')
-        end
+        # The next app starts from the state the router was given, not from what the last app left.
+        PER_APP_KEYS.zip(outer_state) { |key, value| value ? env[key] = value : env.delete(key) } if last_result
 
         env['SCRIPT_NAME'] = script_name + path
         env['PATH_INFO'] = rest
