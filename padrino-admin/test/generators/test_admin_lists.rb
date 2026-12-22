@@ -543,14 +543,62 @@ describe 'AdminListsV2' do
     end
   end
 
-  it 'leaves out of the search a PostgreSQL list of texts, which Sequel reads as text' do
-    schema = { id: { type: :integer, db_type: 'integer' }, title: { type: :string, db_type: 'text' }, tags: { type: nil, db_type: 'text[]' } }
-    Object.const_set(:ListedPost, Class.new { define_singleton_method(:db_schema) { schema } })
+  it 'goes by what the database holds, not by the name or the reader of a column' do
+    model = Class.new do
+      define_singleton_method(:db_schema) do
+        { id: { type: :integer, db_type: 'integer' }, title: { type: :string, db_type: 'text' }, essay: { type: nil, db_type: 'longtext' },
+          tags: { type: nil, db_type: 'text[]' }, words: { type: :string, db_type: 'text[]' }, format: { type: :enum, db_type: 'text_format' }, pair: { type: :composite, db_type: 'text_pair' },
+          token: { type: :string, db_type: 'text' } }
+      end
+      instance_variable_set(:@column_encryption_metadata, { token: true })
+    end
+    Object.const_set(:ListedPost, model)
     orm = Padrino::Admin::Generators::Orm.new('listed_post', :sequel)
+    assert_equal %w[title essay], orm.searchable_columns
+    assert_equal %w[id title essay format], orm.sortable_columns
+
+    column = Struct.new(:name, :type)
+    list_type = Struct.new(:type, :delimiter).new(:text, ',')
+    columns = [column.new('id', :integer), column.new('title', :string), column.new('tags', :text), column.new('email', :string)]
+    model.define_singleton_method(:columns) { columns }
+    model.define_singleton_method(:type_for_attribute) { |name| name == 'tags' ? list_type : Object.new }
+    model.define_singleton_method(:encrypted_attributes) { Set[:email] }
+    orm = Padrino::Admin::Generators::Orm.new('listed_post', :activerecord)
     assert_equal %w[title], orm.searchable_columns
     assert_equal %w[id title], orm.sortable_columns
   ensure
     Object.send(:remove_const, :ListedPost)
+  end
+
+  it 'shows no matches and logs the error when the database refuses a search' do
+    skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+    db = Sequel.sqlite
+    db.create_table(:notes) { primary_key :id; String :title }
+    notes = Class.new(Sequel::Model(db[:notes]))
+    notes.create(title: 'One')
+    failing = lambda do |error, only|
+      notes.dataset.with_extend { define_method(:all) { sql.include?(only) ? raise(error, 'no operator') : super() } }
+    end
+    host = Class.new do
+      include Padrino::Admin::Helpers::ListHelpers
+      attr_accessor :request
+    end.new
+    query = { 'q' => 'One', 'page' => '3' }
+    host.request = Object.new.tap { |request| request.define_singleton_method('GET') { query } } # rubocop:disable Naming/MethodName
+    logged = []
+    Padrino.logger.stubs(:error).with { |message| logged << message }
+
+    list = host.admin_list(failing.call(Sequel::DatabaseError, 'LIKE'), search: %w[title])
+    assert_empty list.records
+    assert_equal [1, 0, 'One'], [list.page, list.total_count, list.query]
+    assert_equal 1, logged.size
+    assert_includes logged.first, 'title'
+    assert_includes logged.first, 'no operator'
+
+    assert_raises(Sequel::DatabaseDisconnectError) { host.admin_list(failing.call(Sequel::DatabaseDisconnectError, 'LIKE'), search: %w[title]) }
+    query = {}
+    assert_raises(Sequel::DatabaseError) { host.admin_list(failing.call(Sequel::DatabaseError, 'SELECT'), search: %w[title]) }
   end
 
   it 'preserves a scope own order on Sequel and Active Record until a valid sort param replaces it' do
@@ -646,6 +694,12 @@ describe 'AdminListsV2' do
       host.request = make_req.call({ 'page' => '2' })
       selected = host.admin_list(PlainItem.select('items.*, 1 AS one'), sort: %w[id], per_page: 2)
 
+      host.request = make_req.call({ 'q' => 'Alpha' })
+      refusing = PlainItem.all.extending do
+        def to_a; to_sql.include?('LIKE') ? raise(ActiveRecord::StatementInvalid, 'no operator') : super; end
+      end
+      refused = host.admin_list(refusing, search: %w[title])
+
       converted = %w[phone tags].zip(%w[5501 blu]).map do |column, text|
         host.request = make_req.call({ 'q' => text })
         host.admin_list(Contact.all, search: [column]).records.size
@@ -653,6 +707,7 @@ describe 'AdminListsV2' do
 
       puts "RESULTS #{JSON.generate(
         converted: converted, selected: [selected.records.size, selected.total_count],
+        refused: [refused.records.size, refused.query],
         explicit_titles: r_explicit.records.map(&:title),
         explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
         default_titles: r_default.records.map(&:title),
@@ -667,6 +722,7 @@ describe 'AdminListsV2' do
     assert results, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(results)
     assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
+    assert_equal [0, 'Alpha'], r['refused']
     assert_equal [1, 3], r['selected'], 'expected a scope that selects its own columns to be counted'
     assert_equal %w[Alpha Beta Charlie], r['explicit_titles']
     assert_equal %w[none none], r['explicit_aria']
