@@ -43,6 +43,17 @@ nl:
       delete_warning: "Kan niet vinden het %{model} met id %{id}."
       destroy_many_error: "U moet ten minste een %{model} om te verwijderen."
       destroy_many_success: "%{model} %{ids} werden met succes verwijderd."
+      previous: "Vorige"
+      next: "Volgende"
+      pagination: "Paginering"
+      search: "Zoeken"
+      search_placeholder: "Zoeken..."
+      clear: "Wissen"
+      clear_search: "Zoekopdracht wissen"
+      no_search_results: "Geen resultaten gevonden voor uw zoekopdracht."
+      showing: "%{from}–%{to} van %{total} weergegeven"
+      page_of: "Pagina %{page} / %{total}"
+      page_num: "Pagina %{page}"
       custom_errors:
         title: "Fout"
         '403':

@@ -26,16 +26,16 @@
         <%% if @list.sort_param %>
           <input type="hidden" name="sort" value="<%%= h(@list.sort_param) %>">
         <%% end %>
-        <label class="visually-hidden" for="admin-search-q"><%%= h("#{pat(:search, default: 'Search')} #{@title}") %></label>
+        <label class="visually-hidden" for="admin-search-q"><%%= h("#{pat(:search)} #{@title}") %></label>
         <div class="input-group input-group-sm">
-          <input type="search" id="admin-search-q" name="q" value="<%%= h(@list.query) %>" placeholder="<%%= h(pat(:search_placeholder, default: 'Search...')) %>" class="form-control" maxlength="200">
+          <input type="search" id="admin-search-q" name="q" value="<%%= h(@list.query) %>" placeholder="<%%= h(pat(:search_placeholder)) %>" class="form-control" maxlength="200">
           <button type="submit" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1">
             <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-search"></use></svg>
-            <span><%%= h(pat(:search, default: 'Search')) %></span>
+            <span><%%= h(pat(:search)) %></span>
           </button>
         </div>
         <%% if @list.query %>
-          <a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params(q: nil, page: nil)) %>" class="btn btn-sm btn-link text-decoration-none px-1"><%%= h(pat(:clear, default: 'Clear')) %></a>
+          <a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params(q: nil, page: nil)) %>" class="btn btn-sm btn-link text-decoration-none px-1"><%%= h(pat(:clear)) %></a>
         <%% end %>
       </form>
     <%% end %>
@@ -106,8 +106,8 @@
   </div>
 <%% elsif @list && @list.query %>
   <div class="admin-card p-5 text-center">
-    <p class="text-body-secondary mb-3"><%%= h(pat(:no_search_results, default: 'No records matched your search.')) %></p>
-    <a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params(q: nil, page: nil)) %>" class="btn btn-outline-secondary"><%%= h(pat(:clear_search, default: 'Clear search')) %></a>
+    <p class="text-body-secondary mb-3"><%%= h(pat(:no_search_results)) %></p>
+    <a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params(q: nil, page: nil)) %>" class="btn btn-outline-secondary"><%%= h(pat(:clear_search)) %></a>
   </div>
 <%% else %>
   <div class="admin-card p-5 text-center">

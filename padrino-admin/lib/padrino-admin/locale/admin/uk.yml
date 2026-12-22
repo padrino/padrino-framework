@@ -43,6 +43,17 @@ uk:
       delete_warning: "Не вдалося знайти %{model} з ідентифікатором %{id}."
       destroy_many_error: "Ви повинні вибрати хоча б одне %{model} моделлю для видалення."
       destroy_many_success: "%{model} %{ids} ідентифікатори були успішно видалені."
+      previous: "Назад"
+      next: "Далі"
+      pagination: "Навігація по сторінках"
+      search: "Пошук"
+      search_placeholder: "Пошук..."
+      clear: "Очистити"
+      clear_search: "Очистити пошук"
+      no_search_results: "За вашим запитом записів не знайдено."
+      showing: "Показано %{from}–%{to} з %{total}"
+      page_of: "Сторінка %{page} / %{total}"
+      page_num: "Сторінка %{page}"
       custom_errors:
         title: "помилка"
         '403':

@@ -43,6 +43,17 @@ cs:
       delete_warning: "Nelze najít %{model} s ID %{id}."
       destroy_many_error: "Musíte vybrat alespoň jeden %{model} odstranit."
       destroy_many_success: " %{model} %{ids} byly úspěšně smazány."
+      previous: "Předchozí"
+      next: "Další"
+      pagination: "Stránkování"
+      search: "Hledat"
+      search_placeholder: "Hledat..."
+      clear: "Vymazat"
+      clear_search: "Vymazat hledání"
+      no_search_results: "Vašemu hledání neodpovídají žádné záznamy."
+      showing: "Zobrazeno %{from}–%{to} z %{total}"
+      page_of: "Stránka %{page} / %{total}"
+      page_num: "Stránka %{page}"
       custom_errors:
         title: "chyba"
         '403':

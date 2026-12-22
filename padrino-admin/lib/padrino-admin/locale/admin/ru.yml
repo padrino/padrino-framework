@@ -44,6 +44,17 @@ ru:
       delete_warning: "Не удалось найти %{model} с идентификатором %{id}."
       destroy_many_error: "Вы должны выбрать хотя бы один %{model} для удаления."
       destroy_many_success: "%{model} с идентификаторами %{ids} были успешно удалены."
+      previous: "Назад"
+      next: "Далее"
+      pagination: "Навигация по страницам"
+      search: "Поиск"
+      search_placeholder: "Поиск..."
+      clear: "Сбросить"
+      clear_search: "Сбросить поиск"
+      no_search_results: "Записи по вашему запросу не найдены."
+      showing: "Показаны %{from}–%{to} из %{total}"
+      page_of: "Страница %{page} / %{total}"
+      page_num: "Страница %{page}"
       custom_errors:
         title: "ошибка"
         '403':

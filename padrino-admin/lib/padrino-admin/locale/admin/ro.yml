@@ -43,6 +43,17 @@ ro:
       delete_warning: "Nu am putut găsi %{model} cu ID-ul %{id}."
       destroy_many_error: "Trebuie să selectați cel puțin un  de %{model} pentru a șterge."
       destroy_many_success: "%{model} de id-uri %{ids} au fost șterse cu succes."
+      previous: "Anterior"
+      next: "Următor"
+      pagination: "Paginare"
+      search: "Căutare"
+      search_placeholder: "Căutare..."
+      clear: "Șterge"
+      clear_search: "Șterge căutarea"
+      no_search_results: "Nicio înregistrare nu corespunde căutării."
+      showing: "Se afișează %{from}–%{to} din %{total}"
+      page_of: "Pagina %{page} / %{total}"
+      page_num: "Pagina %{page}"
       custom_errors:
         title: "Eroare"
         '403':

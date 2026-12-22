@@ -43,6 +43,17 @@ hu:
       delete_warning: "Nem található a %{model} azonosító %{id}."
       destroy_many_error: "Ki kell választani legalább egy %{model} törölni."
       destroy_many_success: "%{model} %{ids} sikeresen törölve."
+      previous: "Előző"
+      next: "Következő"
+      pagination: "Lapozás"
+      search: "Keresés"
+      search_placeholder: "Keresés..."
+      clear: "Törlés"
+      clear_search: "Keresés törlése"
+      no_search_results: "Nincs a keresésnek megfelelő találat."
+      showing: "%{from}–%{to} megjelenítése (összesen %{total})"
+      page_of: "%{page} / %{total}. oldal"
+      page_num: "%{page}. oldal"
       custom_errors:
         title: "Hiba"
         '403':

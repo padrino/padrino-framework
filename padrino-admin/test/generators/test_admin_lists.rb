@@ -358,31 +358,40 @@ describe 'AdminListsV2' do
     # Exercise the Mongoid branch of ListHelpers without requiring a live MongoDB server.
     fake_mongoid = Module.new
     fake_criteria_class = Class.new do
-      attr_reader :klass, :selector, :order_spec, :skip_val, :limit_val
+      attr_reader :klass, :selector, :order_spec, :skip_val, :limit_val, :options
 
-      def initialize(klass, rows, selector: {}, order_spec: nil, skip_val: 0, limit_val: nil)
+      def initialize(klass, rows, selector: {}, order_spec: nil, skip_val: 0, limit_val: nil, skip_log: [])
         @klass = klass
         @rows = rows
         @selector = selector
         @order_spec = order_spec
+        @options = order_spec ? { sort: order_spec } : {}
         @skip_val = skip_val
         @limit_val = limit_val
+        @skip_log = skip_log
       end
 
       def any_of(clauses)
-        self.class.new(@klass, @rows, selector: { '$or' => clauses }, order_spec: @order_spec, skip_val: @skip_val, limit_val: @limit_val)
+        self.class.new(@klass, @rows, selector: { '$or' => clauses }, order_spec: @order_spec, skip_val: @skip_val, limit_val: @limit_val, skip_log: @skip_log)
       end
 
       def order_by(spec)
-        self.class.new(@klass, @rows, selector: @selector, order_spec: spec, skip_val: @skip_val, limit_val: @limit_val)
+        # Real Mongoid appends/merges into options[:sort] rather than replacing it.
+        merged = (@order_spec || {}).merge(spec.transform_keys(&:to_s))
+        self.class.new(@klass, @rows, selector: @selector, order_spec: merged, skip_val: @skip_val, limit_val: @limit_val, skip_log: @skip_log)
+      end
+
+      def reorder(spec)
+        self.class.new(@klass, @rows, selector: @selector, order_spec: spec.transform_keys(&:to_s), skip_val: @skip_val, limit_val: @limit_val, skip_log: @skip_log)
       end
 
       def skip(num)
-        self.class.new(@klass, @rows, selector: @selector, order_spec: @order_spec, skip_val: num, limit_val: @limit_val)
+        @skip_log << num
+        self.class.new(@klass, @rows, selector: @selector, order_spec: @order_spec, skip_val: num, limit_val: @limit_val, skip_log: @skip_log)
       end
 
       def limit(num)
-        self.class.new(@klass, @rows, selector: @selector, order_spec: @order_spec, skip_val: @skip_val, limit_val: num)
+        self.class.new(@klass, @rows, selector: @selector, order_spec: @order_spec, skip_val: @skip_val, limit_val: num, skip_log: @skip_log)
       end
 
       def collection
@@ -428,9 +437,10 @@ describe 'AdminListsV2' do
     Object.send(:remove_const, :Mongoid) if Object.const_defined?(:Mongoid, false)
     Object.const_set(:Mongoid, fake_mongoid)
 
-    fake_model = Struct.new(:fields).new({ '_id' => true, 'title' => true, 'body' => true, 'secret' => true })
-    rows = (1..30).map { |i| { '_id' => i, 'title' => (i == 1 ? 'a.*(b)+[c]?^$\\' : "Doc #{i}"), 'body' => "Body #{i}" } }
-    criteria = fake_criteria_class.new(fake_model, rows)
+    fake_model = Struct.new(:fields).new({ '_id' => true, 'title' => true, 'body' => true, 'position' => true, 'secret' => true })
+    rows = (1..30).map { |i| { '_id' => i, 'title' => (i == 1 ? 'a.*(b)+[c]?^$\\' : "Doc #{i}"), 'body' => "Body #{i}", 'position' => (i <= 2 ? 1 : 31 - i) } }
+    skip_log = []
+    criteria = fake_criteria_class.new(fake_model, rows, skip_log: skip_log)
 
     host = Class.new do
       include Padrino::Admin::Helpers::ListHelpers
@@ -451,7 +461,8 @@ describe 'AdminListsV2' do
     assert_equal 1, res.records.size
     assert_equal 'a.*(b)+[c]?^$\\', res.records.first['title']
 
-    # Unlisted sort falls back to _id desc; huge page clamps to page 2
+    # Unlisted sort falls back to _id desc; huge page skips oversized offset and clamps to page 2
+    skip_log.clear
     host.request = make_req.call({ 'sort' => 'secret', 'page' => (10**30).to_s })
     res2 = host.admin_list(criteria, sort: %w[title body], search: %w[title body])
     assert_equal 2, res2.page
@@ -459,6 +470,23 @@ describe 'AdminListsV2' do
     assert_equal([5, 4, 3, 2, 1], res2.records.map { |r| r['_id'] })
     assert_nil res2.sort_col
     assert_equal 'none', res2.aria_sort('title')
+    assert(skip_log.all? { |n| n < 1000 }, "expected huge page to avoid oversized skip, got #{skip_log.inspect}")
+
+    # Pre-ordered Mongoid criteria keeps its own order (+ _id tie-breaker) when no sort param,
+    # marks no header as sorted, and replaces order via reorder when sort param is given
+    ordered_criteria = criteria.order_by(position: :asc)
+    host.request = make_req.call({})
+    res_scoped = host.admin_list(ordered_criteria, sort: %w[title position], search: %w[title])
+    assert_nil res_scoped.sort_col
+    assert_equal 'none', res_scoped.aria_sort('position')
+    assert_equal 'none', res_scoped.aria_sort('title')
+    assert_equal([1, 2, 30], res_scoped.records.first(3).map { |r| r['_id'] })
+
+    host.request = make_req.call({ 'sort' => '-title' })
+    res_replaced = host.admin_list(ordered_criteria, sort: %w[title position], search: %w[title])
+    assert_equal 'title', res_replaced.sort_col
+    assert_equal 'descending', res_replaced.aria_sort('title')
+    assert_equal 'a.*(b)+[c]?^$\\', res_replaced.records.first['title']
 
     # Hostile inputs
     host.request = make_req.call({ 'page' => ['2'], 'sort' => { 'a' => 'title' }, 'q' => "Doc\0 1" })
@@ -468,5 +496,143 @@ describe 'AdminListsV2' do
   ensure
     Object.send(:remove_const, :Mongoid) if Object.const_defined?(:Mongoid, false)
     Object.const_set(:Mongoid, saved_mongoid) if saved_mongoid
+  end
+
+  it 'preserves a scope own order on Sequel and Active Record until a valid sort param replaces it' do
+    # Sequel ordered scope: keeps :position ASC + :id ASC tie-breaker with no header marked sorted;
+    # valid sort param replaces it.
+    db = Sequel.sqlite
+    db.create_table(:ranked_items) do
+      primary_key :id
+      String :title
+      Integer :position
+    end
+    ranked = Class.new(Sequel::Model(db[:ranked_items]))
+    ranked.create(title: 'Charlie', position: 2)
+    ranked.create(title: 'Alpha', position: 1)
+    ranked.create(title: 'Beta', position: 1)
+
+    host = Class.new do
+      include Padrino::Admin::Helpers::ListHelpers
+      attr_accessor :request
+    end.new
+    make_req = lambda do |get_hash|
+      obj = Object.new
+      obj.instance_variable_set(:@get, get_hash)
+      obj.singleton_class.class_eval do
+        define_method('GET') { @get } # rubocop:disable Naming/MethodName
+      end
+      obj
+    end
+
+    host.request = make_req.call({})
+    seq_res = host.admin_list(ranked.order(:position), sort: %w[id title position])
+    assert_nil seq_res.sort_col
+    assert_equal 'none', seq_res.aria_sort('id')
+    assert_equal 'none', seq_res.aria_sort('position')
+    assert_equal %w[Alpha Beta Charlie], seq_res.records.map(&:title)
+
+    host.request = make_req.call({ 'sort' => '-title' })
+    seq_replaced = host.admin_list(ranked.order(:position), sort: %w[id title position])
+    assert_equal 'title', seq_replaced.sort_col
+    assert_equal 'descending', seq_replaced.aria_sort('title')
+    assert_equal %w[Charlie Beta Alpha], seq_replaced.records.map(&:title)
+
+    # Active Record: both explicit .order(:position) and default_scope { order(:position) }
+    next if RUBY_ENGINE == 'jruby'
+
+    script = <<~'RUBY'
+      require 'json'
+      require 'active_record'
+      require 'padrino-admin'
+      ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
+      ActiveRecord::Schema.verbose = false
+      ActiveRecord::Schema.define do
+        create_table(:items) { |t| t.string :title; t.integer :position }
+      end
+      class PlainItem < ActiveRecord::Base
+        self.table_name = 'items'
+      end
+      class DefaultScopedItem < ActiveRecord::Base
+        self.table_name = 'items'
+        default_scope { order(:position) }
+      end
+      PlainItem.create!(title: 'Charlie', position: 2)
+      PlainItem.create!(title: 'Alpha', position: 1)
+      PlainItem.create!(title: 'Beta', position: 1)
+
+      host = Class.new do
+        include Padrino::Admin::Helpers::ListHelpers
+        attr_accessor :request
+      end.new
+      make_req = lambda do |get_hash|
+        obj = Object.new
+        obj.instance_variable_set(:@get, get_hash)
+        obj.singleton_class.class_eval { define_method('GET') { @get } }
+        obj
+      end
+
+      host.request = make_req.call({})
+      r_explicit = host.admin_list(PlainItem.order(:position), sort: %w[id title position])
+      r_default  = host.admin_list(DefaultScopedItem.all, sort: %w[id title position])
+
+      host.request = make_req.call({ 'sort' => '-title' })
+      r_explicit_sorted = host.admin_list(PlainItem.order(:position), sort: %w[id title position])
+      r_default_sorted  = host.admin_list(DefaultScopedItem.all, sort: %w[id title position])
+
+      puts "RESULTS #{JSON.generate(
+        explicit_titles: r_explicit.records.map(&:title),
+        explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
+        default_titles: r_default.records.map(&:title),
+        default_aria: [r_default.aria_sort('id'), r_default.aria_sort('position')],
+        explicit_sorted: r_explicit_sorted.records.map(&:title),
+        default_sorted: r_default_sorted.records.map(&:title)
+      )}"
+    RUBY
+    env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script)
+    results = out[/^RESULTS (.*)$/, 1]
+    assert results, "#{status}\n#{out}\n#{err}"
+    r = JSON.parse(results)
+    assert_equal %w[Alpha Beta Charlie], r['explicit_titles']
+    assert_equal %w[none none], r['explicit_aria']
+    assert_equal %w[Alpha Beta Charlie], r['default_titles']
+    assert_equal %w[none none], r['default_aria']
+    assert_equal %w[Charlie Beta Alpha], r['explicit_sorted']
+    assert_equal %w[Charlie Beta Alpha], r['default_sorted']
+  end
+
+  it 'translates pagination summary and labels using admin locale files' do
+    saved_locale = I18n.locale
+    db = Sequel.sqlite
+    db.create_table(:localized_items) do
+      primary_key :id
+      String :title
+    end
+    model = Class.new(Sequel::Model(db[:localized_items]))
+    3.times { |i| model.create(title: "Item #{i + 1}") }
+
+    mock_app do
+      register Padrino::Admin
+      helpers Padrino::Admin::Helpers::ViewHelpers
+      helpers Padrino::Admin::Helpers::ListHelpers
+      controllers :items do
+        get(:index) do
+          list = admin_list(model.dataset, sort: %w[id title], per_page: 2)
+          admin_list_pagination(%i[items index], list)
+        end
+      end
+    end
+
+    I18n.locale = :fr
+    get '/items'
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "Affichage de 1\u20132 sur 3"
+    assert_includes last_response.body, 'Précédent'
+    assert_includes last_response.body, 'Suivant'
+    assert_includes last_response.body, 'aria-label="Pagination"'
+    assert_includes last_response.body, 'Page 1 / 2'
+  ensure
+    I18n.locale = saved_locale
   end
 end

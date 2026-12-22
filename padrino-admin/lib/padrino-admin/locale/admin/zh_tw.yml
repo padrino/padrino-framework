@@ -43,6 +43,17 @@ zh_tw:
       delete_warning: "找不到 ID 為 %{id} 的 %{model}"
       destroy_many_error: "您必須選擇至少一個 %{model}，才可刪除"
       destroy_many_success: "%{model} %{ids} 已全部刪除。"
+      previous: "上一頁"
+      next: "下一頁"
+      pagination: "分頁導覽"
+      search: "搜尋"
+      search_placeholder: "搜尋..."
+      clear: "清除"
+      clear_search: "清除搜尋"
+      no_search_results: "沒有符合搜尋條件的記錄。"
+      showing: "顯示第 %{from}–%{to} 筆，共 %{total} 筆"
+      page_of: "第 %{page} / %{total} 頁"
+      page_num: "第 %{page} 頁"
       custom_errors:
         title: "錯誤"
         '403':

@@ -150,16 +150,18 @@ module Padrino
           get = admin_list_get_params
           query = admin_list_clean_query(get['q'])
           requested_page = admin_list_parse_page(get['page'])
-          default_col = pk.size == 1 && allowed_sort.include?(pk.first) ? pk.first : nil
+          scope_ordered = admin_list_scope_ordered?(orm, normalized_scope)
+          default_col = !scope_ordered && pk.size == 1 && allowed_sort.include?(pk.first) ? pk.first : nil
           default_sort = default_col ? "-#{default_col}" : nil
-          sort_col, sort_dir = admin_list_parse_sort(get['sort'], allowed_sort, default_col)
+          sort_col, sort_dir, explicit_sort = admin_list_parse_sort(get['sort'], allowed_sort, default_col)
+          keep_scope_order = scope_ordered && !explicit_sort
 
           filtered = if query && allowed_search.any?
                        admin_list_apply_search(orm, normalized_scope, allowed_search, query)
                      else
                        normalized_scope
                      end
-          ordered = admin_list_apply_order(orm, filtered, sort_col, sort_dir, pk)
+          ordered = admin_list_apply_order(orm, filtered, sort_col, sort_dir, pk, keep_scope_order)
 
           page, records, has_next, total_count, capped =
             admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
@@ -263,7 +265,7 @@ module Padrino
           return ''.html_safe unless list&.records&.any?
 
           total_label = list.capped? ? "#{admin_list_format_int(COUNT_CAP)}+" : admin_list_format_int(list.total_count)
-          summary = "Showing #{admin_list_format_int(list.offset_from)}\u2013#{admin_list_format_int(list.offset_to)} of #{total_label}"
+          summary = pat(:showing, from: admin_list_format_int(list.offset_from), to: admin_list_format_int(list.offset_to), total: total_label)
 
           nav_html = if list.has_prev? || list.has_next?
                        admin_list_pagination_nav(route_args, list)
@@ -322,9 +324,24 @@ module Padrino
             dir = str.start_with?('-') ? :desc : :asc
             col_name = str.start_with?('-') ? str[1..] : str
             matched = allowed_sort.find { |c| c == col_name }
-            return [matched, dir] if matched
+            return [matched, dir, true] if matched
           end
-          [default_col, :desc]
+          [default_col, default_col ? :desc : nil, false]
+        end
+
+        def admin_list_scope_ordered?(orm, scope)
+          case orm
+          when :activerecord
+            scope.order_values.any?
+          when :sequel
+            order = scope.opts[:order]
+            !order.nil? && !order.empty?
+          when :mongoid
+            sort_opts = scope.respond_to?(:options) ? scope.options[:sort] : nil
+            sort_opts.is_a?(Hash) && !sort_opts.empty?
+          else
+            false
+          end
         end
 
         def admin_list_detect_orm(scope)
@@ -386,15 +403,18 @@ module Padrino
         end
 
         def admin_list_order_pairs(sort_col, sort_dir, primary_keys)
+          dir = sort_dir || :desc
           pairs = []
-          pairs << [sort_col, sort_dir] if sort_col
+          pairs << [sort_col, dir] if sort_col
           primary_keys.each do |key|
-            pairs << [key, sort_dir] unless pairs.any? { |c, _| c == key }
+            pairs << [key, dir] unless pairs.any? { |c, _| c == key }
           end
           pairs
         end
 
-        def admin_list_apply_order(orm, scope, sort_col, sort_dir, primary_keys)
+        def admin_list_apply_order(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order)
+          return admin_list_append_pk_order(orm, scope, primary_keys) if keep_scope_order
+
           pairs = admin_list_order_pairs(sort_col, sort_dir, primary_keys)
           return scope if pairs.empty?
 
@@ -407,7 +427,32 @@ module Padrino
             scope.order(*exprs)
           when :mongoid
             order_hash = pairs.each_with_object({}) { |(col, dir), h| h[col] = dir }
-            scope.order_by(order_hash)
+            if scope.respond_to?(:reorder)
+              scope.reorder(order_hash)
+            elsif scope.respond_to?(:options)
+              cloned = scope.clone
+              cloned.options.delete(:sort)
+              cloned.order_by(order_hash)
+            else
+              scope.order_by(order_hash)
+            end
+          end
+        end
+
+        def admin_list_append_pk_order(orm, scope, primary_keys)
+          return scope if primary_keys.empty?
+
+          case orm
+          when :activerecord
+            tie_hash = primary_keys.each_with_object({}) { |key, h| h[key] = :asc }
+            scope.order(tie_hash)
+          when :sequel
+            exprs = primary_keys.map { |key| Sequel.asc(key.to_sym) }
+            scope.order_append(*exprs)
+          when :mongoid
+            existing = scope.respond_to?(:options) && scope.options[:sort].is_a?(Hash) ? scope.options[:sort].keys.map(&:to_s) : []
+            tie_hash = primary_keys.reject { |key| existing.include?(key) }.each_with_object({}) { |key, h| h[key] = :asc }
+            tie_hash.empty? ? scope : scope.order_by(tie_hash)
           end
         end
 
@@ -441,16 +486,12 @@ module Padrino
         end
 
         def admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
-          if requested_page > MAX_PAGE
-            total_count, capped = admin_list_bounded_count(orm, filtered)
-            return [1, [], false, 0, false] if total_count <= 0
+          rows = if requested_page > MAX_PAGE
+                   []
+                 else
+                   admin_list_fetch(orm, ordered, (requested_page - 1) * per_page, per_page + 1)
+                 end
 
-            target_page = capped ? 1 : (total_count - 1) / per_page + 1
-            rows = admin_list_fetch(orm, ordered, (target_page - 1) * per_page, per_page + 1)
-            return [target_page, rows.first(per_page), rows.size > per_page, total_count, capped]
-          end
-
-          rows = admin_list_fetch(orm, ordered, (requested_page - 1) * per_page, per_page + 1)
           if rows.empty? && requested_page > 1
             total_count, capped = admin_list_bounded_count(orm, filtered)
             return [1, [], false, 0, false] if total_count <= 0
@@ -475,12 +516,12 @@ module Padrino
 
           if list.has_prev?
             prev_href = url(*route_args, admin_list_params(page: list.page - 1))
-            items << %(<li class="page-item"><a class="page-link" href="#{CGI.escapeHTML(prev_href)}" rel="prev">#{CGI.escapeHTML(pat(:previous, default: 'Previous'))}</a></li>)
+            items << %(<li class="page-item"><a class="page-link" href="#{CGI.escapeHTML(prev_href)}" rel="prev">#{CGI.escapeHTML(pat(:previous))}</a></li>)
           else
-            items << %(<li class="page-item disabled"><span class="page-link" aria-disabled="true">#{CGI.escapeHTML(pat(:previous, default: 'Previous'))}</span></li>)
+            items << %(<li class="page-item disabled"><span class="page-link" aria-disabled="true">#{CGI.escapeHTML(pat(:previous))}</span></li>)
           end
 
-          mobile_label = list.capped? ? "Page #{list.page}" : "Page #{list.page} / #{list.total_pages}"
+          mobile_label = list.capped? ? pat(:page_num, page: list.page) : pat(:page_of, page: list.page, total: list.total_pages)
           items << %(<li class="page-item disabled d-sm-none"><span class="page-link">#{CGI.escapeHTML(mobile_label)}</span></li>)
 
           if list.capped?
@@ -500,12 +541,12 @@ module Padrino
 
           if list.has_next?
             next_href = url(*route_args, admin_list_params(page: list.page + 1))
-            items << %(<li class="page-item"><a class="page-link" href="#{CGI.escapeHTML(next_href)}" rel="next">#{CGI.escapeHTML(pat(:next, default: 'Next'))}</a></li>)
+            items << %(<li class="page-item"><a class="page-link" href="#{CGI.escapeHTML(next_href)}" rel="next">#{CGI.escapeHTML(pat(:next))}</a></li>)
           else
-            items << %(<li class="page-item disabled"><span class="page-link" aria-disabled="true">#{CGI.escapeHTML(pat(:next, default: 'Next'))}</span></li>)
+            items << %(<li class="page-item disabled"><span class="page-link" aria-disabled="true">#{CGI.escapeHTML(pat(:next))}</span></li>)
           end
 
-          %(<nav aria-label="#{CGI.escapeHTML(pat(:pagination, default: 'Pagination'))}">) +
+          %(<nav aria-label="#{CGI.escapeHTML(pat(:pagination))}">) +
             %(<ul class="pagination pagination-sm mb-0">#{items.join}</ul></nav>)
         end
 

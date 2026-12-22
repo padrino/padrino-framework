@@ -43,6 +43,17 @@ pt_br:
       delete_warning: "Não foi possível encontrar o %{model} com ID %{id}."
       destroy_many_error: "Você deve selecionar pelo menos um %{model} excluir."
       destroy_many_success: "%{model} %{ids} foram apagados com sucesso."
+      previous: "Anterior"
+      next: "Próximo"
+      pagination: "Paginação"
+      search: "Buscar"
+      search_placeholder: "Buscar..."
+      clear: "Limpar"
+      clear_search: "Limpar busca"
+      no_search_results: "Nenhum registro corresponde à sua busca."
+      showing: "Exibindo %{from}–%{to} de %{total}"
+      page_of: "Página %{page} / %{total}"
+      page_num: "Página %{page}"
       custom_errors:
         title: "Erro"
         '403':

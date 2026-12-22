@@ -44,6 +44,17 @@ ja:
       delete_warning: "ID %{id} の %{model} が見つかりませんでした。"
       destroy_many_error: "削除するには、少なくとも1つの %{model} を選択する必要があります。"
       destroy_many_success: "%{model} %{ids} は正常に削除されました。"
+      previous: "前へ"
+      next: "次へ"
+      pagination: "ページネーション"
+      search: "検索"
+      search_placeholder: "検索..."
+      clear: "クリア"
+      clear_search: "検索をクリア"
+      no_search_results: "検索条件に一致するレコードがありません。"
+      showing: "%{total}件中 %{from}–%{to}件を表示"
+      page_of: "%{page} / %{total} ページ"
+      page_num: "%{page} ページ"
       custom_errors:
         title: "エラー"
         '403':

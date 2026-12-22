@@ -43,6 +43,17 @@ sv:
       delete_warning: "Kunde inte hitta %{model} med ID %{id}."
       destroy_many_error: "Du måste välja minst ett %{model} för att radera."
       destroy_many_success: " %{model} %{ids} framgångsrikt bort."
+      previous: "Föregående"
+      next: "Nästa"
+      pagination: "Sidnavigering"
+      search: "Sök"
+      search_placeholder: "Sök..."
+      clear: "Rensa"
+      clear_search: "Rensa sökning"
+      no_search_results: "Inga poster matchade din sökning."
+      showing: "Visar %{from}–%{to} av %{total}"
+      page_of: "Sida %{page} / %{total}"
+      page_num: "Sida %{page}"
       custom_errors:
         title: "Fel"
         '403':

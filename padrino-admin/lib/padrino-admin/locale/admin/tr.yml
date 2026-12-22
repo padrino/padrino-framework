@@ -43,6 +43,17 @@ tr:
       delete_warning: "ID %{id} ile %{model} bulamadı."
       destroy_many_error: "Silmek için en az bir %{model} seçmelisiniz."
       destroy_many_success: " %{model} %{ids} başarıyla silindi."
+      previous: "Önceki"
+      next: "Sonraki"
+      pagination: "Sayfalama"
+      search: "Ara"
+      search_placeholder: "Ara..."
+      clear: "Temizle"
+      clear_search: "Aramayı temizle"
+      no_search_results: "Aramanızla eşleşen kayıt bulunamadı."
+      showing: "%{total} kayıttan %{from}–%{to} arası gösteriliyor"
+      page_of: "Sayfa %{page} / %{total}"
+      page_num: "Sayfa %{page}"
       custom_errors:
         title: "Hata"
         '403':

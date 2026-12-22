@@ -43,6 +43,17 @@ pl:
       delete_warning: "Nie można znaleźć %{model} z ID %{id}."
       destroy_many_error: "Musisz wybrać przynajmniej jeden %{model} do usunięcia."
       destroy_many_success: "%{model} %{ids} zostały usunięte."
+      previous: "Poprzednia"
+      next: "Następna"
+      pagination: "Stronicowanie"
+      search: "Szukaj"
+      search_placeholder: "Szukaj..."
+      clear: "Wyczyść"
+      clear_search: "Wyczyść wyszukiwanie"
+      no_search_results: "Brak rekordów pasujących do wyszukiwania."
+      showing: "Wyświetlanie %{from}–%{to} z %{total}"
+      page_of: "Strona %{page} / %{total}"
+      page_num: "Strona %{page}"
       custom_errors:
         title: "Błąd"
         '403':

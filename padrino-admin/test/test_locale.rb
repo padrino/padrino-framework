@@ -20,6 +20,18 @@ describe 'Filters' do
       assert base['profile']
       assert base['settings']
       assert base['logout']
+      %w[
+        previous next pagination search search_placeholder
+        clear clear_search no_search_results showing page_of page_num
+      ].each do |key|
+        assert base[key], "Missing admin locale key #{key} in #{name}.yml"
+      end
+      assert_includes base['showing'], '%{from}'
+      assert_includes base['showing'], '%{to}'
+      assert_includes base['showing'], '%{total}'
+      assert_includes base['page_of'], '%{page}'
+      assert_includes base['page_of'], '%{total}'
+      assert_includes base['page_num'], '%{page}'
     end
   end
 end

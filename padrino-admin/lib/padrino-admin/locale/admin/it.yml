@@ -43,6 +43,17 @@ it:
       delete_warning: "Non è stato possible trovare il %{model} con l'ID %{id}."
       destroy_many_error: "Devi seleziona più di un %{model} per eliminarli."
       destroy_many_success: "%{model} %{ids} eliminato con successo."
+      previous: "Precedente"
+      next: "Successivo"
+      pagination: "Paginazione"
+      search: "Cerca"
+      search_placeholder: "Cerca..."
+      clear: "Cancella"
+      clear_search: "Cancella ricerca"
+      no_search_results: "Nessun risultato trovato per la ricerca."
+      showing: "Visualizzazione di %{from}–%{to} di %{total}"
+      page_of: "Pagina %{page} / %{total}"
+      page_num: "Pagina %{page}"
       custom_errors:
         title: "Errore"
         '403':

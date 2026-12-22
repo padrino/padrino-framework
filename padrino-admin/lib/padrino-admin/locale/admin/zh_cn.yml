@@ -43,6 +43,17 @@ zh_cn:
       delete_warning: "未发现ID为 %{id} 的 %{model} 。"
       destroy_many_error: "您要删除 %{model} ，至少要选择一个。"
       destroy_many_success: "%{model} %{ids} 全部删除。"
+      previous: "上一页"
+      next: "下一页"
+      pagination: "分页导航"
+      search: "搜索"
+      search_placeholder: "搜索..."
+      clear: "清除"
+      clear_search: "清除搜索"
+      no_search_results: "没有符合搜索条件的记录。"
+      showing: "显示第 %{from}–%{to} 条，共 %{total} 条"
+      page_of: "第 %{page} / %{total} 页"
+      page_num: "第 %{page} 页"
       custom_errors:
         title: "错误"
         '403':

@@ -43,6 +43,17 @@
       delete_warning: "Kunne ikke finne %{modellen} med ID %{id}."
       destroy_many_error: "Du må velge minst ett %{model} for å slette."
       destroy_many_success: "%{model} %{ids} ble slettet."
+      previous: "Forrige"
+      next: "Neste"
+      pagination: "Sidenavigering"
+      search: "Søk"
+      search_placeholder: "Søk..."
+      clear: "Tøm"
+      clear_search: "Tøm søk"
+      no_search_results: "Ingen oppføringer samsvarte med søket ditt."
+      showing: "Viser %{from}–%{to} av %{total}"
+      page_of: "Side %{page} / %{total}"
+      page_num: "Side %{page}"
       custom_errors:
         title: "Feil"
         '403':
