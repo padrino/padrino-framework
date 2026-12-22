@@ -301,9 +301,38 @@ describe 'AdminUiV2' do
           token = extract_token.call(list_html, '#bulk-delete-form')
           p2 = Post.create(title: 'Second', body: 'Two', published: false)
           p3 = Post.create(title: 'Third', body: 'Three', published: true)
-          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [p2.id.to_s, p3.id.to_s])
+          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: '')
+          browser.follow_redirect!
+          empty_bulk_error = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil?
+
+          token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: ['999999'])
+          browser.follow_redirect!
+          missing_only_bulk_error = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil?
+
+          token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [p2.id.to_s, p3.id.to_s, '999999'])
           browser.follow_redirect!
           count_after_bulk = Post.count
+          mixed_missing_bulk_ok = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-success').nil? && count_after_bulk == 1
+
+          # 6a. Regenerating accounts controller via admin_page keeps self-delete guards on v2
+          File.delete('admin/controllers/accounts.rb')
+          FileUtils.rm_rf('admin/views/accounts')
+          Padrino::Generators::AdminPage.start(%w[account -r=.])
+          load 'admin/controllers/accounts.rb'
+          browser.get('/admin/accounts')
+          acct_html = browser.last_response.body
+          me = Account.where(email: 'ada@example.com').first
+          token = extract_token.call(acct_html, "form[action*='/accounts/destroy/#{me.id}']")
+          browser.delete("/admin/accounts/destroy/#{me.id}", authenticity_token: token)
+          browser.follow_redirect!
+          self_single_blocked = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil? && Account.where(email: 'ada@example.com').count == 1
+          token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+          browser.delete('/admin/accounts/destroy_many', authenticity_token: token, account_ids: [me.id.to_s])
+          browser.follow_redirect!
+          self_bulk_blocked = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil? && Account.where(email: 'ada@example.com').count == 1
+          browser.get('/admin/posts')
 
           # 6b. Refusing record & namespaced model (blog/note) via array note_ids[] on Active Record
           refused_flash_error = nil
@@ -383,6 +412,9 @@ describe 'AdminUiV2' do
             edit_has_raw_script: edit_has_raw_script, edit_title_text: edit_title_text,
             edit_input_val: edit_input_val, edit_body_val: edit_body_val,
             count_after_bulk: count_after_bulk, count_after_single: count_after_single,
+            empty_bulk_error: empty_bulk_error, missing_only_bulk_error: missing_only_bulk_error,
+            mixed_missing_bulk_ok: mixed_missing_bulk_ok, self_single_blocked: self_single_blocked,
+            self_bulk_blocked: self_bulk_blocked,
             refused_flash_error: refused_flash_error, namespaced_bulk_ok: namespaced_bulk_ok,
             status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
             status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status,
@@ -420,6 +452,11 @@ describe 'AdminUiV2' do
         assert_equal '<script>alert(1)</script>', r['edit_input_val']
         assert_equal '"><img src=x onerror=alert(1)> {{7*7}}', r['edit_body_val']
         assert_equal 1, r['count_after_bulk']
+        assert r['empty_bulk_error'], 'expected error flash on empty bulk delete selection'
+        assert r['missing_only_bulk_error'], 'expected error flash when all selected ids are missing'
+        assert r['mixed_missing_bulk_ok'], 'expected existing selected records to be deleted when mixed with a missing id'
+        assert r['self_single_blocked'], 'expected regenerated v2 accounts controller to block single self-delete'
+        assert r['self_bulk_blocked'], 'expected regenerated v2 accounts controller to block bulk self-delete'
         assert_equal 0, r['count_after_single']
         if orm == 'activerecord'
           assert r['refused_flash_error'], 'expected error flash and record preserved when before_destroy aborts'
