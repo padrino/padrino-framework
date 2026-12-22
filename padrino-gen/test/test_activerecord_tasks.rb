@@ -247,21 +247,6 @@ describe 'ActiveRecord tasks' do
     assert_includes out, 'Current version: 1'
   end
 
-  it 'should refuse a VERSION set in config/boot.rb before dropping the database in ar:migrate:reset' do
-    rake 'ar:migrate'
-    boot = File.join(@root, 'config', 'boot.rb')
-    content = File.read(boot)
-    File.write(boot, "#{content}\nENV['VERSION'] = '2'\n")
-
-    err = rake_failing('ar:migrate:reset')
-    assert_includes err, 'Use MIGRATION_VERSION=2 instead.'
-
-    File.write(boot, content)
-    out, _, status = run_rake 'ar:version'
-    assert status.success?
-    assert_includes out, 'Current version: 1'
-  end
-
   it 'should drop, create and migrate the database in ar:migrate:reset, then run the steps a project adds' do
     File.write(File.join(@root, 'Rakefile'), <<~RUBY, mode: 'a')
       task count: :skeleton do

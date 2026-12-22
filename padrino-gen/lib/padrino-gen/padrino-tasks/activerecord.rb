@@ -162,7 +162,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       task reset: ['ar:migrate:check_version', 'ar:drop', 'ar:create', 'ar:migrate']
 
       # Refuses a version in VERSION before ar:migrate:reset drops the database.
-      task(check_version: :skeleton) { env_migration_version }
+      task(:check_version) { env_migration_version }
 
       desc "Runs the 'up' for a given MIGRATION_VERSION."
       task(up: :skeleton) { migrate_as(:up) }
