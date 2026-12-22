@@ -597,10 +597,15 @@ describe 'AdminUiV2' do
       Entry.class_eval { def validate; super; errors.add(:base, 'Closed <today>'); errors.add(:photo, 'is missing'); end }
       session.post '/admin/entries/create', entry: { body: 'x' }
       errors_page = Nokogiri::HTML(session.last_response.body)
+      Account.dataset.update(email: '<i>ada</i>@example.com')
+      session.get '/admin/entries'
+      last_list = Nokogiri::HTML(session.last_response.body)
       raw_text = raw_pages.map { |page| page.body.dup.force_encoding('UTF-8') }
 
       puts "RESULTS #{JSON.generate(
         other_errors: errors_page.css('form .alert-danger div').map(&:text),
+        nav_email: last_list.at_css('.admin-nav-email').inner_html,
+        remembered_boxes: last_list.css('input[type=checkbox]').reject { |box| box['autocomplete'] == 'off' }.size,
         raw_statuses: raw_pages.map(&:status),
         invalid_id_statuses: invalid_id_statuses,
         raw_cells: raw_text[0].include?('<td>??t?? raw</td>'),
@@ -632,6 +637,8 @@ describe 'AdminUiV2' do
     assert_equal ['Closed <today>', 'Photo is missing'], r['other_errors']
     assert_equal [200, 200, 200], r['raw_statuses'], err
     assert_equal [302, 302], r['invalid_id_statuses'], err
+    assert_equal '&lt;i&gt;ada&lt;/i&gt;@example.com', r['nav_email']
+    assert_equal 0, r['remembered_boxes'], 'a browser would tick other records after a delete'
     assert r['raw_cells']
     assert_includes r['raw_h1'], '??t?? raw'
     assert r['raw_field'], 'expected the form field to keep the stored bytes'

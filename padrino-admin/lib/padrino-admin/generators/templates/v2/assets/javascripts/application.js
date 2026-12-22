@@ -65,7 +65,8 @@
     }
   });
 
-  /* On every page view: after Back, the browser restores the checkboxes only once this script has run. */
+  /* On every page view: after Back, the browser can restore the button's state once this script has run.
+     The checkboxes have autocomplete="off", since it would restore them by position, on other records. */
   if (selectAll || bulkBtn) {
     window.addEventListener('pageshow', syncSelection);
   }
