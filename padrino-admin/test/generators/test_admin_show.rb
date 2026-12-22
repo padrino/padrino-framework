@@ -52,9 +52,9 @@ describe 'AdminShowPage' do
 
   describe 'Active Record real generated v2 project' do
     it 'serves show page, list links, enums, belongs_to with <=1 query, escaping, list params, 404, and non-shadowing routes' do
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       project = "#{@apptmp}/ar_show_app"
       capture_io { generate(:project, 'ar_show_app', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{project}") }
@@ -368,9 +368,9 @@ describe 'AdminShowPage' do
 
   describe 'Sequel real generated v2 project' do
     it 'serves show page with Sequel enum, many_to_one label/fallback and <=1 query, decimals, booleans, escaping, and id fallback link' do
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       project = "#{@apptmp}/sq_show_app"
       capture_io { generate(:project, 'sq_show_app', "--root=#{@apptmp}", '-d=sequel', '-e=erb', '-a=sqlite') }
       capture_io { generate(:admin_app, "--root=#{project}") }
