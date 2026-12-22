@@ -25,7 +25,7 @@
         <%% end %>
       </div>
     <%% end %>
-    <%% if @<%= @model_singular %>.respond_to?(:name) %>
+    <%% if @<%= @model_singular %>.respond_to?(:name=) %>
       <%% error = <%= err_expr.call(:name) %> %>
       <div class="mb-3">
         <%%= f.label :name, caption: mat(:<%= @model_singular %>, :name), class: 'form-label' %>
@@ -36,7 +36,7 @@
       </div>
     <%% end %>
 
-    <%% if @<%= @model_singular %>.respond_to?(:surname) %>
+    <%% if @<%= @model_singular %>.respond_to?(:surname=) %>
       <%% error = <%= err_expr.call(:surname) %> %>
       <div class="mb-3">
         <%%= f.label :surname, caption: mat(:<%= @model_singular %>, :surname), class: 'form-label' %>
@@ -47,7 +47,7 @@
       </div>
     <%% end %>
 
-    <%% if @<%= @model_singular %>.respond_to?(:email) %>
+    <%% if @<%= @model_singular %>.respond_to?(:email=) %>
       <%% error = <%= err_expr.call(:email) %> %>
       <div class="mb-3">
         <%%= f.label :email, caption: mat(:<%= @model_singular %>, :email), class: 'form-label' %>

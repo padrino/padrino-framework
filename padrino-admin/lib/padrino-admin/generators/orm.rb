@@ -420,6 +420,9 @@ module Padrino
                        end
             { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
           end
+        # A model that can't describe its link keeps a plain input instead of stopping the generator.
+        rescue StandardError
+          nil
         end
 
         # Whether the ORM reads the empty string a menu's blank submits as no link. For a text key it is
@@ -427,9 +430,11 @@ module Padrino
         def blank_unsets_link?(column, assoc)
           case orm
           when :activerecord then @klass.type_for_attribute(column.name.to_s).cast('').nil?
-          when :sequel       then ![nil, :string, :blob].include?(@klass.db_schema[column.name.to_sym]&.fetch(:type))
+          when :sequel       then ![nil, :string, :blob].include?(@klass.db_schema[column.name.to_sym]&.[](:type))
           when :mongoid      then assoc[:target].fields['_id'].type != String
           end
+        rescue StandardError
+          false
         end
 
         def resolve_assoc_class

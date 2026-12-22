@@ -10,6 +10,8 @@
     @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
     raw = params[:<%= @model_singular %>]
     permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation').select { |_, value| value.is_a?(String) } : {}
+    # A model can compute one of these, say a full name, and leave no way to set it.
+    %w[name surname email].each { |field| permitted.delete(field) unless @<%= @model_singular %>.respond_to?("#{field}=") }
 
     changing_email = permitted.key?('email') && @<%= @model_singular %>.respond_to?(:email) && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
     changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?

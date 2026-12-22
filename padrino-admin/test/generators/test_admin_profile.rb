@@ -202,6 +202,16 @@ describe 'AdminProfile' do
           old_pw_rejected = Account.authenticate('sam.new@example.com', 'oldpassword123').nil?
           role_still_viewer = Account.find_by_id(original_id).role
 
+          # A name the model computes and can't set has no input, and one sent anyway is left out.
+          Account.class_eval do
+            #{orm == 'sequel' ? 'undef_method :name=' : 'connection.rename_column(:accounts, :name, :first_name); reset_column_information'}
+            define_method(:name) { "Computed \#{surname}" }
+          end
+          browser.get('/admin/profile')
+          computed_inputs = Nokogiri::HTML(browser.last_response.body).css('input[name^="account["]').map { |input| input['name'] }
+          browser.put('/admin/profile', account: { name: 'Typed', surname: 'Saved' })
+          computed = [browser.last_response.status, Account.find_by_id(original_id).surname]
+
           puts "RESULTS \#{JSON.generate(
             anon_get: anon_get,
             anon_put: anon_put,
@@ -217,7 +227,7 @@ describe 'AdminProfile' do
             email_ok: [email_ok_status, email_after_ok],
             pw_wrong: [pw_wrong_status, pw_wrong_invalid, old_pw_still_works],
             pw_mismatch: [pw_mismatch_status, pw_mismatch_still_old],
-            blank_passwords: blank_passwords, not_a_form: not_a_form, meanwhile: meanwhile,
+            computed_inputs: computed_inputs, computed: computed, blank_passwords: blank_passwords, not_a_form: not_a_form, meanwhile: meanwhile,
             pw_ok: [pw_ok_status, session_renewed, new_pw_works, old_pw_rejected, role_still_viewer]
           )}"
         RUBY
@@ -243,6 +253,8 @@ describe 'AdminProfile' do
         assert_equal [302, true, true, true, 'viewer'], res['pw_ok']
         assert_equal [[200, true], [200, true]], res['blank_passwords']
         assert_equal [302, 302], res['not_a_form']
+        assert_equal %w[account[surname] account[email] account[password] account[password_confirmation]], res['computed_inputs']
+        assert_equal [302, 'Saved'], res['computed']
         assert_equal [302, 'sam.third@example.com', 'demoted'], res['meanwhile']
       ensure
         Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
