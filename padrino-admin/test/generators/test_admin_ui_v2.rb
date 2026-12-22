@@ -586,7 +586,18 @@ describe 'AdminUiV2' do
       session.get "/admin/entries/edit/#{mb_entry.id}"
       mb_h1 = Nokogiri::HTML(session.last_response.body).at_css('h1').text.strip
 
+      # Text that a SQLite column holds as a blob comes back as raw bytes.
+      short, long = ["\u00e9t\u00e9 raw", "\u00e9" * 300].map { |body| Entry.dataset.insert(body: Sequel.blob(body)) }
+      session.get '/admin/entries'
+      raw_pages = [session.last_response]
+      [short, long].each { |id| session.get "/admin/entries/edit/#{id}"; raw_pages << session.last_response }
+      raw_text = raw_pages.map { |page| page.body.dup.force_encoding('UTF-8') }
+
       puts "RESULTS #{JSON.generate(
+        raw_statuses: raw_pages.map(&:status),
+        raw_cells: raw_text[0].include?('<td>??t?? raw</td>'),
+        raw_h1: Nokogiri::HTML(raw_text[1], nil, 'UTF-8').at_css('h1').text.strip,
+        raw_field: raw_text[1].include?("\u00e9t\u00e9 raw</textarea>"),
         create_status: create_status,
         flash_present: !flash_text.empty?,
         flash_text: flash_text,
@@ -610,6 +621,10 @@ describe 'AdminUiV2' do
     assert raw, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(raw)
 
+    assert_equal [200, 200, 200], r['raw_statuses'], err
+    assert r['raw_cells']
+    assert_includes r['raw_h1'], '??t?? raw'
+    assert r['raw_field'], 'expected the form field to keep the stored bytes'
     assert_equal 302, r['create_status']
     assert r['flash_present'], 'expected success flash to survive session cookie limit for 4,500-char body'
     assert_operator r['flash_text'].length, :<=, 120

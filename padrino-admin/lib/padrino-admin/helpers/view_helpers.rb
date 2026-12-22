@@ -88,7 +88,8 @@ module Padrino
 
         ##
         # Returns +value+ on one line of at most +limit+ characters. Bytes that aren't valid
-        # text are replaced, so the page can show any stored value.
+        # text are replaced, so the page can show any stored value. In a string of raw bytes
+        # (ASCII-8BIT), every byte outside ASCII shows as "?".
         #
         # @param [Object] value
         # @param [Integer] limit
@@ -96,12 +97,13 @@ module Padrino
         #
         def admin_short_text(value, limit: RECORD_LABEL_LIMIT)
           raw = value.to_s
-          raw = raw.encoding == Encoding::BINARY ? raw.dup.force_encoding(Encoding::UTF_8) : raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
-          text = raw.scrub.gsub(/[[:space:]]+/, ' ').strip
+          # A string of raw bytes gives an ASCII label: any other would clash with those bytes in a form field.
+          mark, ellipsis = raw.encoding == Encoding::BINARY ? ['?', '...'] : ["\uFFFD", "\u2026"]
+          text = raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: mark).scrub.gsub(/[[:space:]]+/, ' ').strip
           return text if text.length <= limit
 
           # Without the last cluster, which the cut may have split.
-          "#{text[0, limit].grapheme_clusters[0...-1].join}\u2026"
+          "#{text[0, limit - ellipsis.length + 1].grapheme_clusters[0...-1].join}#{ellipsis}"
         end
 
         ##
