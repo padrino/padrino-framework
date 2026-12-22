@@ -30,6 +30,16 @@ module Padrino
     end
 
     class << self
+      ##
+      # Returns the logger for this application. Extensions call it on the class
+      # they are registered on, so it is public here.
+      #
+      # @return [Padrino::Logger] Logger associated with this app.
+      #
+      def logger
+        Padrino.logger
+      end
+
       def inherited(base)
         begun_at = Time.now
         super(base)

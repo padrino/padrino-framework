@@ -570,11 +570,18 @@ describe 'Kernel#logger visibility' do
     refute_respond_to obj, :logger
     assert_includes obj.private_methods, :logger
     assert_raises(NoMethodError) { obj.logger }
+  end
 
-    mock_app
-    refute_respond_to @app, :logger
-    assert_raises(NoMethodError) { @app.logger }
-    assert_raises(NoMethodError) { @app.settings.logger }
+  it 'should be public on an app class, as extensions call it when they are registered' do
+    registered_with = nil
+    extension = Module.new do
+      define_singleton_method(:registered) { |app| registered_with = app.logger }
+    end
+    mock_app { register extension }
+
+    assert_same Padrino.logger, registered_with
+    assert_same Padrino.logger, @app.logger
+    assert_same Padrino.logger, @app.new!.settings.logger
   end
 
   it 'should let obj.logger reach method_missing on objects that define it' do
