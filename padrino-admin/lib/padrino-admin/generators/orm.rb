@@ -29,9 +29,6 @@ module Padrino
         # Columns never included in generated v2 list search.
         NON_SEARCHABLE_COLUMNS = %w[id _id crypted_password password_digest password_hash salt].freeze
 
-        # String column names recognized for v2 email inputs.
-        EMAIL_COLUMN_FORMAT = /\Aemail\z|_email\z/i.freeze
-
         # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
         # arrays a type only with the extension that converts them; without it they are plain text.
         UNEDITABLE_TYPES = {
@@ -185,7 +182,7 @@ module Padrino
 
             input = if enum?(column.name)
                       :text_field
-                    elsif type_name(column.type) == :string && EMAIL_COLUMN_FORMAT.match?(col_name)
+                    elsif col_name.casecmp?('email') && %i[string text citext].include?(type_name(column.type))
                       :email_field
                     else
                       field_type(column.type)

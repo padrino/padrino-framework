@@ -13,6 +13,7 @@
 
     changing_email = permitted.key?('email') && @<%= @model_singular %>.respond_to?(:email) && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
     changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?
+    password_missing = changing_password && permitted['password'].to_s.strip.empty?
     unless changing_password
       permitted.delete('password')
       permitted.delete('password_confirmation')
@@ -28,16 +29,17 @@
       end
     end
 
-    if @current_password_error
+    if @current_password_error || password_missing
 <% if orm == :sequel -%>
       @<%= @model_singular %>.set(permitted)
 <% else -%>
       @<%= @model_singular %>.assign_attributes(permitted)
 <% end -%>
       @<%= @model_singular %>.valid?
+      @<%= @model_singular %>.errors.add(:password, <%= orm == :sequel ? "'cannot be blank'" : ':blank' %>) if password_missing
       flash.now[:error] = pat(:profile_update_error, default: "Couldn't update your profile.")
       render 'profile/edit'
-    elsif <% if orm == :sequel %>(@<%= @model_singular %>.set(permitted); @<%= @model_singular %>.modified!; (@<%= @model_singular %>.save rescue false))<% elsif orm == :mongoid %>@<%= @model_singular %>.update_attributes(permitted)<% else %>@<%= @model_singular %>.update(permitted)<% end %>
+    elsif <% if orm == :sequel %>(@<%= @model_singular %>.modified!; (@<%= @model_singular %>.update(permitted) rescue false))<% elsif orm == :mongoid %>@<%= @model_singular %>.update_attributes(permitted)<% else %>@<%= @model_singular %>.update(permitted)<% end %>
       set_current_account(@<%= @model_singular %>)
       request.session_options[:renew] = true if changing_password
       flash[:success] = pat(:profile_updated, default: 'Your profile was successfully updated.')

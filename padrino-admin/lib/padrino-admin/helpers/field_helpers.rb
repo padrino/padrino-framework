@@ -31,10 +31,7 @@ module Padrino
           col = column.to_s
           klass = record.class
           keys = klass.respond_to?(:defined_enums) && klass.defined_enums.is_a?(Hash) ? Array(klass.defined_enums[col]&.keys).map(&:to_s) : []
-          current = record.respond_to?(col) ? record.public_send(col).to_s : ''
-          options = keys.map { |key| [Padrino::Inflections.humanize(key), key] }
-          options << [Padrino::Inflections.humanize(admin_short_text(current)), current] if !current.empty? && !keys.include?(current)
-          options
+          keys.map { |key| [Padrino::Inflections.humanize(key), key] }
         end
 
         ##
@@ -76,7 +73,8 @@ module Padrino
             # A record the list leaves out (deleted, or hidden by a default scope) stays selected, so saving keeps it.
             options << ["##{current}", current.to_s] unless current.to_s.empty? || options.any? { |_, value| value == current.to_s }
             select_opts = { options: options, class: "form-select#{error ? ' is-invalid' : ''}" }
-            select_opts[:include_blank] = true if include_blank
+            # Without a blank, a browser would save the first record for a link that isn't set.
+            select_opts[:include_blank] = true if include_blank || current.to_s.empty?
             select_opts[:autofocus] = true if autofocus
             form.select(column, select_opts)
           else
@@ -84,14 +82,14 @@ module Padrino
             hint_id = "#{form.model_name}_#{column}_hint"
             input_opts = { class: "form-control#{error ? ' is-invalid' : ''}", 'aria-describedby' => hint_id }
             input_opts[:autofocus] = true if autofocus
-            input = form.public_send(fallback == :text_field ? :text_field : :number_field, column, input_opts)
+            input = form.public_send(fallback == :number_field ? :number_field : :text_field, column, input_opts)
 
             hint_parts = []
             if linked
               label = admin_field_record_label(linked, primary_key)
-              hint_parts << pat(:association_current, label: label, default: "Current: #{label}")
+              hint_parts << pat(:association_current, label: label, default: 'Current: %{label}')
             end
-            hint_parts << pat(:association_id_hint, limit: ASSOCIATION_LIMIT, default: "Enter a valid ID (more than #{ASSOCIATION_LIMIT} records).")
+            hint_parts << pat(:association_id_hint, limit: ASSOCIATION_LIMIT, default: 'Enter a valid ID (more than %{limit} records).')
             %(#{input}<div id="#{CGI.escapeHTML(hint_id)}" class="form-text">#{CGI.escapeHTML(hint_parts.join(' — '))}</div>).html_safe
           end
         end

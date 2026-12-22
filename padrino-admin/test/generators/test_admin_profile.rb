@@ -29,9 +29,9 @@ describe 'AdminProfile' do
   %w[activerecord sequel].each do |orm|
     describe "real generated v2 project (#{orm})" do
       it 'enforces auth, allows zero-module roles, slices permitted params, renews session on password change, and shows missing current password once' do
+        saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
         skip 'sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-        saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
         project = "#{@apptmp}/profile_#{orm}_app"
         capture_io { generate(:project, "profile_#{orm}_app", "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
         capture_io { generate(:admin_app, "--root=#{project}") }
@@ -165,6 +165,27 @@ describe 'AdminProfile' do
           pw_mismatch_status = browser.last_response.status
           pw_mismatch_still_old = !Account.authenticate('sam.new@example.com', 'oldpassword123').nil?
 
+          # Only a confirmation, or a new password of spaces, changes nothing and says so. Fields that are not a form are ignored.
+          blank_passwords = [['', 'newpassword456'], ['   ', '   ']].map do |password, confirmation|
+            browser.put('/admin/profile', account: { name: 'Samuel', password: password, password_confirmation: confirmation }, current_password: 'oldpassword123')
+            [browser.last_response.status, !Nokogiri::HTML(browser.last_response.body).at_css('input[name="account[password]"].is-invalid').nil?]
+          end
+          browser.put('/admin/profile', account: 'x')
+          not_a_form = browser.last_response.status
+
+          # A save writes only what the form changed, not the rest of the account as it was when the request began.
+          Account.class_eval do
+            alias_method :plain_has_password?, :has_password?
+            define_method(:has_password?) do |password|
+              #{orm == 'sequel' ? "Account.dataset.update(role: 'demoted')" : "Account.update_all(role: 'demoted')"}
+              plain_has_password?(password)
+            end
+          end
+          browser.put('/admin/profile', account: { name: 'Samuel', email: 'sam.third@example.com' }, current_password: 'oldpassword123')
+          meanwhile = [browser.last_response.status, Account.find_by_id(original_id).email, Account.find_by_id(original_id).role]
+          Account.class_eval { alias_method :has_password?, :plain_has_password? }
+          #{orm == 'sequel' ? "Account.dataset.update(role: 'viewer', email: 'sam.new@example.com')" : "Account.update_all(role: 'viewer', email: 'sam.new@example.com')"}
+
           # 9. Password change with valid current_password -> 302, session renewed, new password authenticates.
           browser.put('/admin/profile', account: {
             name: 'Samuel', surname: 'Updated', email: 'sam.new@example.com',
@@ -192,6 +213,7 @@ describe 'AdminProfile' do
             email_ok: [email_ok_status, email_after_ok],
             pw_wrong: [pw_wrong_status, pw_wrong_invalid, old_pw_still_works],
             pw_mismatch: [pw_mismatch_status, pw_mismatch_still_old],
+            blank_passwords: blank_passwords, not_a_form: not_a_form, meanwhile: meanwhile,
             pw_ok: [pw_ok_status, session_renewed, new_pw_works, old_pw_rejected, role_still_viewer]
           )}"
         RUBY
@@ -213,6 +235,9 @@ describe 'AdminProfile' do
         assert_equal [200, true, true], res['pw_wrong']
         assert_equal [200, true], res['pw_mismatch']
         assert_equal [302, true, true, true, 'viewer'], res['pw_ok']
+        assert_equal [[200, true], [200, true]], res['blank_passwords']
+        assert_equal 302, res['not_a_form']
+        assert_equal [302, 'sam.third@example.com', 'demoted'], res['meanwhile']
       ensure
         Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
         Object.const_set(:Account, saved_account) if saved_account
@@ -222,9 +247,9 @@ describe 'AdminProfile' do
 
   describe 'custom admin name, sub-path mount, and Slim app renderer' do
     it 'generates ERB profile in a Slim project and serves /profile under /portal/backoffice for a zero-module role' do
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       skip 'sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       project = "#{@apptmp}/subpath_slim_app"
       # Slim project gets v2 ERB admin pages by default without passing -e erb.
       capture_io { generate(:project, 'subpath_slim_app', "--root=#{@apptmp}", '-d=sequel', '-e=slim') }
