@@ -80,16 +80,15 @@ module Padrino
           column = columns.find { |candidate| candidate.name.to_s == name.to_s }
           return true if column.nil?
 
-          type = column.type
-          list = column.respond_to?(:array) && column.array
-          # The model can read a column as another type. With given columns its table may not exist yet, as
-          # when padrino g admin runs before the migration.
-          if orm == :activerecord && !@given_columns
-            attribute_type = @klass.type_for_attribute(name.to_s)
-            type = attribute_type.type
-            list &&= attribute_type.respond_to?(:subtype)
-          end
-          !list && !UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
+          uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
+          # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
+          return !uneditable if orm != :activerecord || @given_columns
+
+          # The model can read a text column as a list, or a JSON column as a string.
+          type = @klass.type_for_attribute(name.to_s)
+          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) # a PostgreSQL array
+
+          !uneditable || %i[string text].include?(type.type)
         end
 
         # The columns a generated form has fields for.
@@ -190,6 +189,10 @@ module Padrino
         end
 
         private
+
+        def uneditable_type?(type)
+          UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
+        end
 
         # Whether the model maps the column's values to names: an Active Record enum, or a Sequel
         # enum plugin column whose reader returns the name.

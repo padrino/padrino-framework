@@ -728,6 +728,7 @@ describe 'AdminPageGenerator' do
         subject = Padrino::Admin::Generators::Orm.new('account', :activerecord, columns)
         subject.instance_variable_set(:@klass, model)
         assert subject.text_editable?(:email)
+        assert subject.text_editable?(:password), 'a form field that is not a column'
       end
 
       %w[erb haml slim].each do |renderer|
@@ -753,6 +754,8 @@ describe 'AdminPageGenerator' do
           refute_includes form, ':payload'
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
+          controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+          assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
 
           out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
           refute_includes out, 'text field'
@@ -798,6 +801,7 @@ describe 'AdminPageGenerator' do
                 t.binary :payload
                 t.text :notes
                 t.json :raw_json
+                t.json :conf
                 t.string :title
               end
               create_table(:memos) { |t| t.json :data }
@@ -805,6 +809,7 @@ describe 'AdminPageGenerator' do
             class Gadget < ActiveRecord::Base
               attribute :notes, :json
               attribute :raw_json, :string
+              attribute :conf, Class.new(ActiveRecord::Type::Value) { def deserialize(value); value && JSON.parse(value); end }.new
             end
             class Memo < ActiveRecord::Base; end
             Padrino::Generators::AdminPage.start(['gadget', 'memo', '-r', Dir.pwd])
@@ -866,8 +871,8 @@ describe 'AdminPageGenerator' do
             # A PostgreSQL array column, and one the model reads as a string.
             list = Struct.new(:name, :type, :array)
             lists = Padrino::Admin::Generators::Orm.new('gadget', :activerecord)
-            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false)])
-            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :subtype).new(:string, nil), 'raw' => ActiveModel::Type::String.new }
+            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false), list.new('words', :text, false)])
+            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :delimiter).new(:string, ','), 'words' => Struct.new(:type, :delimiter).new(:string, ','), 'raw' => ActiveModel::Type::String.new }
             lists.instance_variable_set(:@klass, Class.new { define_singleton_method(:type_for_attribute) { |name| types[name] } })
             puts "LISTS \#{lists.form_columns.map { |column| column[:name] }.inspect}"
 
@@ -881,7 +886,7 @@ describe 'AdminPageGenerator' do
 
           env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
           out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
-          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes. New", "#{out}\n#{err}"
+          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes, conf. New", "#{out}\n#{err}"
           results = out[/^RESULTS (.*)$/, 1]
           assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
           assert_includes out, 'LISTS ["raw"]', "#{out}\n#{err}"
