@@ -32,18 +32,18 @@ module Padrino
       end
 
       def commit(name)
-        entry = @old_entries&.delete(name)
-        return unless entry
-
-        files[name] = {
-          constants: new_classes(entry[:constants]),
-          features: Set.new($LOADED_FEATURES - entry[:features] - [name])
+        entry = {
+          constants: new_classes(@old_entries[name][:constants]),
+          features: Set.new($LOADED_FEATURES - @old_entries[name][:features] - [name])
         }
+        files[name] = entry
+        @old_entries.delete(name)
       end
 
       def rollback(name)
-        entry = @old_entries&.delete(name)
-        return unless entry
+        # A file that loads itself again while it loads has used up its entry. Raising here
+        # would hide the error that stopped the file.
+        return unless (entry = @old_entries[name])
 
         new_classes(entry[:constants]).each do |klass|
           loaded_in_name = files.each do |file, data|
@@ -53,6 +53,7 @@ module Padrino
 
           Reloader.remove_constant(klass) if loaded_in_name
         end
+        @old_entries.delete(name)
       end
 
       private

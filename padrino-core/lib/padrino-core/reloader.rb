@@ -205,30 +205,24 @@ module Padrino
     def safe_load(file, options = {})
       began_at = Time.now
       file     = figure_path(file)
-      return false if loading_files.include?(file)
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
 
-      loading_files << file
+      Storage.prepare(file) # might call #safe_load recursively
+      logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       begin
-        Storage.prepare(file) # might call #safe_load recursively
-        logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
-        begin
-          with_silence { require(file) }
-        rescue Exception => e
-          unless options[:cyclic]
-            logger.exception e, :short
-            logger.error "Failed to load #{file}; removing partially defined constants"
-          end
-          Storage.rollback(file)
-          raise
-        end
+        with_silence { require(file) }
         Storage.commit(file)
         update_modification_time(file)
         untracked_files.delete(file)
-      ensure
-        loading_files.delete(file)
+      rescue Exception => e
+        unless options[:cyclic]
+          logger.exception e, :short
+          logger.error "Failed to load #{file}; removing partially defined constants"
+        end
+        Storage.rollback(file)
+        raise
       end
     end
 
@@ -446,17 +440,6 @@ module Padrino
     #
     def untracked_files
       @untracked_files ||= Set.new
-    end
-
-    ##
-    # The files this thread is loading with safe_load. Another thread that needs one of them
-    # must not skip it: its require waits until the file is loaded.
-    #
-    def loading_files
-      thread = Thread.current
-      # A thread variable, which every fiber of the thread sees (see Padrino::Loader#load!).
-      thread.thread_variable_set(:padrino_loading_files, Set.new) unless thread.thread_variable?(:padrino_loading_files)
-      thread.thread_variable_get(:padrino_loading_files)
     end
 
     ##

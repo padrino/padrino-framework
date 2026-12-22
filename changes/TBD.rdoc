@@ -1,1 +1,1 @@
-- FIX #TBD When a file asks the reloader to load it again while it is still loading, such as a single-file app that calls `Padrino.mount` before it defines its class, the original error is shown instead of `undefined method '[]' for nil` (@nesquena)
+- FIX #TBD When a file that loads itself again while it loads fails, such as a single-file app that calls `Padrino.mount` before it defines its class, its own error is shown instead of `undefined method '[]' for nil` (@nesquena)
