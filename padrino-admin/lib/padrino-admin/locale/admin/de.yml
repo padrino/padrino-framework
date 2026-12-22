@@ -51,6 +51,7 @@ de:
       clear: "Zurücksetzen"
       clear_search: "Suche zurücksetzen"
       no_search_results: "Keine Einträge für Ihre Suche gefunden."
+      search_failed: "Die Suche konnte nicht ausgeführt werden."
       showing: "Zeige %{from}–%{to} von %{total}"
       page_of: "Seite %{page} / %{total}"
       page_num: "Seite %{page}"

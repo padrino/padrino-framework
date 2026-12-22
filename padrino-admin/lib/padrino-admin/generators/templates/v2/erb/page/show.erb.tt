@@ -43,7 +43,7 @@
     <%- when :enum -%>
     <dd class="col-sm-9 admin-show-value"><%%= h(Padrino::Inflections.humanize(admin_safe_text(@<%= @orm.name_singular %>.<%= column[:name] %>))) unless @<%= @orm.name_singular %>.<%= column[:name] %>.to_s.empty? %></dd>
     <%- when :association -%>
-    <dd class="col-sm-9 admin-show-value"><%%= h(admin_field_association_label(@<%= @orm.name_singular %>.<%= column[:name] %>, <%= column[:target_class_name] %>)) %></dd>
+    <dd class="col-sm-9 admin-show-value"><%%= h(admin_field_association_label(@<%= @orm.name_singular %>.<%= column[:name] %>, ::<%= column[:target_class_name] %>)) %></dd>
     <%- else -%>
     <dd class="col-sm-9 admin-show-value admin-show-text"><%%= h(admin_safe_text(@<%= @orm.name_singular %>.<%= column[:name] %>)) %></dd>
     <%- end -%>

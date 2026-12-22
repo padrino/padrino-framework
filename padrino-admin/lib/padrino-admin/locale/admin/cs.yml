@@ -51,6 +51,7 @@ cs:
       clear: "Vymazat"
       clear_search: "Vymazat hledání"
       no_search_results: "Vašemu hledání neodpovídají žádné záznamy."
+      search_failed: "Hledání se nepodařilo provést."
       showing: "Zobrazeno %{from}–%{to} z %{total}"
       page_of: "Stránka %{page} / %{total}"
       page_num: "Stránka %{page}"

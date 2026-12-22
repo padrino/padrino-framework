@@ -51,6 +51,7 @@ zh_tw:
       clear: "清除"
       clear_search: "清除搜尋"
       no_search_results: "沒有符合搜尋條件的記錄。"
+      search_failed: "無法執行此搜尋。"
       showing: "顯示第 %{from}–%{to} 筆，共 %{total} 筆"
       page_of: "第 %{page} / %{total} 頁"
       page_num: "第 %{page} 頁"

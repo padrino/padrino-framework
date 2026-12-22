@@ -9,7 +9,7 @@
     @title = pat(:profile)
     @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
     raw = params[:<%= @model_singular %>]
-    permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation') : {}
+    permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation').select { |_, value| value.is_a?(String) } : {}
 
     changing_email = permitted.key?('email') && @<%= @model_singular %>.respond_to?(:email) && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
     changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?

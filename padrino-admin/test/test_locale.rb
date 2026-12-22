@@ -22,7 +22,7 @@ describe 'Filters' do
       assert base['logout']
       %w[
         previous next pagination search search_placeholder
-        clear clear_search no_search_results showing page_of page_num
+        clear clear_search no_search_results search_failed showing page_of page_num
       ].each do |key|
         assert base[key], "Missing admin locale key #{key} in #{name}.yml"
       end

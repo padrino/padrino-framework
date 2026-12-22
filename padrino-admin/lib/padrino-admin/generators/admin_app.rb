@@ -127,7 +127,7 @@ module Padrino
           column_fields = [
             { name: :name,                  field_type: :text_field },
             { name: :surname,               field_type: :text_field },
-            { name: :email,                 field_type: uses_new_ui ? :email_field : :text_field },
+            { name: :email,                 field_type: :text_field, inputmode: uses_new_ui ? 'email' : nil },
             { name: :password,              field_type: :password_field },
             { name: :password_confirmation, field_type: :password_field },
             { name: :role,                  field_type: uses_new_ui ? :role_select : :text_field }

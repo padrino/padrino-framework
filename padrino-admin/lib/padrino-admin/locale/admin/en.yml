@@ -51,6 +51,7 @@ en:
       clear: "Clear"
       clear_search: "Clear search"
       no_search_results: "No records matched your search."
+      search_failed: "This search couldn't be done."
       showing: "Showing %{from}–%{to} of %{total}"
       page_of: "Page %{page} / %{total}"
       page_num: "Page %{page}"

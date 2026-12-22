@@ -52,6 +52,7 @@ ja:
       clear: "クリア"
       clear_search: "検索をクリア"
       no_search_results: "検索条件に一致するレコードがありません。"
+      search_failed: "検索を実行できませんでした。"
       showing: "%{total}件中 %{from}–%{to}件を表示"
       page_of: "%{page} / %{total} ページ"
       page_num: "%{page} ページ"

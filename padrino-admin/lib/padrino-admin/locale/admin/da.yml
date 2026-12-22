@@ -51,6 +51,7 @@ da:
       clear: "Ryd"
       clear_search: "Ryd søgning"
       no_search_results: "Ingen poster matchede din søgning."
+      search_failed: "Søgningen kunne ikke udføres."
       showing: "Viser %{from}–%{to} af %{total}"
       page_of: "Side %{page} / %{total}"
       page_num: "Side %{page}"

@@ -51,6 +51,7 @@ fr:
       clear: "Effacer"
       clear_search: "Effacer la recherche"
       no_search_results: "Aucun enregistrement ne correspond à votre recherche."
+      search_failed: "La recherche n'a pas pu être effectuée."
       showing: "Affichage de %{from}–%{to} sur %{total}"
       page_of: "Page %{page} / %{total}"
       page_num: "Page %{page}"

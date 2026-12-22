@@ -171,17 +171,22 @@ module Padrino
               next
             end
 
-            input = if enum?(column.name)
-                      :text_field
-                    elsif col_name.casecmp?('email') && %i[string text citext].include?(type_name(column.type))
-                      :email_field
-                    else
-                      field_type(column.type)
-                    end
+            input = enum?(column.name) ? :text_field : field_type(column.type)
             step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
-            fields << { name: column.name, field_type: input, step: step }
+            # Not an email input: a browser rewrites or refuses some addresses the record already holds.
+            if col_name.casecmp?('email') && %i[string text citext].include?(type_name(column.type))
+              input = :text_field
+              inputmode = 'email'
+            end
+            fields << { name: column.name, field_type: input, step: step, inputmode: inputmode }
           end
           fields
+        end
+
+        # Links whose key isn't a number: an empty string is a value to them, not the lack of one.
+        def blankable_links
+          v2_column_fields.select { |field| field[:field_type] == :association_select && field[:fallback_type] != :number_field }
+                          .map { |field| field[:name].to_sym }
         end
 
         def all

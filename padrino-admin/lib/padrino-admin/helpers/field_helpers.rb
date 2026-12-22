@@ -111,6 +111,20 @@ module Padrino
           linked ? admin_field_record_label(linked, primary_key) : "##{value}"
         end
 
+        ##
+        # Returns the submitted +values+ with nil, rather than an empty string, for each of the +links+ left blank.
+        #
+        # @param [Hash, nil] values
+        # @param [Array<Symbol>] links
+        # @return [Hash]
+        #
+        def admin_field_values(values, *links)
+          values ||= {}
+          return values unless values.is_a?(Hash)
+
+          links.each_with_object(values.dup) { |link, result| result[link.to_s] = nil if result[link.to_s] == '' }
+        end
+
         private
 
         def admin_field_primary_key(klass)
