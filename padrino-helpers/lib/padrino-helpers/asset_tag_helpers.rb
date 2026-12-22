@@ -324,6 +324,8 @@ module Padrino
       # @overload stylesheet_link_tag(*sources, options={})
       #   @param [Array<String>] sources   Splat of css source paths
       #   @param [Hash]          options   The html options for the link tag
+      #   @option options [String, Boolean] :nonce
+      #     The nonce a Content Security Policy allows the tag by; +true+ writes the request's +csp_nonce+.
       #
       # @return [String] Stylesheet link html tag for +sources+ with specified +options+.
       #
@@ -346,6 +348,8 @@ module Padrino
       # @overload javascript_include_tag(*sources, options={})
       #   @param [Array<String>] sources   Splat of js source paths
       #   @param [Hash]          options   The html options for the script tag
+      #   @option options [String, Boolean] :nonce
+      #     The nonce a Content Security Policy allows the tag by; +true+ writes the request's +csp_nonce+.
       #
       # @return [String] Script tag for +sources+ with specified +options+.
       #
@@ -377,7 +381,7 @@ module Padrino
       #     The module to import from the page, usually a name in +imports+. A blank one imports nothing.
       #   @param [Hash] options
       #     The html options for the import map tag. A +nonce+ goes on every tag this writes, for a
-      #     Content Security Policy; +type+ is ignored.
+      #     Content Security Policy (+nonce: true+ writes the request's +csp_nonce+); +type+ is ignored.
       #   @option options [Hash] :imports
       #     The module names, each with the javascript source or URL it maps to (a blank one raises
       #     ArgumentError).
@@ -458,6 +462,8 @@ module Padrino
       #   to "anonymous": browsers only use a preload fetched the way the page fetches the file, which for
       #   those is in CORS mode. A track preload is used only when its media element has
       #   crossorigin="anonymous" too.
+      # @option options [String, Boolean] :nonce
+      #   The nonce a Content Security Policy allows the tag by; +true+ writes the request's +csp_nonce+.
       #
       # @return [String] Link tag html for +source+ with specified +options+.
       #

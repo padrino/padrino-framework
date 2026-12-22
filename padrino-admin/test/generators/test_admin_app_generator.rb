@@ -293,7 +293,7 @@ describe 'AdminAppGenerator' do
           capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
           script = <<~'RUBY'
             ENV['RACK_ENV'] = 'test'
-            %w[sequel haml slim erubi nokogiri rack/test].each { |lib| require lib }
+            %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
             Sequel.extension :migration
             Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
             require File.expand_path('config/boot')
@@ -334,7 +334,7 @@ describe 'AdminAppGenerator' do
           capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
           script = <<~'RUBY'
             ENV['RACK_ENV'] = 'test'
-            %w[sequel haml slim erubi nokogiri rack/test].each { |lib| require lib }
+            %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
             Sequel.extension :migration
             Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
             require File.expand_path('config/boot')
@@ -374,7 +374,7 @@ describe 'AdminAppGenerator' do
           Time.unstub(:now)
           script = <<~'RUBY'
             ENV['RACK_ENV'] = 'test'
-            %w[sequel haml slim erubi nokogiri rack/test].each { |lib| require lib }
+            %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
             Sequel.extension :migration
             Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
             require File.expand_path('config/boot')

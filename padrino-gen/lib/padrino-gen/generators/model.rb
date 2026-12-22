@@ -21,7 +21,7 @@ module Padrino
       class_option :app,            desc: 'The application destination path',           aliases: '-a', default: '.',   type: :string
       class_option :destroy,                                                            aliases: '-d', default: false, type: :boolean
       class_option :skip_migration,                                                     aliases: '-s', default: false, type: :boolean
-      class_option :force,          desc: 'Generate model files if app already exists', aliases: '-f', default: false, type: :boolean
+      class_option :force, desc: 'Generate model files if app already exists', aliases: '-f', default: false, type: :boolean
 
       # Show help if no ARGV given.
       require_arguments!

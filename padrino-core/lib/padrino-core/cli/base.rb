@@ -87,9 +87,11 @@ module Padrino
         Padrino.mounted_apps.each(&:setup_application!)
 
         if File.exist?(code_or_file)
-          eval(File.read(code_or_file), nil, code_or_file)
+          # padrino runner executes a user-supplied Ruby file in the app environment
+          eval(File.read(code_or_file), nil, code_or_file) # rubocop:disable Security/Eval
         else
-          eval(code_or_file)
+          # padrino runner executes a user-supplied Ruby snippet in the app environment
+          eval(code_or_file) # rubocop:disable Security/Eval
         end
       end
 
@@ -102,11 +104,12 @@ module Padrino
       def capture(stream)
         begin
           stream = stream.to_s
-          eval "$#{stream} = StringIO.new"
+          # internal helper: callers pass :stdout or :stderr
+          eval "$#{stream} = StringIO.new" # rubocop:disable Security/Eval
           yield
-          result = eval("$#{stream}").string
+          result = eval("$#{stream}").string # rubocop:disable Security/Eval
         ensure
-          eval("$#{stream} = #{stream.upcase}")
+          eval("$#{stream} = #{stream.upcase}") # rubocop:disable Security/Eval
         end
 
         result

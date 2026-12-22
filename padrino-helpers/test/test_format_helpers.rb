@@ -270,6 +270,12 @@ describe 'FormatHelpers' do
     it 'should less than 20 seconds' do
       assert_equal 'less than 20 seconds', time_ago_in_words(Time.now - 10, true)
     end
+    it 'should half a minute' do
+      assert_equal 'half a minute', time_ago_in_words(Time.now - 30, true)
+      from_time = Time.utc(2020, 1, 1)
+      assert_equal 'half a minute', distance_of_time_in_words(from_time, from_time + 20, true)
+      assert_equal 'half a minute', distance_of_time_in_words(from_time, from_time + 39, true)
+    end
     it 'should less than a minute' do
       assert_equal 'less than a minute', time_ago_in_words(Time.now - 40, true)
     end

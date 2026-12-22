@@ -1,0 +1,1 @@
+TrackedFilesDemo.get('/') { 'tracked' }

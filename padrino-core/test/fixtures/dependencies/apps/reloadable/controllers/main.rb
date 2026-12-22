@@ -1,0 +1,1 @@
+ReloadableFilesDemo.get('/') { 'reloadable' }
