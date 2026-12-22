@@ -51,6 +51,7 @@
       clear: "Tøm"
       clear_search: "Tøm søk"
       no_search_results: "Ingen oppføringer samsvarte med søket ditt."
+      search_failed: "Søket kunne ikke utføres."
       showing: "Viser %{from}–%{to} av %{total}"
       page_of: "Side %{page} / %{total}"
       page_num: "Side %{page}"

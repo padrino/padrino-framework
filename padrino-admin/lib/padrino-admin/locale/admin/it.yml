@@ -51,6 +51,7 @@ it:
       clear: "Cancella"
       clear_search: "Cancella ricerca"
       no_search_results: "Nessun risultato trovato per la ricerca."
+      search_failed: "Impossibile eseguire la ricerca."
       showing: "Visualizzazione di %{from}–%{to} di %{total}"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"

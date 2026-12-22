@@ -51,6 +51,7 @@ es:
       clear: "Limpiar"
       clear_search: "Limpiar búsqueda"
       no_search_results: "Ningún registro coincide con tu búsqueda."
+      search_failed: "No se pudo realizar la búsqueda."
       showing: "Mostrando %{from}–%{to} de %{total}"
       page_of: "Página %{page} / %{total}"
       page_num: "Página %{page}"

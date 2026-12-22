@@ -52,6 +52,7 @@ ru:
       clear: "Сбросить"
       clear_search: "Сбросить поиск"
       no_search_results: "Записи по вашему запросу не найдены."
+      search_failed: "Не удалось выполнить поиск."
       showing: "Показаны %{from}–%{to} из %{total}"
       page_of: "Страница %{page} / %{total}"
       page_num: "Страница %{page}"

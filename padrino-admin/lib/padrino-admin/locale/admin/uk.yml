@@ -51,6 +51,7 @@ uk:
       clear: "Очистити"
       clear_search: "Очистити пошук"
       no_search_results: "За вашим запитом записів не знайдено."
+      search_failed: "Не вдалося виконати пошук."
       showing: "Показано %{from}–%{to} з %{total}"
       page_of: "Сторінка %{page} / %{total}"
       page_num: "Сторінка %{page}"

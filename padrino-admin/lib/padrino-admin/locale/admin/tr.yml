@@ -51,6 +51,7 @@ tr:
       clear: "Temizle"
       clear_search: "Aramayı temizle"
       no_search_results: "Aramanızla eşleşen kayıt bulunamadı."
+      search_failed: "Arama yapılamadı."
       showing: "%{total} kayıttan %{from}–%{to} arası gösteriliyor"
       page_of: "Sayfa %{page} / %{total}"
       page_num: "Sayfa %{page}"

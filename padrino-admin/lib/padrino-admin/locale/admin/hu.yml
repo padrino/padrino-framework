@@ -51,6 +51,7 @@ hu:
       clear: "Alaphelyzet"
       clear_search: "Keresés törlése"
       no_search_results: "Nincs a keresésnek megfelelő találat."
+      search_failed: "A keresést nem sikerült végrehajtani."
       showing: "%{from}–%{to} megjelenítése (összesen %{total})"
       page_of: "%{page} / %{total}. oldal"
       page_num: "%{page}. oldal"

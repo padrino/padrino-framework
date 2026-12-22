@@ -51,6 +51,7 @@ pt_br:
       clear: "Limpar"
       clear_search: "Limpar busca"
       no_search_results: "Nenhum registro corresponde à sua busca."
+      search_failed: "Não foi possível realizar a busca."
       showing: "Exibindo %{from}–%{to} de %{total}"
       page_of: "Página %{page} / %{total}"
       page_num: "Página %{page}"
