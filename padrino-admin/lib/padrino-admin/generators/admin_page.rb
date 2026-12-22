@@ -73,19 +73,25 @@ module Padrino
             template "templates/#{ext}/page/index.#{ext}.tt", destination_root("#{@admin_path}/views/#{@orm.name_plural}/index.#{ext}")
             template "templates/#{ext}/page/new.#{ext}.tt",   destination_root("#{@admin_path}/views/#{@orm.name_plural}/new.#{ext}")
 
-            unless options[:destroy]
-              required_skipped = @orm.required_uneditable_columns
-              if required_skipped.any?
-                say "Warning: left required column(s) #{required_skipped.join(', ')} out of #{@orm.klass_name}'s form " \
-                    'because a plain text input cannot edit them. Add custom inputs or database defaults so saving can succeed.', :yellow
-              end
-            end
-
+            warn_about_left_out_columns unless options[:destroy]
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
         else
           exit_outside_app_root!
         end
+      end
+
+      private
+
+      def warn_about_left_out_columns
+        left_out = @orm.uneditable_columns
+        return if left_out.empty?
+
+        say "Left out of the #{@orm.klass_name} form, because a text field can't hold the value: #{left_out.join(', ')}", :yellow
+        required = left_out.select { |name| @orm.required_column?(name) }
+        return if required.empty?
+
+        say "Saving a new #{@orm.klass_name} needs a value for: #{required.join(', ')}. Add a field of your own or a default.", :yellow
       end
     end
   end

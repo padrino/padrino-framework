@@ -70,12 +70,6 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
-        # Whether the column holds bytes, which a page can't show or edit as text.
-        def binary_column?(name)
-          column = columns.find { |candidate| candidate.name.to_s == name.to_s }
-          !column.nil? && %i[binary blob].include?(type_name(column.type))
-        end
-
         # Whether a text box can hold the column's value: saving one over bytes, a hash or a list loses it.
         def text_editable?(name)
           column = columns.find { |candidate| candidate.name.to_s == name.to_s }
@@ -85,15 +79,27 @@ module Padrino
           !UNEDITABLE_TYPES.include?(type) &&
             !type.to_s.end_with?('_array') &&
             !(column.respond_to?(:array) && column.array) &&
-            !serialized_column?(name)
+            !converted_column?(name)
         end
 
-        # Columns left out of the form that are NOT NULL without a default or have a presence
-        # validation, so the generator can warn that saving may fail until the form handles them.
-        def required_uneditable_columns
-          column_fields.reject { |column| text_editable?(column[:name]) }
-                       .map { |column| column[:name].to_s }
-                       .select { |name| required_column?(name) }
+        # Names of the columns a generated form leaves out.
+        def uneditable_columns
+          column_fields.map { |column| column[:name].to_s }.reject { |name| text_editable?(name) }
+        end
+
+        # Whether saving a record without a value for the column fails.
+        def required_column?(name)
+          return true if presence_validated?(name)
+
+          case orm
+          when :activerecord
+            column = columns.find { |candidate| candidate.name.to_s == name.to_s }
+            column.respond_to?(:null) && column.null == false && column.default.nil? && column.default_function.nil?
+          when :sequel
+            schema = @klass.db_schema[name.to_sym] if @klass.respond_to?(:db_schema)
+            !schema.nil? && schema[:allow_null] == false && schema[:default].nil?
+          else false
+          end
         end
 
         def columns
@@ -216,6 +222,7 @@ module Padrino
           type.is_a?(Symbol) ? type : Padrino::Inflections.demodulize(type).downcase.to_sym
         end
 
+        # Sequel gives a type it doesn't know, such as JSON on SQLite, as nil.
         def sequel_column_type(schema)
           db_type = schema[:db_type].to_s
           return :text if db_type =~ /\Atext\b/i && !db_type.end_with?('[]')
@@ -227,39 +234,22 @@ module Padrino
           end
         end
 
-        def serialized_column?(name)
-          return false unless @klass
-
+        # Whether the model turns a text column into a hash, a list or another object.
+        def converted_column?(name)
           case orm
           when :activerecord
-            @klass.respond_to?(:type_for_attribute) &&
-              defined?(::ActiveRecord::Type::Serialized) &&
-              @klass.type_for_attribute(name.to_s).is_a?(::ActiveRecord::Type::Serialized)
+            return false unless @klass.respond_to?(:type_for_attribute)
+
+            type = @klass.type_for_attribute(name.to_s)
+            type.is_a?(::ActiveRecord::Type::Serialized) || UNEDITABLE_TYPES.include?(type.type)
           when :sequel
             @klass.respond_to?(:serialization_map) && @klass.serialization_map.key?(name.to_sym)
           else false
           end
         end
 
-        def required_column?(name)
-          return true if presence_validated?(name)
-
-          case orm
-          when :activerecord
-            col = columns.find { |candidate| candidate.name.to_s == name.to_s }
-            !col.nil? && col.respond_to?(:null) && col.null == false && col.default.nil? &&
-              (!col.respond_to?(:default_function) || col.default_function.nil?)
-          when :sequel
-            schema = @klass.respond_to?(:db_schema) ? @klass.db_schema[name.to_sym] : nil
-            !schema.nil? && schema[:allow_null] == false && schema[:default].nil? && schema[:callable_default].nil?
-          else false
-          end
-        end
-
         def presence_validated?(name)
-          return false unless @klass&.respond_to?(:validators_on)
-
-          @klass.validators_on(name.to_sym).any? { |validator| validator.respond_to?(:kind) && validator.kind == :presence }
+          @klass.respond_to?(:validators_on) && @klass.validators_on(name.to_sym).any? { |validator| validator.kind == :presence }
         end
 
         # Returns nil when the model is not defined. A model that failed to load keeps its error in

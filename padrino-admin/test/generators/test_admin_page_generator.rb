@@ -762,11 +762,11 @@ describe 'AdminPageGenerator' do
           end
           assert_includes form, 'text_field :title'
           assert_includes form, 'autofocus: true'
-          assert_includes out, 'req_meta'
-          refute_includes out, 'opt_meta'
+          assert_includes out, "can't hold the value: req_meta, opt_meta, meta_b, kv, ser_meta, payload"
+          assert_includes out, 'needs a value for: req_meta. Add'
 
           destroy_out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
-          refute_includes destroy_out, 'req_meta'
+          refute_includes destroy_out, "can't hold the value"
         ensure
           Object.send(:remove_const, :SqJsonItem) if Object.const_defined?(:SqJsonItem, false)
         end
@@ -807,13 +807,16 @@ describe 'AdminPageGenerator' do
                 t.json :meta
                 t.json :req_meta, null: false
                 t.binary :payload
+                t.text :notes
                 t.string :title
               end
+              create_table(:memos) { |t| t.json :data }
             end
             class Gadget < ActiveRecord::Base
-              validates :meta, presence: false
+              attribute :notes, :json
             end
-            Padrino::Generators::AdminPage.start(['gadget', '-r', Dir.pwd])
+            class Memo < ActiveRecord::Base; end
+            Padrino::Generators::AdminPage.start(['gadget', 'memo', '-r', Dir.pwd])
 
             module #{proj.camelize}
               class Admin < Padrino::Application
@@ -831,6 +834,7 @@ describe 'AdminPageGenerator' do
                           end
             File.write("admin/views/layouts/application.\#{layout_ext}", layout_body)
             load 'admin/controllers/gadgets.rb'
+            load 'admin/controllers/memos.rb'
             browser = Rack::MockRequest.new(#{proj.camelize}::Admin)
 
             cases = [
@@ -867,14 +871,20 @@ describe 'AdminPageGenerator' do
                 submitted_keys: submitted.keys.sort
               }
             end
+            # A form with no fields left sends no params for the model.
+            memo = Memo.create!(data: { 'a' => 1 })
+            created = browser.request('POST', '/memos/create', lint: true).status
+            updated = browser.request('PUT', "/memos/update/\#{memo.id}", lint: true).status
+            puts "NO FIELDS \#{created} \#{updated} \#{Memo.count} \#{memo.reload.data == { 'a' => 1 }}"
             puts "RESULTS \#{JSON.generate(out_cases)}"
           RUBY
 
           env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
           out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
-          assert_includes out, 'req_meta', "expected required column warning for #{renderer}\n#{out}\n#{err}"
+          assert_includes out, 'needs a value for: req_meta. Add', "expected required column warning for #{renderer}\n#{out}\n#{err}"
           results = out[/^RESULTS (.*)$/, 1]
           assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
+          assert_includes out, 'NO FIELDS 303 303 2 true', renderer
           parsed = JSON.parse(results)
           parsed.each do |label, res|
             assert_equal 200, res['get'], "#{renderer}/#{label}"
