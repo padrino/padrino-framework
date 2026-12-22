@@ -10,7 +10,6 @@ describe 'ProjectGenerator' do
   def setup
     @apptmp = "#{Dir.tmpdir}/padrino-tests/#{SecureRandom.hex}"
     `mkdir -p #{@apptmp}`
-    stub_static_files
   end
 
   def teardown
@@ -855,12 +854,14 @@ describe 'ProjectGenerator' do
   end
 
   describe 'the generator for script component' do
-    it 'should properly generate for jquery' do
+    it 'should properly generate for jquery without fetching anything' do
+      WebMock.reset_executed_requests!
       out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=jquery') }
       assert_match(/applying.*?jquery.*?script/, out)
-      assert_file_exists("#{@apptmp}/sample_project/public/javascripts/jquery.js")
-      assert_file_exists("#{@apptmp}/sample_project/public/javascripts/jquery-ujs.js")
+      assert_match_in_file(/jQuery v/, "#{@apptmp}/sample_project/public/javascripts/jquery.js")
+      assert_match_in_file(/Padrino Javascript Jquery Adapter/, "#{@apptmp}/sample_project/public/javascripts/jquery-ujs.js")
       assert_file_exists("#{@apptmp}/sample_project/public/javascripts/application.js")
+      WebMock::API.assert_not_requested(:get, /padrino-static/)
     end
 
     it 'should generate jquery with the -s alias' do

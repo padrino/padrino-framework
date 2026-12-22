@@ -6,7 +6,6 @@ describe 'ComponentGenerator' do
   def setup
     @apptmp = "#{Dir.tmpdir}/padrino-tests/#{SecureRandom.hex}"
     `mkdir -p #{@apptmp}`
-    stub_static_files
   end
 
   def teardown
@@ -619,6 +618,25 @@ describe 'ComponentGenerator' do
         File.write(project_file('public/javascripts/ujs.js'), "// edited\n")
         rerun('--script=ujs')
         assert_equal "// edited\n", File.read(project_file('public/javascripts/ujs.js'))
+      end
+
+      it 'should keep an edited jquery.js and jquery-ujs.js' do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=jquery') }
+        File.write(project_file('public/javascripts/jquery.js'), "// edited jquery\n")
+        File.write(project_file('public/javascripts/jquery-ujs.js'), "// edited ujs\n")
+        rerun('--script=jquery')
+        assert_equal "// edited jquery\n", File.read(project_file('public/javascripts/jquery.js'))
+        assert_equal "// edited ujs\n", File.read(project_file('public/javascripts/jquery-ujs.js'))
+      end
+
+      it 'should add jquery to a project without fetching anything' do
+        WebMock.reset_executed_requests!
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+        capture_io { generate(:component, '--script=jquery', "-r=#{@apptmp}/sample_project") }
+        assert_match_in_file(/jQuery v/, project_file('public/javascripts/jquery.js'))
+        assert_match_in_file(/Padrino Javascript Jquery Adapter/, project_file('public/javascripts/jquery-ujs.js'))
+        assert_equal 'jquery', YAML.load_file(project_file('.components'))[:script]
+        WebMock::API.assert_not_requested(:get, /padrino-static/)
       end
     end
 

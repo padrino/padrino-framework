@@ -20,17 +20,6 @@ class Minitest::Spec
     time
   end
 
-  def stub_static_files
-    # register fake URL to avoid downloading static files every time tests run
-    fake_uri_base = 'https://raw.githubusercontent.com/padrino/padrino-static/master/'
-    %w[
-      js/jquery.js
-      ujs/jquery.js
-    ].each do |suffix|
-      WebMock::API.stub_request(:get, fake_uri_base + suffix)
-    end
-  end
-
   # generate(:controller, 'DemoItems', '-r=/tmp/sample_project')
   def generate(name, *params)
     "Padrino::Generators::#{name.to_s.camelize}".constantize.start(params)
