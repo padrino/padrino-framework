@@ -266,7 +266,7 @@ module Padrino
           return ''.html_safe unless list&.records&.any?
 
           total_label = list.capped? ? "#{number_with_delimiter(COUNT_CAP)}+" : number_with_delimiter(list.total_count)
-          summary = pat(:showing, from: number_with_delimiter(list.offset_from), to: number_with_delimiter(list.offset_to), total: total_label)
+          summary = pat(:showing, from: number_with_delimiter(list.offset_from), to: number_with_delimiter(list.offset_to), total: total_label, default: "Showing %{from}\u2013%{to} of %{total}")
 
           nav_html = if list.has_prev? || list.has_next?
                        admin_list_pagination_nav(route_args, list)
@@ -473,7 +473,7 @@ module Padrino
           cap_limit = COUNT_CAP + 1
           raw_count = case orm
                       when :activerecord
-                        filtered.except(:order, :limit, :offset).limit(cap_limit).count
+                        filtered.except(:order, :limit, :offset).limit(cap_limit).count(:all)
                       when :sequel
                         filtered.unordered.limit(cap_limit).count
                       when :mongoid
@@ -523,7 +523,7 @@ module Padrino
             items << %(<li class="page-item disabled"><span class="page-link" aria-disabled="true">#{CGI.escapeHTML(pat(:previous))}</span></li>)
           end
 
-          mobile_label = list.capped? ? pat(:page_num, page: list.page) : pat(:page_of, page: list.page, total: list.total_pages)
+          mobile_label = list.capped? ? pat(:page_num, page: list.page, default: 'Page %{page}') : pat(:page_of, page: list.page, total: list.total_pages, default: 'Page %{page} / %{total}')
           items << %(<li class="page-item disabled d-sm-none"><span class="page-link">#{CGI.escapeHTML(mobile_label)}</span></li>)
 
           if list.capped?

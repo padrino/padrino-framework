@@ -307,8 +307,6 @@ module Padrino
           end
         end
 
-        # A column's type as a lowercase symbol: Active Record and Sequel give a symbol, Mongoid a
-        # class (BigDecimal => :bigdecimal, Mongoid::Boolean => :boolean).
         # The column's type, or nil when a query can't treat it as a single value of a known type.
         def database_type(name)
           column = columns.find { |candidate| candidate.name.to_s == name }
@@ -319,6 +317,8 @@ module Padrino
           type_name(column.type)
         end
 
+        # A column's type as a lowercase symbol: Active Record and Sequel give a symbol, Mongoid a
+        # class (BigDecimal => :bigdecimal, Mongoid::Boolean => :boolean).
         def type_name(type)
           return :string if type.nil?
           type.is_a?(Symbol) ? type : Padrino::Inflections.demodulize(type).downcase.to_sym
