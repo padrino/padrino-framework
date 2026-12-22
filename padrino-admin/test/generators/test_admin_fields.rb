@@ -53,7 +53,7 @@ describe 'AdminFields' do
   end
 
   describe 'v2 email column heuristics' do
-    it 'asks for an email keyboard only for a text column named email' do
+    it 'asks for an email keyboard only on the account page' do
       columns = [
         Padrino::Admin::Generators::Orm::Column.new(:email, :string),
         Padrino::Admin::Generators::Orm::Column.new(:contact_email, :string),
@@ -65,7 +65,10 @@ describe 'AdminFields' do
       ]
       orm = Padrino::Admin::Generators::Orm.new('not_loaded_contact', :activerecord, columns)
       mapping = orm.v2_column_fields.to_h { |f| [f[:name], f[:field_type]] }
-      assert_equal([:email], orm.v2_column_fields.select { |f| f[:inputmode] == 'email' }.map { |f| f[:name] })
+      keyboards = lambda do |admin_model|
+        Padrino::Admin::Generators::Orm.new('not_loaded_contact', :activerecord, columns).v2_column_fields(admin_model: admin_model).select { |f| f[:inputmode] }.map { |f| f[:name] }
+      end
+      assert_equal [[], [:email]], [keyboards.call('account'), keyboards.call('not_loaded_contact')]
       assert_equal({
                      email: :text_field,
                      contact_email: :text_field,
@@ -107,6 +110,7 @@ describe 'AdminFields' do
             create_table :articles do |t|
               t.string :title, null: false
               t.string :contact_email
+              t.text :email
               t.integer :status, null: false, default: 0
               t.integer :priority
               t.integer :author_id
@@ -123,7 +127,23 @@ describe 'AdminFields' do
 
       File.write("#{project}/models/author.rb", "class Author < ActiveRecord::Base\n  validates :name, presence: true\nend\n")
       File.write("#{project}/models/country.rb", "class Country < ActiveRecord::Base\nend\n")
-      File.write("#{project}/models/category.rb", "class Category < ActiveRecord::Base\n  validates :title, presence: true\nend\n")
+      File.write("#{project}/models/category.rb", <<~'RUBY')
+        class Category < ActiveRecord::Base
+          validates :title, presence: true
+
+          def name
+            raise 'no name yet'
+          end
+
+          def code(prefix)
+            prefix
+          end
+
+          def to_s
+            raise 'no text'
+          end
+        end
+      RUBY
       File.write("#{project}/models/article.rb", <<~'RUBY')
         class Article < ActiveRecord::Base
           enum :status, { draft: 0, published: 1, archived: 2 }
@@ -135,6 +155,10 @@ describe 'AdminFields' do
           belongs_to :ghost, class_name: 'MissingGhostModel', optional: true
           belongs_to :commentable, polymorphic: true, optional: true
           validates :title, presence: true
+
+          def priority
+            super&.capitalize
+          end
         end
       RUBY
 
@@ -166,9 +190,9 @@ describe 'AdminFields' do
       assert_includes form_src, 'admin_field_association(f, :author_id, ::Author, include_blank: false'
       assert_includes form_src, 'admin_field_association(f, :category_id, ::Category, include_blank: true'
       refute_includes form_src, 'admin_field_association(f, :author_slug'
-      assert_includes ctrl_src, 'Article.new(admin_field_values(params[:article], :country_code))'
-      assert_includes ctrl_src, '@article.update(admin_field_values(params[:article], :country_code))'
-      assert_includes File.read("#{project}/admin/controllers/accounts.rb"), '@account.update(params[:account] || {})'
+      assert_includes ctrl_src, 'Article.new(params[:article] || {})'
+      assert_includes ctrl_src, '@article.update(params[:article] || {})'
+      refute_includes form_src, 'admin_field_association(f, :country_code'
       refute_includes ctrl_src, 'admin_field_save'
 
       script = <<~'RUBY'
@@ -227,11 +251,10 @@ describe 'AdminFields' do
 
         browser.post('/admin/articles/create', article: {
           title: 'Good Post', contact_email: 'editor@example.com', status: 'published', priority: '',
-          author_id: author1.id.to_s, category_id: '', country_code: ''
+          author_id: author1.id.to_s, category_id: ''
         })
         valid_create_status = browser.last_response.status
         article = Article.last
-        blank_text_key = article.country_code
 
         # > 200 rows fallback: seed up to 205 authors, assign article to #205, verify 1+1 queries & hint.
         203.times { |i| Author.create!(name: "Author #{i + 3}") }
@@ -259,16 +282,19 @@ describe 'AdminFields' do
           form.css("select[name^='#{model}[']").each { |menu| fields[menu['name']] = (menu.at_css('option[selected]') || menu.at_css('option'))['value'].to_s }
           fields
         end
-        Country.insert_all!(Array.new(201) { |i| { code: "c#{i}", name: "<i>Country #{i}</i>" } })
-        article.update_columns(country_code: 'c77')
+        article.update_columns(country_code: '', email: "a@b.co\nc@d.co", priority: 1)
         browser.get("/admin/articles/edit/#{article.id}")
-        text_key_type = Nokogiri::HTML(browser.last_response.body).at_css('input[name="article[country_code]"]')['type']
-        hint_escaped = browser.last_response.body.include?('Current: &lt;i&gt;Country 77&lt;/i&gt;')
         browser.put("/admin/articles/update/#{article.id}", untouched.call(browser.last_response.body, 'article'))
-        text_key_after = [browser.last_response.status, article.reload.country_code]
-        Country.where(code: 'c200').delete_all
+        kept = [browser.last_response.status] + Article.connection.select_rows("SELECT country_code, email, priority FROM articles WHERE id = #{article.id}").first
+        Category.insert_all!(Array.new(200) { |i| { title: i.zero? ? '' : "<i>Category #{i}</i>" } })
+        article.update_columns(category_id: Category.find_by(title: '<i>Category 77</i>').id)
         browser.get("/admin/articles/edit/#{article.id}")
-        at_limit = Nokogiri::HTML(browser.last_response.body).css('select[name="article[country_code]"] option').size
+        hint_escaped = browser.last_response.body.include?('Current: &lt;i&gt;Category 77&lt;/i&gt;')
+        Category.where(title: '<i>Category 199</i>').delete_all
+        browser.get("/admin/articles/edit/#{article.id}")
+        category_menu = Nokogiri::HTML(browser.last_response.body).css('select[name="article[category_id]"] option')
+        at_limit = category_menu.size
+        unnamed = category_menu.find { |o| o['value'] == Category.find_by(title: '').id.to_s }.text
 
         # A required link that isn't set, a stored state the enum no longer has, and an account without a role stay as they are.
         Author.where.not(id: [author1.id, author1.id + 1]).delete_all
@@ -310,7 +336,7 @@ describe 'AdminFields' do
           commentable_type: commentable_type,
           invalid_title_status: invalid_title_status,
           valid_create_status: valid_create_status,
-          blank_text_key: blank_text_key, text_key_type: text_key_type, hint_escaped: hint_escaped, text_key_after: text_key_after, at_limit: at_limit,
+          hint_escaped: hint_escaped, kept: kept, unnamed: unnamed, at_limit: at_limit,
           unset_link: unset_link, unknown_state: unknown_state, no_role: no_role,
           large: [
             browser.last_response.status,
@@ -341,10 +367,9 @@ describe 'AdminFields' do
       assert_equal [%w[draft Draft], %w[published Published], %w[archived Archived]], res['status_options']
       assert_equal [['', ''], %w[low Low], %w[high High]], res['priority_options']
       assert_equal [['', ''], ['1', 'Jane Austen'], ['2', 'Mary Shelley']], res['author_options'], 'expected no record to be chosen for a new article'
-      assert_nil res['blank_text_key']
-      assert_equal 'text', res['text_key_type']
       assert res['hint_escaped']
-      assert_equal [302, 'c77'], res['text_key_after']
+      assert_equal [302, '', "a@b.co\nc@d.co", 1], res['kept'], 'expected an untouched save to keep what the form shows'
+      assert_match(/\A#\d+\z/, res['unnamed'])
       assert_equal 201, res['at_limit'], 'expected a menu of 200 records and a blank'
       assert_equal [200, nil], res['unset_link']
       assert_equal 9, res['unknown_state'][1]
@@ -403,14 +428,14 @@ describe 'AdminFields' do
               String :title, null: false
             end
             create_table :templates do
-              String :code, primary_key: true
+              primary_key :id
               String :name
             end
             create_table :posts do
               primary_key :id
               String :title, null: false
               String :contact_email
-              foreign_key :template_code, :templates, type: String
+              foreign_key :template_id, :templates
               Integer :status
               foreign_key :team_id, :teams, null: false
               foreign_key :category_id, :categories
@@ -424,7 +449,7 @@ describe 'AdminFields' do
       File.write("#{project}/models/team.rb", "class Team < Sequel::Model; end\n")
       File.write("#{project}/models/category.rb", "class Category < Sequel::Model; end\n")
       # Tilt::Template is what a view finds first under this name.
-      File.write("#{project}/models/template.rb", "class Template < Sequel::Model; unrestrict_primary_key; end\n")
+      File.write("#{project}/models/template.rb", "class Template < Sequel::Model; end\n")
       File.write("#{project}/models/post.rb", <<~'RUBY')
         class Post < Sequel::Model
           plugin :enum
@@ -432,7 +457,7 @@ describe 'AdminFields' do
           enum :status, { draft: 0, published: 1 }
           many_to_one :team
           many_to_one :category
-          many_to_one :template, key: :template_code
+          many_to_one :template
           many_to_one :by_slug, class: :Team, key: :team_slug, primary_key: :slug
           many_to_one :ghost, class: :MissingGhostModel
 
@@ -499,7 +524,7 @@ describe 'AdminFields' do
                                      password: 'password123', password_confirmation: 'password123', role: 'custom_ops')
         default_team = Team.create(name: 'Core', slug: 'core')
         cat1 = Category.create(title: 'Updates')
-        Template.create(code: 'long', name: 'Long read')
+        long_read = Template.create(name: 'Long read')
 
         browser = Rack::Test::Session.new(Padrino.application)
         browser.env('rack.session', SeqHamlApp::Admin.session_id => admin.id)
@@ -519,15 +544,15 @@ describe 'AdminFields' do
         # Model before_validation fills in team_id even when blank is submitted.
         browser.post('/admin/posts/create', post: {
           title: 'Auto Team Post', contact_email: 'team@example.com', status: 'published',
-          team_id: '', category_id: '', template_code: ''
+          team_id: '', category_id: '', template_id: ''
         })
         auto_team_status = browser.last_response.status
         post = Post.last
-        blank_links = [post&.template_code]
-        post&.update(template_code: 'long')
-        browser.put("/admin/posts/update/#{post&.id}", post: { title: 'Auto Team Post', template_code: '' })
-        blank_links += [browser.last_response.status, post&.refresh&.template_code]
-        template_options = new_html.css('select[name="post[template_code]"] option').map { |o| [o['value'], o.text] }
+        blank_links = [post&.template_id]
+        post&.update(template_id: long_read.id)
+        browser.put("/admin/posts/update/#{post&.id}", post: { title: 'Auto Team Post', template_id: '' })
+        blank_links += [browser.last_response.status, post&.refresh&.template_id]
+        template_options = new_html.css('select[name="post[template_id]"] option').map { |o| [o['value'], o.text] }
         auto_team_id = post&.team_id
 
         # > 200 rows fallback & 1+1 query count.
@@ -582,7 +607,7 @@ describe 'AdminFields' do
       res = run_project_script(project, script)
       assert_equal 200, res['new_status']
       assert_equal 1, res['team_queries_small']
-      assert_equal [['', ''], ['long', 'Long read']], res['template_options']
+      assert_equal [['', ''], ['1', 'Long read']], res['template_options']
       assert_equal [nil, 302, nil], res['blank_links']
       assert_equal 'text', res['status_input_type'], 'Sequel enum must remain text_field'
       assert_equal 'text', res['contact_email_type']
@@ -643,11 +668,17 @@ describe 'AdminFields' do
         end
       end
 
-      author_klass = Class.new { include Mongoid::Document }
-      Object.const_set(:MongoidAuthor, author_klass)
-
       field_struct = Struct.new(:name, :type)
       bson_id_type = Class.new { def self.to_s; 'BSON::ObjectId'; end }
+      author_klass, country_klass = [bson_id_type, String].map do |key_type|
+        Class.new do
+          include Mongoid::Document
+          define_singleton_method(:fields) { { '_id' => field_struct.new('_id', key_type) } }
+        end
+      end
+      Object.const_set(:MongoidAuthor, author_klass)
+      Object.const_set(:MongoidCountry, country_klass)
+
       post_klass = Class.new do
         include Mongoid::Document
         define_singleton_method(:fields) do
@@ -656,6 +687,7 @@ describe 'AdminFields' do
             'contact_email' => field_struct.new('contact_email', String),
             'author_id' => field_struct.new('author_id', bson_id_type),
             'editor_id' => field_struct.new('editor_id', bson_id_type),
+            'country_id' => field_struct.new('country_id', Object),
             'author_slug' => field_struct.new('author_slug', String),
             'ghost_id' => field_struct.new('ghost_id', bson_id_type),
             'parent_id' => field_struct.new('parent_id', bson_id_type)
@@ -665,6 +697,7 @@ describe 'AdminFields' do
           {
             'author' => rel_class.new(name: 'author', foreign_key: 'author_id', klass_proc: -> { MongoidAuthor }, optional: false),
             'editor' => rel_class.new(name: 'editor', foreign_key: 'editor_id', klass_proc: -> { MongoidAuthor }, optional: true),
+            'country' => rel_class.new(name: 'country', foreign_key: 'country_id', klass_proc: -> { MongoidCountry }, optional: true),
             'by_slug' => rel_class.new(name: 'by_slug', foreign_key: 'author_slug', klass_proc: -> { MongoidAuthor }, primary_key: 'slug'),
             'ghost' => rel_class.new(name: 'ghost', foreign_key: 'ghost_id', klass_proc: -> { raise NameError, 'uninitialized constant Ghost' }),
             'parent' => rel_class.new(name: 'parent', foreign_key: 'parent_id', klass_proc: -> { MongoidAuthor }, polymorphic: true)
@@ -683,11 +716,13 @@ describe 'AdminFields' do
       assert_equal :text_field, fields['author_id'][:fallback_type]
       assert_equal :association_select, fields['editor_id'][:field_type]
       assert fields['editor_id'][:include_blank]
+      assert_equal :text_field, fields['country_id'][:field_type]
       assert_equal :text_field, fields['author_slug'][:field_type]
       assert_equal :text_field, fields['ghost_id'][:field_type]
       assert_equal :text_field, fields['parent_id'][:field_type]
     ensure
       Object.send(:remove_const, :MongoidPost) if Object.const_defined?(:MongoidPost, false)
+      Object.send(:remove_const, :MongoidCountry) if Object.const_defined?(:MongoidCountry, false)
       Object.send(:remove_const, :MongoidAuthor) if Object.const_defined?(:MongoidAuthor, false)
       Object.send(:remove_const, :Mongoid) if defined?(mongoid_mod) && Object.const_defined?(:Mongoid, false) && Object.const_get(:Mongoid).equal?(mongoid_mod)
     end

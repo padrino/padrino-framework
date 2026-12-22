@@ -207,7 +207,7 @@ describe 'AdminListsV2' do
           empty_q_count = Nokogiri::HTML(browser.last_response.body).css('#list tbody tr').size
           run_sql = ->(sql) { ENV['ORM'] == 'sequel' ? Page.db.run(sql) : Page.connection.execute(sql) }
           run_sql.call('ALTER TABLE pages RENAME COLUMN title TO moved')
-          browser.get('/admin/pages?q=MatchItem')
+          browser.get('/admin/pages?q=%C3%A9t%C3%A9')
           failed_search = [browser.last_response.status, Nokogiri::HTML(browser.last_response.body).at_css('.admin-card p').text]
           run_sql.call('ALTER TABLE pages RENAME COLUMN moved TO title')
           browser.get('/admin/pages?q=zzzz-no-such-record')
@@ -290,6 +290,8 @@ describe 'AdminListsV2' do
           bulk_form = bulk_doc.at_css('#bulk-delete-form')
           bulk_token = bulk_form.at_css('input[name="authenticity_token"]')['value']
           count_before_bulk = Page.count
+          browser.delete(bulk_form['action'], authenticity_token: bulk_token)
+          none_ticked_redirect = browser.last_response['Location']
           browser.delete(bulk_form['action'], authenticity_token: bulk_token, page_ids: [third_p2_id.to_s])
           bulk_redirect = browser.last_response['Location']
           count_after_bulk = Page.count
@@ -312,7 +314,7 @@ describe 'AdminListsV2' do
             hostile_statuses: hostile_statuses, metrics_has_search: metrics_has_search,
             page2_match_size: page2_match_ids.size, edit_href: edit_href, update_action: update_action,
             has_hidden_page_input: has_hidden_page_input, updated_title: updated_title,
-            update_redirect: update_redirect, delete_redirect: delete_redirect, bulk_redirect: bulk_redirect,
+            update_redirect: update_redirect, delete_redirect: delete_redirect, bulk_redirect: bulk_redirect, none_ticked_redirect: none_ticked_redirect,
             bulk_deleted_only_one: (count_before_bulk - count_after_bulk) == 1
           )}"
         RUBY
@@ -381,6 +383,7 @@ describe 'AdminListsV2' do
         assert_includes r['bulk_redirect'], 'page=2'
         assert_includes r['bulk_redirect'], 'sort=-title'
         assert_includes r['bulk_redirect'], 'q=MatchItem'
+        assert_equal r['bulk_redirect'], r['none_ticked_redirect']
         assert r['bulk_deleted_only_one']
       end
     end
@@ -500,6 +503,21 @@ describe 'AdminListsV2' do
     assert_equal 1, res.records.size
     assert_equal 'a.*(b)+[c]?^$\\', res.records.first['title']
 
+    # A search MongoDB refuses
+    unmatchable = Object.new.tap { |title| title.define_singleton_method(:to_s) { raise Mongo::Error, 'bad regex' } }
+    refused = fake_criteria_class.new(fake_model, [{ '_id' => 1, 'title' => unmatchable }])
+    Padrino.logger.stubs(:error)
+    fake_mongo = Module.new.tap { |mongo| mongo.const_set(:Error, Class.new(StandardError)) }
+    saved_mongo = Object.send(:remove_const, :Mongo) if Object.const_defined?(:Mongo, false)
+    Object.const_set(:Mongo, fake_mongo)
+    assert host.admin_list(refused, search: %w[title]).search_failed?
+
+    # A list that fills its last page has no next one, and a cut search keeps no space at its end
+    host.request = make_req.call({ 'q' => "#{'a' * 199} b" })
+    assert_equal 'a' * 199, host.admin_list(criteria, search: %w[title]).query
+    host.request = make_req.call({ 'page' => '2' })
+    refute_predicate host.admin_list(criteria, search: %w[title], per_page: 15), :has_next?
+
     # Unlisted sort falls back to _id desc; huge page skips oversized offset and clamps to page 2
     skip_log.clear
     host.request = make_req.call({ 'sort' => 'secret', 'page' => (10**30).to_s })
@@ -535,6 +553,8 @@ describe 'AdminListsV2' do
   ensure
     Object.send(:remove_const, :Mongoid) if Object.const_defined?(:Mongoid, false)
     Object.const_set(:Mongoid, saved_mongoid) if saved_mongoid
+    Object.send(:remove_const, :Mongo) if fake_mongo && Object.const_defined?(:Mongo, false)
+    Object.const_set(:Mongo, saved_mongo) if saved_mongo
   end
 
   it 'searches only text columns and sorts only by columns a database can put in order' do
@@ -710,6 +730,8 @@ describe 'AdminListsV2' do
       host.request = make_req.call({ 'page' => '2' })
       selected = host.admin_list(PlainItem.select('items.*, 1 AS one'), sort: %w[id], per_page: 2)
 
+      host.request = make_req.call({ 'q' => 'l' })
+      found = host.admin_list(PlainItem.all, search: %w[title], per_page: 1)
       host.request = make_req.call({ 'q' => 'Alpha' })
       refusing = PlainItem.all.extending do
         def to_a; to_sql.include?('LIKE') ? raise(ActiveRecord::StatementInvalid, 'no operator') : super; end
@@ -739,7 +761,7 @@ describe 'AdminListsV2' do
       end
 
       puts "RESULTS #{JSON.generate(
-        converted: converted, selected: [selected.records.size, selected.total_count],
+        converted: converted, found: [found.records.size, found.total_count, found.has_next?], selected: [selected.records.size, selected.total_count],
         refused: [refused.records.size, refused.query, refused.search_failed?], broken: broken, odd_names: odd_names,
         explicit_titles: r_explicit.records.map(&:title),
         explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
@@ -755,6 +777,7 @@ describe 'AdminListsV2' do
     assert results, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(results)
     assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
+    assert_equal [1, 2, true], r['found'], 'expected the count to follow the search'
     assert_equal [0, 'Alpha', true], r['refused']
     assert_equal 'NameError', r['broken']
     assert_equal [[[2, 1], nil], [[2, 1], 'título'], [[1, 2], '-título'], [[2, 1], '-first-name']], r['odd_names']

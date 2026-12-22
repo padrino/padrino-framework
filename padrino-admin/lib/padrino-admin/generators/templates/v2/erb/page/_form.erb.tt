@@ -22,7 +22,7 @@
 <% elsif column[:field_type] == :enum_select -%>
 <div class="mb-3">
   <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
-  <%%= f.select :<%= column[:name] %>, options: admin_field_enum_options(f.object, :<%= column[:name] %>)<%- if column[:include_blank] -%>, include_blank: true<%- else -%>, include_blank: f.object.<%= column[:name] %>.to_s.empty?<%- end -%>, class: "form-select#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
+  <%%= f.select :<%= column[:name] %>, options: admin_field_enum_options(f.object, :<%= column[:name] %>), selected: f.object[:<%= column[:name] %>]<%- if column[:include_blank] -%>, include_blank: true<%- else -%>, include_blank: f.object[:<%= column[:name] %>].to_s.empty?<%- end -%>, class: "form-select#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
   <%% if error %>
     <div class="invalid-feedback"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
   <%% end %>

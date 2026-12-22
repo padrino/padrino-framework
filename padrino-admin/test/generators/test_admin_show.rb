@@ -608,7 +608,10 @@ describe 'AdminShowPage' do
       end
       Mongoid.const_set(:MockBelongsTo, rel_class) unless Mongoid.const_defined?(:MockBelongsTo, false)
 
-      author_klass = Class.new { include Mongoid::Document }
+      author_klass = Class.new do
+        include Mongoid::Document
+        define_singleton_method(:fields) { { '_id' => field_struct.new('_id', Object) } }
+      end
       Object.const_set(:MongoidShowAuthor, author_klass)
 
       article_klass = Class.new do
