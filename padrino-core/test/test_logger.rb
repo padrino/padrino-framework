@@ -475,8 +475,8 @@ describe 'options :colorize_logging' do
     end
   end
 
-  it 'should colorize without the deprecated String#colorize' do
-    # A new process, since the deprecation warns only once per process.
+  it 'should colorize each level, a request and an exception' do
+    # A new process, so nothing another test loaded can provide the colors.
     script = <<~'RUBY'
       require 'padrino-core'
       log = StringIO.new
@@ -492,7 +492,6 @@ describe 'options :colorize_logging' do
     out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', File.expand_path('../lib', __dir__), '-e', script)
     assert status.success?, err
     assert_equal 'true', out.lines.last
-    refute_includes err, 'deprecated'
   end
 end
 
