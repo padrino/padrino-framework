@@ -1,11 +1,14 @@
 name: Sinatra main
 
 # Runs the test suite against Sinatra's main branch via the Gemfile's SINATRA_EDGE switch.
-# Informational: runs weekly and on demand, never on pull requests.
+# Runs weekly and on demand, never on pull requests; a failure means Sinatra's next release may break Padrino.
 on:
   schedule:
     - cron: '23 6 * * 1'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +17,7 @@ concurrency:
 jobs:
   sinatra-main:
     runs-on: ubuntu-latest
-    continue-on-error: true
+    timeout-minutes: 45
     env:
       SINATRA_EDGE: '1'
       HAML_VERSION: '7'

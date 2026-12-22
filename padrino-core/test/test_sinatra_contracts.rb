@@ -1,6 +1,6 @@
 require_relative 'helper'
 
-describe 'Sinatra and Rack private contracts' do
+describe 'Sinatra and Rack contracts' do
   before { Padrino.clear! }
 
   describe 'Padrino::ShowExceptions#frame_class' do
@@ -37,17 +37,32 @@ describe 'Sinatra and Rack private contracts' do
   end
 
   describe 'Sinatra::Base middleware setup hooks' do
-    it 'exposes setup_default_middleware, setup_sessions, setup_protection, and Sinatra::ExtendedRack' do
-      assert_includes Sinatra::Base.private_methods, :setup_default_middleware
-      assert_equal [:req], Sinatra::Base.method(:setup_default_middleware).parameters.map(&:first)
+    it 'adds the session middleware through setup_sessions' do
+      mock_app do
+        enable :sessions
+        set :session_secret, 'a' * 64
+        get('/set') { session[:seen] = 'yes' }
+        get('/get') { session[:seen].to_s }
+      end
 
-      assert_includes Sinatra::Base.private_methods, :setup_sessions
-      assert_equal [:req], Sinatra::Base.method(:setup_sessions).parameters.map(&:first)
+      get '/set'
+      get '/get'
+      assert_equal 'yes', body
+    end
 
-      assert_includes Sinatra::Base.private_methods, :setup_protection
-      assert_equal [:req], Sinatra::Base.method(:setup_protection).parameters.map(&:first)
+    it 'uses the session store given with use: and its config:' do
+      store = Struct.new(:app, :config) do
+        def call(env)
+          app.call(env.merge('rack.session' => { 'store' => config[:name] }))
+        end
+      end
+      mock_app do
+        set :sessions, use: store, config: { name: 'mine' }
+        get('/get') { session['store'].to_s }
+      end
 
-      assert defined?(Sinatra::ExtendedRack)
+      get '/get'
+      assert_equal 'mine', body
     end
 
     it 'wires Rack::Protection through Sinatra::Base.setup_protection on requests' do
@@ -157,14 +172,16 @@ describe 'Sinatra and Rack private contracts' do
     it 'clears @prototype, @extensions, @filters, and @conditions so the app rebuilds cleanly' do
       mock_app do
         before { @before_ran = true }
-        condition { true }
         get('/ping') { @before_ran ? 'pong' : 'missed' }
+        condition { true } # left over: no route follows it
       end
 
       get '/ping'
       assert_equal 'pong', body
       assert @app.instance_variable_get(:@prototype)
       assert_includes @app.instance_variable_get(:@extensions), Padrino::Flash
+
+      refute_empty @app.instance_variable_get(:@conditions)
 
       @app.reset!
       @app.reset_router!

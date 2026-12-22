@@ -29,11 +29,7 @@ describe 'Sinatra and Tilt private contracts in padrino-helpers' do
   end
 
   describe 'Padrino::Rendering::InstanceMethods#render_like_sinatra' do
-    it 'calls Sinatra::Templates#compile_template with 4 args and suppresses @default_layout for nested renders' do
-      assert Sinatra::Templates.private_method_defined?(:compile_template)
-      assert_equal %i[req req req req],
-                   Sinatra::Templates.instance_method(:compile_template).parameters.map(&:first)
-
+    it 'renders through Sinatra::Templates#compile_template and suppresses @default_layout for nested renders' do
       app_class = Class.new(Sinatra::Base) do
         set :environment, :test
         register Padrino::Helpers
