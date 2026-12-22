@@ -171,19 +171,54 @@ describe 'AdminPageGenerator' do
       assert_no_match_in_file(/bypass/, "#{@apptmp}/sample_project/admin/controllers/sessions.rb")
     end
 
-    # users can override certain templates from a generators/templates folder in the destination_root
-    it 'should use custom generator templates from the project root, if they exist' do
+    # New admins read project page overrides from generators/templates/v2/,
+    # while legacy overrides in generators/templates/ apply to legacy admins only.
+    it 'should use custom v2 page templates from generators/templates/v2 and ignore legacy overrides on a new admin' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
-      custom_template_path = "#{@apptmp}/sample_project/generators/templates/erb/page/"
-      `mkdir -p #{custom_template_path} && echo "<h1>Hello, custom generator</h1>" > #{custom_template_path}index.erb.tt`
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-      capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
-      assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/friends/index.erb")
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+      # Realistic legacy index template at generators/templates/erb/page/ must not break a new admin
+      FileUtils.mkdir_p("#{project}/generators/templates/erb/page")
+      legacy_index = File.read("#{gem_templates}/legacy/erb/page/index.erb.tt")
+      File.write("#{project}/generators/templates/erb/page/index.erb.tt",
+                 "<!-- legacy override -->\n#{legacy_index}")
+
+      # Realistic v2 index template at generators/templates/v2/erb/page/ must be used
+      FileUtils.mkdir_p("#{project}/generators/templates/v2/erb/page")
+      v2_index = File.read("#{gem_templates}/v2/erb/page/index.erb.tt")
+      File.write("#{project}/generators/templates/v2/erb/page/index.erb.tt",
+                 "<!-- custom v2 page -->\n#{v2_index}")
+
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+      assert_match_in_file(/<!-- custom v2 page -->/, "#{project}/admin/views/friends/index.erb")
+      assert_no_match_in_file(/<!-- legacy override -->/, "#{project}/admin/views/friends/index.erb")
     end
 
-    it "should keep the check on deleting your own account with a project's own controller template" do
+    it 'should use custom legacy page templates from generators/templates on an existing legacy admin' do
+      generate_legacy_admin("#{@apptmp}/sample_project", orm: 'sequel', renderer: 'erb')
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+      FileUtils.mkdir_p("#{project}/generators/templates/erb/page")
+      legacy_index = File.read("#{gem_templates}/legacy/erb/page/index.erb.tt")
+      File.write("#{project}/generators/templates/erb/page/index.erb.tt",
+                 "<!-- custom legacy page -->\n#{legacy_index}")
+
+      FileUtils.mkdir_p("#{project}/generators/templates/v2/erb/page")
+      v2_index = File.read("#{gem_templates}/v2/erb/page/index.erb.tt")
+      File.write("#{project}/generators/templates/v2/erb/page/index.erb.tt",
+                 "<!-- v2 page ignored -->\n#{v2_index}")
+
+      capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+      assert_match_in_file(/<!-- custom legacy page -->/, "#{project}/admin/views/friends/index.erb")
+      assert_no_match_in_file(/<!-- v2 page ignored -->/, "#{project}/admin/views/friends/index.erb")
+    end
+
+    it "should keep the check on deleting your own account with a project's own v2 controller template" do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
-      template = "#{@apptmp}/sample_project/generators/templates/page/controller.rb.tt"
+      template = "#{@apptmp}/sample_project/generators/templates/v2/page/controller.rb.tt"
       FileUtils.mkdir_p(File.dirname(template))
       # As the page template was up to Padrino 0.19.
       File.write(template, <<~'ERB')

@@ -629,4 +629,71 @@ describe 'AdminUiV2' do
     Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
     Object.const_set(:Account, saved_account) if saved_account
   end
+
+  it 'should not let pre-1.0 templates in generators/templates break a new admin dashboard or list page' do
+    skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+    saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+    capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-a=sqlite', '-e=erb') }
+    project = "#{@apptmp}/sample_project"
+    gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+    # Copy realistic 0.19-style app/ controllers and index.erb.tt into generators/templates/
+    FileUtils.mkdir_p("#{project}/generators/templates/erb/page")
+    FileUtils.cp_r("#{gem_templates}/legacy/app", "#{project}/generators/templates/app")
+    FileUtils.cp("#{gem_templates}/legacy/erb/page/index.erb.tt",
+                 "#{project}/generators/templates/erb/page/index.erb.tt")
+
+    capture_io { generate(:admin_app, "--root=#{project}") }
+    db_path = File.join(project, 'db/sample_project_test.sqlite3')
+    File.write(File.join(project, 'config/database.rb'), "Sequel::Model.db = Sequel.sqlite(#{db_path.inspect})\n")
+
+    require 'sequel'
+    Sequel.extension :migration
+    db = Sequel.sqlite(db_path)
+    Sequel::Migrator.run(db, File.join(project, 'db/migrate'))
+    db.disconnect
+
+    verify_script = <<~'RUBY'
+      require 'json'
+      require 'nokogiri'
+      require 'rack/test'
+      require 'sequel'
+      module BCrypt
+        class Password < String
+          def self.create(secret); new("hashed:#{secret}"); end
+          def ==(other); to_s == "hashed:#{other}"; end
+        end
+      end
+      require File.expand_path('config/boot')
+
+      admin = Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com',
+                             password: 'password123', password_confirmation: 'password123', role: 'admin')
+      session = Rack::Test::Session.new(Padrino.application)
+      session.env('rack.session', SampleProject::Admin.session_id => admin.id)
+
+      session.get '/admin'
+      dash_status = session.last_response.status
+
+      session.get '/admin/accounts'
+      list_status = session.last_response.status
+      list_doc = Nokogiri::HTML(session.last_response.body)
+      edit_link = list_doc.at_css("table#list a[href='/admin/accounts/edit/#{admin.id}']")
+      edit_text = edit_link ? edit_link.text.strip : ''
+
+      puts "RESULTS #{JSON.generate(dash_status: dash_status, list_status: list_status, edit_text: edit_text)}"
+    RUBY
+
+    env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__), 'RACK_ENV' => 'test' }
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', verify_script, chdir: project)
+    raw = out[/^RESULTS (.*)$/, 1]
+    assert raw, "#{status}\n#{out}\n#{err}"
+    r = JSON.parse(raw)
+
+    assert_equal 200, r['dash_status'], 'legacy generators/templates/app must not break v2 dashboard with 500'
+    assert_equal 200, r['list_status']
+    assert_equal 'Edit', r['edit_text'], 'legacy generators/templates/erb/page/index.erb.tt must not hide v2 Edit link'
+  ensure
+    Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+    Object.const_set(:Account, saved_account) if saved_account
+  end
 end
