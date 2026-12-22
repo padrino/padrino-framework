@@ -20,11 +20,7 @@ module Padrino
 
       # Look for custom template files in a generators folder under the project root.
       def source_paths
-        if File.exist? destination_root('generators', 'templates')
-          [destination_root('generators').to_s, __dir__]
-        else
-          [__dir__]
-        end
+        admin_source_paths(__dir__)
       end
 
       desc "Description:\n\n\tpadrino-gen admin generates a new Padrino Admin application"
@@ -85,14 +81,15 @@ module Padrino
           end
 
           store_component_choice(:admin_renderer, tmp_ext)
+          store_component_choice(:admin_ui, CURRENT_ADMIN_UI) if first_install && !options[:destroy]
 
           self.behavior = :revoke if options[:destroy]
 
           empty_directory destination_root(@admin_path)
 
-          directory 'templates/app',       destination_root(@admin_path)
-          directory 'templates/assets',    destination_root('public', @admin_path)
-          template  'templates/app.rb.tt', destination_root("#{@admin_path}/app.rb")
+          directory 'app',       destination_root(@admin_path)
+          directory 'assets',    destination_root('public', @admin_path)
+          template  'app.rb.tt', destination_root("#{@admin_path}/app.rb")
           mounted = /^\s*Padrino\.mount\W+#{@app_name}::#{@admin_name}\b/
           if options[:destroy] || !line_in_file?(destination_root('config/apps.rb'), mounted)
             inject_into_file destination_root('config/apps.rb'), <<~RUBY, before: %r{^Padrino.mount.*\.to\('/'\)$}
@@ -131,7 +128,7 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists
+          template "account/#{orm}.rb.tt", model_path, force: !model_exists
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')
@@ -139,7 +136,7 @@ module Padrino
           if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
             run "mv #{seed_destination} #{seed_backup}"
           end
-          template 'templates/account/seeds.rb.tt', seed_destination
+          template 'account/seeds.rb.tt', seed_destination
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -148,14 +145,14 @@ module Padrino
           empty_directory destination_root("#{@admin_path}/views/sessions")
           empty_directory destination_root("#{@admin_path}/views/errors")
 
-          template "templates/#{ext}/app/base/index.#{ext}.tt",          destination_root("#{@admin_path}/views/base/index.#{ext}")
-          template "templates/#{ext}/app/layouts/application.#{ext}.tt", destination_root("#{@admin_path}/views/layouts/application.#{ext}")
-          template "templates/#{ext}/app/layouts/error.#{ext}.tt",       destination_root("#{@admin_path}/views/layouts/error.#{ext}")
-          template "templates/#{ext}/app/sessions/new.#{ext}.tt",        destination_root("#{@admin_path}/views/sessions/new.#{ext}")
+          template "#{ext}/app/base/index.#{ext}.tt",          destination_root("#{@admin_path}/views/base/index.#{ext}")
+          template "#{ext}/app/layouts/application.#{ext}.tt", destination_root("#{@admin_path}/views/layouts/application.#{ext}")
+          template "#{ext}/app/layouts/error.#{ext}.tt",       destination_root("#{@admin_path}/views/layouts/error.#{ext}")
+          template "#{ext}/app/sessions/new.#{ext}.tt",        destination_root("#{@admin_path}/views/sessions/new.#{ext}")
           # Custom error.
-          template "templates/#{ext}/app/errors/403.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/403.#{ext}")
-          template "templates/#{ext}/app/errors/404.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/404.#{ext}")
-          template "templates/#{ext}/app/errors/500.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/500.#{ext}")
+          template "#{ext}/app/errors/403.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/403.#{ext}")
+          template "#{ext}/app/errors/404.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/404.#{ext}")
+          template "#{ext}/app/errors/500.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/500.#{ext}")
 
           gemfile = destination_root('Gemfile')
           unless options[:destroy]

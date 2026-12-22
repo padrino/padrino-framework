@@ -521,5 +521,72 @@ describe 'AdminAppGenerator' do
       out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
     end
+
+    describe 'admin_ui template set selection' do
+      it 'should record admin_ui: 2 next to admin_renderer on a new admin' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        components = YAML.load_file("#{@apptmp}/sample_project/.components")
+        assert_equal 2, components[:admin_ui]
+        keys = components.keys
+        assert_equal keys.index(:admin_renderer) + 1, keys.index(:admin_ui)
+      end
+
+      it 'should not record admin_ui when g admin exits early or runs with --destroy on a legacy admin' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        components_path = "#{@apptmp}/sample_project/.components"
+        capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, '-e=liquid', "--root=#{@apptmp}/sample_project") }.status }
+        assert_nil YAML.load_file(components_path)[:admin_ui]
+
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        config = YAML.load_file(components_path)
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
+        assert_nil YAML.load_file(components_path)[:admin_ui]
+      end
+
+      it 'should keep a legacy admin without admin_ui on legacy templates when g admin runs again' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        components_path = "#{@apptmp}/sample_project/.components"
+        config = YAML.load_file(components_path)
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        refute YAML.load_file(components_path).key?(:admin_ui)
+
+        gen = Padrino::Generators::AdminApp.new([], root: "#{@apptmp}/sample_project")
+        gen.destination_root = "#{@apptmp}/sample_project"
+        assert_nil gen.admin_ui
+        assert_equal 'legacy', gen.admin_template_set
+        assert_includes gen.source_paths.first, '/templates/legacy'
+      end
+
+      it 'should point new admins at the new template set via a single constant' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+
+        gen = Padrino::Generators::AdminApp.new([], root: "#{@apptmp}/sample_project")
+        gen.destination_root = "#{@apptmp}/sample_project"
+        assert_equal 2, gen.admin_ui
+        assert_equal Padrino::Generators::Admin::Actions::NEW_ADMIN_UI_TEMPLATES, gen.admin_template_set
+
+        original = Padrino::Generators::Admin::Actions::NEW_ADMIN_UI_TEMPLATES
+        Padrino::Generators::Admin::Actions.send(:remove_const, :NEW_ADMIN_UI_TEMPLATES)
+        Padrino::Generators::Admin::Actions.const_set(:NEW_ADMIN_UI_TEMPLATES, 'v2'.freeze)
+        assert_equal 'v2', gen.admin_template_set
+        assert gen.source_paths.first.end_with?('/templates/v2')
+      ensure
+        if defined?(original) && original
+          Padrino::Generators::Admin::Actions.send(:remove_const, :NEW_ADMIN_UI_TEMPLATES)
+          Padrino::Generators::Admin::Actions.const_set(:NEW_ADMIN_UI_TEMPLATES, original)
+        end
+      end
+    end
   end
 end

@@ -818,5 +818,47 @@ describe 'AdminPageGenerator' do
       out, = capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
     end
+
+    describe 'admin_ui template set selection' do
+      it 'should select legacy templates when admin_ui is absent, hand-edited to non-2, or .components is missing' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        project = "#{@apptmp}/sample_project"
+        components_path = "#{project}/.components"
+
+        original = Padrino::Generators::Admin::Actions::NEW_ADMIN_UI_TEMPLATES
+        Padrino::Generators::Admin::Actions.send(:remove_const, :NEW_ADMIN_UI_TEMPLATES)
+        Padrino::Generators::Admin::Actions.const_set(:NEW_ADMIN_UI_TEMPLATES, 'v2'.freeze)
+
+        gen = Padrino::Generators::AdminPage.new(['friend'], root: project)
+        gen.destination_root = project
+        assert_equal 'v2', gen.admin_template_set
+        assert gen.source_paths.first.end_with?('/templates/v2')
+
+        # Hand-edited string key still resolves to UI 2
+        File.write(components_path, File.read(components_path).sub(':admin_ui: 2', 'admin_ui: 2'))
+        assert_equal 'v2', gen.admin_template_set
+
+        # Hand-edited value 1 or invalid falls back to legacy
+        File.write(components_path, File.read(components_path).sub('admin_ui: 2', ':admin_ui: 1'))
+        assert_equal 'legacy', gen.admin_template_set
+        assert gen.source_paths.first.end_with?('/templates/legacy')
+
+        # Missing admin_ui key (pre-1.0 project) falls back to legacy
+        config = YAML.load_file(components_path)
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
+        assert_equal 'legacy', gen.admin_template_set
+
+        # Missing .components file falls back to legacy without raising
+        File.delete(components_path)
+        assert_equal 'legacy', gen.admin_template_set
+      ensure
+        if defined?(original) && original
+          Padrino::Generators::Admin::Actions.send(:remove_const, :NEW_ADMIN_UI_TEMPLATES)
+          Padrino::Generators::Admin::Actions.const_set(:NEW_ADMIN_UI_TEMPLATES, original)
+        end
+      end
+    end
   end
 end

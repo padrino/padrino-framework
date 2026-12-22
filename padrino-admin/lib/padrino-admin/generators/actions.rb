@@ -8,6 +8,16 @@ module Padrino
       # Important tasks for setting up or configuring the admin application.
       #
       module Actions
+        # Admin UI version recorded in .components for newly generated admins.
+        CURRENT_ADMIN_UI = 2
+
+        # Template subdirectory under templates/ for legacy (pre-1.0) admins.
+        LEGACY_ADMIN_UI_TEMPLATES = 'legacy'.freeze
+
+        # Template subdirectory under templates/ for new (admin_ui: 2) admins.
+        # Points to legacy until the new shell templates land.
+        NEW_ADMIN_UI_TEMPLATES = 'legacy'.freeze
+
         ##
         # Tell us which orm we are using.
         #
@@ -21,6 +31,45 @@ module Padrino
         #
         def ext
           fetch_component_choice(:admin_renderer).to_sym rescue :haml
+        end
+
+        ##
+        # Returns the admin UI version recorded in .components, or nil for legacy admins.
+        #
+        def admin_ui
+          components = destination_root('.components')
+          return nil unless File.file?(components)
+
+          config = retrieve_component_config(components)
+          return nil unless config.is_a?(Hash)
+
+          value = config.key?(:admin_ui) ? config[:admin_ui] : config['admin_ui']
+          return value if value.is_a?(Integer)
+
+          Integer(value, 10) if value.is_a?(String)
+        rescue ArgumentError, TypeError, Errno::ENOENT, Psych::SyntaxError
+          nil
+        end
+
+        ##
+        # Returns the template set directory name under templates/ for this admin.
+        #
+        def admin_template_set
+          admin_ui == CURRENT_ADMIN_UI ? NEW_ADMIN_UI_TEMPLATES : LEGACY_ADMIN_UI_TEMPLATES
+        end
+
+        ##
+        # Returns Thor source paths for admin templates: project overrides first,
+        # then the selected UI template set, then shared templates (account models, seeds).
+        #
+        def admin_source_paths(generator_dir)
+          paths = [
+            File.join(generator_dir, 'templates', admin_template_set),
+            File.join(generator_dir, 'templates')
+          ]
+          custom = destination_root('generators', 'templates')
+          paths.unshift(custom.to_s) if File.exist?(custom)
+          paths
         end
 
         ##
