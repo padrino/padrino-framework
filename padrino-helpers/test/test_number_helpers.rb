@@ -240,5 +240,14 @@ describe 'NumberHelpers' do
       assert_equal '1,01 KB',     number_to_human_size(kilobytes(1.0100), precision: 4, separator: ',')
       assert_equal '1.000,1 TB',  number_to_human_size(terabytes(1000.1), delimiter: '.', separator: ',')
     end
+
+    it 'should move to the next unit when rounding reaches 1024' do
+      assert_equal '1 MB',    number_to_human_size(1_048_575)
+      assert_equal '1 GB',    number_to_human_size(1_073_741_823)
+      assert_equal '1 TB',    number_to_human_size(1_099_511_627_775)
+      assert_equal '1 MB',    number_to_human_size(kilobytes(1023.6), precision: 0)
+      assert_equal '1023.6 KB', number_to_human_size(kilobytes(1023.6), precision: 2)
+      assert_equal '1024 TB', number_to_human_size(terabytes(1024) - 1)
+    end
   end
 end
