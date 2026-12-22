@@ -44,6 +44,14 @@ describe 'Sequel tasks' do
     File.join(@root, 'db', 'development.db')
   end
 
+  def tables
+    require 'sqlite3' # only bundled on MRI, where these tests run
+    db = SQLite3::Database.new(database)
+    db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").flatten
+  ensure
+    db&.close
+  end
+
   it 'should treat a database the boot could connect to as already created, then migrate it' do
     assert_includes rake('sq:create'), "<= Database 'db/development.db' already exists"
     assert File.file?(database)
@@ -70,6 +78,18 @@ describe 'Sequel tasks' do
     File.rename(File.join(@root, 'db', 'migrate', '001_create_widgets.rb'), File.join(@root, 'db', 'migrate', 'create_widgets.rb'))
     error = assert_raises(Minitest::Assertion) { rake 'sq:migrate' }
     assert_match(/migration filename convention/, error.message)
+  end
+
+  it 'should refuse an sq:migrate:to argument that is not a number, and keep the migrations' do
+    rake 'sq:migrate'
+    %w[abc 0x3 1.5 1abc].each do |version|
+      error = assert_raises(Minitest::Assertion) { rake "sq:migrate:to[#{version}]" }
+      assert_includes error.message, "Invalid migration version '#{version}'"
+      assert_includes tables, 'widgets'
+    end
+    assert_includes rake('sq:migrate:to[001]'), '<= sq:migrate:to[1] executed'
+    assert_includes rake('sq:migrate:to[0]'), '<= sq:migrate:to[0] executed'
+    refute_includes tables, 'widgets'
   end
 
   # A Postgres config for the boot. The server connection sq:create and sq:drop open is a mock that

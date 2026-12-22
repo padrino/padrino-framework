@@ -1,0 +1,1 @@
+- FIX #TBD `rake 'sq:migrate:to[...]'` stops with an error when its argument is not a decimal number. A mistyped one such as `sq:migrate:to[abc]` was read as version 0, which rolled back every migration (@nesquena)
