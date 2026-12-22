@@ -273,7 +273,9 @@ body {
   width: 100%;
 }
 
-.admin-page-title {
+.admin-page-title,
+.alert,
+.invalid-feedback {
   overflow-wrap: anywhere;
   word-break: break-word;
 }

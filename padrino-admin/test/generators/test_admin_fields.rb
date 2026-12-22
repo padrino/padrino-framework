@@ -35,6 +35,24 @@ describe 'AdminFields' do
     end
   end
 
+  describe 'labels of linked records and enum values' do
+    it 'cuts long names, keeps to one line, and survives bytes that are not text' do
+      helper = Object.new.extend(Padrino::Admin::Helpers::ViewHelpers, Padrino::Admin::Helpers::FieldHelpers)
+      label = ->(record) { helper.send(:admin_field_record_label, record, :id) }
+      named = Struct.new(:id, :name)
+      person = Struct.new(:id, :name, :surname)
+
+      assert_equal 'One two', label.call(named.new(1, " One\n\ntwo "))
+      assert_equal 60, label.call(named.new(1, 'x' * 500)).length
+      assert_equal 60, label.call(person.new(1, 'x' * 500, 'y' * 500)).length
+      assert_equal 'Ada Lovelace', label.call(person.new(1, 'Ada', 'Lovelace'))
+      assert_equal "caf\uFFFD", label.call(named.new(1, "caf\xE9"))
+      assert_equal 'caf??', label.call(named.new(1, "caf\u00e9".b))
+      assert_equal '#7', label.call(Class.new { def id; 7; end }.new)
+      assert_equal [["Caf\uFFFD", "caf\xE9"]], helper.admin_field_enum_options(Struct.new(:status).new("caf\xE9"), :status)
+    end
+  end
+
   describe 'v2 email column heuristics' do
     it 'maps only string email and *_email columns to email_field' do
       columns = [
@@ -141,8 +159,8 @@ describe 'AdminFields' do
       assert_includes form_src, 'admin_field_association(f, :author_id, Author, include_blank: false'
       assert_includes form_src, 'admin_field_association(f, :category_id, Category, include_blank: true'
       refute_includes form_src, 'admin_field_association(f, :author_slug'
-      assert_includes ctrl_src, 'Article.new(params[:article])'
-      assert_includes ctrl_src, '@article.update(params[:article])'
+      assert_includes ctrl_src, 'Article.new(params[:article] || {})'
+      assert_includes ctrl_src, '@article.update(params[:article] || {})'
       refute_includes ctrl_src, 'admin_field_save'
 
       script = <<~'RUBY'

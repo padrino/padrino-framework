@@ -1,4 +1,13 @@
-<% @orm.v2_column_fields(admin_model: @admin_model).each_with_index do |column, index| -%>
+<% form_fields = @orm.v2_column_fields(admin_model: @admin_model) -%>
+<%% other_errors = admin_other_errors(@<%= @orm.name_singular %>, :<%= @orm.name_singular %>, <%= form_fields.map { |column| column[:name].to_sym }.inspect %>) %>
+<%% if other_errors.any? %>
+  <div class="alert alert-danger" role="alert">
+    <%% other_errors.each do |message| %>
+      <div><%%= h(message) %></div>
+    <%% end %>
+  </div>
+<%% end %>
+<% form_fields.each_with_index do |column, index| -%>
 <%% error = <%= @orm.has_error(column[:name]) %> %>
 <% if column[:field_type] == :check_box -%>
 <div class="mb-3">

@@ -69,6 +69,7 @@ module Padrino
             template "#{ext}/page/index.#{ext}.tt", destination_root("#{@admin_path}/views/#{@orm.name_plural}/index.#{ext}")
             template "#{ext}/page/new.#{ext}.tt",   destination_root("#{@admin_path}/views/#{@orm.name_plural}/new.#{ext}")
 
+            report_uneditable_columns unless options[:destroy]
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
         else
@@ -88,6 +89,14 @@ module Padrino
           name = File.binread(app_file).scan(setting).flatten.last
         end
         (name || 'Account').underscore.gsub(%r{^.*/}, '')
+      end
+
+      def report_uneditable_columns
+        names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name] }
+        return if names.empty?
+
+        say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them, " \
+            'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.', :yellow
       end
     end
   end
