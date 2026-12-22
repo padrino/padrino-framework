@@ -92,6 +92,13 @@ describe 'Sequel tasks' do
     refute_includes tables, 'widgets'
   end
 
+  it 'should take a number when a project task calls sq:migrate:to' do
+    File.write(File.join(@root, 'Rakefile'), "task(:back) { Rake::Task['sq:migrate:to'].invoke(0) }\n", mode: 'a')
+    rake 'sq:migrate'
+    assert_includes rake('back'), '<= sq:migrate:to[0] executed'
+    refute_includes tables, 'widgets'
+  end
+
   # A Postgres config for the boot. The server connection sq:create and sq:drop open is a mock that
   # logs its options and statements; with +reachable: false+ the app database doesn't exist yet.
   def postgres_boot(reachable:)

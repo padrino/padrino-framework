@@ -1,1 +1,1 @@
-- FIX #TBD `rake 'sq:migrate:to[...]'` stops with an error when its argument is not a decimal number. A mistyped one such as `sq:migrate:to[abc]` was read as version 0, which rolled back every migration (@nesquena)
+- FIX #TBD `rake 'sq:migrate:to[...]'` stops with an error when its argument is not a decimal number. A mistyped one such as `sq:migrate:to[abc]` was read as version 0, which rolled back every migration. One that only starts with digits, such as `002_create_tags`, is refused too, where version 2 was used: give the number alone (@nesquena)

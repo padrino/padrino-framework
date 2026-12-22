@@ -23,7 +23,7 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
       desc 'Perform migration up/down to MIGRATION_VERSION'
       task :to, [:version] => :skeleton do |_t, args|
         given = args[:version]
-        version = given ? Integer(given, 10, exception: false) : env_migration_version
+        version = given ? Integer(given.to_s, 10, exception: false) : env_migration_version
         raise "Invalid migration version '#{given}'" if given && !version
         raise 'No MIGRATION_VERSION was provided' unless version
 
