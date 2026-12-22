@@ -1258,7 +1258,7 @@ module Padrino
         @_content_type = nil
       end
 
-      # +params+ holds its own hashes and arrays, but shares its strings with the request.
+      # Sinatra::IndifferentHash[] copied the request's hashes and arrays, not its strings.
       def copy_frozen_strings(params)
         case params
         when String
@@ -1304,7 +1304,7 @@ module Padrino
           before_filter!
           :filtered
         end
-        @pinned_response = !response['content-type'].nil?
+        @pinned_response ||= !response['content-type'].nil?
         # This route's own values don't carry to the next one. A value a before filter set under a
         # name this route's path left empty is the filter's, so it stays.
         if @_params_after_filters

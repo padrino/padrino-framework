@@ -4284,6 +4284,18 @@ describe 'Routing' do
       assert_equal 'err ct=:json', body
     end
 
+    it 'keeps to a before filter set type when a route deletes the header and passes' do
+      mock_app do
+        before { content_type :json }
+        get('/x') { response.delete_header('content-type'); pass }
+        get('/x') { content_type :xml; pass }
+        get('/x') { "ct=#{content_type.inspect}" }
+      end
+
+      get '/x'
+      assert_equal 'ct=:xml', body
+    end
+
     it 'keeps the content-type a before filter set when the filter itself passes' do
       mock_app do
         before(%r{\A/api/}) { content_type :json; pass { halt 401, '{}' } }
