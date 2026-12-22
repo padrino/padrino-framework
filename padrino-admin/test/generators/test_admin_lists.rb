@@ -567,10 +567,10 @@ describe 'AdminListsV2' do
     assert_equal %w[title], orm.searchable_columns
     assert_equal %w[id title], orm.sortable_columns
   ensure
-    Object.send(:remove_const, :ListedPost)
+    Object.send(:remove_const, :ListedPost) if Object.const_defined?(:ListedPost, false)
   end
 
-  it 'shows no matches and logs the error when the database refuses a search' do
+  it 'shows no matches and logs the error when the database refuses a search, but raises when the list itself fails' do
     skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
     db = Sequel.sqlite
@@ -596,7 +596,12 @@ describe 'AdminListsV2' do
     assert_includes logged.first, 'title'
     assert_includes logged.first, 'no operator'
 
-    assert_raises(Sequel::DatabaseDisconnectError) { host.admin_list(failing.call(Sequel::DatabaseDisconnectError, 'LIKE'), search: %w[title]) }
+    [Sequel::DatabaseError, Sequel::DatabaseDisconnectError].each do |error|
+      raised = assert_raises(error) { host.admin_list(failing.call(error, 'SELECT'), search: %w[title]) }
+      assert_equal 'no operator', raised.message
+    end
+    assert_raises(Sequel::DatabaseError) { host.admin_list(notes.where(typo: 1), search: %w[title]) }
+    assert_equal 1, logged.size
     query = {}
     assert_raises(Sequel::DatabaseError) { host.admin_list(failing.call(Sequel::DatabaseError, 'SELECT'), search: %w[title]) }
   end
@@ -700,6 +705,22 @@ describe 'AdminListsV2' do
       end
       refused = host.admin_list(refusing, search: %w[title])
 
+      broken = begin
+        host.admin_list(PlainItem.where('typo = 1'), search: %w[title])
+      rescue ActiveRecord::StatementInvalid => e
+        e.message
+      end
+
+      # Column names Active Record won't take in an order's string, the primary key's included.
+      ActiveRecord::Base.connection.execute('CREATE TABLE libros ("código" INTEGER PRIMARY KEY, "título" TEXT, "first-name" TEXT)')
+      class Libro < ActiveRecord::Base; self.primary_key = 'código'; end
+      Libro.create!('título' => 'B', 'first-name' => 'x')
+      Libro.create!('título' => 'A', 'first-name' => 'y')
+      odd_names = [nil, 'título', '-título', '-first-name'].map do |column|
+        host.request = make_req.call(column ? { 'sort' => column } : {})
+        [host.admin_list(Libro.all, sort: %w[título first-name]).records.map(&:id), host.dup.tap { |other| other.remove_instance_variable(:@_admin_list) }.admin_list_params[:sort]]
+      end
+
       converted = %w[phone tags].zip(%w[5501 blu]).map do |column, text|
         host.request = make_req.call({ 'q' => text })
         host.admin_list(Contact.all, search: [column]).records.size
@@ -707,7 +728,7 @@ describe 'AdminListsV2' do
 
       puts "RESULTS #{JSON.generate(
         converted: converted, selected: [selected.records.size, selected.total_count],
-        refused: [refused.records.size, refused.query],
+        refused: [refused.records.size, refused.query], broken: broken, odd_names: odd_names,
         explicit_titles: r_explicit.records.map(&:title),
         explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
         default_titles: r_default.records.map(&:title),
@@ -723,6 +744,8 @@ describe 'AdminListsV2' do
     r = JSON.parse(results)
     assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
     assert_equal [0, 'Alpha'], r['refused']
+    assert_includes r['broken'], 'typo'
+    assert_equal [[[2, 1], nil], [[2, 1], 'título'], [[1, 2], '-título'], [[2, 1], '-first-name']], r['odd_names']
     assert_equal [1, 3], r['selected'], 'expected a scope that selects its own columns to be counted'
     assert_equal %w[Alpha Beta Charlie], r['explicit_titles']
     assert_equal %w[none none], r['explicit_aria']

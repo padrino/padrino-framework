@@ -169,7 +169,7 @@ module Padrino
             begin
               admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
             rescue StandardError => e
-              raise unless searching && admin_list_search_refused?(orm, e)
+              raise unless searching && admin_list_works_unsearched?(orm, normalized_scope, sort_col, sort_dir, pk, keep_scope_order, per_page)
 
               Padrino.logger&.error("The database can't search #{allowed_search.join(', ')}, so the list shows no matches: #{e.message}")
               [1, [], false, 0, false]
@@ -210,7 +210,7 @@ module Padrino
             page = admin_list_parse_page(get['page'])
             base[:page] = page if page > 1 && page <= MAX_PAGE
             raw_sort = admin_list_clean_string(get['sort'])
-            base[:sort] = raw_sort if raw_sort && /\A-?[[:word:]]+\z/.match?(raw_sort)
+            base[:sort] = raw_sort if raw_sort
             q = admin_list_clean_query(get['q'])
             base[:q] = q if q
           end
@@ -412,15 +412,13 @@ module Padrino
           end
         end
 
-        # Whether the database rejected a search as such, for a column type or text it can't compare.
-        # A lost connection is not that.
-        def admin_list_search_refused?(orm, error)
-          case orm
-          when :activerecord
-            error.is_a?(ActiveRecord::StatementInvalid) && !error.is_a?(ActiveRecord::QueryAborted)
-          when :sequel
-            error.instance_of?(Sequel::DatabaseError)
-          end
+        # Tells a search the database can't do from a list that doesn't work at all.
+        def admin_list_works_unsearched?(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order, per_page)
+          ordered = admin_list_apply_order(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order)
+          admin_list_execute_page(orm, scope, ordered, 1, per_page)
+          true
+        rescue StandardError
+          false
         end
 
         def admin_list_order_pairs(sort_col, sort_dir, primary_keys)
@@ -441,8 +439,8 @@ module Padrino
 
           case orm
           when :activerecord
-            order_hash = pairs.each_with_object({}) { |(col, dir), h| h[col] = dir }
-            scope.reorder(order_hash)
+            # Active Record refuses a name like "título" in a string, but takes any column of the table.
+            scope.reorder(*pairs.map { |col, dir| scope.klass.arel_table[col].public_send(dir) })
           when :sequel
             exprs = pairs.map { |col, dir| dir == :desc ? Sequel.desc(col.to_sym) : Sequel.asc(col.to_sym) }
             scope.order(*exprs)
@@ -465,8 +463,7 @@ module Padrino
 
           case orm
           when :activerecord
-            tie_hash = primary_keys.each_with_object({}) { |key, h| h[key] = :asc }
-            scope.order(tie_hash)
+            scope.order(*primary_keys.map { |key| scope.klass.arel_table[key].asc })
           when :sequel
             exprs = primary_keys.map { |key| Sequel.asc(key.to_sym) }
             scope.order_append(*exprs)
