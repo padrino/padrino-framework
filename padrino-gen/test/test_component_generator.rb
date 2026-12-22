@@ -25,7 +25,7 @@ describe 'ComponentGenerator' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       out, = capture_io { generate(:component, '--orm=activerecord', "-r=#{@apptmp}/sample_project") }
       assert_match(/applying.*?activerecord.*?orm/, out)
-      assert_match_in_file(/gem 'activerecord', '>= 3.1', require: 'active_record'/, "#{@apptmp}/sample_project/Gemfile")
+      assert_match_in_file(/gem 'activerecord', '>= 6.0', require: 'active_record'/, "#{@apptmp}/sample_project/Gemfile")
       assert_match_in_file(/gem 'sqlite3'/, "#{@apptmp}/sample_project/Gemfile")
       refute_match(/Switch renderer to/, out)
       database_template_path = File.join(__dir__, 'fixtures', 'database_template.rb')
@@ -414,7 +414,7 @@ describe 'ComponentGenerator' do
         assert_equal 'trilogy', YAML.load_file(project_file('.components'))[:adapter]
 
         capture_io { generate(:component, '--orm=activerecord', '--adapter=mysql2', "-r=#{@apptmp}/sample_project") }
-        assert_equal ["gem 'activerecord', '>= 3.1', require: 'active_record'"], File.readlines(project_file('Gemfile'), chomp: true).grep(/activerecord/)
+        assert_equal ["gem 'activerecord', '>= 6.0', require: 'active_record'"], File.readlines(project_file('Gemfile'), chomp: true).grep(/activerecord/)
         assert_match_in_file(/adapter:   'mysql2'/, project_file('config/database.rb'))
       end
 
@@ -426,7 +426,7 @@ describe 'ComponentGenerator' do
         File.write(project_file('Gemfile'), File.read(project_file('Gemfile')).sub(from, to))
       end
 
-      floors = { 'mysql2' => '>= 3.1', 'trilogy' => '>= 7.1' }
+      floors = { 'mysql2' => '>= 6.0', 'trilogy' => '>= 7.1' }
       [%w[mysql2 trilogy], %w[trilogy mysql2]].each do |from, to|
         old_line = "gem 'activerecord', '#{floors[from]}', require: 'active_record'"
         new_line = "gem 'activerecord', '#{floors[to]}', require: 'active_record'"
@@ -451,9 +451,18 @@ describe 'ComponentGenerator' do
         end
       end
 
+      it 'should move the floor written before 1.0 when switching from mysql2 to trilogy' do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql2') }
+        edit_gemfile("'>= 6.0'", "'>= 3.1'")
+        Readline.stubs(:readline).returns('yes')
+        out, = capture_io { generate(:component, '--orm=activerecord', '--adapter=trilogy', "-r=#{@apptmp}/sample_project") }
+        assert_equal ["gem 'activerecord', '>= 7.1', require: 'active_record'"], activerecord_lines
+        refute_includes out, 'Keeping the Gemfile line'
+      end
+
       it 'should keep a raised activerecord floor when rerun on a mysql2 project' do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql2') }
-        edit_gemfile("'>= 3.1'", "'>= 7.1'")
+        edit_gemfile("'>= 6.0'", "'>= 7.1'")
         rerun('--orm=activerecord')
         assert_equal ["gem 'activerecord', '>= 7.1', require: 'active_record'"], activerecord_lines
       end
@@ -463,7 +472,7 @@ describe 'ComponentGenerator' do
         components = YAML.load_file(project_file('.components'))
         components.delete(:adapter)
         File.write(project_file('.components'), components.to_yaml)
-        edit_gemfile("'>= 3.1'", "'>= 7.1'")
+        edit_gemfile("'>= 6.0'", "'>= 7.1'")
         rerun('--orm=activerecord')
         assert_equal ["gem 'activerecord', '>= 7.1', require: 'active_record'"], activerecord_lines
       end
@@ -476,12 +485,12 @@ describe 'ComponentGenerator' do
       end
 
       [
-        "gem 'activerecord', '~> 8.0'", %(gem "activerecord", ">= 3.1", require: "active_record"), %(  gem 'activerecord'),
+        "gem 'activerecord', '~> 8.0'", %(gem "activerecord", ">= 6.0", require: "active_record"), %(  gem 'activerecord'),
         "gem('activerecord', '~> 8.0')", "gem  'activerecord', '~> 8.0'"
       ].each do |line|
         it "should leave #{line.strip} and warn when switching to trilogy" do
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql2') }
-          edit_gemfile("gem 'activerecord', '>= 3.1', require: 'active_record'", line)
+          edit_gemfile("gem 'activerecord', '>= 6.0', require: 'active_record'", line)
           Readline.stubs(:readline).returns('yes')
           out, = capture_io { generate(:component, '--orm=activerecord', '--adapter=trilogy', "-r=#{@apptmp}/sample_project") }
           assert_equal [line], activerecord_lines
@@ -499,7 +508,7 @@ describe 'ComponentGenerator' do
 
       it 'should leave a pinned line without a warning when switching between other adapters' do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=activerecord', '--adapter=mysql2') }
-        edit_gemfile("gem 'activerecord', '>= 3.1', require: 'active_record'", "gem 'activerecord', '~> 8.0'")
+        edit_gemfile("gem 'activerecord', '>= 6.0', require: 'active_record'", "gem 'activerecord', '~> 8.0'")
         Readline.stubs(:readline).returns('yes')
         out, = capture_io { generate(:component, '--orm=activerecord', '--adapter=postgres', "-r=#{@apptmp}/sample_project") }
         assert_equal ["gem 'activerecord', '~> 8.0'"], activerecord_lines
@@ -511,7 +520,7 @@ describe 'ComponentGenerator' do
         edit_gemfile("gem 'sequel'\n", "gem 'sequel'\ngem 'activerecord-import'\n")
         Readline.stubs(:readline).returns('yes')
         capture_io { generate(:component, '--orm=activerecord', "-r=#{@apptmp}/sample_project") }
-        assert_includes activerecord_lines, "gem 'activerecord', '>= 3.1', require: 'active_record'"
+        assert_includes activerecord_lines, "gem 'activerecord', '>= 6.0', require: 'active_record'"
       end
 
       %w[activerecord sequel].each do |orm|
@@ -771,6 +780,22 @@ describe 'ComponentGenerator' do
       2.times { capture_io { generate(:component, '--orm=mongoid', "-r=#{@apptmp}/sample_project") } }
       database = File.read("#{@apptmp}/sample_project/config/database.rb")
       assert_equal 1, database.scan(/^Time\.zone_default \|\|= Time\.find_zone!\('UTC'\)$/).size
+    end
+
+    it 'should move the mongoid floor written before 1.0 when the orm is added again' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=mongoid') }
+      gemfile = "#{@apptmp}/sample_project/Gemfile"
+      File.write(gemfile, File.read(gemfile).sub("gem 'mongoid', '>= 7.0'", "gem 'mongoid', '>= 3.0.0'"))
+      capture_io { generate(:component, '--orm=mongoid', "-r=#{@apptmp}/sample_project") }
+      assert_equal ["gem 'mongoid', '>= 7.0'"], File.readlines(gemfile, chomp: true).grep(/mongoid/)
+    end
+
+    it 'should keep a pinned mongoid line when the orm is added again' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=mongoid') }
+      gemfile = "#{@apptmp}/sample_project/Gemfile"
+      File.write(gemfile, File.read(gemfile).sub("gem 'mongoid', '>= 7.0'", "gem 'mongoid', '~> 8.0'"))
+      capture_io { generate(:component, '--orm=mongoid', "-r=#{@apptmp}/sample_project") }
+      assert_equal ["gem 'mongoid', '~> 8.0'"], File.readlines(gemfile, chomp: true).grep(/mongoid/)
     end
 
     it 'should not enable fiber concurrency when adding an orm to another project' do
