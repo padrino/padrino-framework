@@ -33,11 +33,13 @@ module Padrino
     # Thread variables, which every fiber of a thread shares (on JRuby too, where each fiber has
     # its own Thread.current): the number of requests the thread is serving (nested calls, or
     # fibers), the number of its reloads waiting for their turn, and whether one of them runs.
-    # A thread counts in @readers while it serves and neither reloads nor waits to.
+    # A thread counts in @readers while it serves and neither reloads nor waits to. LOADING holds
+    # the files the thread is loading.
     SERVING = :padrino_reloader_serving
     WAITING = :padrino_reloader_waiting
     RELOADING = :padrino_reloader_reloading
-    private_constant :SERVING, :WAITING, :RELOADING
+    LOADING = :padrino_reloader_loading
+    private_constant :SERVING, :WAITING, :RELOADING, :LOADING
 
     ##
     # Specified folders can be excluded from the code reload detection process.
@@ -203,30 +205,33 @@ module Padrino
     # A safe Kernel::require which issues the necessary hooks depending on results
     #
     def safe_load(file, options = {})
+      loading  = Thread.current.thread_variable_get(LOADING)
       began_at = Time.now
       file     = figure_path(file)
+      # Like Ruby's own require, don't start a file again while this thread is loading it.
+      return if loading&.include?(file)
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
 
-      old_mtime = MTIMES[file]
-      old_entry = Storage.prepare(file) # might call #safe_load recursively
+      Thread.current.thread_variable_set(LOADING, [*loading, file])
+      Storage.prepare(file) # might call #safe_load recursively
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       begin
         with_silence { require(file) }
-        Storage.commit(file, old_entry)
         update_modification_time(file)
+        Storage.commit(file)
         untracked_files.delete(file)
       rescue Exception => e
         unless options[:cyclic]
           logger.exception e, :short
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
-        Storage.rollback(file, old_entry)
-        # A file that loaded itself again was marked as loaded by that load.
-        old_mtime ? MTIMES[file] = old_mtime : MTIMES.delete(file)
+        Storage.rollback(file)
         raise
       end
+    ensure
+      Thread.current.thread_variable_set(LOADING, loading)
     end
 
     ##

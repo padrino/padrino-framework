@@ -18,29 +18,30 @@ module Padrino
         files.delete(name)
       end
 
-      ##
-      # Returns what was loaded before the file, for #commit or #rollback. The caller keeps it,
-      # so a file that loads itself again while it loads can't lose the outer load's state.
-      #
       def prepare(name)
         file = remove(name)
         reset_concerns(name)
-        old_entry = { constants: all_classes, features: $LOADED_FEATURES.dup }
+        @old_entries ||= {}
+        @old_entries[name] = {
+          constants: all_classes,
+          features: old_features = $LOADED_FEATURES.dup
+        }
         features = file && file[:features] || []
         features.each { |feature| Reloader.safe_load(feature, force: true) }
-        Reloader.remove_feature(name) if old_entry[:features].include?(name)
-        old_entry
+        Reloader.remove_feature(name) if old_features.include?(name)
       end
 
-      def commit(name, old_entry)
-        files[name] = {
-          constants: new_classes(old_entry[:constants]),
-          features: Set.new($LOADED_FEATURES - old_entry[:features] - [name])
+      def commit(name)
+        entry = {
+          constants: new_classes(@old_entries[name][:constants]),
+          features: Set.new($LOADED_FEATURES - @old_entries[name][:features] - [name])
         }
+        files[name] = entry
+        @old_entries.delete(name)
       end
 
-      def rollback(name, old_entry)
-        new_classes(old_entry[:constants]).each do |klass|
+      def rollback(name)
+        new_classes(@old_entries[name][:constants]).each do |klass|
           loaded_in_name = files.each do |file, data|
             next if file == name
             break if data[:constants].include?(klass)
@@ -48,6 +49,7 @@ module Padrino
 
           Reloader.remove_constant(klass) if loaded_in_name
         end
+        @old_entries.delete(name)
       end
 
       private

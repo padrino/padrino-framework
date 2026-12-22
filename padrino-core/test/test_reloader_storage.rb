@@ -122,9 +122,9 @@ describe 'Padrino::Reloader::Storage' do
     end
 
     def track_file
-      old_entry = @storage.prepare('storage_tracked_file.rb')
+      @storage.prepare('storage_tracked_file.rb')
       Object.const_set(:StorageTrackedClass, Class.new)
-      @storage.commit('storage_tracked_file.rb', old_entry)
+      @storage.commit('storage_tracked_file.rb')
       @storage.send(:files)['storage_tracked_file.rb'][:constants]
     end
 
@@ -219,6 +219,52 @@ describe 'Padrino::Reloader::Storage' do
           Padrino.require_dependencies(first, second)
         end
         assert_equal SelfLoadingParent, SelfLoadingAfter.superclass
+      end
+    end
+
+    # Writes the file with a later modification time than before, as an edit would.
+    def edit(file, content)
+      @clock = (@clock || Time.now) + 2
+      File.write(file, content)
+      File.utime(@clock, @clock, file)
+    end
+
+    it 'should raise the error of an edited file until it is fixed' do
+      good = "Padrino.require_dependencies(__FILE__, force: true)\nclass SelfLoadingAfter; end\n"
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, 'a.rb')
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          edit(file, good)
+          Padrino::Reloader.safe_load(file)
+          edit(file, "#{good}raise 'broken edit'\n")
+          2.times { assert_equal 'broken edit', assert_raises(RuntimeError) { Padrino::Reloader.safe_load(file) }.message }
+          edit(file, good)
+          Padrino::Reloader.safe_load(file)
+        end
+        assert Object.const_defined?(:SelfLoadingAfter, false)
+      end
+    end
+
+    it 'should keep the classes of two files that load each other through edits of either' do
+      Dir.mktmpdir do |dir|
+        first = File.join(dir, 'a.rb')
+        second = File.join(dir, 'b.rb')
+        content = lambda do |own, other, version|
+          "Padrino.require_dependencies('#{other}')\nclass #{own}; def self.version; #{version}; end; end\n"
+        end
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          edit(first, content.call('SelfLoadingBefore', second, 0))
+          edit(second, content.call('SelfLoadingAfter', first, 0))
+          Padrino.require_dependencies(first, second)
+          versions = [0, 0]
+          [0, 1, 0, 1, 1, 0].each.with_index(1) do |edited, version|
+            versions[edited] = version
+            edit(first, content.call('SelfLoadingBefore', second, version)) if edited.zero?
+            edit(second, content.call('SelfLoadingAfter', first, version)) if edited == 1
+            [first, second].each { |file| Padrino::Reloader.safe_load(file) }
+            assert_equal versions, [SelfLoadingBefore.version, SelfLoadingAfter.version]
+          end
+        end
       end
     end
 
