@@ -134,7 +134,7 @@ module Padrino
           names = errors.respond_to?(:attribute_names) ? errors.attribute_names : errors.keys
           (names - fields).flat_map do |name|
             label = Array(name).map { |attribute| mat(model, attribute) }.join(', ') unless name == :base
-            Array(errors[name]).map { |message| [label, message].compact.join(' ') }
+            Array(errors[name]).map { |message| [label, admin_short_text(message, limit: Float::INFINITY)].compact.join(' ') }
           end
         end
       end

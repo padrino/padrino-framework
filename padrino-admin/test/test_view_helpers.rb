@@ -48,6 +48,8 @@ describe 'ViewHelpers' do
       assert_equal ['Closed', 'Title, Author is already taken'], errors.call(sequel)
       assert_equal ["Photo can't be blank", 'Photo is small'], errors.call(active)
       assert_empty errors.call({})
+      view.stubs(:mat).returns("\u00c9tat")
+      assert_equal ["\u00c9tat caf? #{'x' * 300}"], errors.call({ state: ["caf\xE9 #{'x' * 300}".b] })
     end
   end
 end
