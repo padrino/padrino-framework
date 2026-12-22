@@ -291,6 +291,15 @@ describe 'AdminPageGenerator' do
       end
     end
 
+    it 'should name records by the first text column that holds text' do
+      column = Padrino::Admin::Generators::Orm::Column
+      %i[binary blob].each do |type|
+        orm = Padrino::Admin::Generators::Orm.new('attachment', :sequel, [column.new(:id, :integer), column.new(:data, type), column.new(:name, :string)])
+        assert_equal :name, orm.display_column.name
+      end
+      assert_nil Padrino::Admin::Generators::Orm.new('attachment', :sequel, [column.new(:id, :integer), column.new(:data, :blob)]).display_column
+    end
+
     it 'should tell decimal column types apart from the others' do
       orm = Padrino::Admin::Generators::Orm.new('price', :sequel, [])
       mongoid_decimal = Class.new { def self.to_s; 'Mongoid::BigDecimal'; end }

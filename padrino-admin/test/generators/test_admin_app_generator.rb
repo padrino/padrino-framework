@@ -1,4 +1,5 @@
 require_relative '../helper'
+require 'json'
 require 'open3'
 
 describe 'AdminAppGenerator' do
@@ -101,7 +102,7 @@ describe 'AdminAppGenerator' do
     it 'should fail with an unsupported renderer' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
       out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "-r=#{@apptmp}/sample_project", '-e=liquid') }.status }
-      assert_match(/for admin we only support/, out)
+      assert_match(/for admin we only support 'erb'\. Please use -e erb$/, out)
       assert_no_file_exists("#{@apptmp}/sample_project/admin")
     end
 
@@ -424,6 +425,57 @@ describe 'AdminAppGenerator' do
         assert status.success?, err
         footer = out[/^FOOTER (.*)$/, 1]
         assert_includes footer, "Copyright \u00A9 #{out[/^YEAR (\d+)$/, 1]} "
+      end
+    end
+
+    # An admin from before 1.0 keeps its design when `g admin` runs on it again.
+    %w[haml erb slim].each do |engine|
+      it "should write #{engine} pages that serve their own assets again for a legacy admin" do
+        skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        project = "#{@apptmp}/sample_project"
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
+        FileUtils.mkdir_p("#{project}/admin")
+        File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
+        Thor::LineEditor.stubs(:readline).returns(*['y'] * 60, nil)
+        Time.stubs(:now).returns(Time.new(2001, 2, 3))
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        Time.unstub(:now)
+        %w[accounts/_form accounts/edit accounts/index accounts/new base/index sessions/new layouts/application].each do |view|
+          assert_file_exists("#{project}/admin/views/#{view}.#{engine}")
+        end
+        script = <<~'RUBY'
+          ENV['RACK_ENV'] = 'test'
+          %w[json sequel haml slim nokogiri rack/test].each { |lib| require lib }
+          Sequel.extension :migration
+          Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
+          require File.expand_path('config/boot')
+          account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
+
+          browser = Rack::Test::Session.new(Padrino.application)
+          visit = lambda do |page|
+            browser.get(page)
+            html = Nokogiri::HTML(browser.last_response.body)
+            { page: page, status: browser.last_response.status, footer: html.at_css('footer p')&.text.to_s.split.join(' '),
+              ie: html.xpath('//comment()').any? { |comment| comment.text.include?('[if ') },
+              assets: html.css('link[href], script[src]').map { |tag| tag['href'] || tag['src'] } }
+          end
+          pages = [visit.call('/admin/sessions/new')]
+          browser.env('rack.session', SampleProject::Admin.session_id => account_id)
+          pages.concat(%w[/admin/ /admin/accounts /admin/accounts/edit/0].map(&visit))
+          pages.each { |page| page[:assets].map! { |url| [url, url.start_with?('/') ? browser.get(url).status : nil] } }
+          puts "RESULT #{JSON.generate(year: Time.now.year, pages: pages)}"
+        RUBY
+        env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: project)
+        assert status.success?, err
+        result = JSON.parse(out[/^RESULT (.*)$/, 1])
+        assert_equal([200, 200, 200, 404], result['pages'].map { |page| page['status'] })
+        result['pages'].each do |page|
+          refute_empty page['assets'], page['page']
+          page['assets'].each { |url, code| assert_equal 200, code, "#{page['page']} loads #{url}, which the admin doesn't serve" }
+          refute page['ie'], "#{page['page']} has an IE conditional comment"
+        end
+        assert_includes result['pages'][1]['footer'], "Copyright \u00A9 #{result['year']} "
       end
     end
 
