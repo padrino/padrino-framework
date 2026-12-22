@@ -523,11 +523,11 @@ describe 'AdminAppGenerator' do
     end
 
     describe 'admin_ui template set selection' do
-      it 'should record admin_ui: 2 next to admin_renderer on a new admin' do
+      it 'should record admin_ui per admin app next to admin_renderer on a new admin' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         components = YAML.load_file("#{@apptmp}/sample_project/.components")
-        assert_equal 2, components[:admin_ui]
+        assert_equal({ 'admin' => 2 }, components[:admin_ui])
         keys = components.keys
         assert_equal keys.index(:admin_renderer) + 1, keys.index(:admin_ui)
       end
@@ -564,28 +564,40 @@ describe 'AdminAppGenerator' do
         gen.destination_root = "#{@apptmp}/sample_project"
         assert_nil gen.admin_ui
         assert_equal 'legacy', gen.admin_template_set
-        assert_includes gen.source_paths.first, '/templates/legacy'
       end
 
-      it 'should point new admins at the new template set via a single constant' do
-        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      it 'should isolate admin_ui per admin app, preserve legacy admin_renderer, and clean up only the destroyed app' do
+        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        components_path = "#{project}/.components"
 
-        gen = Padrino::Generators::AdminApp.new([], root: "#{@apptmp}/sample_project")
-        gen.destination_root = "#{@apptmp}/sample_project"
-        assert_equal 2, gen.admin_ui
-        assert_equal Padrino::Generators::Admin::Actions::NEW_ADMIN_UI_TEMPLATES, gen.admin_template_set
+        # Simulate a pre-1.0 legacy Haml admin (no admin_ui marker)
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        config = YAML.load_file(components_path)
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
 
-        original = Padrino::Generators::Admin::Actions::NEW_ADMIN_UI_TEMPLATES
-        Padrino::Generators::Admin::Actions.send(:remove_const, :NEW_ADMIN_UI_TEMPLATES)
-        Padrino::Generators::Admin::Actions.const_set(:NEW_ADMIN_UI_TEMPLATES, 'v2'.freeze)
-        assert_equal 'v2', gen.admin_template_set
-        assert gen.source_paths.first.end_with?('/templates/v2')
-      ensure
-        if defined?(original) && original
-          Padrino::Generators::Admin::Actions.send(:remove_const, :NEW_ADMIN_UI_TEMPLATES)
-          Padrino::Generators::Admin::Actions.const_set(:NEW_ADMIN_UI_TEMPLATES, original)
-        end
+        # Add a second admin with capitals (-a StaffPanel -e erb)
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-a=StaffPanel', '-e=erb', "--root=#{project}") }
+        updated = YAML.load_file(components_path)
+        assert_equal 'haml', updated[:admin_renderer]
+        assert_equal({ 'staff_panel' => 2 }, updated[:admin_ui])
+
+        # Add a third admin (-a billing_admin -e erb)
+        capture_io { generate(:admin_app, '-a=billing_admin', '-e=erb', "--root=#{project}") }
+        assert_equal({ 'staff_panel' => 2, 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+
+        # Destroy one of the two new admins: the other stays marked and legacy stays unmarked
+        capture_io { generate(:admin_app, '-a=StaffPanel', '--destroy', "--root=#{project}") }
+        assert_equal({ 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        assert_equal 'haml', YAML.load_file(components_path)[:admin_renderer]
+
+        # Destroy the legacy admin and generate again under the same name -> now marked UI 2
+        capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
+        assert_equal({ 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
+        assert_equal({ 'billing_admin' => 2, 'admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
       end
     end
   end

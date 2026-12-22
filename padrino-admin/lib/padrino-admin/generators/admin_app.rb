@@ -47,7 +47,7 @@ module Padrino
             exit 1
           end
 
-          tmp_ext = options[:renderer] || fetch_component_choice(:renderer)
+          tmp_ext = options[:renderer] || (fetch_component_choice(:admin_renderer) if options[:destroy]) || fetch_component_choice(:renderer)
           unless supported_ext.include?(tmp_ext.to_sym)
             say "<= You are using '#{tmp_ext}' and for admin we only support '#{supported_ext.join(', ')}'. Please use #{supported_ext.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
             exit 1
@@ -80,8 +80,10 @@ module Padrino
                 'Pass -e erb (or --renderer=erb) to generate ERB admin templates now; existing views keep working at runtime.', :yellow
           end
 
-          store_component_choice(:admin_renderer, tmp_ext)
-          store_component_choice(:admin_ui, CURRENT_ADMIN_UI) if first_install && !options[:destroy]
+          unless options[:destroy]
+            store_component_choice(:admin_renderer, tmp_ext) if fetch_component_choice(:admin_renderer).nil?
+            store_admin_ui(CURRENT_ADMIN_UI, @admin_path) if first_install
+          end
 
           self.behavior = :revoke if options[:destroy]
 
@@ -166,7 +168,10 @@ module Padrino
           # TODO FIXME This doesn't make much sense in here. Review.
           # gsub_file destination_root("admin/views/#{@model_plural}/_form.#{ext}"), "f.text_field :role, class: :text_field", "f.select :role, options: access_control.roles"
 
-          return if self.behavior == :revoke
+          if self.behavior == :revoke
+            remove_admin_ui(@admin_path)
+            return
+          end
 
           instructions = []
           instructions << "Run 'bundle'"

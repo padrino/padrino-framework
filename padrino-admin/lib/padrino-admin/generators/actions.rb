@@ -34,21 +34,79 @@ module Padrino
         end
 
         ##
-        # Returns the admin UI version recorded in .components, or nil for legacy admins.
+        # Normalizes an admin app name to its .components map key (e.g. 'StaffPanel' => 'staff_panel').
         #
-        def admin_ui
+        def admin_ui_key(app_name = nil)
+          name = app_name || @admin_path || (options[:admin_name] if respond_to?(:options)) || 'admin'
+          name.to_s.underscore
+        end
+
+        ##
+        # Returns the admin UI version recorded for this admin app in .components, or nil for legacy admins.
+        #
+        def admin_ui(app_name = nil)
           components = destination_root('.components')
           return nil unless File.file?(components)
 
           config = retrieve_component_config(components)
           return nil unless config.is_a?(Hash)
 
-          value = config.key?(:admin_ui) ? config[:admin_ui] : config['admin_ui']
+          raw = config.key?(:admin_ui) ? config[:admin_ui] : config['admin_ui']
+          return nil unless raw.is_a?(Hash)
+
+          key = admin_ui_key(app_name)
+          match = raw.find { |k, _| k.to_s.underscore == key }
+          value = match&.last
           return value if value.is_a?(Integer)
 
           Integer(value, 10) if value.is_a?(String)
         rescue ArgumentError, TypeError, Errno::ENOENT, Psych::SyntaxError
           nil
+        end
+
+        ##
+        # Records the admin UI version for one admin app in .components without touching other admins.
+        #
+        def store_admin_ui(version, app_name = nil)
+          path = destination_root('.components')
+          config = File.file?(path) ? retrieve_component_config(path) : {}
+          config = {} unless config.is_a?(Hash)
+          raw = config.key?(:admin_ui) ? config[:admin_ui] : config.delete('admin_ui')
+          existing = {}
+          raw.each { |k, v| existing[k.to_s.underscore] = v } if raw.is_a?(Hash)
+          existing[admin_ui_key(app_name)] = version
+          config[:admin_ui] = existing
+          create_file(path, force: true) { config.to_yaml }
+          version
+        end
+
+        ##
+        # Removes one admin app's UI version from .components, keeping other admins' entries intact.
+        #
+        def remove_admin_ui(app_name = nil)
+          path = destination_root('.components')
+          return unless File.file?(path)
+
+          config = retrieve_component_config(path)
+          return unless config.is_a?(Hash)
+
+          map_key = if config.key?(:admin_ui)
+                      :admin_ui
+                    elsif config.key?('admin_ui')
+                      'admin_ui'
+                    end
+          return unless map_key && config[map_key].is_a?(Hash)
+
+          key = admin_ui_key(app_name)
+          updated = config[map_key].reject { |k, _| k.to_s.underscore == key }
+          return if updated.size == config[map_key].size
+
+          if updated.empty?
+            config.delete(map_key)
+          else
+            config[map_key] = updated
+          end
+          File.write(path, config.to_yaml)
         end
 
         ##

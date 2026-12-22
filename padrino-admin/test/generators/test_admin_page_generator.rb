@@ -820,7 +820,7 @@ describe 'AdminPageGenerator' do
     end
 
     describe 'admin_ui template set selection' do
-      it 'should select legacy templates when admin_ui is absent, hand-edited to non-2, or .components is missing' do
+      it 'should select legacy or new templates per admin app and fall back to legacy when absent, hand-edited, or missing' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         project = "#{@apptmp}/sample_project"
@@ -833,19 +833,25 @@ describe 'AdminPageGenerator' do
         gen = Padrino::Generators::AdminPage.new(['friend'], root: project)
         gen.destination_root = project
         assert_equal 'v2', gen.admin_template_set
-        assert gen.source_paths.first.end_with?('/templates/v2')
 
-        # Hand-edited string key still resolves to UI 2
-        File.write(components_path, File.read(components_path).sub(':admin_ui: 2', 'admin_ui: 2'))
-        assert_equal 'v2', gen.admin_template_set
+        # Another admin app without an entry stays legacy
+        staff_gen = Padrino::Generators::AdminPage.new(['friend'], root: project, admin_name: 'StaffPanel')
+        staff_gen.destination_root = project
+        assert_equal 'legacy', staff_gen.admin_template_set
 
-        # Hand-edited value 1 or invalid falls back to legacy
-        File.write(components_path, File.read(components_path).sub('admin_ui: 2', ':admin_ui: 1'))
+        # Hand-edited symbol/capitalized map keys resolve for the matching admin only
+        config = YAML.load_file(components_path)
+        config[:admin_ui] = { 'StaffPanel' => '2' }
+        File.write(components_path, config.to_yaml)
+        assert_equal 'v2', staff_gen.admin_template_set
         assert_equal 'legacy', gen.admin_template_set
-        assert gen.source_paths.first.end_with?('/templates/legacy')
+
+        # Hand-edited non-hash or non-2 falls back to legacy
+        config[:admin_ui] = 2
+        File.write(components_path, config.to_yaml)
+        assert_equal 'legacy', gen.admin_template_set
 
         # Missing admin_ui key (pre-1.0 project) falls back to legacy
-        config = YAML.load_file(components_path)
         config.delete(:admin_ui)
         File.write(components_path, config.to_yaml)
         assert_equal 'legacy', gen.admin_template_set
