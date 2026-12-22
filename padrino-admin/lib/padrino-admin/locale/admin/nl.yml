@@ -63,6 +63,15 @@ nl:
       current_password: "Huidig wachtwoord"
       current_password_hint: "Vereist bij het wijzigen van je e-mailadres of wachtwoord."
       current_password_invalid: "Huidig wachtwoord is niet juist."
+      dashboard: "Dashboard"
+      skip_to_content: "Ga naar hoofdinhoud"
+      toggle_navigation: "Navigatie tonen of verbergen"
+      primary_navigation: "Hoofdnavigatie"
+      close: "Sluiten"
+      select: "Selecteren"
+      actions: "Acties"
+      empty_list: "Nog geen records."
+      back_to_dashboard: "Terug naar dashboard"
       custom_errors:
         title: "Fout"
         '403':

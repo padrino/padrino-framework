@@ -63,6 +63,15 @@ zh_cn:
       current_password: "当前密码"
       current_password_hint: "更改电子邮箱地址或密码时必填。"
       current_password_invalid: "当前密码不正确。"
+      dashboard: "仪表盘"
+      skip_to_content: "跳到主要内容"
+      toggle_navigation: "切换导航"
+      primary_navigation: "主导航"
+      close: "关闭"
+      select: "选择"
+      actions: "操作"
+      empty_list: "暂无记录。"
+      back_to_dashboard: "返回仪表盘"
       custom_errors:
         title: "错误"
         '403':

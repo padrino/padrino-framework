@@ -63,6 +63,15 @@ sv:
       current_password: "Nuvarande lösenord"
       current_password_hint: "Krävs vid ändring av e-postadress eller lösenord."
       current_password_invalid: "Nuvarande lösenord är felaktigt."
+      dashboard: "Översikt"
+      skip_to_content: "Hoppa till huvudinnehåll"
+      toggle_navigation: "Växla navigering"
+      primary_navigation: "Huvudnavigering"
+      close: "Stäng"
+      select: "Välj"
+      actions: "Åtgärder"
+      empty_list: "Inga poster ännu."
+      back_to_dashboard: "Tillbaka till översikten"
       custom_errors:
         title: "Fel"
         '403':

@@ -1,6 +1,6 @@
 <%
   display_col = @orm.display_column
-  display_expr = display_col ? "(@#{@orm.name_singular}.#{display_col.name}.to_s.strip.empty? ? @#{@orm.name_singular}.id : @#{@orm.name_singular}.#{display_col.name})" : "@#{@orm.name_singular}.id"
+  display_expr = display_col ? "admin_record_label(@#{@orm.name_singular}, :#{display_col.name})" : "admin_record_label(@#{@orm.name_singular})"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
   get :index do

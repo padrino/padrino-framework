@@ -63,6 +63,15 @@ tr:
       current_password: "Mevcut şifre"
       current_password_hint: "E-posta adresinizi veya şifrenizi değiştirirken gereklidir."
       current_password_invalid: "Mevcut şifre doğru değil."
+      dashboard: "Kontrol Paneli"
+      skip_to_content: "Ana içeriğe geç"
+      toggle_navigation: "Gezinmeyi aç veya kapat"
+      primary_navigation: "Ana gezinme"
+      close: "Kapat"
+      select: "Seç"
+      actions: "İşlemler"
+      empty_list: "Henüz kayıt yok."
+      back_to_dashboard: "Kontrol paneline dön"
       custom_errors:
         title: "Hata"
         '403':

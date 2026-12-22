@@ -58,8 +58,7 @@ module Padrino
               @orm.check_model_orm
               if default_orm.nil? && !uses_new_ui && !warned_renderer && ext != :erb
                 warned_renderer = true
-                say "Admin templates in #{ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
-                    'Use -e erb (or --renderer=erb) when generating the admin; existing views keep working at runtime.', :yellow
+                say "Admin templates in #{ext} are deprecated: new admins use ERB templates, while existing #{ext} admins keep their templates and continue to work at runtime.", :yellow
               end
             end
             empty_directory destination_root("#{@admin_path}/views/#{@orm.name_plural}")

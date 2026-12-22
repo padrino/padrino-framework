@@ -63,6 +63,15 @@ de:
       current_password: "Aktuelles Passwort"
       current_password_hint: "Erforderlich bei Änderung Ihrer E-Mail-Adresse oder Ihres Passworts."
       current_password_invalid: "Das aktuelle Passwort ist nicht korrekt."
+      dashboard: "Übersicht"
+      skip_to_content: "Zum Hauptinhalt springen"
+      toggle_navigation: "Navigation umschalten"
+      primary_navigation: "Hauptnavigation"
+      close: "Schließen"
+      select: "Auswählen"
+      actions: "Aktionen"
+      empty_list: "Noch keine Einträge."
+      back_to_dashboard: "Zurück zur Übersicht"
       custom_errors:
         title: "Fehler"
         '403':

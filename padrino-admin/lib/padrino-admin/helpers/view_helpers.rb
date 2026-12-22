@@ -2,6 +2,10 @@ module Padrino
   module Admin
     module Helpers
       module ViewHelpers
+        # Maximum character length for a record label used in flash messages,
+        # page titles, headings, confirmation dialogs, and ARIA labels.
+        RECORD_LABEL_LIMIT = 60
+
         ##
         # Icon's Bootstrap helper.
         #
@@ -81,6 +85,24 @@ module Padrino
           t("models.#{model}.name", default: Padrino::Inflections.humanize(model))
         end
         alias mt model_translate
+
+        ##
+        # Returns a compact, single-line label for +record+ from +attribute+ (falling
+        # back to `record.id`), shortened on a character boundary to +limit+ characters.
+        #
+        # @param [Object] record
+        # @param [Symbol, String, nil] attribute
+        # @param [Integer] limit
+        # @return [String]
+        #
+        def admin_record_label(record, attribute = nil, limit: RECORD_LABEL_LIMIT)
+          raw = attribute && record.respond_to?(attribute) ? record.public_send(attribute).to_s : ''
+          text = raw.gsub(/\s+/, ' ').strip
+          text = record.id.to_s if text.empty?
+          return text if text.length <= limit
+
+          "#{text[0, limit - 1]}\u2026"
+        end
       end
     end
   end

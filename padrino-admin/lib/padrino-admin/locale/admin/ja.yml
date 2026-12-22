@@ -64,6 +64,15 @@ ja:
       current_password: "現在のパスワード"
       current_password_hint: "メールアドレスまたはパスワードを変更する場合に必要です。"
       current_password_invalid: "現在のパスワードが正しくありません。"
+      dashboard: "ダッシュボード"
+      skip_to_content: "メインコンテンツへ移動"
+      toggle_navigation: "ナビゲーションを切り替え"
+      primary_navigation: "メインナビゲーション"
+      close: "閉じる"
+      select: "選択"
+      actions: "操作"
+      empty_list: "レコードはまだありません。"
+      back_to_dashboard: "ダッシュボードへ戻る"
       custom_errors:
         title: "エラー"
         '403':

@@ -63,6 +63,15 @@ pt_br:
       current_password: "Senha atual"
       current_password_hint: "Obrigatória ao alterar seu endereço de e-mail ou senha."
       current_password_invalid: "A senha atual não está correta."
+      dashboard: "Painel"
+      skip_to_content: "Ir para o conteúdo principal"
+      toggle_navigation: "Alternar navegação"
+      primary_navigation: "Navegação principal"
+      close: "Fechar"
+      select: "Selecionar"
+      actions: "Ações"
+      empty_list: "Nenhum registro ainda."
+      back_to_dashboard: "Voltar ao painel"
       custom_errors:
         title: "Erro"
         '403':

@@ -63,6 +63,15 @@ hu:
       current_password: "Jelenlegi jelszó"
       current_password_hint: "Kötelező az e-mail-cím vagy a jelszó megváltoztatásakor."
       current_password_invalid: "A jelenlegi jelszó nem megfelelő."
+      dashboard: "Vezérlőpult"
+      skip_to_content: "Ugrás a fő tartalomra"
+      toggle_navigation: "Navigáció megnyitása vagy bezárása"
+      primary_navigation: "Fő navigáció"
+      close: "Bezárás"
+      select: "Kijelölés"
+      actions: "Műveletek"
+      empty_list: "Még nincsenek bejegyzések."
+      back_to_dashboard: "Vissza a vezérlőpultra"
       custom_errors:
         title: "Hiba"
         '403':
