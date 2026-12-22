@@ -53,7 +53,7 @@ describe 'AdminFields' do
   end
 
   describe 'v2 email column heuristics' do
-    it 'maps only a text column named email to email_field' do
+    it 'asks for an email keyboard only for a text column named email' do
       columns = [
         Padrino::Admin::Generators::Orm::Column.new(:email, :string),
         Padrino::Admin::Generators::Orm::Column.new(:contact_email, :string),
@@ -65,8 +65,9 @@ describe 'AdminFields' do
       ]
       orm = Padrino::Admin::Generators::Orm.new('not_loaded_contact', :activerecord, columns)
       mapping = orm.v2_column_fields.to_h { |f| [f[:name], f[:field_type]] }
+      assert_equal([:email], orm.v2_column_fields.select { |f| f[:inputmode] == 'email' }.map { |f| f[:name] })
       assert_equal({
-                     email: :email_field,
+                     email: :text_field,
                      contact_email: :text_field,
                      support_EMAIL: :text_field,
                      email_verified: :check_box,
@@ -162,11 +163,12 @@ describe 'AdminFields' do
       # Generated view names the target class directly; controller keeps plain AR create/update.
       form_src = File.read("#{project}/admin/views/articles/_form.erb")
       ctrl_src = File.read("#{project}/admin/controllers/articles.rb")
-      assert_includes form_src, 'admin_field_association(f, :author_id, Author, include_blank: false'
-      assert_includes form_src, 'admin_field_association(f, :category_id, Category, include_blank: true'
+      assert_includes form_src, 'admin_field_association(f, :author_id, ::Author, include_blank: false'
+      assert_includes form_src, 'admin_field_association(f, :category_id, ::Category, include_blank: true'
       refute_includes form_src, 'admin_field_association(f, :author_slug'
-      assert_includes ctrl_src, 'Article.new(params[:article] || {})'
-      assert_includes ctrl_src, '@article.update(params[:article] || {})'
+      assert_includes ctrl_src, 'Article.new(admin_field_values(params[:article], :country_code))'
+      assert_includes ctrl_src, '@article.update(admin_field_values(params[:article], :country_code))'
+      assert_includes File.read("#{project}/admin/controllers/accounts.rb"), '@account.update(params[:account] || {})'
       refute_includes ctrl_src, 'admin_field_save'
 
       script = <<~'RUBY'
@@ -225,10 +227,11 @@ describe 'AdminFields' do
 
         browser.post('/admin/articles/create', article: {
           title: 'Good Post', contact_email: 'editor@example.com', status: 'published', priority: '',
-          author_id: author1.id.to_s, category_id: ''
+          author_id: author1.id.to_s, category_id: '', country_code: ''
         })
         valid_create_status = browser.last_response.status
         article = Article.last
+        blank_text_key = article.country_code
 
         # > 200 rows fallback: seed up to 205 authors, assign article to #205, verify 1+1 queries & hint.
         203.times { |i| Author.create!(name: "Author #{i + 3}") }
@@ -284,7 +287,7 @@ describe 'AdminFields' do
         no_role = [browser.last_response.status, custom_acct.reload.role]
         custom_acct.update_columns(role: 'legacy_auditor')
 
-        # Hand-generated account page: email_field, password/confirmation (no crypted_password), role select keeping custom role.
+        # Hand-generated account page: email keyboard, password/confirmation (no crypted_password), role select keeping custom role.
         browser.get("/admin/accounts/edit/#{custom_acct.id}")
         acct_html = Nokogiri::HTML(browser.last_response.body)
         acct_roles = acct_html.css('select[name="account[role]"] option').map { |o| [o['value'], !o['selected'].nil?] }
@@ -307,7 +310,7 @@ describe 'AdminFields' do
           commentable_type: commentable_type,
           invalid_title_status: invalid_title_status,
           valid_create_status: valid_create_status,
-          text_key_type: text_key_type, hint_escaped: hint_escaped, text_key_after: text_key_after, at_limit: at_limit,
+          blank_text_key: blank_text_key, text_key_type: text_key_type, hint_escaped: hint_escaped, text_key_after: text_key_after, at_limit: at_limit,
           unset_link: unset_link, unknown_state: unknown_state, no_role: no_role,
           large: [
             browser.last_response.status,
@@ -320,7 +323,7 @@ describe 'AdminFields' do
             last_author.name
           ],
           account: [
-            acct_html.at_css('input[name="account[email]"]')&.[]('type'),
+            acct_html.at_css('input[name="account[email]"]')&.then { |input| [input['type'], input['inputmode']] },
             !acct_html.at_css('input[name="account[crypted_password]"]').nil?,
             acct_html.at_css('input[name="account[password]"]')&.[]('type'),
             acct_html.at_css('input[name="account[password_confirmation]"]')&.[]('type'),
@@ -338,6 +341,7 @@ describe 'AdminFields' do
       assert_equal [%w[draft Draft], %w[published Published], %w[archived Archived]], res['status_options']
       assert_equal [['', ''], %w[low Low], %w[high High]], res['priority_options']
       assert_equal [['', ''], ['1', 'Jane Austen'], ['2', 'Mary Shelley']], res['author_options'], 'expected no record to be chosen for a new article'
+      assert_nil res['blank_text_key']
       assert_equal 'text', res['text_key_type']
       assert res['hint_escaped']
       assert_equal [302, 'c77'], res['text_key_after']
@@ -361,7 +365,7 @@ describe 'AdminFields' do
       assert_includes large_hint, "Current: #{last_name}"
 
       email_type, has_crypted, pw_type, pwc_type, roles, acct_save_status, acct_name, acct_role = res['account']
-      assert_equal 'email', email_type
+      assert_equal %w[text email], email_type
       refute has_crypted
       assert_equal 'password', pw_type
       assert_equal 'password', pwc_type
@@ -398,10 +402,15 @@ describe 'AdminFields' do
               primary_key :id
               String :title, null: false
             end
+            create_table :templates do
+              String :code, primary_key: true
+              String :name
+            end
             create_table :posts do
               primary_key :id
               String :title, null: false
               String :contact_email
+              foreign_key :template_code, :templates, type: String
               Integer :status
               foreign_key :team_id, :teams, null: false
               foreign_key :category_id, :categories
@@ -414,6 +423,8 @@ describe 'AdminFields' do
 
       File.write("#{project}/models/team.rb", "class Team < Sequel::Model; end\n")
       File.write("#{project}/models/category.rb", "class Category < Sequel::Model; end\n")
+      # Tilt::Template is what a view finds first under this name.
+      File.write("#{project}/models/template.rb", "class Template < Sequel::Model; unrestrict_primary_key; end\n")
       File.write("#{project}/models/post.rb", <<~'RUBY')
         class Post < Sequel::Model
           plugin :enum
@@ -421,6 +432,7 @@ describe 'AdminFields' do
           enum :status, { draft: 0, published: 1 }
           many_to_one :team
           many_to_one :category
+          many_to_one :template, key: :template_code
           many_to_one :by_slug, class: :Team, key: :team_slug, primary_key: :slug
           many_to_one :ghost, class: :MissingGhostModel
 
@@ -460,8 +472,8 @@ describe 'AdminFields' do
 
       assert_file_exists "#{project}/admin/views/posts/_form.erb"
       form_src = File.read("#{project}/admin/views/posts/_form.erb")
-      assert_includes form_src, 'admin_field_association(f, :team_id, Team, include_blank: false'
-      assert_includes form_src, 'admin_field_association(f, :category_id, Category, include_blank: true'
+      assert_includes form_src, 'admin_field_association(f, :team_id, ::Team, include_blank: false'
+      assert_includes form_src, 'admin_field_association(f, :category_id, ::Category, include_blank: true'
       refute_includes form_src, 'admin_field_association(f, :team_slug'
 
       script = <<~'RUBY'
@@ -487,6 +499,7 @@ describe 'AdminFields' do
                                      password: 'password123', password_confirmation: 'password123', role: 'custom_ops')
         default_team = Team.create(name: 'Core', slug: 'core')
         cat1 = Category.create(title: 'Updates')
+        Template.create(code: 'long', name: 'Long read')
 
         browser = Rack::Test::Session.new(Padrino.application)
         browser.env('rack.session', SeqHamlApp::Admin.session_id => admin.id)
@@ -506,10 +519,15 @@ describe 'AdminFields' do
         # Model before_validation fills in team_id even when blank is submitted.
         browser.post('/admin/posts/create', post: {
           title: 'Auto Team Post', contact_email: 'team@example.com', status: 'published',
-          team_id: '', category_id: ''
+          team_id: '', category_id: '', template_code: ''
         })
         auto_team_status = browser.last_response.status
         post = Post.last
+        blank_links = [post&.template_code]
+        post&.update(template_code: 'long')
+        browser.put("/admin/posts/update/#{post&.id}", post: { title: 'Auto Team Post', template_code: '' })
+        blank_links += [browser.last_response.status, post&.refresh&.template_code]
+        template_options = new_html.css('select[name="post[template_code]"] option').map { |o| [o['value'], o.text] }
         auto_team_id = post&.team_id
 
         # > 200 rows fallback & 1+1 query count.
@@ -533,6 +551,7 @@ describe 'AdminFields' do
         acct_roles = acct_html.css('select[name="account[role]"] option').map { |o| [o['value'], !o['selected'].nil?] }
 
         puts "RESULTS #{JSON.generate(
+          blank_links: blank_links, template_options: template_options,
           gone: gone && [gone['value'], gone.text],
           new_status: new_status,
           team_queries_small: team_queries_small,
@@ -553,7 +572,7 @@ describe 'AdminFields' do
             last_team.name
           ],
           account: [
-            acct_html.at_css('input[name="account[email]"]')&.[]('type'),
+            acct_html.at_css('input[name="account[email]"]')&.then { |input| [input['type'], input['inputmode']] },
             !acct_html.at_css('input[name="account[crypted_password]"]').nil?,
             acct_roles
           ]
@@ -563,6 +582,8 @@ describe 'AdminFields' do
       res = run_project_script(project, script)
       assert_equal 200, res['new_status']
       assert_equal 1, res['team_queries_small']
+      assert_equal [['', ''], ['long', 'Long read']], res['template_options']
+      assert_equal [nil, 302, nil], res['blank_links']
       assert_equal 'text', res['status_input_type'], 'Sequel enum must remain text_field'
       assert_equal 'text', res['contact_email_type']
       assert_equal 'text', res['slug_type'], 'non-PK many_to_one must stay a plain input'
@@ -581,7 +602,7 @@ describe 'AdminFields' do
       assert_equal %w[1 #1], res['gone']
 
       email_type, has_crypted, roles = res['account']
-      assert_equal 'email', email_type
+      assert_equal %w[text email], email_type
       refute has_crypted
       assert_equal [['reviewer', false], ['admin', false], ['custom_ops', true]], roles
     ensure

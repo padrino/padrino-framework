@@ -102,7 +102,7 @@ describe 'AdminProfile' do
           html = Nokogiri::HTML(browser.last_response.body)
           nav_href = html.at_css('.admin-nav-account a')&.[]('href')
           hint_text = html.at_css('#current-password-hint')&.text.to_s.strip
-          email_type = html.at_css('input[name="account[email]"]')&.[]('type')
+          email_type = html.at_css('input[name="account[email]"]')&.then { |input| [input['type'], input['inputmode']] }
 
           # 3. Update name/surname without current_password AND attempt mass-assignment of role/id/crypted_password.
           browser.put('/admin/profile', account: {
@@ -111,6 +111,7 @@ describe 'AdminProfile' do
             role: 'admin', id: '9999', crypted_password: 'hashed:injected'
           })
           name_update_status = browser.last_response.status
+          renewed_for_a_name = browser.last_request.env['rack.session.options'][:renew] == true
           viewer = Account.find_by_id(original_id)
           after_name = [viewer.id, viewer.name, viewer.surname, viewer.role, viewer.crypted_password == original_hash]
 
@@ -163,6 +164,7 @@ describe 'AdminProfile' do
             password: 'newpassword456', password_confirmation: 'different789'
           }, current_password: 'oldpassword123')
           pw_mismatch_status = browser.last_response.status
+          typed_password_back = Nokogiri::HTML(browser.last_response.body).at_css('input[name="account[password]"]')['value']
           pw_mismatch_still_old = !Account.authenticate('sam.new@example.com', 'oldpassword123').nil?
 
           # Only a confirmation, or a new password of spaces, changes nothing and says so. Fields that are not a form are ignored.
@@ -170,8 +172,10 @@ describe 'AdminProfile' do
             browser.put('/admin/profile', account: { name: 'Samuel', password: password, password_confirmation: confirmation }, current_password: 'oldpassword123')
             [browser.last_response.status, !Nokogiri::HTML(browser.last_response.body).at_css('input[name="account[password]"].is-invalid').nil?]
           end
-          browser.put('/admin/profile', account: 'x')
-          not_a_form = browser.last_response.status
+          not_a_form = ['x', { password: %w[a b] }].map do |values|
+            browser.put('/admin/profile', account: values)
+            browser.last_response.status
+          end
 
           # A save writes only what the form changed, not the rest of the account as it was when the request began.
           Account.class_eval do
@@ -204,7 +208,7 @@ describe 'AdminProfile' do
             get_status: get_status,
             nav_href: nav_href,
             hint_text: hint_text,
-            email_type: email_type,
+            email_type: email_type, renewed_for_a_name: renewed_for_a_name, typed_password_back: typed_password_back,
             name_update_status: name_update_status,
             after_name: after_name,
             original_id: original_id,
@@ -224,7 +228,9 @@ describe 'AdminProfile' do
         assert_equal 200, res['get_status']
         assert_equal '/admin/profile', res['nav_href']
         assert_equal 'Required when changing your email address or password.', res['hint_text']
-        assert_equal 'email', res['email_type']
+        assert_equal %w[text email], res['email_type']
+        refute res['renewed_for_a_name']
+        assert_equal '', res['typed_password_back'].to_s
 
         assert_equal 302, res['name_update_status']
         assert_equal [res['original_id'], 'Samuel', 'Updated', 'viewer', true], res['after_name']
@@ -236,7 +242,7 @@ describe 'AdminProfile' do
         assert_equal [200, true], res['pw_mismatch']
         assert_equal [302, true, true, true, 'viewer'], res['pw_ok']
         assert_equal [[200, true], [200, true]], res['blank_passwords']
-        assert_equal 302, res['not_a_form']
+        assert_equal [302, 302], res['not_a_form']
         assert_equal [302, 'sam.third@example.com', 'demoted'], res['meanwhile']
       ensure
         Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)

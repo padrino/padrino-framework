@@ -51,7 +51,7 @@
       <%% error = <%= err_expr.call(:email) %> %>
       <div class="mb-3">
         <%%= f.label :email, caption: mat(:<%= @model_singular %>, :email), class: 'form-label' %>
-        <%%= f.email_field :email, class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'email' %>
+        <%%= f.text_field :email, class: "form-control#{error ? ' is-invalid' : ''}", inputmode: 'email', autocomplete: 'email' %>
         <%% if error %>
           <div class="invalid-feedback"><%%= f.error_message_on(:email) %></div>
         <%% end %>

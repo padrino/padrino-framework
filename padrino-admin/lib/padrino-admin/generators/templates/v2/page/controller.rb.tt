@@ -1,6 +1,8 @@
 <%
   display_col = @orm.display_column
   display_expr = display_col ? "admin_record_label(@#{@orm.name_singular}, :#{display_col.name})" : "admin_record_label(@#{@orm.name_singular})"
+  links = @orm.blankable_links
+  values = links.empty? ? "params[:#{@orm.name_param}] || {}" : "admin_field_values(params[:#{@orm.name_param}], #{links.map(&:inspect).join(', ')})"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
   get :index do
@@ -17,7 +19,7 @@
   end
 
   post :create do
-    @<%= @orm.name_singular %> = <%= @orm.build("params[:#{@orm.name_param}] || {}") %>
+    @<%= @orm.name_singular %> = <%= @orm.build(values) %>
     if <%= @orm.save %>
       @title = pat(:create_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
       flash[:success] = pat(:create_success, model: "<%= @orm.klass_name %> #{<%= display_expr %>}")
@@ -43,7 +45,7 @@
     @<%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
     if @<%= @orm.name_singular %>
       @title = pat(:update_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
-      if <%= @orm.update_attributes("params[:#{@orm.name_param}] || {}") %>
+      if <%= @orm.update_attributes(values) %>
         flash[:success] = pat(:update_success, model: '<%= @orm.name_singular.capitalize %>', id: params[:id])
         params[:save_and_continue] ?
           redirect(url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @<%= @orm.name_singular %>.id))) :
