@@ -80,6 +80,11 @@ module Padrino
 
         rest = '/' if rest.empty?
 
+        if last_result
+          env.delete('sinatra.error')
+          env.delete('sinatra.error.params')
+        end
+
         env['SCRIPT_NAME'] = script_name + path
         env['PATH_INFO'] = rest
         marker = host ? [outer_host, host.source].compact.join("\0") : outer_host

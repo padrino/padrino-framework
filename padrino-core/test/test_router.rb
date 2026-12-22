@@ -259,4 +259,94 @@ describe 'Router' do
     map.call(env)
     assert_equal '/foo', env['path']
   end
+
+  it 'should clear sinatra.error before cascading to the next app and keep the last app error' do
+    app1 = Class.new(Padrino::Application) do
+      disable :raise_errors, :show_exceptions, :dump_errors
+      set :cascade, true
+      get('/only1') { 'from1' }
+    end
+
+    app2 = Class.new(Padrino::Application) do
+      disable :raise_errors, :show_exceptions, :dump_errors
+      not_found { 'app2 not_found' }
+      error(403) { 'app2 403' }
+      error(RuntimeError) { "app2 err: #{env['sinatra.error'].message}" }
+      get('/halt404') { halt 404 }
+      get('/halt403') { halt 403 }
+      get('/ok') { 'ok' }
+      get('/after_boom') { @boom = true; 'ok' }
+      get('/app2_boom') { raise 'boom2' }
+      after { raise 'after boom' if @boom }
+    end
+
+    router = Padrino::Router.new({ path: '/', to: app1 }, { path: '/', to: app2 })
+
+    env = Rack::MockRequest.env_for('/halt404')
+    status, _headers, body = router.call(env)
+    assert_equal 404, status
+    assert_equal 'app2 not_found', body.join
+    assert_nil env['sinatra.error']
+
+    env = Rack::MockRequest.env_for('/halt403')
+    status, _headers, body = router.call(env)
+    assert_equal 403, status
+    assert_equal 'app2 403', body.join
+    assert_nil env['sinatra.error']
+
+    env = Rack::MockRequest.env_for('/after_boom')
+    status, _headers, body = router.call(env)
+    assert_equal 500, status
+    assert_equal 'app2 err: after boom', body.join
+    assert_kind_of RuntimeError, env['sinatra.error']
+    assert_equal 'after boom', env['sinatra.error'].message
+
+    env = Rack::MockRequest.env_for('/ok')
+    status, _headers, body = router.call(env)
+    assert_equal 200, status
+    assert_equal 'ok', body.join
+    assert_nil env['sinatra.error']
+
+    env = Rack::MockRequest.env_for('/app2_boom')
+    status, _headers, body = router.call(env)
+    assert_equal 500, status
+    assert_equal 'app2 err: boom2', body.join
+    assert_kind_of RuntimeError, env['sinatra.error']
+    assert_equal 'boom2', env['sinatra.error'].message
+
+    # When only one app matches (even with cascade: true), its sinatra.error stays in env afterwards,
+    # and a pre-existing env['sinatra.error'] is left untouched when no cascade happens.
+    solo = Padrino::Router.new({ path: '/', to: app1 })
+    env = Rack::MockRequest.env_for('/missing')
+    status, = solo.call(env)
+    assert_equal 404, status
+    assert_kind_of Sinatra::NotFound, env['sinatra.error']
+
+    pre = RuntimeError.new('outer')
+    env = Rack::MockRequest.env_for('/only1', 'sinatra.error' => pre)
+    status, = router.call(env)
+    assert_equal 200, status
+    assert_same pre, env['sinatra.error']
+  end
+
+  it 'should clear sinatra.error.params before cascading to the next app' do
+    app1 = Class.new(Sinatra::Base) do
+      disable :raise_errors, :show_exceptions, :dump_errors
+      set :cascade, [404, 500]
+      get('/boom/:leaked') { raise 'app1 boom' }
+    end
+
+    app2 = Class.new(Padrino::Application) do
+      disable :raise_errors, :show_exceptions, :dump_errors
+      error(RuntimeError) { params.keys.sort.join(',') }
+      get('/boom/:id') { raise 'app2 boom' }
+    end
+
+    router = Padrino::Router.new({ path: '/', to: app1 }, { path: '/', to: app2 })
+    env = Rack::MockRequest.env_for('/boom/42')
+    status, _headers, body = router.call(env)
+    assert_equal 500, status
+    assert_equal 'id', body.join
+    assert_nil env['sinatra.error.params']
+  end
 end
