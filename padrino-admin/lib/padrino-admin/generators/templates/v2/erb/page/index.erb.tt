@@ -39,7 +39,7 @@
           <%% @<%= @orm.name_plural %>.each do |<%= @orm.name_singular %>| %>
             <tr>
               <td class="admin-col-select">
-                <input type="checkbox" name="<%= @orm.name_param %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.id) %>" form="bulk-delete-form" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
+                <input type="checkbox" name="<%= @orm.name_singular %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.id) %>" form="bulk-delete-form" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
               </td>
               <%- @orm.columns.each do |column| -%>
               <%- if column.name.to_s == 'created_at' || column.name.to_s == 'updated_at' -%>

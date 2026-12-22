@@ -73,7 +73,7 @@
 
   delete :destroy_many do
     @title = '<%= @orm.name_plural.capitalize %>'
-    raw_ids = params[:<%= @orm.name_param %>_ids]
+    raw_ids = params[:<%= @orm.name_singular %>_ids]
     ids = case raw_ids
           when Array then raw_ids.map { |id| id.to_s.strip }.reject(&:empty?)
           when String then raw_ids.split(',').map(&:strip).reject(&:empty?)
@@ -92,6 +92,8 @@
     if <%= @orm.multiple_destroy(@orm.name_plural) %>
 <% end -%>
       flash[:success] = pat(:destroy_many_success, model: '<%= @orm.name_plural.capitalize %>', ids: ids.join(', '))
+    else
+      flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
     end
     redirect url(:<%= @orm.name_plural %>, :index)
   end

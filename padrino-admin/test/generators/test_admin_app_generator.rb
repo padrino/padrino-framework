@@ -502,13 +502,12 @@ describe 'AdminAppGenerator' do
     end
 
     describe 'admin_ui template set selection' do
-      it 'should record admin_ui per admin app next to admin_renderer on a new admin' do
+      it 'should record admin_ui, and no admin_renderer, on a new admin' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         components = YAML.load_file("#{@apptmp}/sample_project/.components")
         assert_equal({ 'admin' => 2 }, components[:admin_ui])
-        keys = components.keys
-        assert_equal keys.index(:admin_renderer) + 1, keys.index(:admin_ui)
+        refute components.key?(:admin_renderer)
       end
 
       it 'should not record admin_ui when g admin exits early or runs with --destroy on a legacy admin' do
@@ -542,6 +541,23 @@ describe 'AdminAppGenerator' do
         refute YAML.load_file(components_path).key?(:admin_ui)
         assert_match_in_file 'jquery-3.7.1.min', "#{project}/admin/views/layouts/application.erb"
         assert_no_match_in_file 'data-bs-theme', "#{project}/admin/views/layouts/application.erb"
+      end
+
+      it 'should record the new renderer when g admin moves a legacy admin to ERB' do
+        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        FileUtils.mkdir_p("#{project}/admin")
+        File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
+        components_path = "#{project}/.components"
+        File.write(components_path, YAML.load_file(components_path).merge(admin_renderer: 'haml').to_yaml)
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
+        components = YAML.load_file(components_path)
+        assert_equal 'erb', components[:admin_renderer]
+        refute components.key?(:admin_ui)
+        assert_file_exists "#{project}/admin/views/layouts/application.erb"
+        assert_file_exists "#{project}/admin/views/accounts/index.erb"
       end
 
       it 'should isolate admin_ui per admin app, preserve legacy admin_renderer, and clean up only the destroyed app' do

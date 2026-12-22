@@ -47,7 +47,8 @@ module Padrino
             exit 1
           end
 
-          tmp_ext = options[:renderer] || (fetch_component_choice(:admin_renderer) if options[:destroy]) || fetch_component_choice(:renderer)
+          recorded_ext = admin_ui == CURRENT_ADMIN_UI ? 'erb' : fetch_component_choice(:admin_renderer) if options[:destroy]
+          tmp_ext = options[:renderer] || recorded_ext || fetch_component_choice(:renderer)
           unless supported_ext.include?(tmp_ext.to_sym)
             say "<= You are using '#{tmp_ext}' and for admin we only support '#{supported_ext.join(', ')}'. Please use #{supported_ext.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
             exit 1
@@ -88,7 +89,8 @@ module Padrino
           end
 
           unless options[:destroy]
-            store_component_choice(:admin_renderer, tmp_ext) if fetch_component_choice(:admin_renderer).nil?
+            # admin_renderer is for the admins generated before admin_ui, so a new admin leaves it alone.
+            store_component_choice(:admin_renderer, tmp_ext) unless uses_new_ui
             store_admin_ui(CURRENT_ADMIN_UI, @admin_path) if first_install
           end
 
