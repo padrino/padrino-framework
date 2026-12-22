@@ -47,8 +47,17 @@ module Padrino
             exit 1
           end
 
-          recorded_ext = admin_ui == CURRENT_ADMIN_UI ? 'erb' : fetch_component_choice(:admin_renderer) if options[:destroy]
-          tmp_ext = options[:renderer] || recorded_ext || fetch_component_choice(:renderer)
+          # setup admin app name
+          @admin_name = options[:admin_name].classify
+          @admin_path = options[:admin_name].underscore
+
+          # A plain app (g app admin) or a missing one: an admin app has access control once generated.
+          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
+          uses_new_ui = first_install || admin_ui == CURRENT_ADMIN_UI
+
+          # New admins have ERB pages, whatever the project renders with.
+          default_ext = options[:destroy] && admin_ui != CURRENT_ADMIN_UI ? fetch_component_choice(:admin_renderer) : ('erb' if uses_new_ui)
+          tmp_ext = options[:renderer] || default_ext || fetch_component_choice(:renderer)
           unless supported_ext.include?(tmp_ext.to_sym)
             say "<= You are using '#{tmp_ext}' and for admin we only support '#{supported_ext.join(', ')}'. Please use #{supported_ext.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
             exit 1
@@ -56,10 +65,6 @@ module Padrino
 
           # Get the app's namespace.
           @app_name = fetch_app_name
-
-          # setup admin app name
-          @admin_name = options[:admin_name].classify
-          @admin_path = options[:admin_name].underscore
 
           # Setup Admin Model
           @model_name     = options[:admin_model].classify
@@ -71,13 +76,9 @@ module Padrino
           # The model generator applies the project's test component.
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
-          # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
-          uses_new_ui = first_install || admin_ui == CURRENT_ADMIN_UI
-
           if !options[:destroy] && uses_new_ui && tmp_ext.to_sym != :erb
-            say "<= Admin templates in #{tmp_ext} are no longer supported: new Padrino admins are ERB-only. " \
-                'Pass -e erb (or --renderer=erb) to generate ERB admin templates; existing views keep working at runtime.', :yellow
+            say "<= Admin templates in #{tmp_ext} are no longer supported: new admins have ERB pages. " \
+                "Leave out -e #{tmp_ext}; the rest of the project can keep using #{tmp_ext}.", :yellow
             exit 1
           end
 
@@ -132,8 +133,11 @@ module Padrino
             { name: :role,                  field_type: :text_field }
           ]
 
+          controller = destination_root("#{@admin_path}/controllers/#{@model_plural}.rb")
+          controller_before = File.binread(controller) if File.exist?(controller)
+
           unless options[:destroy]
-            admin_app = Padrino::Generators::AdminPage.new([@model_singular], root: options[:root], destroy: options[:destroy], admin_model: @model_name, admin_name: options[:admin_name])
+            admin_app = Padrino::Generators::AdminPage.new([@model_singular], root: options[:root], destroy: options[:destroy], admin_model: @model_singular, admin_name: options[:admin_name])
             admin_app.default_orm = Padrino::Admin::Generators::Orm.new(@model_singular, orm, columns, column_fields)
             admin_app.invoke_all
           end
@@ -181,6 +185,10 @@ module Padrino
             remove_admin_ui(@admin_path)
             return
           end
+
+          # Destroy account only if not logged in: the page template checks it, a project's own copy may not.
+          controller_after = File.binread(controller) if File.exist?(controller)
+          gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
 
           instructions = []
           instructions << "Run 'bundle'"

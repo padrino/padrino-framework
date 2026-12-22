@@ -137,7 +137,7 @@ module Smoke
       end
     end
 
-    # The admin generator runs only for orms and renderers it supports, and refuses the rest with a message.
+    # The admin generator runs only for orms it supports, and refuses the rest with a message.
     def admin!
       unless combination.admin?
         output = padrino('admin', %w[g admin], expect: :failure)

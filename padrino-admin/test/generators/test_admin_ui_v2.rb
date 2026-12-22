@@ -19,21 +19,19 @@ describe 'AdminUiV2' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
         out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "-e=#{renderer}", "--root=#{@apptmp}/sample_project") }.status }
         assert_includes out, "Admin templates in #{renderer} are no longer supported"
-        assert_includes out, 'ERB-only'
-        assert_includes out, '-e erb'
+        assert_includes out, "Leave out -e #{renderer}"
         assert_no_dir_exists("#{@apptmp}/sample_project/admin")
       end
 
-      it "stops when running g admin without -e on a #{renderer} project, and succeeds with -e erb" do
+      it "generates ERB pages without -e in a #{renderer} project, also when run again" do
         capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
-        out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "--root=#{@apptmp}/sample_project") }.status }
-        assert_includes out, 'ERB-only'
-        assert_no_dir_exists("#{@apptmp}/sample_project/admin")
-
-        erb_out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
-        refute_includes erb_out, 'no longer supported'
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.erb")
-        assert_equal({ 'admin' => 2 }, YAML.load_file("#{@apptmp}/sample_project/.components")[:admin_ui])
+        2.times do
+          capture_io { generate(:admin_app, '--force', "--root=#{@apptmp}/sample_project") }
+          assert_equal ['.erb'], Dir["#{@apptmp}/sample_project/admin/views/**/*.*"].map { |view| File.extname(view) }.uniq
+        end
+        components = YAML.load_file("#{@apptmp}/sample_project/.components")
+        assert_equal({ 'admin' => 2 }, components[:admin_ui])
+        assert_equal renderer, components[:renderer].to_s
       end
     end
 

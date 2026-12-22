@@ -132,17 +132,15 @@ module Padrino
 
         def find_by_ids(params = nil)
           case orm
-          when :sequel, :activerecord then "#{klass_name}.where(#{klass_name}.primary_key => #{params})"
+          when :activerecord then "#{klass_name}.where(#{klass_name}.primary_key => #{params})"
+          when :sequel then "#{klass_name}.where(#{klass_name}.primary_key => #{params}).all"
           when :mongoid then "#{klass_name}.in(_id: #{params})"
           else raise OrmError, "Adapter #{orm} is not yet supported!"
           end
         end
 
         def multiple_destroy(params = nil)
-          case orm
-          when :sequel then "#{params}.destroy"
-          else "#{params}.map(&:destroy).all?"
-          end
+          "#{params}.map(&:destroy).all?"
         end
 
         def has_error(field)
