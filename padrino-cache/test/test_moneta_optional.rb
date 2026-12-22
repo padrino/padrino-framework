@@ -10,7 +10,8 @@ describe 'Padrino::Cache optional moneta' do
       env['GEM_PATH'] = dir
       paths = $LOAD_PATH.reject { |path| File.exist?(File.join(path, 'moneta.rb')) || path.include?('/moneta-') }
       args = paths.flat_map { |path| ['-I', path] } + ['-e', script]
-      Open3.capture3(env, RbConfig.ruby, *args, chdir: dir)
+      out, err, status = Open3.capture3(env, RbConfig.ruby, *args, chdir: dir)
+      [out, err.gsub(/^WARNING! Haml 5 support is deprecated[^\n]*\n/, ''), status]
     end
   end
 
@@ -138,7 +139,7 @@ describe 'Padrino::Cache optional moneta' do
       out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: dir)
       assert status.success?, err
       assert_equal 'nil', out
-      refute_includes err, 'deprecated'
+      refute_includes err.gsub(/^WARNING! Haml 5 support is deprecated[^\n]*\n/, ''), 'deprecated'
     end
   end
 
