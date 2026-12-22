@@ -30,9 +30,9 @@ module Padrino
 
         def render(engine, *)
           @current_engine, engine_was = engine, @current_engine
-          output = super
+          super
+        ensure
           @current_engine = engine_was
-          output
         end
       end
 

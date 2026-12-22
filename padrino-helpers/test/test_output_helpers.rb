@@ -163,4 +163,29 @@ describe 'OutputHelpers' do
       assert_response_has_tag 'p.slim', content: 'slim'
     end
   end
+
+  describe 'for SinatraCurrentEngine#render' do
+    it 'restores current_engine when a rendered template raises' do
+      sinatra_app = Class.new(Sinatra::Base) do
+        helpers Padrino::Helpers
+        get('/top') do
+          erb '<%= raise "boom" %>'
+        rescue RuntimeError
+          "engine=#{current_engine.inspect}"
+        end
+        get('/nested') do
+          haml <<~HAML
+            - begin
+              = erb '<%= raise "inner" %>'
+            - rescue RuntimeError
+              %p= current_engine.inspect
+          HAML
+        end
+      end
+
+      mr = Rack::MockRequest.new(sinatra_app)
+      assert_equal 'engine=nil', mr.get('/top').body
+      assert_equal "<p>:haml</p>\n", mr.get('/nested').body
+    end
+  end
 end
