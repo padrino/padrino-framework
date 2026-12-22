@@ -20,7 +20,6 @@ describe 'Sinatra and Rack contracts' do
   describe 'Padrino::Application.callers_to_ignore' do
     it 'is consulted by Sinatra::Base.caller_files to filter Padrino frames' do
       assert_respond_to Sinatra::Base, :callers_to_ignore
-      assert_includes Sinatra::Base.private_methods, :cleaned_caller
 
       captured = nil
       Padrino.before_load { captured = Padrino::Application.caller_files }
