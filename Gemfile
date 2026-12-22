@@ -59,7 +59,7 @@ group :development do
   gem 'rack-test',        '~> 2.1'
   gem 'rake',             '>= 10.5.0'
   gem 'rb-readline',      '~> 0.4.2'
-  gem 'rubocop',          '~> 1.6', platforms: [:mri]
+  gem 'rubocop',          '~> 1.92.0', platforms: [:mri]
   gem 'rubocop-minitest', '~>0.34.4', platforms: [:mri]
   gem 'webmock',          '~> 3.19'
   gem 'yard',             '>= 0.7.2'

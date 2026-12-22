@@ -1,0 +1,11 @@
+---
+:orm: sequel
+:test: none
+:mock: none
+:script: none
+:renderer: erb
+:stylesheet: none
+:namespace: Legacy
+:migration_format: number
+:adapter: sqlite
+:admin_renderer: erb
