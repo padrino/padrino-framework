@@ -143,6 +143,22 @@ describe 'AdminUiV2' do
           File.write("#{project}/models/post.rb", <<~'RUBY')
             class Post < ActiveRecord::Base
               validates :title, presence: true
+              before_destroy { throw :abort if title == 'locked' }
+            end
+          RUBY
+          File.write("#{project}/db/migrate/003_create_notes.rb", <<~'RUBY')
+            class CreateNotes < ActiveRecord::Migration[6.0]
+              def change
+                create_table(:notes) { |t| t.string :title }
+              end
+            end
+          RUBY
+          FileUtils.mkdir_p("#{project}/models/blog")
+          File.write("#{project}/models/blog/note.rb", <<~'RUBY')
+            module Blog
+              class Note < ActiveRecord::Base
+                before_destroy { throw :abort if title == 'locked' }
+              end
             end
           RUBY
         end
@@ -200,6 +216,11 @@ describe 'AdminUiV2' do
           Padrino::Generators::AdminPage.start(%w[post -r .])
           load 'admin/controllers/posts.rb'
           SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :posts, '/posts' }
+          if ENV['ORM'] == 'activerecord'
+            Padrino::Generators::AdminPage.start(%w[blog/note -r .])
+            load 'admin/controllers/notes.rb'
+            SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :notes, '/notes' }
+          end
 
           Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com', role: 'admin',
                          password: 'password123', password_confirmation: 'password123')
@@ -284,6 +305,32 @@ describe 'AdminUiV2' do
           browser.follow_redirect!
           count_after_bulk = Post.count
 
+          # 6b. Refusing record & namespaced model (blog/note) via array note_ids[] on Active Record
+          refused_flash_error = nil
+          namespaced_bulk_ok = nil
+          if ENV['ORM'] == 'activerecord'
+            locked = Post.create!(title: 'locked', body: 'keep')
+            token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+            browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [locked.id.to_s])
+            browser.follow_redirect!
+            refused_doc = Nokogiri::HTML(browser.last_response.body)
+            refused_flash_error = !refused_doc.at_css('.alert-danger').nil? && Post.exists?(locked.id)
+            Post.where(id: locked.id).delete_all
+
+            n1 = Blog::Note.create!(title: 'first')
+            n2 = Blog::Note.create!(title: 'locked')
+            browser.get('/admin/notes')
+            notes_html = browser.last_response.body
+            notes_doc = Nokogiri::HTML(notes_html)
+            cb_name = notes_doc.at_css('.admin-row-checkbox')&.[]('name')
+            token = extract_token.call(notes_html, '#bulk-delete-form')
+            browser.delete('/admin/notes/destroy_many', authenticity_token: token, note_ids: [n1.id.to_s, n2.id.to_s])
+            browser.follow_redirect!
+            after_notes_doc = Nokogiri::HTML(browser.last_response.body)
+            namespaced_bulk_ok = (cb_name == 'note_ids[]') && !after_notes_doc.at_css('.alert-danger').nil? && (Blog::Note.pluck(:title) == ['locked'])
+            browser.get('/admin/posts')
+          end
+
           # 7. Single delete
           token = extract_token.call(browser.last_response.body, "form[action*='/posts/destroy/#{post_id}']")
           browser.delete("/admin/posts/destroy/#{post_id}", authenticity_token: token)
@@ -336,6 +383,7 @@ describe 'AdminUiV2' do
             edit_has_raw_script: edit_has_raw_script, edit_title_text: edit_title_text,
             edit_input_val: edit_input_val, edit_body_val: edit_body_val,
             count_after_bulk: count_after_bulk, count_after_single: count_after_single,
+            refused_flash_error: refused_flash_error, namespaced_bulk_ok: namespaced_bulk_ok,
             status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
             status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status,
             dash_lang_pt_br: dash_lang_pt_br, err_lang_pt_br: err_lang_pt_br, login_lang_pt_br: login_lang_pt_br
@@ -357,7 +405,8 @@ describe 'AdminUiV2' do
         assert_equal 200, r['wrong_pw_status']
         assert_equal 'a"b@example.com', r['wrong_pw_email_val']
         assert_equal 1, r['dash_h1']
-        assert_equal({ 'Accounts' => '2', 'Posts' => '0' }, r['dash_counts'])
+        expected_counts = orm == 'activerecord' ? { 'Accounts' => '2', 'Posts' => '0', 'Notes' => nil } : { 'Accounts' => '2', 'Posts' => '0' }
+        assert_equal expected_counts, r['dash_counts']
         assert_equal %w[Title Body Published], r['form_labels']
         assert r['invalid_has_feedback']
         refute r['list_has_raw_script']
@@ -372,6 +421,10 @@ describe 'AdminUiV2' do
         assert_equal '"><img src=x onerror=alert(1)> {{7*7}}', r['edit_body_val']
         assert_equal 1, r['count_after_bulk']
         assert_equal 0, r['count_after_single']
+        if orm == 'activerecord'
+          assert r['refused_flash_error'], 'expected error flash and record preserved when before_destroy aborts'
+          assert r['namespaced_bulk_ok'], 'expected namespaced blog/note to post note_ids[] and report error when a record refuses delete'
+        end
         assert_equal 404, r['status_404']
         assert_equal 1, r['h1_404']
         assert_equal 403, r['status_403']
