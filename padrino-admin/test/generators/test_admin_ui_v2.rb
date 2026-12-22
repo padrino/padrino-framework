@@ -477,4 +477,18 @@ describe 'AdminUiV2' do
       end
     end
   end
+
+  it 'should generate wrapping navbar markup and email truncation rules' do
+    capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+    capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+    layout = File.read("#{@apptmp}/sample_project/admin/views/layouts/application.erb")
+    css = File.read("#{@apptmp}/sample_project/public/admin/stylesheets/application.css")
+
+    assert_includes layout, 'admin-navbar-collapse'
+    assert_includes layout, 'flex-lg-wrap admin-navbar-nav'
+    assert_includes layout, 'admin-nav-profile'
+    assert_includes layout, '<span class="admin-nav-email">'
+    assert_match(/\.admin-navbar-nav\s*\{[^}]*flex-wrap:\s*wrap;/m, css)
+    assert_match(/\.admin-nav-email\s*\{[^}]*text-overflow:\s*ellipsis;/m, css)
+  end
 end
