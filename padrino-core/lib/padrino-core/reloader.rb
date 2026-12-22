@@ -59,6 +59,23 @@ module Padrino
     end
 
     ##
+    # Tells if an application's own files are tracked as they load, so they can be reloaded:
+    # when reloading is enabled, or the application reloads (+set :reload, true+). Otherwise
+    # they load like a plain require, which keeps boot fast.
+    #
+    def track?(app)
+      enabled? || app_reloads?(app)
+    end
+
+    ##
+    # Returns the files among +files+ that were loaded without tracking, which a reload
+    # would not run again.
+    #
+    def untracked(files)
+      files.select { |file| untracked_files.include?(figure_path(file)) }
+    end
+
+    ##
     # Specified constants can be excluded from the code unloading process.
     #
     def exclude_constants
@@ -213,16 +230,18 @@ module Padrino
     # A Kernel::require for when tracking is disabled. Only the modification time is
     # recorded, so later changes are detected but the file is not reloaded.
     #
-    def untracked_load(file)
+    def untracked_load(file, app: false)
       file = figure_path(file)
       features = $LOADED_FEATURES.dup
       begin
-        with_silence { require(file) }
+        required = with_silence { require(file) }
       rescue Exception
-        rollback_untracked(file, $LOADED_FEATURES - features)
+        app ? remove_classes_defined_in(file) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
+      # A file the reloader loaded before keeps its state: an app that reloads may track it.
+      return if !required && MTIMES.key?(file)
       update_modification_time(file)
       untracked_files << file
     end
@@ -235,9 +254,9 @@ module Padrino
       return if constant_excluded?(const)
       base, _, object = name.rpartition('::')
       base = base.empty? ? Object : Inflections.constantize(base)
-      return if base.autoload?(object, false) || !base.const_defined?(object, false)
-      return unless base.const_get(object, false).equal?(const)
-      base.send :remove_const, object
+      return if module_call(base, :autoload?, object, false) || !module_call(base, :const_defined?, object, false)
+      return unless module_call(base, :const_get, object, false).equal?(const)
+      module_call(base, :remove_const, object)
       logger.devel "Removed constant #{name} from #{constant_name(base)}"
     rescue NameError
       # no const to remove
@@ -441,6 +460,26 @@ module Padrino
     end
 
     ##
+    # Removes every class whose constant an app file that failed partway set, nested ones
+    # included, so the file can run again; the files it required stay loaded. Only the failure
+    # pays for walking the class tree. Best effort: a class whose own methods raise while it's
+    # looked at is kept, and the retry goes on.
+    #
+    def remove_classes_defined_in(file)
+      paths = [File.expand_path(file)]
+      begin
+        paths << File.realpath(file) # JRuby reports source locations with symlinks resolved
+      rescue SystemCallError
+        nil
+      end
+      Storage.send(:all_classes).each do |klass|
+        remove_constant(klass) if paths.include?(constant_location(klass)&.first)
+      rescue StandardError => e
+        logger.devel "Kept #{constant_name(klass)} on retry: #{e.class}"
+      end
+    end
+
+    ##
     # Warns that a changed file can't be reloaded because it was loaded without tracking.
     #
     def skip_untracked(file)
@@ -469,10 +508,10 @@ module Padrino
     def reload_regular(file)
       apps = mounted_apps_of(file)
       if apps.empty?
-        reloadable_apps.each do |app|
-          app.app_obj.reload! if app.app_obj.dependencies.include?(file)
-        end
-        safe_load(file)
+        dependents = reloadable_apps.select { |app| app.app_obj.dependencies.include?(file) }
+        # An app that keeps itself (its reload! returns false) doesn't want the file run again on top.
+        kept = dependents.select { |app| app.app_obj.reload! == false }
+        kept.empty? ? safe_load(file) : update_modification_time(file)
       else
         apps.each { |app| app.app_obj.reload! }
         update_modification_time(file)
@@ -609,7 +648,7 @@ module Padrino
       base, _, object = constant_name(const).to_s.rpartition('::')
       return if object.empty?
       base = base.empty? ? Object : Inflections.constantize(base)
-      base.const_source_location(object)
+      module_call(base, :const_source_location, object)
     rescue NameError, ArgumentError # JRuby's Java packages raise ArgumentError
       nil
     end
@@ -652,8 +691,15 @@ module Padrino
     def reloadable_apps
       Padrino.mounted_apps.select do |app|
         next unless path_inside?(app.app_file, Padrino.root)
-        app.app_obj.respond_to?(:reload) && app.app_obj.reload?
+        app_reloads?(app.app_obj)
       end
+    end
+
+    ##
+    # Tells if the application reloads its files when they change (its +reload+ setting).
+    #
+    def app_reloads?(app)
+      app.respond_to?(:reload) && app.reload?
     end
 
     ##
@@ -666,12 +712,18 @@ module Padrino
       $-v = verbosity_level
     end
 
-    # Module#name as Ruby defines it, so a class that overrides +name+ is still found by its constant.
-    MODULE_NAME = ::Module.instance_method(:name)
-    private_constant :MODULE_NAME
+    # Module's own methods as Ruby defines them, so a class or module that overrides one
+    # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
+    MODULE_METHODS = %i[name autoload? const_defined? const_get const_source_location remove_const]
+                     .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
+    private_constant :MODULE_METHODS
+
+    def module_call(mod, method, *args)
+      MODULE_METHODS.fetch(method).bind_call(mod, *args)
+    end
 
     def constant_name(constant)
-      MODULE_NAME.bind_call(constant)
+      module_call(constant, :name)
     end
   end
 end

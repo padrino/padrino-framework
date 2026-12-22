@@ -1,0 +1,1 @@
+- FIX #2635 `distance_of_time_in_words` and `time_ago_in_words` with `include_seconds` return "half a minute" for 20 to 39 seconds instead of raising `NoMethodError` (@rawsun007)

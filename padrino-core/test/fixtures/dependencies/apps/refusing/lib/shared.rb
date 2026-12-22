@@ -1,0 +1,1 @@
+REFUSING_FILES_LOADS << :shared

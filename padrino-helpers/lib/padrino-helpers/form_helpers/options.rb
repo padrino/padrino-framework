@@ -30,11 +30,11 @@ module Padrino
           when nil, false
             nil
           when String
-            content_tag(:option, prompt,       value: '')
+            content_tag(:option, prompt, value: '')
           when Array
             content_tag(:option, prompt.first, value: prompt.last)
           else
-            content_tag(:option, '',           value: '')
+            content_tag(:option, '', value: '')
           end
         end
 

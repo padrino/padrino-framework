@@ -69,6 +69,27 @@ describe 'Email' do
       assert_equal 'This is a body of text from a template with interpolated &lt;i&gt; and non-interpolated tags<br/>', email.body.to_s.chomp
     end
 
+    it 'should write no CSP nonce in a mail view, also when sent during a request' do
+      mock_app do
+        register Padrino::Helpers
+        register Padrino::Mailer
+        get '/' do
+          email do
+            from    'padrino@me.com'
+            to      'padrino@you.com'
+            subject 'Hello there Padrino'
+            body    erb('<%= csp_nonce.inspect %> <%= content_tag(:script, "start()", nonce: true) %>')
+            via     :test
+          end
+          csp_nonce
+        end
+      end
+      get '/'
+      assert ok?
+      assert_match(%r{\A[A-Za-z0-9+/]{22}==\z}, body)
+      assert_equal 'nil <script>start()</script>', pop_last_delivery.body.to_s
+    end
+
     it 'should send emails with scoped mailer defaults' do
       mock_app do
         register Padrino::Mailer

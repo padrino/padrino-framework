@@ -1412,8 +1412,8 @@ describe 'FormBuilder' do
       get '/haml/form_for'
       assert_response_has_tag '#demo2 p label', for: 'markup_user_state', content: 'State: '
       assert_response_has_tag '#demo2 p select', name: 'markup_user[state]', id: 'markup_user_state'
-      assert_response_has_tag '#demo2 p select option',  content: 'California'
-      assert_response_has_tag '#demo2 p select option',  content: 'Texas'
+      assert_response_has_tag '#demo2 p select option', content: 'California'
+      assert_response_has_tag '#demo2 p select option', content: 'Texas'
     end
 
     it 'should display correct select_block block in erb' do

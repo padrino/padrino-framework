@@ -534,5 +534,4 @@ describe 'AccountModelGenerator' do
       end
     end
   end
-
 end
