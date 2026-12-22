@@ -1,0 +1,1 @@
+- FIX #TBD Migration versions with leading zeros are read as decimal numbers: `MIGRATION_VERSION=010` migrates to version 10 instead of 8, and `MIGRATION_VERSION=008` to version 8 instead of the latest one. `ar:migrate:reset` checks the version before it drops the database (@nesquena)
