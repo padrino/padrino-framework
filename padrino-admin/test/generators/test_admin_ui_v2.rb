@@ -44,7 +44,15 @@ describe 'AdminUiV2' do
 
       # Existing legacy Haml admin (no admin_ui entry)
       FileUtils.mkdir_p("#{project}/admin")
-      File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n    access_control.roles_for :admin do |role|\n    end\n  end\nend\n")
+      File.write("#{project}/admin/app.rb", <<~RUBY)
+        module SampleProject
+          class Admin < Padrino::Application
+            register Padrino::Admin::AccessControl
+            access_control.roles_for :admin do |role|
+            end
+          end
+        end
+      RUBY
       config = YAML.load_file(components_path)
       config[:admin_renderer] = 'haml'
       File.write(components_path, config.to_yaml)
@@ -93,6 +101,9 @@ describe 'AdminUiV2' do
       assert_match_in_file(/prefers-color-scheme: dark/, "#{project}/admin/views/layouts/application.erb")
       assert_match_in_file(/Bootstrap Icons/, "#{project}/admin/views/layouts/application.erb")
       assert_match_in_file(/<dialog id="admin-confirm-dialog"/, "#{project}/admin/views/layouts/application.erb")
+      assert_no_match_in_file(/border-lg-0/, "#{project}/admin/views/layouts/application.erb")
+      assert_no_match_in_file(/bi-grid/, "#{project}/admin/views/layouts/application.erb")
+      assert_no_match_in_file(/bi-grid/, "#{project}/admin/views/base/index.erb")
       assert_no_match_in_file(/data-method/, "#{project}/admin/views/accounts/index.erb")
     end
   end
@@ -205,10 +216,14 @@ describe 'AdminUiV2' do
             input['value']
           end
 
-          # 1. CSRF rejection without token
+          # 1. CSRF rejection without token & login autofocus + dynamic html lang
           browser.get('/admin/sessions/new')
           login_status = browser.last_response.status
-          login_h1 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+          login_doc = Nokogiri::HTML(browser.last_response.body)
+          login_h1 = login_doc.css('h1').size
+          login_email_autofocus = !login_doc.at_css('input#email[autofocus]').nil?
+          login_lang_default = login_doc.at_css('html')['lang']
+          login_labels = login_doc.css('form label').map { |l| l.text.strip }
           token = extract_token.call(browser.last_response.body)
           browser.post('/admin/sessions/create', email: 'ada@example.com', password: 'password123')
           csrf_refused_status = browser.last_response.status
@@ -230,9 +245,10 @@ describe 'AdminUiV2' do
           dash_h1 = dash_doc.css('h1').size
           dash_counts = dash_doc.css('.admin-card').to_h { |c| [c.at_css('h2')&.text&.strip, c.at_css('.admin-stat-count')&.text&.strip] }
 
-          # 4. Invalid form shows validation error
+          # 4. Invalid form shows validation error; form labels have no trailing colon
           browser.get('/admin/posts/new')
           new_doc = Nokogiri::HTML(browser.last_response.body)
+          form_labels = new_doc.css('form label').map { |l| l.text.strip }
           token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
           browser.post('/admin/posts/create', authenticity_token: token, post: { title: '', body: 'x' })
           invalid_has_feedback = !Nokogiri::HTML(browser.last_response.body).at_css('.invalid-feedback').nil?
@@ -274,7 +290,7 @@ describe 'AdminUiV2' do
           browser.follow_redirect!
           count_after_single = Post.count
 
-          # 8. 404, 403, and 500 error pages
+          # 8. 404, 403, and 500 error pages & localized <html lang="...">
           browser.get('/admin/does-not-exist')
           status_404 = browser.last_response.status
           h1_404 = Nokogiri::HTML(browser.last_response.body).css('h1').size
@@ -284,6 +300,19 @@ describe 'AdminUiV2' do
           browser.get('/admin/boom')
           status_500 = browser.last_response.status
           h1_500 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+
+          saved_locale = I18n.locale
+          begin
+            I18n.locale = :pt_br
+            browser.get('/admin/')
+            dash_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
+            browser.get('/admin/does-not-exist')
+            err_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
+            browser.get('/admin/sessions/new')
+            login_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
+          ensure
+            I18n.locale = saved_locale
+          end
 
           # 9. Log out & guest role denied access to /admin/posts
           browser.get('/admin/')
@@ -296,16 +325,20 @@ describe 'AdminUiV2' do
           guest_denied_status = browser.last_response.status
 
           puts "RESULTS #{JSON.generate(
-            login_status: login_status, login_h1: login_h1, csrf_refused_status: csrf_refused_status,
+            login_status: login_status, login_h1: login_h1, login_email_autofocus: login_email_autofocus,
+            login_lang_default: login_lang_default, login_labels: login_labels,
+            csrf_refused_status: csrf_refused_status,
             wrong_pw_status: wrong_pw_status, wrong_pw_email_val: wrong_pw_email_val,
-            dash_h1: dash_h1, dash_counts: dash_counts, invalid_has_feedback: invalid_has_feedback,
+            dash_h1: dash_h1, dash_counts: dash_counts, form_labels: form_labels,
+            invalid_has_feedback: invalid_has_feedback,
             list_has_raw_script: list_has_raw_script, list_has_raw_img: list_has_raw_img,
             list_cell_texts: list_cell_texts, list_flash: list_flash, confirm_attr: confirm_attr,
             edit_has_raw_script: edit_has_raw_script, edit_title_text: edit_title_text,
             edit_input_val: edit_input_val, edit_body_val: edit_body_val,
             count_after_bulk: count_after_bulk, count_after_single: count_after_single,
             status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
-            status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status
+            status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status,
+            dash_lang_pt_br: dash_lang_pt_br, err_lang_pt_br: err_lang_pt_br, login_lang_pt_br: login_lang_pt_br
           )}"
         RUBY
 
@@ -317,11 +350,15 @@ describe 'AdminUiV2' do
 
         assert_equal 200, r['login_status']
         assert_equal 1, r['login_h1']
+        assert r['login_email_autofocus']
+        assert_equal 'en', r['login_lang_default']
+        assert(r['login_labels'].none? { |l| l.end_with?(':') }, "login labels had trailing colon: #{r['login_labels']}")
         assert_equal 403, r['csrf_refused_status']
         assert_equal 200, r['wrong_pw_status']
         assert_equal 'a"b@example.com', r['wrong_pw_email_val']
         assert_equal 1, r['dash_h1']
         assert_equal({ 'Accounts' => '2', 'Posts' => '0' }, r['dash_counts'])
+        assert_equal %w[Title Body Published], r['form_labels']
         assert r['invalid_has_feedback']
         refute r['list_has_raw_script']
         refute r['list_has_raw_img']
@@ -342,6 +379,9 @@ describe 'AdminUiV2' do
         assert_equal 500, r['status_500']
         assert_equal 1, r['h1_500']
         assert_equal 302, r['guest_denied_status']
+        assert_equal 'pt-br', r['dash_lang_pt_br']
+        assert_equal 'pt-br', r['err_lang_pt_br']
+        assert_equal 'pt-br', r['login_lang_pt_br']
       ensure
         Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
         Object.const_set(:Account, saved_account) if saved_account

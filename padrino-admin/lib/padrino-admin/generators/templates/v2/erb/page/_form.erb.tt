@@ -4,7 +4,7 @@
 <div class="mb-3">
   <div class="form-check">
     <%%= f.check_box :<%= column[:name] %>, class: "form-check-input#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
-    <%%= f.label :<%= column[:name] %>, class: 'form-check-label' %>
+    <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-check-label' %>
   </div>
   <%% if error %>
     <div class="invalid-feedback d-block"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
@@ -12,7 +12,7 @@
 </div>
 <% else -%>
 <div class="mb-3">
-  <%%= f.label :<%= column[:name] %>, class: 'form-label' %>
+  <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
   <%%= f.<%= column[:field_type] %> :<%= column[:name] %>, class: "form-control#{error ? ' is-invalid' : ''}"<%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if index == 0 -%>, autofocus: true<%- end -%> %>
   <%% if error %>
     <div class="invalid-feedback"><%%= f.error_message_on(:<%= column[:name] %>) %></div>

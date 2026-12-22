@@ -8,10 +8,7 @@
       <div class="col">
         <div class="admin-card h-100 p-4 d-flex flex-column justify-content-between">
           <div>
-            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-              <h2 class="h6 text-body-secondary text-uppercase mb-0"><%%= h(card[:name]) %></h2>
-              <svg class="bi text-body-secondary" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-grid"></use></svg>
-            </div>
+            <h2 class="h6 text-body-secondary text-uppercase mb-2"><%%= h(card[:name]) %></h2>
             <%% unless card[:count].nil? %>
               <p class="admin-stat-count mb-3"><%%= h(card[:count]) %></p>
             <%% end %>

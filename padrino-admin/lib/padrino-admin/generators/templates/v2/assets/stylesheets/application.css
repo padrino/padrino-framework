@@ -129,6 +129,13 @@ body {
   color: #79c0ff;
 }
 
+@media (max-width: 991.98px) {
+  .admin-nav-account {
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--admin-border);
+  }
+}
+
 /* Icons */
 .bi {
   display: inline-block;
@@ -275,6 +282,28 @@ body {
   width: 1%;
   white-space: nowrap;
   text-align: right;
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background-color: var(--admin-surface-bg);
+}
+
+.admin-action-btn {
+  min-width: 2rem;
+  min-height: 2rem;
+}
+
+@media (max-width: 575.98px) {
+  .admin-table td:not(.admin-col-select):not(.admin-col-actions) {
+    max-width: 14rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .admin-table .admin-col-actions {
+    box-shadow: inset 1px 0 0 var(--admin-border);
+  }
 }
 
 .admin-bool-true {
