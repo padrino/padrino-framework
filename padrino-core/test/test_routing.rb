@@ -4135,4 +4135,60 @@ describe 'Routing' do
       assert_equal [200, 'x/y%2Fz'], [status, body]
     end
   end
+
+  describe 'static_headers' do
+    it 'applies static_headers on GET, HEAD, Range, 304, and alongside static_cache_control' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'hello.txt'), '0123456789')
+        mock_app do
+          set :public_folder, dir
+          set :static, true
+          set :static_cache_control, [:public, { max_age: 60 }]
+          set :static_headers, { 'x-s' => 'yes', 'x-extra' => 'ok' }
+        end
+
+        get '/hello.txt'
+        assert_equal 200, status
+        assert_equal 'yes', response['x-s']
+        assert_equal 'ok', response['x-extra']
+        assert_equal 'public, max-age=60', response['cache-control']
+        last_mod = response['last-modified']
+
+        head '/hello.txt'
+        assert_equal 200, status
+        assert_equal 'yes', response['x-s']
+        assert_equal '', body
+
+        get '/hello.txt', {}, { 'HTTP_RANGE' => 'bytes=0-3' }
+        assert_equal 206, status
+        assert_equal 'yes', response['x-s']
+        assert_equal '0123', body
+
+        get '/hello.txt', {}, { 'HTTP_IF_MODIFIED_SINCE' => last_mod }
+        assert_equal 304, status
+        assert_equal 'yes', response['x-s']
+        assert_equal 'public, max-age=60', response['cache-control']
+      end
+    end
+
+    it 'serves static files when Sinatra does not define static_headers?' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'hello.txt'), 'hi')
+        mock_app do
+          set :public_folder, dir
+          set :static, true
+          define_singleton_method(:respond_to_missing?) { |_name, _priv = false| false }
+          define_singleton_method(:respond_to?) do |name, include_all = false|
+            return false if name == :static_headers?
+
+            super(name, include_all)
+          end
+        end
+
+        get '/hello.txt'
+        assert_equal 200, status
+        assert_equal 'hi', body
+      end
+    end
+  end
 end

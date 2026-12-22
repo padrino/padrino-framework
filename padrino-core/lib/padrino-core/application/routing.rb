@@ -1101,6 +1101,7 @@ module Padrino
         if (path = static_file?(request.path_info))
           env['sinatra.static_file'] = path
           cache_control(*settings.static_cache_control) if settings.static_cache_control?
+          headers(settings.static_headers) if settings.respond_to?(:static_headers?) && settings.static_headers?
           send_file(path, options)
         end
       end
