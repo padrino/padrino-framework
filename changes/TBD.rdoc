@@ -1,1 +1,1 @@
-- WARN #TBD Hamlit support is deprecated and will be removed in Padrino 1.0, since the gem is no longer maintained; Padrino warns once when it loads `hamlit`. Replace it with `haml` 6 or later, which is built on Hamlit (@nesquena)
+- WARN #TBD Hamlit support is deprecated and will be removed in Padrino 1.0, since the gem is no longer maintained; Padrino warns once when it loads `hamlit`. Remove it and use `haml` 6 or later, which is built on Hamlit (@nesquena)

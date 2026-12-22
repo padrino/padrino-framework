@@ -968,7 +968,7 @@ describe 'Rendering' do
       env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../Gemfile', __dir__) }
       script = "require 'padrino-helpers'; load $LOADED_FEATURES.grep(/hamlit_template/).first.to_s if defined?(Hamlit)"
       stubs = {
-        "require 'tilt'\nmodule Hamlit; Template = Class.new(Tilt::Template) { def prepare; end }; end\n" => 1,
+        "require 'temple'\nrequire 'tilt'\nmodule Hamlit; Template = Class.new(Tilt::Template) { def prepare; end }; end\n" => 1,
         "raise LoadError, 'no hamlit'\n" => 0
       }
       stubs.each do |stub, warnings|
@@ -976,7 +976,7 @@ describe 'Rendering' do
           File.write(File.join(dir, 'hamlit.rb'), stub)
           _out, err, status = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-I', dir, '-e', script)
           assert status.success?, err
-          assert_equal warnings, err.scan('WARNING! Hamlit support is deprecated and will be removed in Padrino 1.0. Replace the hamlit gem with haml 6 or later').size, err
+          assert_equal warnings, err.scan('WARNING! Hamlit support is deprecated and will be removed in Padrino 1.0. Remove the hamlit gem and use haml 6 or later').size, err
         end
       end
     end

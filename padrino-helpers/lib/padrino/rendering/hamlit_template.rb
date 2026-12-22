@@ -1,4 +1,4 @@
-Padrino::Utils.warn_deprecated('Hamlit support', 'Replace the hamlit gem with haml 6 or later, which is built on it')
+Padrino::Utils.warn_deprecated('Hamlit support', 'Remove the hamlit gem and use haml 6 or later, which is built on it')
 
 module Padrino
   module Rendering
