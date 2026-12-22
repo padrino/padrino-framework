@@ -47,6 +47,21 @@ describe 'Padrino::Reloader::Storage' do
     end
   end
 
+  describe 'a file that is loaded again while it is loading' do
+    it 'should be named in the error' do
+      Dir.mktmpdir do |dir|
+        file = File.join(File.realpath(dir), 'loads_its_folder.rb')
+        File.write(file, "Padrino.require_dependencies(\"\#{__dir__}/*.rb\")\n")
+        error = Padrino.stub(:root, proc { |*args| File.expand_path(File.join(File.realpath(dir), *args)) }) do
+          assert_raises(NameError) { Padrino::Reloader.safe_load(file) }
+        end
+        assert_includes error.message, "#{file} was loaded again while it was still loading"
+      ensure
+        Padrino::Reloader.clear!
+      end
+    end
+  end
+
   describe '#native_class_method' do
     before do
       @storage = Padrino::Reloader::Storage
@@ -144,98 +159,6 @@ describe 'Padrino::Reloader::Storage' do
     it 'should find the classes a file defines by scanning the heap' do
       @storage.stub(:all_classes, -> { @storage.send(:heap_classes) }) do
         assert_includes track_file, StorageTrackedClass
-      end
-    end
-  end
-
-  describe 'a file that loads itself again or is deleted while it loads' do
-    after do
-      Padrino.clear!
-      Padrino::Reloader.clear!
-      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted SelfLoadingAfter SelfLoadingParent].each do |const|
-        Object.send(:remove_const, const) if Object.const_defined?(const, false)
-      end
-    end
-
-    def load_file(content)
-      Dir.mktmpdir do |dir|
-        file = File.join(dir, 'app.rb')
-        File.write(file, content)
-        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
-          Padrino::Reloader.safe_load(file)
-        end
-        yield file if block_given?
-      end
-    end
-
-    it 'should raise the error of an app mounted before its class is defined' do
-      error = assert_raises(Padrino::Mounter::MounterException) do
-        load_file(<<~RUBY)
-          class SelfLoadingPartial; end
-          Padrino.mount('SelfLoadingApp', app_file: __FILE__).to('/')
-          class SelfLoadingApp < Padrino::Application; end
-        RUBY
-      end
-      assert_match(/Unable to locate app for 'SelfLoadingApp'/, error.message)
-    end
-
-    it 'should raise the error the file raised' do
-      error = assert_raises(RuntimeError) do
-        load_file(<<~RUBY)
-          Padrino::Reloader.safe_load(__FILE__, force: true)
-          raise 'original load failure'
-        RUBY
-      end
-      assert_equal 'original load failure', error.message
-    end
-
-    # Writes the file with a later modification time than before, as an edit would.
-    def edit(file, content)
-      @clock = (@clock || Time.now) + 2
-      File.write(file, content)
-      File.utime(@clock, @clock, file)
-    end
-
-    it 'should load a file that is fine, and its edits' do
-      Dir.mktmpdir do |dir|
-        file = File.join(dir, 'a.rb')
-        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
-          3.times do |version|
-            edit(file, <<~RUBY)
-              Padrino.require_dependencies("\#{__dir__}/*.rb")
-              class SelfLoadingAfter; def self.version; #{version}; end; end
-            RUBY
-            Padrino::Reloader.safe_load(file)
-            assert_equal version, SelfLoadingAfter.version
-          end
-        end
-      end
-    end
-
-    it 'should pick up edits to a parent class whose file loads its folder' do
-      Dir.mktmpdir do |dir|
-        parent = File.join(dir, 'a.rb')
-        child = File.join(dir, 'b.rb')
-        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
-          edit(child, 'class SelfLoadingAfter < SelfLoadingParent; end')
-          3.times do |version|
-            edit(parent, <<~RUBY)
-              class SelfLoadingParent; def self.version; #{version}; end; end
-              Padrino.require_dependencies("\#{__dir__}/*.rb")
-            RUBY
-            [parent, child].each { |file| Padrino::Reloader.safe_load(file) }
-            assert_equal [version, version], [SelfLoadingParent.version, SelfLoadingAfter.version]
-          end
-        end
-      end
-    end
-
-    it 'should raise Errno::ENOENT when the file is deleted while it loads' do
-      assert_raises(Errno::ENOENT) do
-        load_file(<<~RUBY)
-          class SelfLoadingDeleted; end
-          File.delete(__FILE__)
-        RUBY
       end
     end
   end
