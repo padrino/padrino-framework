@@ -56,6 +56,13 @@ lv:
       page_num: "Lapa %{page}"
       association_current: "Pašreizējais: %{label}"
       association_id_hint: "Ievadiet derīgu ID (vairāk nekā %{limit} ierakstu)."
+      profile_updated: "Jūsu profils tika veiksmīgi atjaunināts."
+      profile_update_error: "Neizdevās atjaunināt jūsu profilu."
+      change_password: "Mainīt paroli"
+      profile_password_hint: "Atstājiet tukšu, lai saglabātu pašreizējo paroli."
+      current_password: "Pašreizējā parole"
+      current_password_hint: "Nepieciešama, mainot e-pasta adresi vai paroli."
+      current_password_invalid: "Pašreizējā parole nav pareiza."
       custom_errors:
         title: "Kļūda"
         '403':

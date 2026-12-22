@@ -57,6 +57,13 @@ ja:
       page_num: "%{page} ページ"
       association_current: "現在: %{label}"
       association_id_hint: "有効なIDを入力してください（%{limit}件超）。"
+      profile_updated: "プロフィールを更新しました。"
+      profile_update_error: "プロフィールを更新できませんでした。"
+      change_password: "パスワードの変更"
+      profile_password_hint: "現在のパスワードを維持する場合は空欄のままにしてください。"
+      current_password: "現在のパスワード"
+      current_password_hint: "メールアドレスまたはパスワードを変更する場合に必要です。"
+      current_password_invalid: "現在のパスワードが正しくありません。"
       custom_errors:
         title: "エラー"
         '403':

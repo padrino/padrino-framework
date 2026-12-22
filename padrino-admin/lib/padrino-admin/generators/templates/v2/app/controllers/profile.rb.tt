@@ -1,0 +1,50 @@
+<%= @app_name %>::<%= @admin_name %>.controllers :profile do
+  get :edit, map: '/profile' do
+    @title = pat(:profile)
+    @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
+    render 'profile/edit'
+  end
+
+  put :update, map: '/profile' do
+    @title = pat(:profile)
+    @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
+    raw = params[:<%= @model_singular %>]
+    permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation') : {}
+
+    changing_email = permitted.key?('email') && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
+    changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?
+    unless changing_password
+      permitted.delete('password')
+      permitted.delete('password_confirmation')
+    end
+
+    current_password = params[:current_password].to_s
+    @current_password_error = nil
+    if changing_email || changing_password
+      if current_password.empty?
+        @current_password_error = pat(:current_password_hint, default: 'Required when changing your email address or password.')
+      elsif !@<%= @model_singular %>.has_password?(current_password)
+        @current_password_error = pat(:current_password_invalid, default: 'Current password is not correct.')
+      end
+    end
+
+    if @current_password_error
+<% if orm == :sequel -%>
+      @<%= @model_singular %>.set(permitted)
+<% else -%>
+      @<%= @model_singular %>.assign_attributes(permitted)
+<% end -%>
+      @<%= @model_singular %>.valid?
+      flash.now[:error] = pat(:profile_update_error, default: "Couldn't update your profile.")
+      render 'profile/edit'
+    elsif <% if orm == :sequel %>(@<%= @model_singular %>.set(permitted); @<%= @model_singular %>.modified!; (@<%= @model_singular %>.save rescue false))<% elsif orm == :mongoid %>@<%= @model_singular %>.update_attributes(permitted)<% else %>@<%= @model_singular %>.update(permitted)<% end %>
+      set_current_account(@<%= @model_singular %>)
+      request.session_options[:renew] = true if changing_password
+      flash[:success] = pat(:profile_updated, default: 'Your profile was successfully updated.')
+      redirect url(:profile, :edit)
+    else
+      flash.now[:error] = pat(:profile_update_error, default: "Couldn't update your profile.")
+      render 'profile/edit'
+    end
+  end
+end

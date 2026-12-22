@@ -57,6 +57,13 @@ ru:
       page_num: "Страница %{page}"
       association_current: "Текущее: %{label}"
       association_id_hint: "Введите корректный ID (более %{limit} записей)."
+      profile_updated: "Ваш профиль успешно обновлён."
+      profile_update_error: "Не удалось обновить ваш профиль."
+      change_password: "Изменить пароль"
+      profile_password_hint: "Оставьте пустым, чтобы сохранить текущий пароль."
+      current_password: "Текущий пароль"
+      current_password_hint: "Требуется при изменении адреса электронной почты или пароля."
+      current_password_invalid: "Текущий пароль неверный."
       custom_errors:
         title: "ошибка"
         '403':

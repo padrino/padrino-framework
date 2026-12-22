@@ -56,6 +56,13 @@ sv:
       page_num: "Sida %{page}"
       association_current: "Nuvarande: %{label}"
       association_id_hint: "Ange ett giltigt ID (fler än %{limit} poster)."
+      profile_updated: "Din profil har uppdaterats."
+      profile_update_error: "Kunde inte uppdatera din profil."
+      change_password: "Byt lösenord"
+      profile_password_hint: "Lämna tomt för att behålla ditt nuvarande lösenord."
+      current_password: "Nuvarande lösenord"
+      current_password_hint: "Krävs vid ändring av e-postadress eller lösenord."
+      current_password_invalid: "Nuvarande lösenord är felaktigt."
       custom_errors:
         title: "Fel"
         '403':

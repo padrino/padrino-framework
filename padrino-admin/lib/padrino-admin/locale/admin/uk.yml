@@ -56,6 +56,13 @@ uk:
       page_num: "Сторінка %{page}"
       association_current: "Поточне: %{label}"
       association_id_hint: "Введіть коректний ID (понад %{limit} записів)."
+      profile_updated: "Ваш профіль успішно оновлено."
+      profile_update_error: "Не вдалося оновити ваш профіль."
+      change_password: "Змінити пароль"
+      profile_password_hint: "Залиште порожнім, щоб зберегти поточний пароль."
+      current_password: "Поточний пароль"
+      current_password_hint: "Потрібен при зміні електронної пошти або пароля."
+      current_password_invalid: "Поточний пароль неправильний."
       custom_errors:
         title: "помилка"
         '403':

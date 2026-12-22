@@ -56,6 +56,13 @@ en:
       page_num: "Page %{page}"
       association_current: "Current: %{label}"
       association_id_hint: "Enter a valid ID (more than %{limit} records)."
+      profile_updated: "Your profile was successfully updated."
+      profile_update_error: "Couldn't update your profile."
+      change_password: "Change password"
+      profile_password_hint: "Leave blank to keep your current password."
+      current_password: "Current password"
+      current_password_hint: "Required when changing your email address or password."
+      current_password_invalid: "Current password is not correct."
       custom_errors:
         title: "Error"
         '403':

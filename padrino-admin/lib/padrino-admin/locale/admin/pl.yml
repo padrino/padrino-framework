@@ -56,6 +56,13 @@ pl:
       page_num: "Strona %{page}"
       association_current: "Obecnie: %{label}"
       association_id_hint: "Wprowadź prawidłowe ID (ponad %{limit} rekordów)."
+      profile_updated: "Twój profil został pomyślnie zaktualizowany."
+      profile_update_error: "Nie udało się zaktualizować Twojego profilu."
+      change_password: "Zmień hasło"
+      profile_password_hint: "Pozostaw puste, aby zachować obecne hasło."
+      current_password: "Obecne hasło"
+      current_password_hint: "Wymagane przy zmianie adresu e-mail lub hasła."
+      current_password_invalid: "Obecne hasło jest nieprawidłowe."
       custom_errors:
         title: "Błąd"
         '403':

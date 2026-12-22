@@ -1,0 +1,90 @@
+<%
+  err_expr = lambda do |field|
+    if orm == :sequel
+      "@#{@model_singular}.errors.key?(:#{field}) && @#{@model_singular}.errors[:#{field}].count > 0"
+    else
+      "@#{@model_singular}.errors.include?(:#{field})"
+    end
+  end
+-%>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <h1 class="h3 mb-0 admin-page-title"><%%= h(@title) %></h1>
+  <a href="<%%= url(:base, :index) %>" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1">
+    <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-arrow-left"></use></svg>
+    <span><%%= h(pat(:dashboard, default: 'Dashboard')) %></span>
+  </a>
+</div>
+
+<div class="admin-card admin-form-card p-4">
+  <%% form_for :<%= @model_singular %>, url(:profile, :update), method: :put do |f| %>
+    <%% if @<%= @model_singular %>.respond_to?(:name) %>
+      <%% error = <%= err_expr.call(:name) %> %>
+      <div class="mb-3">
+        <%%= f.label :name, caption: mat(:<%= @model_singular %>, :name), class: 'form-label' %>
+        <%%= f.text_field :name, class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'given-name', autofocus: true %>
+        <%% if error %>
+          <div class="invalid-feedback"><%%= f.error_message_on(:name) %></div>
+        <%% end %>
+      </div>
+    <%% end %>
+
+    <%% if @<%= @model_singular %>.respond_to?(:surname) %>
+      <%% error = <%= err_expr.call(:surname) %> %>
+      <div class="mb-3">
+        <%%= f.label :surname, caption: mat(:<%= @model_singular %>, :surname), class: 'form-label' %>
+        <%%= f.text_field :surname, class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'family-name' %>
+        <%% if error %>
+          <div class="invalid-feedback"><%%= f.error_message_on(:surname) %></div>
+        <%% end %>
+      </div>
+    <%% end %>
+
+    <%% error = <%= err_expr.call(:email) %> %>
+    <div class="mb-3">
+      <%%= f.label :email, caption: mat(:<%= @model_singular %>, :email), class: 'form-label' %>
+      <%%= f.email_field :email, class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'email' %>
+      <%% if error %>
+        <div class="invalid-feedback"><%%= f.error_message_on(:email) %></div>
+      <%% end %>
+    </div>
+
+    <hr class="my-4">
+    <h2 class="h5 mb-1"><%%= h(pat(:change_password, default: 'Change password')) %></h2>
+    <p class="text-body-secondary small mb-3"><%%= h(pat(:profile_password_hint, default: 'Leave blank to keep your current password.')) %></p>
+
+    <%% error = <%= err_expr.call(:password) %> %>
+    <div class="mb-3">
+      <%%= f.label :password, caption: mat(:<%= @model_singular %>, :password), class: 'form-label' %>
+      <%%= f.password_field :password, value: '', class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'new-password' %>
+      <%% if error %>
+        <div class="invalid-feedback"><%%= f.error_message_on(:password) %></div>
+      <%% end %>
+    </div>
+
+    <%% error = <%= err_expr.call(:password_confirmation) %> %>
+    <div class="mb-3">
+      <%%= f.label :password_confirmation, caption: mat(:<%= @model_singular %>, :password_confirmation), class: 'form-label' %>
+      <%%= f.password_field :password_confirmation, value: '', class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'new-password' %>
+      <%% if error %>
+        <div class="invalid-feedback"><%%= f.error_message_on(:password_confirmation) %></div>
+      <%% end %>
+    </div>
+
+    <hr class="my-4">
+    <%% current_pw_error = !@current_password_error.to_s.empty? %>
+    <div class="mb-3">
+      <label for="current_password" class="form-label"><%%= h(pat(:current_password, default: 'Current password')) %></label>
+      <%%= password_field_tag :current_password, id: 'current_password', value: '', class: "form-control#{current_pw_error ? ' is-invalid' : ''}", autocomplete: 'current-password', 'aria-describedby' => 'current-password-hint' %>
+      <%% if current_pw_error %>
+        <div id="current-password-hint" class="invalid-feedback d-block"><%%= h(@current_password_error) %></div>
+      <%% else %>
+        <div id="current-password-hint" class="form-text"><%%= h(pat(:current_password_hint, default: 'Required when changing your email address or password.')) %></div>
+      <%% end %>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top">
+      <%%= f.submit pat(:save), class: 'btn btn-primary' %>
+      <%%= link_to pat(:cancel), url(:base, :index), class: 'btn btn-outline-secondary ms-auto' %>
+    </div>
+  <%% end %>
+</div>

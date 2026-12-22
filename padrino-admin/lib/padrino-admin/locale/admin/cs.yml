@@ -56,6 +56,13 @@ cs:
       page_num: "Stránka %{page}"
       association_current: "Aktuální: %{label}"
       association_id_hint: "Zadejte platné ID (více než %{limit} záznamů)."
+      profile_updated: "Váš profil byl úspěšně aktualizován."
+      profile_update_error: "Nepodařilo se aktualizovat váš profil."
+      change_password: "Změnit heslo"
+      profile_password_hint: "Ponechte prázdné, chcete-li zachovat stávající heslo."
+      current_password: "Současné heslo"
+      current_password_hint: "Vyžadováno při změně e-mailové adresy nebo hesla."
+      current_password_invalid: "Současné heslo není správné."
       custom_errors:
         title: "chyba"
         '403':

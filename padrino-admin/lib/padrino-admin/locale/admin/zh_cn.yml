@@ -56,6 +56,13 @@ zh_cn:
       page_num: "第 %{page} 页"
       association_current: "当前：%{label}"
       association_id_hint: "请输入有效的 ID（超过 %{limit} 条记录）。"
+      profile_updated: "您的个人资料已成功更新。"
+      profile_update_error: "无法更新您的个人资料。"
+      change_password: "修改密码"
+      profile_password_hint: "留空以保留当前密码。"
+      current_password: "当前密码"
+      current_password_hint: "更改电子邮箱地址或密码时必填。"
+      current_password_invalid: "当前密码不正确。"
       custom_errors:
         title: "错误"
         '403':

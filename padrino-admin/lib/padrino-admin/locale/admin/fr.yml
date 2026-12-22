@@ -56,6 +56,13 @@ fr:
       page_num: "Page %{page}"
       association_current: "Actuel : %{label}"
       association_id_hint: "Saisissez un ID valide (plus de %{limit} enregistrements)."
+      profile_updated: "Votre profil a été mis à jour avec succès."
+      profile_update_error: "Impossible de mettre à jour votre profil."
+      change_password: "Changer de mot de passe"
+      profile_password_hint: "Laissez vide pour conserver votre mot de passe actuel."
+      current_password: "Mot de passe actuel"
+      current_password_hint: "Requis pour modifier votre adresse e-mail ou votre mot de passe."
+      current_password_invalid: "Le mot de passe actuel n'est pas correct."
       custom_errors:
         title: "Erreur"
         '403':

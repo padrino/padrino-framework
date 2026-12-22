@@ -56,6 +56,13 @@
       page_num: "Side %{page}"
       association_current: "Nåværende: %{label}"
       association_id_hint: "Skriv inn en gyldig ID (mer enn %{limit} oppføringer)."
+      profile_updated: "Profilen din ble oppdatert."
+      profile_update_error: "Kunne ikke oppdatere profilen din."
+      change_password: "Endre passord"
+      profile_password_hint: "La stå tomt for å beholde ditt nåværende passord."
+      current_password: "Nåværende passord"
+      current_password_hint: "Påkrevd ved endring av e-postadresse eller passord."
+      current_password_invalid: "Nåværende passord er ikke riktig."
       custom_errors:
         title: "Feil"
         '403':

@@ -65,7 +65,7 @@
           </ul>
 
           <div class="d-flex flex-wrap align-items-center gap-2 admin-nav-account">
-            <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" href="<%%= url(:<%= @model_plural %>, :edit, id: current_account.id) %>" title="<%%= h(pat(:profile)) %>">
+            <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1<%%= request.path_info == '/profile' ? ' active' : '' %>" href="<%%= url(:profile, :edit) %>" title="<%%= h(pat(:profile)) %>"<%%= request.path_info == '/profile' ? ' aria-current="page"' : '' %>>
               <svg class="bi" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-person-circle"></use></svg>
               <span><%%= h(current_account.email) %></span>
             </a>

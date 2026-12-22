@@ -56,6 +56,13 @@ nl:
       page_num: "Pagina %{page}"
       association_current: "Huidig: %{label}"
       association_id_hint: "Voer een geldig ID in (meer dan %{limit} records)."
+      profile_updated: "Je profiel is succesvol bijgewerkt."
+      profile_update_error: "Kan je profiel niet bijwerken."
+      change_password: "Wachtwoord wijzigen"
+      profile_password_hint: "Laat leeg om je huidige wachtwoord te behouden."
+      current_password: "Huidig wachtwoord"
+      current_password_hint: "Vereist bij het wijzigen van je e-mailadres of wachtwoord."
+      current_password_invalid: "Huidig wachtwoord is niet juist."
       custom_errors:
         title: "Fout"
         '403':

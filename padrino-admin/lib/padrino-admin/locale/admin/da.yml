@@ -56,6 +56,13 @@ da:
       page_num: "Side %{page}"
       association_current: "Aktuel: %{label}"
       association_id_hint: "Indtast et gyldigt ID (mere end %{limit} poster)."
+      profile_updated: "Din profil blev opdateret."
+      profile_update_error: "Kunne ikke opdatere din profil."
+      change_password: "Skift adgangskode"
+      profile_password_hint: "Lad feltet være tomt for at beholde din nuværende adgangskode."
+      current_password: "Nuværende adgangskode"
+      current_password_hint: "Påkrævet ved ændring af e-mailadresse eller adgangskode."
+      current_password_invalid: "Nuværende adgangskode er ikke korrekt."
       custom_errors:
         title: "Error"
         '403':

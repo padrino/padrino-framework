@@ -56,6 +56,13 @@ ro:
       page_num: "Pagina %{page}"
       association_current: "Curent: %{label}"
       association_id_hint: "Introduceți un ID valid (peste %{limit} înregistrări)."
+      profile_updated: "Profilul tău a fost actualizat cu succes."
+      profile_update_error: "Nu s-a putut actualiza profilul tău."
+      change_password: "Schimbă parola"
+      profile_password_hint: "Lasă gol pentru a păstra parola curentă."
+      current_password: "Parola curentă"
+      current_password_hint: "Necesară la schimbarea adresei de e-mail sau a parolei."
+      current_password_invalid: "Parola curentă nu este corectă."
       custom_errors:
         title: "Eroare"
         '403':

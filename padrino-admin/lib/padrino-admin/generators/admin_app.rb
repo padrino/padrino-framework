@@ -159,11 +159,13 @@ module Padrino
           empty_directory destination_root("#{@admin_path}/views/layouts")
           empty_directory destination_root("#{@admin_path}/views/sessions")
           empty_directory destination_root("#{@admin_path}/views/errors")
+          empty_directory destination_root("#{@admin_path}/views/profile") if uses_new_ui
 
           template "#{ext}/app/base/index.#{ext}.tt",          destination_root("#{@admin_path}/views/base/index.#{ext}")
           template "#{ext}/app/layouts/application.#{ext}.tt", destination_root("#{@admin_path}/views/layouts/application.#{ext}")
           template "#{ext}/app/layouts/error.#{ext}.tt",       destination_root("#{@admin_path}/views/layouts/error.#{ext}")
           template "#{ext}/app/sessions/new.#{ext}.tt",        destination_root("#{@admin_path}/views/sessions/new.#{ext}")
+          template "#{ext}/app/profile/edit.#{ext}.tt",        destination_root("#{@admin_path}/views/profile/edit.#{ext}") if uses_new_ui
           # Custom error.
           template "#{ext}/app/errors/403.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/403.#{ext}")
           template "#{ext}/app/errors/404.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/404.#{ext}")

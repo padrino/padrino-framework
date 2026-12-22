@@ -56,6 +56,13 @@ zh_tw:
       page_num: "第 %{page} 頁"
       association_current: "目前：%{label}"
       association_id_hint: "請輸入有效的 ID（超過 %{limit} 筆記錄）。"
+      profile_updated: "您的個人資料已成功更新。"
+      profile_update_error: "無法更新您的個人資料。"
+      change_password: "變更密碼"
+      profile_password_hint: "留空以保留目前密碼。"
+      current_password: "目前密碼"
+      current_password_hint: "變更電子郵件地址或密碼時必填。"
+      current_password_invalid: "目前密碼不正確。"
       custom_errors:
         title: "錯誤"
         '403':
