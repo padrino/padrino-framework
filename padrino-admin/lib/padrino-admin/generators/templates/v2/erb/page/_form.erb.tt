@@ -1,4 +1,4 @@
-<% @orm.column_fields.reject { |column| @orm.binary_column?(column[:name]) }.each_with_index do |column, index| -%>
+<% @orm.column_fields.select { |column| @orm.text_editable?(column[:name]) }.each_with_index do |column, index| -%>
 <%% error = <%= @orm.has_error(column[:name]) %> %>
 <% if column[:field_type] == :check_box -%>
 <div class="mb-3">

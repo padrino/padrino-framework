@@ -87,9 +87,25 @@ module Padrino
         alias mt model_translate
 
         ##
-        # Returns a compact, single-line label for +record+ from +attribute+ (falling
-        # back to `record.id`), shortened to +limit+ characters. Bytes that aren't valid
-        # text are replaced, so a record that holds them still has a label.
+        # Returns +value+ on one line of at most +limit+ characters. Bytes that aren't valid
+        # text are replaced, so the page can show any stored value.
+        #
+        # @param [Object] value
+        # @param [Integer] limit
+        # @return [String]
+        #
+        def admin_short_text(value, limit: RECORD_LABEL_LIMIT)
+          raw = value.to_s
+          raw = raw.encoding == Encoding::BINARY ? raw.dup.force_encoding(Encoding::UTF_8) : raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+          text = raw.scrub.gsub(/[[:space:]]+/, ' ').strip
+          return text if text.length <= limit
+
+          # Without the last cluster, which the cut may have split.
+          "#{text[0, limit].grapheme_clusters[0...-1].join}\u2026"
+        end
+
+        ##
+        # Returns a short label for +record+: its +attribute+, or its id without one.
         #
         # @param [Object] record
         # @param [Symbol, String, nil] attribute
@@ -97,14 +113,8 @@ module Padrino
         # @return [String]
         #
         def admin_record_label(record, attribute = nil, limit: RECORD_LABEL_LIMIT)
-          raw = attribute && record.respond_to?(attribute) ? record.public_send(attribute).to_s : ''
-          raw = raw.encoding == Encoding::BINARY ? raw.dup.force_encoding(Encoding::UTF_8) : raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
-          text = raw.scrub.gsub(/[[:space:]]+/, ' ').strip
-          text = record.id.to_s if text.empty?
-          return text if text.length <= limit
-
-          # Without the last cluster, which the cut may have split.
-          "#{text[0, limit].grapheme_clusters[0...-1].join}\u2026"
+          text = admin_short_text(record.public_send(attribute), limit: limit) if attribute && record.respond_to?(attribute)
+          text.to_s.empty? ? admin_short_text(record.id, limit: limit) : text
         end
       end
     end

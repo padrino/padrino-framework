@@ -13,12 +13,14 @@ describe 'ViewHelpers' do
       assert_equal '42', label(42)
       [nil, '', " \n", "\u00a0\u3000"].each { |blank| assert_equal '7', label(blank) }
       assert_equal '7', view.admin_record_label(Struct.new(:id).new(7))
+      assert_equal '7', view.admin_record_label(Struct.new(:id).new(7), :title)
     end
 
     it 'should shorten a long value between whole characters' do
       assert_equal 'a' * 60, label('a' * 60)
       assert_equal "#{'a' * 59}\u2026", label('a' * 61)
       assert_equal "ab\u2026", label("abe\u0301de", limit: 4)
+      assert_equal "aaa\u2026", view.admin_short_text('a' * 5, limit: 4)
       assert_equal "a\u2026", label("a\u{1F468}\u200D\u{1F469}\u200D\u{1F467}bcd", limit: 4)
     end
 

@@ -73,11 +73,20 @@ module Padrino
           !column.nil? && %i[binary blob].include?(type_name(column.type))
         end
 
+        # Whether a text box can hold the column's value: saving one over bytes, a hash or a list loses it.
+        def text_editable?(name)
+          column = columns.find { |candidate| candidate.name.to_s == name.to_s }
+          return true if column.nil?
+
+          !binary_column?(name) && !%i[json jsonb hstore hash array].include?(type_name(column.type)) &&
+            !(column.respond_to?(:array) && column.array)
+        end
+
         # The first text column, which names a record in the pages and messages.
         def display_column
           columns.find do |column|
             !%w[id _id created_at updated_at].include?(column.name.to_s) &&
-              !binary_column?(column.name) &&
+              text_editable?(column.name) &&
               %i[text_field text_area].include?(field_type(column.type))
           end
         end

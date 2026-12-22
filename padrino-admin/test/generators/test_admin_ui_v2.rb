@@ -479,21 +479,21 @@ describe 'AdminUiV2' do
     end
   end
 
-  it 'should leave binary columns out of the list and the form, and not name records by them' do
+  it 'should leave out of the form the columns a text field cannot edit, and binary ones out of the list too' do
     project = "#{@apptmp}/sample_project"
     capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
     capture_io { generate(:admin_app, "--root=#{project}") }
-    column = Padrino::Admin::Generators::Orm::Column
-    %i[binary blob].each do |type|
-      columns = [column.new(:id, :integer), column.new(:photo, type), column.new(:caption, :string)]
+    column = Struct.new(:name, :type, :array)
+    { binary: false, blob: false, json: true, jsonb: true, Hash => true, Array => true, [:string] => true }.each do |type, listed|
+      photo = type.is_a?(Array) ? column.new(:photo, type.first, true) : column.new(:photo, type)
       page = Padrino::Generators::AdminPage.new(['attachment'], root: project, force: true)
-      page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', :sequel, columns)
+      page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', :sequel, [column.new(:id, :integer), photo, column.new(:caption, :string)])
       capture_io { page.invoke_all }
-      %w[controllers/attachments.rb views/attachments/index.erb views/attachments/_form.erb].each do |file|
-        content = File.read("#{project}/admin/#{file}")
-        refute_match(/[:.]photo\b/, content, file)
-        assert_includes content, 'caption', file
-      end
+      controller, list, form = %w[controllers/attachments.rb views/attachments/index.erb views/attachments/_form.erb].map { |file| File.read("#{project}/admin/#{file}") }
+      [controller, list, form].each { |content| assert_includes content, 'caption' }
+      refute_match(/[:.]photo\b/, controller, type.inspect)
+      refute_match(/[:.]photo\b/, form, type.inspect)
+      assert_equal listed, list.match?(/[:.]photo\b/), type.inspect
     end
   end
 
@@ -594,6 +594,7 @@ describe 'AdminUiV2' do
         edit_label: edit_label,
         del_confirm: del_confirm,
         del_label: del_label,
+        cells: list_doc.css('tbody td').map { |cell| cell.text.strip.length }.max,
         edit_title: edit_title,
         edit_h1: edit_h1,
         edit_has_raw_script: edit_has_raw_script,
@@ -622,6 +623,7 @@ describe 'AdminUiV2' do
     assert_operator r['edit_label'].length, :<=, 100
     assert_operator r['del_confirm'].length, :<=, 100
     assert_operator r['del_label'].length, :<=, 100
+    assert_operator r['cells'], :<=, 120
 
     assert r['mb_valid_utf8']
     assert_includes r['mb_flash'], '日本語テスト'

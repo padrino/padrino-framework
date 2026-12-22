@@ -59,7 +59,7 @@
               <%- elsif @orm.decimal?(column.type) -%>
               <%%= content_tag(:td, <%= @orm.name_singular %>.<%= column.name %>) %>
               <%- else -%>
-              <td><%%= h(<%= @orm.name_singular %>.<%= column.name %>) %></td>
+              <td><%%= h(admin_short_text(<%= @orm.name_singular %>.<%= column.name %>, limit: 120)) %></td>
               <%- end -%>
               <%- end -%>
               <td class="admin-col-actions">
