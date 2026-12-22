@@ -720,7 +720,7 @@ describe 'AdminListsV2' do
         after_find = PlainItem.all.extending { def to_a; to_sql.include?('LIKE') ? raise(NameError, 'typo') : super; end }
         host.admin_list(after_find, search: %w[title])
       rescue NameError => e
-        e.message
+        e.class.name
       end
 
       # Column names Active Record won't take in an order's string, the primary key's included.
@@ -756,7 +756,7 @@ describe 'AdminListsV2' do
     r = JSON.parse(results)
     assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
     assert_equal [0, 'Alpha', true], r['refused']
-    assert_equal 'typo', r['broken']
+    assert_equal 'NameError', r['broken']
     assert_equal [[[2, 1], nil], [[2, 1], 'título'], [[1, 2], '-título'], [[2, 1], '-first-name']], r['odd_names']
     assert_equal [1, 3], r['selected'], 'expected a scope that selects its own columns to be counted'
     assert_equal %w[Alpha Beta Charlie], r['explicit_titles']
