@@ -54,6 +54,8 @@ tr:
       showing: "%{total} kayıttan %{from}–%{to} arası gösteriliyor"
       page_of: "Sayfa %{page} / %{total}"
       page_num: "Sayfa %{page}"
+      association_current: "Mevcut: %{label}"
+      association_id_hint: "Geçerli bir ID girin (%{limit} kayıttan fazla)."
       custom_errors:
         title: "Hata"
         '403':

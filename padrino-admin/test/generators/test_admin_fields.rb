@@ -1,0 +1,610 @@
+require_relative '../helper'
+require 'json'
+require 'nokogiri'
+require 'open3'
+require 'padrino-gen/generators/cli'
+
+describe 'AdminFields' do
+  before do
+    @apptmp = "#{Dir.tmpdir}/padrino-tests/#{SecureRandom.hex}"
+    FileUtils.mkdir_p(@apptmp)
+  end
+
+  after do
+    FileUtils.rm_rf(@apptmp)
+  end
+
+  def run_project_script(project_dir, script)
+    env = {
+      'RACK_ENV' => 'test',
+      'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__)
+    }
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: project_dir)
+    results = out[/^RESULTS (.*)$/, 1]
+    assert results, "Script failed (#{status}):\nSTDOUT:\n#{out}\nSTDERR:\n#{err}"
+    JSON.parse(results)
+  end
+
+  describe 'FieldHelpers namespace hygiene' do
+    it 'exposes only admin_field-prefixed view helpers and no custom save wrapper' do
+      public_methods = Padrino::Admin::Helpers::FieldHelpers.public_instance_methods(false).map(&:to_s)
+      refute_empty public_methods
+      non_prefixed = public_methods.reject { |m| m.start_with?('admin_field') }
+      assert_empty non_prefixed
+      refute_includes public_methods, 'admin_field_save'
+    end
+  end
+
+  describe 'v2 email column heuristics' do
+    it 'maps only string email and *_email columns to email_field' do
+      columns = [
+        Padrino::Admin::Generators::Orm::Column.new(:email, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:contact_email, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:support_EMAIL, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:email_verified, :boolean),
+        Padrino::Admin::Generators::Orm::Column.new(:email_count, :integer),
+        Padrino::Admin::Generators::Orm::Column.new(:emails, :string),
+        Padrino::Admin::Generators::Orm::Column.new(:email_subject, :string)
+      ]
+      orm = Padrino::Admin::Generators::Orm.new('not_loaded_contact', :activerecord, columns)
+      mapping = orm.v2_column_fields.to_h { |f| [f[:name], f[:field_type]] }
+      assert_equal({
+                     email: :email_field,
+                     contact_email: :email_field,
+                     support_EMAIL: :email_field,
+                     email_verified: :check_box,
+                     email_count: :number_field,
+                     emails: :text_field,
+                     email_subject: :text_field
+                   }, mapping)
+    end
+  end
+
+  describe 'Active Record real generated v2 project' do
+    it 'renders email, enum select, bounded belongs_to select by class, role select, and hand-generated account page' do
+      skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      project = "#{@apptmp}/ar_fields_app"
+      capture_io { generate(:project, 'ar_fields_app', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
+      capture_io { generate(:admin_app, "--root=#{project}") }
+
+      acct_mig = "#{project}/db/migrate/001_create_accounts.rb"
+      File.write(acct_mig, File.read(acct_mig).sub(/< ActiveRecord::Migration\b(?!\[)/, '< ActiveRecord::Migration[6.0]'))
+
+      File.write("#{project}/db/migrate/002_create_fields_models.rb", <<~'RUBY')
+        class CreateFieldsModels < ActiveRecord::Migration[6.0]
+          def change
+            create_table :authors do |t|
+              t.string :name, null: false
+              t.string :slug
+            end
+            create_table :categories do |t|
+              t.string :title, null: false
+            end
+            create_table :articles do |t|
+              t.string :title, null: false
+              t.string :contact_email
+              t.integer :status, null: false, default: 0
+              t.integer :priority
+              t.integer :author_id, null: false
+              t.integer :category_id
+              t.string :author_slug
+              t.integer :ghost_id
+              t.integer :commentable_id
+              t.string :commentable_type
+            end
+          end
+        end
+      RUBY
+
+      File.write("#{project}/models/author.rb", "class Author < ActiveRecord::Base\n  validates :name, presence: true\nend\n")
+      File.write("#{project}/models/category.rb", "class Category < ActiveRecord::Base\n  validates :title, presence: true\nend\n")
+      File.write("#{project}/models/article.rb", <<~'RUBY')
+        class Article < ActiveRecord::Base
+          enum :status, { draft: 0, published: 1, archived: 2 }
+          enum :priority, { low: 0, high: 1 }
+          belongs_to :author, optional: false
+          belongs_to :category, optional: true
+          belongs_to :by_slug, class_name: 'Author', foreign_key: :author_slug, primary_key: :slug, optional: true
+          belongs_to :ghost, class_name: 'MissingGhostModel', optional: true
+          belongs_to :commentable, polymorphic: true, optional: true
+          validates :title, presence: true
+        end
+      RUBY
+
+      app_rb = File.read("#{project}/admin/app.rb")
+      app_rb = app_rb.sub(
+        "    access_control.roles_for :admin do |role|\n",
+        "    access_control.roles_for :editor do |role|\n    end\n\n    access_control.roles_for :admin do |role|\n"
+      )
+      File.write("#{project}/admin/app.rb", app_rb)
+
+      gen_script = <<~'RUBY'
+        ENV['RACK_ENV'] = 'test'
+        %w[json active_record thor/group padrino-admin padrino-gen].each { |lib| require lib }
+        Padrino::Generators.load_components!
+        ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'db/ar_fields_app_test.db')
+        ActiveRecord::Migration.verbose = false
+        ActiveRecord::MigrationContext.new('db/migrate').migrate
+        Dir['models/*.rb'].sort.each { |f| require File.expand_path(f) }
+        File.delete('admin/controllers/accounts.rb')
+        FileUtils.rm_rf('admin/views/accounts')
+        Padrino::Generators::AdminPage.start(%w[article account -r=.])
+        puts 'RESULTS {"generated":true}'
+      RUBY
+      assert_equal({ 'generated' => true }, run_project_script(project, gen_script))
+
+      # Generated view names the target class directly; controller keeps plain AR create/update.
+      form_src = File.read("#{project}/admin/views/articles/_form.erb")
+      ctrl_src = File.read("#{project}/admin/controllers/articles.rb")
+      assert_includes form_src, 'admin_field_association(f, :author_id, Author, include_blank: false'
+      assert_includes form_src, 'admin_field_association(f, :category_id, Category, include_blank: true'
+      refute_includes form_src, 'admin_field_association(f, :author_slug'
+      assert_includes ctrl_src, 'Article.new(params[:article])'
+      assert_includes ctrl_src, '@article.update(params[:article])'
+      refute_includes ctrl_src, 'admin_field_save'
+
+      script = <<~'RUBY'
+        ENV['RACK_ENV'] = 'test'
+        %w[json nokogiri rack/test active_record].each { |lib| require lib }
+        module BCrypt
+          class Password < String
+            def self.create(secret)
+              new("hashed:#{secret}")
+            end
+
+            def ==(other)
+              to_s == "hashed:#{other}"
+            end
+            alias is_password? ==
+          end
+        end
+        require File.expand_path('config/boot')
+
+        admin = Account.create!(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com',
+                                password: 'password123', password_confirmation: 'password123', role: 'admin')
+        custom_acct = Account.create!(name: 'Grace', surname: 'Hopper', email: 'grace@example.com',
+                                      password: 'password123', password_confirmation: 'password123', role: 'legacy_auditor')
+        author1 = Author.create!(name: 'Jane Austen', slug: 'austen')
+        Author.create!(name: 'Mary Shelley', slug: 'shelley')
+        cat1 = Category.create!(title: 'Fiction')
+
+        browser = Rack::Test::Session.new(Padrino.application)
+        browser.env('rack.session', ArFieldsApp::Admin.session_id => admin.id)
+
+        queries = []
+        sub = ActiveSupport::Notifications.subscribe('sql.active_record') do |_n, _s, _f, _id, payload|
+          next if payload[:name] == 'SCHEMA' || payload[:sql].start_with?('PRAGMA')
+          queries << payload[:sql]
+        end
+        browser.get('/admin/articles/new')
+        ActiveSupport::Notifications.unsubscribe(sub)
+        new_status = browser.last_response.status
+        new_html = Nokogiri::HTML(browser.last_response.body)
+        author_queries_small = queries.count { |sql| sql.include?('"authors"') }
+
+        status_options = new_html.css('select[name="article[status]"] option').map { |o| [o['value'], o.text] }
+        priority_options = new_html.css('select[name="article[priority]"] option').map { |o| [o['value'], o.text] }
+        author_options = new_html.css('select[name="article[author_id]"] option').map { |o| [o['value'], o.text] }
+        category_options = new_html.css('select[name="article[category_id]"] option').map { |o| [o['value'], o.text] }
+        contact_email_type = new_html.at_css('input[name="article[contact_email]"]')&.[]('type')
+        slug_type = new_html.at_css('input[name="article[author_slug]"]')&.[]('type')
+        ghost_type = new_html.at_css('input[name="article[ghost_id]"]')&.[]('type')
+        commentable_type = new_html.at_css('input[name="article[commentable_id]"]')&.[]('type')
+
+        # Valid create (optional category blank) & model validation error on blank title.
+        browser.post('/admin/articles/create', article: {
+          title: '', contact_email: 'editor@example.com', status: 'published', author_id: author1.id.to_s
+        })
+        invalid_title_status = browser.last_response.status
+
+        browser.post('/admin/articles/create', article: {
+          title: 'Good Post', contact_email: 'editor@example.com', status: 'published', priority: '',
+          author_id: author1.id.to_s, category_id: ''
+        })
+        valid_create_status = browser.last_response.status
+        article = Article.last
+
+        # > 200 rows fallback: seed up to 205 authors, assign article to #205, verify 1+1 queries & hint.
+        203.times { |i| Author.create!(name: "Author #{i + 3}") }
+        last_author = Author.order(:id).last
+        article.update!(author_id: last_author.id, category_id: cat1.id)
+
+        queries_large = []
+        sub2 = ActiveSupport::Notifications.subscribe('sql.active_record') do |_n, _s, _f, _id, payload|
+          next if payload[:name] == 'SCHEMA' || payload[:sql].start_with?('PRAGMA')
+          queries_large << payload[:sql]
+        end
+        browser.get("/admin/articles/edit/#{article.id}")
+        ActiveSupport::Notifications.unsubscribe(sub2)
+        large_html = Nokogiri::HTML(browser.last_response.body)
+        author_queries_large = queries_large.count { |sql| sql.include?('"authors"') }
+
+        # Hand-generated account page: email_field, password/confirmation (no crypted_password), role select keeping custom role.
+        browser.get("/admin/accounts/edit/#{custom_acct.id}")
+        acct_html = Nokogiri::HTML(browser.last_response.body)
+        acct_roles = acct_html.css('select[name="account[role]"] option').map { |o| [o['value'], !o['selected'].nil?] }
+        browser.put("/admin/accounts/update/#{custom_acct.id}", account: {
+          name: 'Grace M.', surname: 'Hopper', email: 'grace@example.com', password: '', password_confirmation: '', role: 'legacy_auditor'
+        })
+        acct_save_status = browser.last_response.status
+        custom_acct.reload
+
+        puts "RESULTS #{JSON.generate(
+          new_status: new_status,
+          author_queries_small: author_queries_small,
+          status_options: status_options,
+          priority_options: priority_options,
+          author_options: author_options,
+          category_options: category_options,
+          contact_email_type: contact_email_type,
+          slug_type: slug_type,
+          ghost_type: ghost_type,
+          commentable_type: commentable_type,
+          invalid_title_status: invalid_title_status,
+          valid_create_status: valid_create_status,
+          large: [
+            browser.last_response.status,
+            author_queries_large,
+            !large_html.at_css('select[name="article[author_id]"]').nil?,
+            large_html.at_css('input[name="article[author_id]"]')&.[]('type'),
+            large_html.at_css('input[name="article[author_id]"]')&.[]('value'),
+            large_html.at_css('#article_author_id_hint')&.text.to_s.strip,
+            last_author.id.to_s,
+            last_author.name
+          ],
+          account: [
+            acct_html.at_css('input[name="account[email]"]')&.[]('type'),
+            !acct_html.at_css('input[name="account[crypted_password]"]').nil?,
+            acct_html.at_css('input[name="account[password]"]')&.[]('type'),
+            acct_html.at_css('input[name="account[password_confirmation]"]')&.[]('type'),
+            acct_roles,
+            acct_save_status,
+            custom_acct.name,
+            custom_acct.role
+          ]
+        )}"
+      RUBY
+
+      res = run_project_script(project, script)
+      assert_equal 200, res['new_status']
+      assert_equal 1, res['author_queries_small'], 'expected 1 query for <= 200 belongs_to options'
+      assert_equal [%w[draft Draft], %w[published Published], %w[archived Archived]], res['status_options']
+      assert_equal [['', ''], %w[low Low], %w[high High]], res['priority_options']
+      assert_equal [['1', 'Jane Austen'], ['2', 'Mary Shelley']], res['author_options']
+      assert_equal [['', ''], ['1', 'Fiction']], res['category_options']
+      assert_equal 'email', res['contact_email_type']
+      assert_equal 'text', res['slug_type'], 'non-PK belongs_to must stay a plain input'
+      assert_equal 'number', res['ghost_type']
+      assert_equal 'number', res['commentable_type']
+      assert_equal 200, res['invalid_title_status']
+      assert_equal 302, res['valid_create_status']
+
+      _, author_q_large, large_select, large_type, large_val, large_hint, last_id, last_name = res['large']
+      assert_equal 2, author_q_large, 'expected 1 query for LIMIT 201 + 1 query for current label'
+      refute large_select
+      assert_equal 'number', large_type
+      assert_equal last_id, large_val
+      assert_includes large_hint, "Current: #{last_name}"
+
+      email_type, has_crypted, pw_type, pwc_type, roles, acct_save_status, acct_name, acct_role = res['account']
+      assert_equal 'email', email_type
+      refute has_crypted
+      assert_equal 'password', pw_type
+      assert_equal 'password', pwc_type
+      assert_equal [['editor', false], ['admin', false], ['legacy_auditor', true]], roles
+      assert_equal 302, acct_save_status
+      assert_equal 'Grace M.', acct_name
+      assert_equal 'legacy_auditor', acct_role
+    ensure
+      Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      Object.const_set(:Account, saved_account) if saved_account
+    end
+  end
+
+  describe 'Sequel real generated v2 project (with Haml app renderer)' do
+    it 'generates ERB admin pages by default in a Haml project, lets before_validation populate NOT NULL FKs, and renders bounded many_to_one selects' do
+      skip 'sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      project = "#{@apptmp}/seq_haml_app"
+      # Haml project gets v2 ERB admin pages by default without passing -e erb.
+      capture_io { generate(:project, 'seq_haml_app', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      assert_file_exists "#{project}/admin/views/accounts/_form.erb"
+
+      File.write("#{project}/db/migrate/002_create_fields_models.rb", <<~'RUBY')
+        Sequel.migration do
+          change do
+            create_table :teams do
+              primary_key :id
+              String :name, null: false
+              String :slug
+            end
+            create_table :categories do
+              primary_key :id
+              String :title, null: false
+            end
+            create_table :posts do
+              primary_key :id
+              String :title, null: false
+              String :contact_email
+              Integer :status
+              foreign_key :team_id, :teams, null: false
+              foreign_key :category_id, :categories
+              String :team_slug
+              Integer :ghost_id
+            end
+          end
+        end
+      RUBY
+
+      File.write("#{project}/models/team.rb", "class Team < Sequel::Model; end\n")
+      File.write("#{project}/models/category.rb", "class Category < Sequel::Model; end\n")
+      File.write("#{project}/models/post.rb", <<~'RUBY')
+        class Post < Sequel::Model
+          plugin :enum
+          plugin :validation_helpers
+          enum :status, { draft: 0, published: 1 }
+          many_to_one :team
+          many_to_one :category
+          many_to_one :by_slug, class: :Team, key: :team_slug, primary_key: :slug
+          many_to_one :ghost, class: :MissingGhostModel
+
+          def before_validation
+            self.team_id = Team.first&.id if team_id.nil? || team_id.to_s.empty?
+            super
+          end
+
+          def validate
+            super
+            validates_presence :title
+          end
+        end
+      RUBY
+
+      app_rb = File.read("#{project}/admin/app.rb")
+      app_rb = app_rb.sub(
+        "    access_control.roles_for :admin do |role|\n",
+        "    access_control.roles_for :reviewer do |role|\n    end\n\n    access_control.roles_for :admin do |role|\n"
+      )
+      File.write("#{project}/admin/app.rb", app_rb)
+
+      gen_script = <<~'RUBY'
+        ENV['RACK_ENV'] = 'test'
+        %w[json sequel thor/group padrino-admin padrino-gen].each { |lib| require lib }
+        Padrino::Generators.load_components!
+        Sequel.extension :migration
+        Sequel::Model.db = Sequel.sqlite('db/seq_haml_app_test.db')
+        Sequel::Migrator.run(Sequel::Model.db, 'db/migrate')
+        Dir['models/*.rb'].sort.each { |f| require File.expand_path(f) }
+        File.delete('admin/controllers/accounts.rb')
+        FileUtils.rm_rf('admin/views/accounts')
+        Padrino::Generators::AdminPage.start(%w[post account -r=.])
+        puts 'RESULTS {"generated":true}'
+      RUBY
+      assert_equal({ 'generated' => true }, run_project_script(project, gen_script))
+
+      assert_file_exists "#{project}/admin/views/posts/_form.erb"
+      form_src = File.read("#{project}/admin/views/posts/_form.erb")
+      assert_includes form_src, 'admin_field_association(f, :team_id, Team, include_blank: false'
+      assert_includes form_src, 'admin_field_association(f, :category_id, Category, include_blank: true'
+      refute_includes form_src, 'admin_field_association(f, :team_slug'
+
+      script = <<~'RUBY'
+        ENV['RACK_ENV'] = 'test'
+        %w[json nokogiri rack/test sequel].each { |lib| require lib }
+        module BCrypt
+          class Password < String
+            def self.create(secret)
+              new("hashed:#{secret}")
+            end
+
+            def ==(other)
+              to_s == "hashed:#{other}"
+            end
+            alias is_password? ==
+          end
+        end
+        require File.expand_path('config/boot')
+
+        admin = Account.create(name: 'Alan', surname: 'Turing', email: 'alan@example.com',
+                               password: 'password123', password_confirmation: 'password123', role: 'admin')
+        custom_acct = Account.create(name: 'Linus', surname: 'Torvalds', email: 'linus@example.com',
+                                     password: 'password123', password_confirmation: 'password123', role: 'custom_ops')
+        default_team = Team.create(name: 'Core', slug: 'core')
+        cat1 = Category.create(title: 'Updates')
+
+        browser = Rack::Test::Session.new(Padrino.application)
+        browser.env('rack.session', SeqHamlApp::Admin.session_id => admin.id)
+
+        queries = []
+        logger = Object.new
+        logger.define_singleton_method(:info) { |msg| queries << msg.to_s }
+        logger.define_singleton_method(:error) { |_msg| }
+        logger.define_singleton_method(:warn) { |_msg| }
+        Sequel::Model.db.loggers << logger
+
+        browser.get('/admin/posts/new')
+        new_status = browser.last_response.status
+        new_html = Nokogiri::HTML(browser.last_response.body)
+        team_queries_small = queries.count { |sql| sql.include?('`teams`') || sql.include?('"teams"') }
+
+        # Model before_validation fills in team_id even when blank is submitted.
+        browser.post('/admin/posts/create', post: {
+          title: 'Auto Team Post', contact_email: 'team@example.com', status: 'published',
+          team_id: '', category_id: ''
+        })
+        auto_team_status = browser.last_response.status
+        post = Post.last
+        auto_team_id = post&.team_id
+
+        # > 200 rows fallback & 1+1 query count.
+        204.times { |i| Team.create(name: "Team #{i + 2}") }
+        last_team = Team.order(:id).last
+        post.update(team_id: last_team.id, category_id: cat1.id)
+
+        queries.clear
+        browser.get("/admin/posts/edit/#{post.id}")
+        large_html = Nokogiri::HTML(browser.last_response.body)
+        team_queries_large = queries.count { |sql| sql.include?('`teams`') || sql.include?('"teams"') }
+
+        browser.get("/admin/accounts/edit/#{custom_acct.id}")
+        acct_html = Nokogiri::HTML(browser.last_response.body)
+        acct_roles = acct_html.css('select[name="account[role]"] option').map { |o| [o['value'], !o['selected'].nil?] }
+
+        puts "RESULTS #{JSON.generate(
+          new_status: new_status,
+          team_queries_small: team_queries_small,
+          status_input_type: new_html.at_css('input[name="post[status]"]')&.[]('type'),
+          contact_email_type: new_html.at_css('input[name="post[contact_email]"]')&.[]('type'),
+          slug_type: new_html.at_css('input[name="post[team_slug]"]')&.[]('type'),
+          ghost_type: new_html.at_css('input[name="post[ghost_id]"]')&.[]('type'),
+          team_options: new_html.css('select[name="post[team_id]"] option').map { |o| [o['value'], o.text] },
+          category_options: new_html.css('select[name="post[category_id]"] option').map { |o| [o['value'], o.text] },
+          auto_team: [auto_team_status, auto_team_id, default_team.id],
+          large: [
+            team_queries_large,
+            !large_html.at_css('select[name="post[team_id]"]').nil?,
+            large_html.at_css('input[name="post[team_id]"]')&.[]('type'),
+            large_html.at_css('input[name="post[team_id]"]')&.[]('value'),
+            large_html.at_css('#post_team_id_hint')&.text.to_s.strip,
+            last_team.id.to_s,
+            last_team.name
+          ],
+          account: [
+            acct_html.at_css('input[name="account[email]"]')&.[]('type'),
+            !acct_html.at_css('input[name="account[crypted_password]"]').nil?,
+            acct_roles
+          ]
+        )}"
+      RUBY
+
+      res = run_project_script(project, script)
+      assert_equal 200, res['new_status']
+      assert_equal 1, res['team_queries_small']
+      assert_equal 'text', res['status_input_type'], 'Sequel enum must remain text_field'
+      assert_equal 'email', res['contact_email_type']
+      assert_equal 'text', res['slug_type'], 'non-PK many_to_one must stay a plain input'
+      assert_equal 'number', res['ghost_type']
+      assert_equal [%w[1 Core]], res['team_options']
+      assert_equal [['', ''], %w[1 Updates]], res['category_options']
+      assert_equal [302, res['auto_team'][2], res['auto_team'][2]], res['auto_team']
+
+      team_q_large, large_select, large_type, large_val, large_hint, last_id, last_name = res['large']
+      assert_equal 2, team_q_large
+      refute large_select
+      assert_equal 'number', large_type
+      assert_equal last_id, large_val
+      assert_includes large_hint, "Current: #{last_name}"
+
+      email_type, has_crypted, roles = res['account']
+      assert_equal 'email', email_type
+      refute has_crypted
+      assert_equal [['reviewer', false], ['admin', false], ['custom_ops', true]], roles
+    ensure
+      Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      Object.const_set(:Account, saved_account) if saved_account
+    end
+  end
+
+  describe 'Mongoid field generation' do
+    it 'maps email and _id belongs_to with text_field fallback and skips non-_id, polymorphic, and missing targets' do
+      mongoid_mod = Module.new
+      doc_mod = Module.new
+      mongoid_mod.const_set(:Document, doc_mod)
+      Object.const_set(:Mongoid, mongoid_mod) unless Object.const_defined?(:Mongoid, false)
+
+      rel_class = Class.new do
+        attr_reader :name, :foreign_key, :options, :primary_key
+
+        def self.name
+          'Mongoid::Association::Referenced::BelongsTo'
+        end
+
+        def initialize(name:, foreign_key:, klass_proc:, optional: false, polymorphic: false, primary_key: '_id')
+          @name = name
+          @foreign_key = foreign_key
+          @klass_proc = klass_proc
+          @options = { optional: optional }
+          @polymorphic = polymorphic
+          @primary_key = primary_key
+        end
+
+        def polymorphic?
+          @polymorphic
+        end
+
+        def klass
+          @klass_proc.call
+        end
+      end
+
+      author_klass = Class.new { include Mongoid::Document }
+      Object.const_set(:MongoidAuthor, author_klass)
+
+      field_struct = Struct.new(:name, :type)
+      bson_id_type = Class.new { def self.to_s; 'BSON::ObjectId'; end }
+      post_klass = Class.new do
+        include Mongoid::Document
+        define_singleton_method(:fields) do
+          {
+            '_id' => field_struct.new('_id', bson_id_type),
+            'contact_email' => field_struct.new('contact_email', String),
+            'author_id' => field_struct.new('author_id', bson_id_type),
+            'editor_id' => field_struct.new('editor_id', bson_id_type),
+            'author_slug' => field_struct.new('author_slug', String),
+            'ghost_id' => field_struct.new('ghost_id', bson_id_type),
+            'parent_id' => field_struct.new('parent_id', bson_id_type)
+          }
+        end
+        define_singleton_method(:relations) do
+          {
+            'author' => rel_class.new(name: 'author', foreign_key: 'author_id', klass_proc: -> { MongoidAuthor }, optional: false),
+            'editor' => rel_class.new(name: 'editor', foreign_key: 'editor_id', klass_proc: -> { MongoidAuthor }, optional: true),
+            'by_slug' => rel_class.new(name: 'by_slug', foreign_key: 'author_slug', klass_proc: -> { MongoidAuthor }, primary_key: 'slug'),
+            'ghost' => rel_class.new(name: 'ghost', foreign_key: 'ghost_id', klass_proc: -> { raise NameError, 'uninitialized constant Ghost' }),
+            'parent' => rel_class.new(name: 'parent', foreign_key: 'parent_id', klass_proc: -> { MongoidAuthor }, polymorphic: true)
+          }
+        end
+      end
+      Object.const_set(:MongoidPost, post_klass)
+
+      orm = Padrino::Admin::Generators::Orm.new('mongoid_post', :mongoid)
+      fields = orm.v2_column_fields.to_h { |f| [f[:name], f] }
+
+      assert_equal :email_field, fields['contact_email'][:field_type]
+      assert_equal :association_select, fields['author_id'][:field_type]
+      assert_equal 'MongoidAuthor', fields['author_id'][:target_class_name]
+      refute fields['author_id'][:include_blank]
+      assert_equal :text_field, fields['author_id'][:fallback_type]
+      assert_equal :association_select, fields['editor_id'][:field_type]
+      assert fields['editor_id'][:include_blank]
+      assert_equal :text_field, fields['author_slug'][:field_type]
+      assert_equal :text_field, fields['ghost_id'][:field_type]
+      assert_equal :text_field, fields['parent_id'][:field_type]
+    ensure
+      Object.send(:remove_const, :MongoidPost) if Object.const_defined?(:MongoidPost, false)
+      Object.send(:remove_const, :MongoidAuthor) if Object.const_defined?(:MongoidAuthor, false)
+      Object.send(:remove_const, :Mongoid) if defined?(mongoid_mod) && Object.const_defined?(:Mongoid, false) && Object.const_get(:Mongoid).equal?(mongoid_mod)
+    end
+  end
+
+  describe 'legacy 0.19.0 output untouched' do
+    it 'keeps legacy admin forms on text_field for email and role' do
+      project = "#{@apptmp}/legacy_fields_app"
+      capture_io { generate(:project, 'legacy_fields_app', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      FileUtils.mkdir_p("#{project}/admin")
+      File.write("#{project}/admin/app.rb", "module LegacyFieldsApp\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
+      Thor::LineEditor.stubs(:readline).returns(*['y'] * 60, nil)
+      capture_io { generate(:admin_app, "--root=#{project}") }
+
+      form = File.read("#{project}/admin/views/accounts/_form.erb")
+      assert_includes form, 'f.text_field :email'
+      assert_includes form, 'f.text_field :role'
+      refute_includes form, 'email_field'
+      refute_includes form, 'admin_field_role_options'
+    end
+  end
+end

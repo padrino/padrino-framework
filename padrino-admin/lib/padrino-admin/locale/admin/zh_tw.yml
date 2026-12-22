@@ -54,6 +54,8 @@ zh_tw:
       showing: "顯示第 %{from}–%{to} 筆，共 %{total} 筆"
       page_of: "第 %{page} / %{total} 頁"
       page_num: "第 %{page} 頁"
+      association_current: "目前：%{label}"
+      association_id_hint: "請輸入有效的 ID（超過 %{limit} 筆記錄）。"
       custom_errors:
         title: "錯誤"
         '403':

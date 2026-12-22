@@ -54,6 +54,8 @@ ro:
       showing: "Se afișează %{from}–%{to} din %{total}"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"
+      association_current: "Curent: %{label}"
+      association_id_hint: "Introduceți un ID valid (peste %{limit} înregistrări)."
       custom_errors:
         title: "Eroare"
         '403':

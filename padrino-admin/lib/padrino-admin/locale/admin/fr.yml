@@ -54,6 +54,8 @@ fr:
       showing: "Affichage de %{from}–%{to} sur %{total}"
       page_of: "Page %{page} / %{total}"
       page_num: "Page %{page}"
+      association_current: "Actuel : %{label}"
+      association_id_hint: "Saisissez un ID valide (plus de %{limit} enregistrements)."
       custom_errors:
         title: "Erreur"
         '403':

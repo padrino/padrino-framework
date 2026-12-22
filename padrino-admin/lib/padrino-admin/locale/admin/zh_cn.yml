@@ -54,6 +54,8 @@ zh_cn:
       showing: "显示第 %{from}–%{to} 条，共 %{total} 条"
       page_of: "第 %{page} / %{total} 页"
       page_num: "第 %{page} 页"
+      association_current: "当前：%{label}"
+      association_id_hint: "请输入有效的 ID（超过 %{limit} 条记录）。"
       custom_errors:
         title: "错误"
         '403':

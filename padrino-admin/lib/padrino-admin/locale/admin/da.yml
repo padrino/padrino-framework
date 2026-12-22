@@ -54,6 +54,8 @@ da:
       showing: "Viser %{from}–%{to} af %{total}"
       page_of: "Side %{page} / %{total}"
       page_num: "Side %{page}"
+      association_current: "Aktuel: %{label}"
+      association_id_hint: "Indtast et gyldigt ID (mere end %{limit} poster)."
       custom_errors:
         title: "Error"
         '403':

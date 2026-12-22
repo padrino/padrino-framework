@@ -22,6 +22,7 @@ module Padrino
           app.helpers Padrino::Admin::Helpers::AuthenticationHelpers
           app.helpers Padrino::Admin::Helpers::ViewHelpers
           app.helpers Padrino::Admin::Helpers::ListHelpers
+          app.helpers Padrino::Admin::Helpers::FieldHelpers
         end
         alias included registered
 

@@ -54,6 +54,8 @@ lv:
       showing: "Rāda %{from}–%{to} no %{total}"
       page_of: "Lapa %{page} / %{total}"
       page_num: "Lapa %{page}"
+      association_current: "Pašreizējais: %{label}"
+      association_id_hint: "Ievadiet derīgu ID (vairāk nekā %{limit} ierakstu)."
       custom_errors:
         title: "Kļūda"
         '403':

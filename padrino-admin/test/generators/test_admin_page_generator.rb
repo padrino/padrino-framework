@@ -232,10 +232,12 @@ describe 'AdminPageGenerator' do
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/edit.erb"
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/index.erb"
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/new.erb"
-        %w[name age email].each do |field|
+        %w[name age].each do |field|
           assert_match_in_file "label :#{field}", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
           assert_match_in_file "text_field :#{field}", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
         end
+        assert_match_in_file 'label :email', "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
+        assert_match_in_file 'email_field :email', "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
         assert_no_match_in_file(/bypass/, "#{@apptmp}/sample_project/admin/views/sessions/new.erb")
       end
 
@@ -590,7 +592,7 @@ describe 'AdminPageGenerator' do
       Object.const_set(:SampleProject, saved) if saved
     end
 
-    it 'should keep a text field for an Active Record enum, whose value survives an edit and save' do
+    it 'should render a select for an Active Record enum in v2 admin, whose value survives an edit and save' do
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
@@ -618,6 +620,7 @@ describe 'AdminPageGenerator' do
             enable :sessions
             helpers Padrino::Admin::Helpers::ViewHelpers
             helpers Padrino::Admin::Helpers::ListHelpers
+            helpers Padrino::Admin::Helpers::FieldHelpers
             set :views, File.expand_path('admin/views')
           end
         end
@@ -628,17 +631,20 @@ describe 'AdminPageGenerator' do
         id = Post.create!(title: 'kept', status: :published, views: 3).id
         form = Nokogiri::HTML(browser.get("/posts/edit/#{id}").body)
         fields = form.css('form input[name^="post["]').to_h { |input| [input['name'][/\[(.*)\]/, 1], [input['type'], input['value']]] }
+        selected_status = form.at_css('form select[name="post[status]"] option[selected]')&.[]('value')
+        post_params = fields.transform_values(&:last).merge('status' => selected_status)
         # Submit the form unchanged, as a browser would.
-        response = browser.request('PUT', "/posts/update/#{id}", params: { 'post' => fields.transform_values(&:last) }, lint: true)
+        response = browser.request('PUT', "/posts/update/#{id}", params: { 'post' => post_params }, lint: true)
         post = Post.find(id)
-        puts "RESULTS #{JSON.generate(fields: fields, status: response.status, saved: [post.title, post.status, post.views])}"
+        puts "RESULTS #{JSON.generate(fields: fields, selected_status: selected_status, status: response.status, saved: [post.title, post.status, post.views])}"
       RUBY
       env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
       out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
       results = out[/^RESULTS (.*)$/, 1]
       assert results, "#{status}\n#{out}\n#{err}"
       results = JSON.parse(results)
-      assert_equal({ 'title' => %w[text kept], 'status' => %w[text published], 'views' => %w[number 3] }, results['fields'])
+      assert_equal({ 'title' => %w[text kept], 'views' => %w[number 3] }, results['fields'])
+      assert_equal 'published', results['selected_status']
       assert_equal 303, results['status']
       assert_equal ['kept', 'published', 3], results['saved']
     end
@@ -876,10 +882,12 @@ describe 'AdminPageGenerator' do
       assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/edit.erb"
       assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/index.erb"
       assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/new.erb"
-      %w[name age email].each do |field|
+      %w[name age].each do |field|
         assert_match_in_file "label :#{field}", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
         assert_match_in_file "text_field :#{field}", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
       end
+      assert_match_in_file 'label :email', "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
+      assert_match_in_file 'email_field :email', "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
       assert_match_in_file "role.project_module :friends, '/friends'", "#{@apptmp}/sample_project/admin/app.rb"
       # For Page
       assert_file_exists "#{@apptmp}/sample_project/admin/controllers/pages.rb"

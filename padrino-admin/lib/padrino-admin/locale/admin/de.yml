@@ -54,6 +54,8 @@ de:
       showing: "Zeige %{from}–%{to} von %{total}"
       page_of: "Seite %{page} / %{total}"
       page_num: "Seite %{page}"
+      association_current: "Aktuell: %{label}"
+      association_id_hint: "Geben Sie eine gültige ID ein (mehr als %{limit} Einträge)."
       custom_errors:
         title: "Fehler"
         '403':

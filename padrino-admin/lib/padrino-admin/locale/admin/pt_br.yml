@@ -54,6 +54,8 @@ pt_br:
       showing: "Exibindo %{from}–%{to} de %{total}"
       page_of: "Página %{page} / %{total}"
       page_num: "Página %{page}"
+      association_current: "Atual: %{label}"
+      association_id_hint: "Informe um ID válido (mais de %{limit} registros)."
       custom_errors:
         title: "Erro"
         '403':

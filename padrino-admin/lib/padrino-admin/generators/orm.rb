@@ -23,6 +23,9 @@ module Padrino
         # Columns never included in generated v2 list search.
         NON_SEARCHABLE_COLUMNS = %w[id _id crypted_password password_digest password_hash salt].freeze
 
+        # String column names recognized for v2 email inputs.
+        EMAIL_COLUMN_FORMAT = /\Aemail\z|_email\z/i.freeze
+
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
 
         def initialize(name, orm, columns = nil, column_fields = nil)
@@ -91,6 +94,56 @@ module Padrino
             step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
             { name: column.name, field_type: input, step: step }
           end
+        end
+
+        def v2_column_fields(admin_model: nil)
+          return @column_fields if @column_fields
+
+          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : 'id')
+          is_admin_model = !admin_model.nil? && name_singular == admin_model.to_s
+          fields = []
+          columns.each do |column|
+            col_name = column.name.to_s
+            next if excluded_columns.include?(col_name)
+
+            if is_admin_model && col_name == 'crypted_password'
+              fields << { name: :password, field_type: :password_field }
+              fields << { name: :password_confirmation, field_type: :password_field }
+              next
+            end
+
+            if is_admin_model && col_name == 'role'
+              fields << { name: column.name, field_type: :role_select }
+              next
+            end
+
+            if activerecord? && enum?(column.name)
+              fields << { name: column.name, field_type: :enum_select, include_blank: ar_column_nullable?(column.name) }
+              next
+            end
+
+            if (assoc = belongs_to_association(column))
+              fields << {
+                name: column.name,
+                field_type: :association_select,
+                target_class_name: assoc[:target_class_name],
+                include_blank: assoc[:optional],
+                fallback_type: assoc[:fallback_type]
+              }
+              next
+            end
+
+            input = if enum?(column.name)
+                      :text_field
+                    elsif type_name(column.type) == :string && EMAIL_COLUMN_FORMAT.match?(col_name)
+                      :email_field
+                    else
+                      field_type(column.type)
+                    end
+            step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
+            fields << { name: column.name, field_type: input, step: step }
+          end
+          fields
         end
 
         def all
@@ -206,6 +259,103 @@ module Padrino
         def type_name(type)
           return :string if type.nil?
           type.is_a?(Symbol) ? type : Padrino::Inflections.demodulize(type).downcase.to_sym
+        end
+
+        def ar_column_nullable?(column_name)
+          return true unless @klass
+
+          col = @klass.respond_to?(:columns_hash) ? @klass.columns_hash[column_name.to_s] : nil
+          return false if col && !col.null
+
+          !ar_presence_validated?(column_name)
+        end
+
+        def ar_presence_validated?(attr_name)
+          return false unless @klass.respond_to?(:validators_on)
+
+          @klass.validators_on(attr_name.to_sym).any? do |v|
+            v.class.name.to_s.end_with?('PresenceValidator') &&
+              v.options[:if].nil? && v.options[:unless].nil? && v.options[:on].nil?
+          end
+        end
+
+        def belongs_to_association(column)
+          return nil unless @klass
+
+          col_name = column.name.to_s
+          case orm
+          when :activerecord
+            return nil unless @klass.respond_to?(:reflect_on_all_associations)
+
+            assoc = @klass.reflect_on_all_associations(:belongs_to).find do |ref|
+              !ref.options[:polymorphic] && !ref.foreign_key.is_a?(Array) && ref.foreign_key.to_s == col_name
+            end
+            return nil unless assoc
+
+            target = resolve_assoc_class { assoc.klass }
+            return nil unless target&.name && defined?(ActiveRecord::Base) && target < ActiveRecord::Base
+
+            target_pk = target.primary_key
+            return nil if target_pk.nil? || target_pk.is_a?(Array)
+            return nil if assoc.options[:primary_key] && assoc.options[:primary_key].to_s != target_pk.to_s
+
+            optional = if assoc.options.key?(:optional)
+                         assoc.options[:optional] ? true : false
+                       elsif assoc.options.key?(:required)
+                         !assoc.options[:required]
+                       else
+                         ar_column_nullable?(col_name) && !ar_presence_validated?(assoc.name)
+                       end
+            { target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+          when :sequel
+            return nil unless @klass.respond_to?(:association_reflections)
+
+            ref = @klass.association_reflections.values.find do |r|
+              r[:type] == :many_to_one && !r[:key].is_a?(Array) && r[:key].to_s == col_name
+            end
+            return nil unless ref
+
+            target = resolve_assoc_class { ref.associated_class }
+            return nil unless target&.name && defined?(Sequel::Model) && target < Sequel::Model
+
+            target_pk = target.primary_key
+            assoc_pk = ref.primary_key
+            return nil if target_pk.nil? || target_pk.is_a?(Array) || assoc_pk.nil? || assoc_pk.is_a?(Array)
+            return nil unless assoc_pk.to_s == target_pk.to_s
+
+            schema = @klass.respond_to?(:db_schema) ? @klass.db_schema[col_name.to_sym] : nil
+            optional = schema ? (schema[:allow_null] != false) : true
+            { target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+          when :mongoid
+            return nil unless @klass.respond_to?(:relations)
+
+            rel = @klass.relations.values.find do |r|
+              r.class.name.to_s.end_with?('BelongsTo') && !(r.respond_to?(:polymorphic?) && r.polymorphic?) && r.foreign_key.to_s == col_name
+            end
+            return nil unless rel
+
+            target = resolve_assoc_class { rel.klass }
+            return nil unless target&.name && defined?(Mongoid::Document) && target.ancestors.include?(Mongoid::Document)
+
+            assoc_pk = rel.respond_to?(:primary_key) ? rel.primary_key : '_id'
+            return nil if assoc_pk && assoc_pk.to_s != '_id'
+
+            optional = if rel.options.key?(:optional)
+                         rel.options[:optional] ? true : false
+                       elsif defined?(Mongoid) && Mongoid.respond_to?(:belongs_to_required_by_default)
+                         !Mongoid.belongs_to_required_by_default
+                       else
+                         false
+                       end
+            { target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+          end
+        end
+
+        def resolve_assoc_class
+          klass = yield
+          klass if klass.is_a?(Class)
+        rescue StandardError
+          nil
         end
 
         # Returns nil when the model is not defined. A model that failed to load keeps its error in

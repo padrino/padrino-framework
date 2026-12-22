@@ -1,0 +1,152 @@
+require 'cgi/escape'
+
+module Padrino
+  module Admin
+    module Helpers
+      ##
+      # Runtime view helpers for typed v2 admin form fields: Active Record enum selects,
+      # role selects, and bounded `belongs_to` association selects.
+      #
+      module FieldHelpers
+        # Maximum number of associated rows rendered in a `<select>` before falling back
+        # to a plain ID input with a current-record hint.
+        ASSOCIATION_LIMIT = 200
+
+        # Candidate display attributes checked in order when formatting an associated record label.
+        # @api private
+        DISPLAY_ATTRIBUTES = %i[name title label full_name username email slug code].freeze
+
+        # Default Ruby Object#to_s inspection shape (skipped when checking custom #to_s).
+        # @api private
+        DEFAULT_INSPECT_FORMAT = /\A#<.*>\z/.freeze
+
+        ##
+        # Returns `[label, value]` pairs for an Active Record enum column on +record+.
+        #
+        # @param [Object] record
+        # @param [Symbol, String] column
+        # @return [Array<Array<String>>]
+        #
+        def admin_field_enum_options(record, column)
+          col = column.to_s
+          klass = record.class
+          keys = klass.respond_to?(:defined_enums) && klass.defined_enums.is_a?(Hash) ? Array(klass.defined_enums[col]&.keys).map(&:to_s) : []
+          current = record.respond_to?(col) ? record.public_send(col).to_s : ''
+          options = keys.map { |key| [Padrino::Inflections.humanize(key), key] }
+          options << [Padrino::Inflections.humanize(current), current] if !current.empty? && !keys.include?(current)
+          options
+        end
+
+        ##
+        # Returns `[role, role]` option pairs from `access_control.roles`, keeping the
+        # record's current role in the list if it is not defined in `access_control`.
+        #
+        # @param [Object] record
+        # @param [Symbol, String] column
+        # @return [Array<Array<String>>]
+        #
+        def admin_field_role_options(record, column = :role)
+          roles = respond_to?(:access_control) && access_control.respond_to?(:roles) ? access_control.roles.map(&:to_s) : []
+          current = record.respond_to?(column) ? record.public_send(column).to_s : ''
+          roles += [current] if !current.empty? && !roles.include?(current)
+          roles.map { |role| [role, role] }
+        end
+
+        ##
+        # Renders a `belongs_to` / `many_to_one` field for +target_klass+: a `<select>` when
+        # the target table has at most {ASSOCIATION_LIMIT} rows (1 query), or a plain ID input
+        # with a muted current-record hint when it exceeds {ASSOCIATION_LIMIT} rows
+        # (1 query for the options check, plus at most 1 query for the current record's label).
+        #
+        # @param [Padrino::Helpers::FormBuilder::AbstractFormBuilder] form
+        # @param [Symbol, String] column
+        # @param [Class] target_klass
+        # @param [Boolean] include_blank
+        # @param [Symbol] fallback
+        # @param [Boolean] error
+        # @param [Boolean] autofocus
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_field_association(form, column, target_klass, include_blank: false, fallback: :number_field, error: false, autofocus: false)
+          primary_key = admin_field_primary_key(target_klass)
+          rows = admin_field_fetch_rows(target_klass, primary_key, ASSOCIATION_LIMIT + 1)
+          if rows.size <= ASSOCIATION_LIMIT
+            options = rows.map { |row| [admin_field_record_label(row, primary_key), row.public_send(primary_key).to_s] }
+            select_opts = { options: options, class: "form-select#{error ? ' is-invalid' : ''}" }
+            select_opts[:include_blank] = true if include_blank
+            select_opts[:autofocus] = true if autofocus
+            form.select(column, select_opts)
+          else
+            current_val = form.object.respond_to?(column) ? form.object.public_send(column) : nil
+            linked = current_val.nil? || current_val.to_s.empty? ? nil : admin_field_find_record(target_klass, primary_key, current_val)
+            hint_id = "#{form.model_name}_#{column}_hint"
+            input_opts = { class: "form-control#{error ? ' is-invalid' : ''}", 'aria-describedby' => hint_id }
+            input_opts[:autofocus] = true if autofocus
+            input = form.public_send(fallback == :text_field ? :text_field : :number_field, column, input_opts)
+
+            hint_parts = []
+            if linked
+              label = admin_field_record_label(linked, primary_key)
+              hint_parts << pat(:association_current, label: label, default: "Current: #{label}")
+            end
+            hint_parts << pat(:association_id_hint, limit: ASSOCIATION_LIMIT, default: "Enter a valid ID (more than #{ASSOCIATION_LIMIT} records).")
+            %(#{input}<div id="#{CGI.escapeHTML(hint_id)}" class="form-text">#{CGI.escapeHTML(hint_parts.join(' — '))}</div>).html_safe
+          end
+        end
+
+        private
+
+        def admin_field_primary_key(klass)
+          if defined?(Mongoid::Document) && klass.ancestors.include?(Mongoid::Document)
+            '_id'
+          else
+            klass.primary_key.to_s
+          end
+        end
+
+        def admin_field_fetch_rows(klass, primary_key, limit)
+          if defined?(ActiveRecord::Base) && klass < ActiveRecord::Base
+            klass.order(primary_key => :asc).limit(limit).to_a
+          elsif defined?(Sequel::Model) && klass < Sequel::Model
+            klass.order(Sequel.asc(primary_key.to_sym)).limit(limit).all
+          elsif defined?(Mongoid::Document) && klass.ancestors.include?(Mongoid::Document)
+            klass.order_by(primary_key => :asc).limit(limit).to_a
+          else
+            []
+          end
+        end
+
+        def admin_field_find_record(klass, primary_key, value)
+          if defined?(ActiveRecord::Base) && klass < ActiveRecord::Base
+            klass.find_by(primary_key => value)
+          elsif defined?(Sequel::Model) && klass < Sequel::Model
+            klass[value]
+          elsif defined?(Mongoid::Document) && klass.ancestors.include?(Mongoid::Document)
+            klass.where(primary_key => value).first
+          end
+        rescue StandardError
+          nil
+        end
+
+        def admin_field_record_label(record, primary_key)
+          if record.respond_to?(:name) && record.respond_to?(:surname)
+            full = [record.name, record.surname].map { |v| v.to_s.strip }.reject(&:empty?).join(' ')
+            return full unless full.empty?
+          end
+
+          DISPLAY_ATTRIBUTES.each do |attr|
+            next unless record.respond_to?(attr)
+
+            value = record.public_send(attr).to_s.strip
+            return value unless value.empty?
+          end
+
+          str = record.to_s.strip
+          return str if !str.empty? && !DEFAULT_INSPECT_FORMAT.match?(str)
+
+          "##{record.public_send(primary_key)}"
+        end
+      end
+    end
+  end
+end

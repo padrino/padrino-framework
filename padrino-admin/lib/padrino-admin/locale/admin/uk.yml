@@ -54,6 +54,8 @@ uk:
       showing: "Показано %{from}–%{to} з %{total}"
       page_of: "Сторінка %{page} / %{total}"
       page_num: "Сторінка %{page}"
+      association_current: "Поточне: %{label}"
+      association_id_hint: "Введіть коректний ID (понад %{limit} записів)."
       custom_errors:
         title: "помилка"
         '403':

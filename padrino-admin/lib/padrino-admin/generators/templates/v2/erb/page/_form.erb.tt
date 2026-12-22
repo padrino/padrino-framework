@@ -1,4 +1,4 @@
-<% @orm.column_fields.each_with_index do |column, index| -%>
+<% @orm.v2_column_fields(admin_model: @admin_model).each_with_index do |column, index| -%>
 <%% error = <%= @orm.has_error(column[:name]) %> %>
 <% if column[:field_type] == :check_box -%>
 <div class="mb-3">
@@ -6,6 +6,30 @@
     <%%= f.check_box :<%= column[:name] %>, class: "form-check-input#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
     <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-check-label' %>
   </div>
+  <%% if error %>
+    <div class="invalid-feedback d-block"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
+  <%% end %>
+</div>
+<% elsif column[:field_type] == :enum_select -%>
+<div class="mb-3">
+  <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
+  <%%= f.select :<%= column[:name] %>, options: admin_field_enum_options(f.object, :<%= column[:name] %>)<%- if column[:include_blank] -%>, include_blank: true<%- end -%>, class: "form-select#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
+  <%% if error %>
+    <div class="invalid-feedback"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
+  <%% end %>
+</div>
+<% elsif column[:field_type] == :role_select -%>
+<div class="mb-3">
+  <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
+  <%%= f.select :<%= column[:name] %>, options: admin_field_role_options(f.object, :<%= column[:name] %>), class: "form-select#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
+  <%% if error %>
+    <div class="invalid-feedback"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
+  <%% end %>
+</div>
+<% elsif column[:field_type] == :association_select -%>
+<div class="mb-3">
+  <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
+  <%%= admin_field_association(f, :<%= column[:name] %>, <%= column[:target_class_name] %>, include_blank: <%= column[:include_blank] ? 'true' : 'false' %>, fallback: :<%= column[:fallback_type] %>, error: error<%- if index == 0 -%>, autofocus: true<%- end -%>) %>
   <%% if error %>
     <div class="invalid-feedback d-block"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
   <%% end %>

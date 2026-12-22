@@ -55,6 +55,8 @@ ru:
       showing: "Показаны %{from}–%{to} из %{total}"
       page_of: "Страница %{page} / %{total}"
       page_num: "Страница %{page}"
+      association_current: "Текущее: %{label}"
+      association_id_hint: "Введите корректный ID (более %{limit} записей)."
       custom_errors:
         title: "ошибка"
         '403':

@@ -54,6 +54,8 @@ pl:
       showing: "Wyświetlanie %{from}–%{to} z %{total}"
       page_of: "Strona %{page} / %{total}"
       page_num: "Strona %{page}"
+      association_current: "Obecnie: %{label}"
+      association_id_hint: "Wprowadź prawidłowe ID (ponad %{limit} rekordów)."
       custom_errors:
         title: "Błąd"
         '403':

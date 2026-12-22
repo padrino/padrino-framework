@@ -54,6 +54,8 @@ es:
       showing: "Mostrando %{from}–%{to} de %{total}"
       page_of: "Página %{page} / %{total}"
       page_num: "Página %{page}"
+      association_current: "Actual: %{label}"
+      association_id_hint: "Introduzca un ID válido (más de %{limit} registros)."
       custom_errors:
         title: "Error"
         '403':

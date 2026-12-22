@@ -54,6 +54,8 @@ nl:
       showing: "%{from}–%{to} van %{total} weergegeven"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"
+      association_current: "Huidig: %{label}"
+      association_id_hint: "Voer een geldig ID in (meer dan %{limit} records)."
       custom_errors:
         title: "Fout"
         '403':
