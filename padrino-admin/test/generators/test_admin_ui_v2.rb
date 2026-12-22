@@ -592,6 +592,8 @@ describe 'AdminUiV2' do
       session.get '/admin/entries'
       raw_pages = [session.last_response]
       [short, long].each { |id| session.get "/admin/entries/edit/#{id}"; raw_pages << session.last_response }
+      invalid_id = "caf\xE9"
+      invalid_id_statuses = [invalid_id, [invalid_id]].map { |ids| session.delete('/admin/entries/destroy_many', entry_ids: ids); session.last_response.status }
       Entry.class_eval { def validate; super; errors.add(:base, 'Closed <today>'); errors.add(:photo, 'is missing'); end }
       session.post '/admin/entries/create', entry: { body: 'x' }
       errors_page = Nokogiri::HTML(session.last_response.body)
@@ -600,6 +602,7 @@ describe 'AdminUiV2' do
       puts "RESULTS #{JSON.generate(
         other_errors: errors_page.css('form .alert-danger div').map(&:text),
         raw_statuses: raw_pages.map(&:status),
+        invalid_id_statuses: invalid_id_statuses,
         raw_cells: raw_text[0].include?('<td>??t?? raw</td>'),
         raw_h1: Nokogiri::HTML(raw_text[1], nil, 'UTF-8').at_css('h1').text.strip,
         raw_field: raw_text[1].include?("\u00e9t\u00e9 raw</textarea>"),
@@ -628,6 +631,7 @@ describe 'AdminUiV2' do
 
     assert_equal ['Closed <today>', 'Photo is missing'], r['other_errors']
     assert_equal [200, 200, 200], r['raw_statuses'], err
+    assert_equal [302, 302], r['invalid_id_statuses'], err
     assert r['raw_cells']
     assert_includes r['raw_h1'], '??t?? raw'
     assert r['raw_field'], 'expected the form field to keep the stored bytes'
