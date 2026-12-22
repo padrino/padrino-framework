@@ -629,7 +629,7 @@ describe 'AdminShowPage' do
       assert_includes ctrl, 'halt 404'
       assert_includes show, 'admin_field_association_label(@mongoid_show_article.author_id, MongoidShowAuthor)'
       assert_includes show, 'content_tag(:dd, @mongoid_show_article.price'
-      assert_includes show, 'time_ago_in_words(@mongoid_show_article.created_at)'
+      assert_includes show, 'h(@mongoid_show_article.created_at)'
       assert_includes show, '#bi-check-lg'
       refute_includes show, 'crypted_password'
       refute_includes show, '.salt'

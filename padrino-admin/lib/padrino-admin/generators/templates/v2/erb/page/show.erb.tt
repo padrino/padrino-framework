@@ -27,8 +27,6 @@
     <%- @orm.v2_show_columns.each do |column| -%>
     <dt class="col-sm-3 text-body-secondary admin-show-label"><%%= h(mat(:<%= @orm.name_singular %>, :<%= column[:name] %>)) %></dt>
     <%- case column[:kind] -%>
-    <%- when :time_ago -%>
-    <dd class="col-sm-9 admin-show-value"><%%= h(time_ago_in_words(@<%= @orm.name_singular %>.<%= column[:name] %>)) if @<%= @orm.name_singular %>.<%= column[:name] %> %></dd>
     <%- when :boolean -%>
     <dd class="col-sm-9 admin-show-value">
       <%% unless @<%= @orm.name_singular %>.<%= column[:name] %>.nil? %>

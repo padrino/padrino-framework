@@ -178,9 +178,7 @@ module Padrino
             next if hidden.include?(col_name)
 
             assoc = nil
-            kind = if %w[created_at updated_at].include?(col_name)
-                     :time_ago
-                   elsif field_type(column.type) == :check_box
+            kind = if field_type(column.type) == :check_box
                      :boolean
                    elsif decimal?(column.type)
                      :decimal
