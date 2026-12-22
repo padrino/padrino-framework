@@ -382,7 +382,7 @@ describe 'AdminShowPage' do
               primary_key :id
               String :name, null: false
             end
-            create_table :categories do
+            create_table :templates do
               primary_key :id
               String :title, null: false
             end
@@ -394,7 +394,7 @@ describe 'AdminShowPage' do
               TrueClass :featured
               BigDecimal :price, size: [10, 2]
               Integer :author_id, null: false
-              Integer :category_id
+              Integer :template_id
               String :crypted_password
               String :salt
               DateTime :created_at
@@ -409,13 +409,14 @@ describe 'AdminShowPage' do
       RUBY
 
       File.write("#{project}/models/author.rb", "class Author < Sequel::Model\nend\n")
-      File.write("#{project}/models/category.rb", "class Category < Sequel::Model\nend\n")
+      # Tilt::Template is what a view finds first under this name.
+      File.write("#{project}/models/template.rb", "class Template < Sequel::Model\nend\n")
       File.write("#{project}/models/article.rb", <<~'RUBY')
         class Article < Sequel::Model
           plugin :enum
           enum :status, draft: 0, in_review: 1, published: 2
           many_to_one :author
-          many_to_one :category
+          many_to_one :template
         end
       RUBY
       File.write("#{project}/models/metric.rb", "class Metric < Sequel::Model\nend\n")
@@ -454,7 +455,7 @@ describe 'AdminShowPage' do
         Padrino::Generators::AdminPage.start(['article', 'metric', "-r=#{Dir.pwd}"])
         $stdout = STDOUT
 
-        %w[Account Author Category Article Metric].each do |c|
+        %w[Account Author Template Article Metric].each do |c|
           Object.send(:remove_const, c.to_sym) if Object.const_defined?(c.to_sym, false)
         end
         $LOADED_FEATURES.reject! { |f| f.start_with?(File.expand_path('models')) }
@@ -463,8 +464,8 @@ describe 'AdminShowPage' do
 
         admin = Account.create(name: 'Admin', surname: 'User', email: 'admin@example.com', password: 'secretpassword', password_confirmation: 'secretpassword', role: 'admin')
         author = Author.create(name: 'Grace Hopper')
-        cat_live = Category.create(title: 'Compilers')
-        cat_gone = Category.create(title: 'Deleted Cat')
+        cat_live = Template.create(title: 'Compilers')
+        cat_gone = Template.create(title: 'Deleted Cat')
         gone_id = cat_gone.id
 
         a1 = Article.create(
@@ -474,7 +475,7 @@ describe 'AdminShowPage' do
           featured: true,
           price: BigDecimal('42.50'),
           author_id: author.id,
-          category_id: cat_live.id,
+          template_id: cat_live.id,
           crypted_password: 'SQ_SECRET_PASSWORD',
           salt: 'SQ_SECRET_SALT',
           created_at: Time.now - 60,
@@ -482,12 +483,12 @@ describe 'AdminShowPage' do
         )
         a2 = Article.create(
           title: 'Orphaned',
-          body: 'Gone category',
+          body: 'Gone template',
           status: :draft,
           featured: false,
           price: BigDecimal('0.25'),
           author_id: author.id,
-          category_id: gone_id
+          template_id: gone_id
         )
         cat_gone.destroy
         metric = Metric.create(count: 7)
@@ -515,7 +516,7 @@ describe 'AdminShowPage' do
         show1_doc = Nokogiri::HTML(show1_body)
         dl1 = show1_doc.css('dl.admin-show-list dt').zip(show1_doc.css('dl.admin-show-list dd')).to_h { |dt, dd| [dt.text.strip, dd] }
         author_queries = sql_log.count { |s| s.include?('`authors`') || s.include?('"authors"') || s.include?('FROM authors') }
-        category_queries = sql_log.count { |s| s.include?('`categories`') || s.include?('"categories"') || s.include?('FROM categories') }
+        template_queries = sql_log.count { |s| s.include?('`templates`') || s.include?('"templates"') || s.include?('FROM templates') }
 
         c.get "/admin/articles/show/#{a2.id}"
         show2_doc = Nokogiri::HTML(c.last_response.body)
@@ -543,13 +544,13 @@ describe 'AdminShowPage' do
           show1_status_val: dl1['Status'].text.strip,
           show1_price: dl1['Price'].text.strip,
           show1_author: dl1['Author'].text.strip,
-          show1_category: dl1['Category'].text.strip,
+          show1_template: dl1['Template'].text.strip,
           show1_body_text: dl1['Body'].text,
           show1_has_img_tag: show1_doc.css('dl img').any?,
           show1_leaks_secret: show1_body.include?('SQ_SECRET_PASSWORD') || show1_body.include?('SQ_SECRET_SALT') || dl1.key?('Crypted password') || dl1.key?('Salt'),
           author_queries: author_queries,
-          category_queries: category_queries,
-          show2_category: dl2['Category'].text.strip,
+          template_queries: template_queries,
+          show2_template: dl2['Template'].text.strip,
           gone_id: gone_id,
           metric_href: metric_link&.[]('href'),
           metric_text: metric_link&.text
@@ -564,13 +565,13 @@ describe 'AdminShowPage' do
       assert_equal 'In review', res['show1_status_val']
       assert_equal '42.5', res['show1_price']
       assert_equal 'Grace Hopper', res['show1_author']
-      assert_equal 'Compilers', res['show1_category']
+      assert_equal 'Compilers', res['show1_template']
       assert_equal "First\nSecond <img src=x onerror=alert(1)>", res['show1_body_text']
       refute res['show1_has_img_tag']
       refute res['show1_leaks_secret']
       assert_operator res['author_queries'], :<=, 1
-      assert_operator res['category_queries'], :<=, 1
-      assert_equal "##{res['gone_id']}", res['show2_category']
+      assert_operator res['template_queries'], :<=, 1
+      assert_equal "##{res['gone_id']}", res['show2_template']
       assert_equal 200, res['raw_status']
       assert_includes res['raw_texts'], "?? raw\nline"
       assert_includes res['raw_texts'], "\u00c9" * 300
@@ -642,7 +643,7 @@ describe 'AdminShowPage' do
       assert_includes ctrl, 'get :show, with: :id do'
       assert_includes ctrl, 'MongoidShowArticle.where(_id: params[:id]).first'
       assert_includes ctrl, 'halt 404'
-      assert_includes show, 'admin_field_association_label(@mongoid_show_article.author_id, MongoidShowAuthor)'
+      assert_includes show, 'admin_field_association_label(@mongoid_show_article.author_id, ::MongoidShowAuthor)'
       assert_includes show, 'content_tag(:dd, @mongoid_show_article.price'
       assert_includes show, 'h(admin_safe_text(@mongoid_show_article.created_at))'
       assert_includes show, '#bi-check-lg'
