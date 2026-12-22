@@ -26,6 +26,8 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
         version = given ? Integer(given.to_s, 10, exception: false) : env_migration_version
         raise "Invalid migration version '#{given}'" if given && !version
         raise 'No MIGRATION_VERSION was provided' unless version
+        # Sequel rolls every migration back for a negative version.
+        raise "Invalid migration version '#{version}'" if version.negative?
 
         ::Sequel.extension :migration
         ::Sequel::Migrator.apply(Sequel::Model.db, 'db/migrate', version)

@@ -82,11 +82,14 @@ describe 'Sequel tasks' do
 
   it 'should refuse an sq:migrate:to argument that is not a number, and keep the migrations' do
     rake 'sq:migrate'
-    %w[abc 0x3 1.5 1abc].each do |version|
+    %w[abc 0x3 1.5 1abc -1].each do |version|
       error = assert_raises(Minitest::Assertion) { rake "sq:migrate:to[#{version}]" }
       assert_includes error.message, "Invalid migration version '#{version}'"
       assert_includes tables, 'widgets'
     end
+    error = assert_raises(Minitest::Assertion) { rake 'sq:migrate:to', 'MIGRATION_VERSION=-1' }
+    assert_includes error.message, "Invalid migration version '-1'"
+    assert_includes tables, 'widgets'
     assert_includes rake('sq:migrate:to[001]'), '<= sq:migrate:to[1] executed'
     assert_includes rake('sq:migrate:to[0]'), '<= sq:migrate:to[0] executed'
     refute_includes tables, 'widgets'
