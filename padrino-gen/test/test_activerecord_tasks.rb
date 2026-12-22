@@ -247,6 +247,25 @@ describe 'ActiveRecord tasks' do
     assert_includes out, 'Current version: 1'
   end
 
+  it 'should drop, create and migrate the database in ar:migrate:reset, then run the steps a project adds' do
+    File.write(File.join(@root, 'Rakefile'), <<~RUBY, mode: 'a')
+      task count: :skeleton do
+        puts "widgets: \#{ActiveRecord::Base.connection.select_value('SELECT COUNT(*) FROM widgets')}"
+      end
+      task insert: :skeleton do
+        ActiveRecord::Base.connection.execute("INSERT INTO widgets (name) VALUES ('one')")
+      end
+      task 'ar:migrate:reset' => :insert
+    RUBY
+    rake 'ar:migrate'
+    2.times { rake 'insert' }
+
+    rake 'ar:migrate:reset'
+
+    out, = rake 'count'
+    assert_includes out, 'widgets: 1'
+  end
+
   it 'should dump the schema after ar:rollback' do
     rake 'ar:migrate'
     rake 'ar:rollback'
