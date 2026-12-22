@@ -24,5 +24,5 @@
 <div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top">
   <%%= f.submit pat(:save), class: 'btn btn-primary' %>
   <%%= f.submit pat(:save_and_continue), class: 'btn btn-outline-secondary', name: 'save_and_continue' %>
-  <%%= link_to pat(:cancel), url(:<%= @orm.name_plural %>, :index), class: 'btn btn-outline-secondary ms-auto' %>
+  <%%= link_to pat(:cancel), url(:<%= @orm.name_plural %>, :index, admin_list_params), class: 'btn btn-outline-secondary ms-auto' %>
 </div>

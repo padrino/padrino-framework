@@ -266,6 +266,7 @@ describe 'AdminPageGenerator' do
           mock_app do
             set :views, views
             helpers Padrino::Admin::Helpers::ViewHelpers
+            helpers Padrino::Admin::Helpers::ListHelpers
             controllers :prices do
               get(:index) do
                 @prices = rows
@@ -349,6 +350,7 @@ describe 'AdminPageGenerator' do
           mock_app do
             set :views, views
             helpers Padrino::Admin::Helpers::ViewHelpers
+            helpers Padrino::Admin::Helpers::ListHelpers
             controllers :switches do
               get(:index) do
                 @switches = Switch.order(:id).all
@@ -542,6 +544,7 @@ describe 'AdminPageGenerator' do
       mock_app do
         enable :sessions
         helpers Padrino::Admin::Helpers::ViewHelpers
+        helpers Padrino::Admin::Helpers::ListHelpers
         get(:flash) { flash.keys.join(',') }
       end
       Object.const_set(:SampleProject, Module.new).const_set(:Admin, @app)
@@ -586,6 +589,7 @@ describe 'AdminPageGenerator' do
             register Padrino::Helpers
             enable :sessions
             helpers Padrino::Admin::Helpers::ViewHelpers
+            helpers Padrino::Admin::Helpers::ListHelpers
             set :views, File.expand_path('admin/views')
           end
         end
@@ -658,6 +662,7 @@ describe 'AdminPageGenerator' do
             register Padrino::Helpers
             enable :sessions
             helpers Padrino::Admin::Helpers::ViewHelpers
+            helpers Padrino::Admin::Helpers::ListHelpers
             set :views, File.expand_path('admin/views')
             helpers { def current_account; Account.find_by(email: 'me@example.com'); end }
             after { headers 'x-flash' => flash.next.keys.join }
@@ -775,6 +780,7 @@ describe 'AdminPageGenerator' do
       mock_app do
         enable :sessions
         helpers Padrino::Admin::Helpers::ViewHelpers
+        helpers Padrino::Admin::Helpers::ListHelpers
         after { headers 'x-flash' => flash.next.keys.join }
       end
       Object.const_set(:SampleProject, Module.new).const_set(:Admin, @app)

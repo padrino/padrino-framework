@@ -20,6 +20,9 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
+        # Columns never included in generated v2 list search.
+        NON_SEARCHABLE_COLUMNS = %w[id _id crypted_password password_digest password_hash salt].freeze
+
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
 
         def initialize(name, orm, columns = nil, column_fields = nil)
@@ -92,6 +95,25 @@ module Padrino
 
         def all
           "#{klass_name}.all"
+        end
+
+        def list_scope
+          orm == :sequel ? "#{klass_name}.dataset" : "#{klass_name}.all"
+        end
+
+        def sortable_columns
+          columns.map { |column| column.name.to_s }
+        end
+
+        def searchable_columns
+          columns.each_with_object([]) do |column, names|
+            name = column.name.to_s
+            next if NON_SEARCHABLE_COLUMNS.include?(name)
+            next if enum?(column.name)
+            next unless %i[string text].include?(type_name(column.type))
+
+            names << name
+          end
         end
 
         # Must return nil for a missing id: Active Record's find raises, and so does Mongoid's

@@ -288,12 +288,49 @@ body {
   background-color: var(--admin-surface-bg);
 }
 
+.admin-sort-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-sort-link:hover,
+.admin-sort-link:focus-visible {
+  color: var(--bs-link-color);
+  text-decoration: underline;
+}
+
+.admin-sort-icon {
+  flex-shrink: 0;
+}
+
+.admin-sort-icon-idle {
+  opacity: 0.4;
+}
+
+.admin-sort-link:hover .admin-sort-icon-idle,
+.admin-sort-link:focus-visible .admin-sort-icon-idle {
+  opacity: 0.85;
+}
+
+.admin-search-form {
+  width: 100%;
+  max-width: 22rem;
+}
+
+.admin-pagination {
+  background-color: var(--admin-surface-bg);
+}
+
 .admin-action-btn {
   min-width: 2rem;
   min-height: 2rem;
 }
 
 @media (max-width: 575.98px) {
+  .admin-search-form {
+    max-width: none;
+  }
+
   .admin-table td:not(.admin-col-select):not(.admin-col-actions) {
     max-width: 14rem;
     white-space: nowrap;

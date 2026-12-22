@@ -1,0 +1,472 @@
+require_relative '../helper'
+require 'json'
+require 'nokogiri'
+require 'open3'
+require 'rack/test'
+require 'securerandom'
+require 'uri'
+
+describe 'AdminListsV2' do
+  def setup
+    @apptmp = "#{Dir.tmpdir}/padrino-tests/#{SecureRandom.hex(8)}"
+    FileUtils.mkdir_p(@apptmp)
+  end
+
+  def teardown
+    FileUtils.rm_rf(@apptmp)
+  end
+
+  it 'exposes only admin_list-prefixed public helper methods' do
+    methods = Padrino::Admin::Helpers::ListHelpers.public_instance_methods(false).map(&:to_s)
+    assert_equal %w[admin_list admin_list_pagination admin_list_params admin_list_sort_header], methods.sort
+  end
+
+  %w[sequel activerecord].each do |orm|
+    describe "generated v2 list on #{orm} (no JS, Page model collision, sorting, search, pagination, hostile inputs)" do
+      it "drives pagination, sorting, search, Page model state preservation, and hostile inputs on #{orm}" do
+        skip 'activerecord and sqlite3 are only bundled on MRI' if orm == 'activerecord' && RUBY_ENGINE == 'jruby'
+
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
+        project = "#{@apptmp}/sample_project"
+        capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
+
+        script = <<~'RUBY'
+          ENV['RACK_ENV'] = 'development'
+          require 'json'
+          require 'nokogiri'
+          require 'rack/test'
+          require 'uri'
+
+          module BCrypt
+            class Password < String
+              def self.create(secret)
+                new("hashed:#{secret}")
+              end
+              def ==(other)
+                to_s == "hashed:#{other}"
+              end
+              alias is_password? ==
+            end
+          end
+
+          if ENV['ORM'] == 'sequel'
+            require 'sequel'
+            DB = Sequel.sqlite
+            DB.create_table(:accounts) do
+              primary_key :id
+              String :name; String :surname; String :email; String :crypted_password; String :role
+            end
+            DB.create_table(:pages) do
+              primary_key :id
+              String :title
+              String :body, text: true
+              String :secret_token
+              Integer :rank
+            end
+            DB.create_table(:metrics) do
+              primary_key :id
+              Integer :total
+              TrueClass :active
+            end
+            File.write('config/database.rb', "Sequel::Model.db = DB\n")
+            File.write('models/page.rb', <<~MODEL)
+              class Page < Sequel::Model
+              end
+            MODEL
+            File.write('models/metric.rb', <<~MODEL)
+              class Metric < Sequel::Model
+              end
+            MODEL
+          else
+            require 'active_record'
+            ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
+            ActiveRecord::Schema.verbose = false
+            ActiveRecord::Schema.define do
+              create_table(:accounts) do |t|
+                t.string :name; t.string :surname; t.string :email; t.string :crypted_password; t.string :role
+              end
+              create_table(:pages) do |t|
+                t.string :title
+                t.text :body
+                t.string :secret_token
+                t.integer :rank
+              end
+              create_table(:metrics) do |t|
+                t.integer :total
+                t.boolean :active
+              end
+            end
+            File.write('config/database.rb', "# already established in memory\n")
+            File.write('models/page.rb', <<~MODEL)
+              class Page < ActiveRecord::Base
+              end
+            MODEL
+            File.write('models/metric.rb', <<~MODEL)
+              class Metric < ActiveRecord::Base
+              end
+            MODEL
+          end
+
+          require File.expand_path('config/boot')
+          require 'thor/group'
+          require 'padrino-gen'
+          Padrino::Generators.load_components!
+          Padrino::Generators::AdminPage.start(%w[page metric -r .])
+          # Hide secret_token from the generated allowlist to prove allowlist enforcement on a real column.
+          pages_ctrl = File.read('admin/controllers/pages.rb')
+          pages_ctrl = pages_ctrl.sub('"secret_token", ', '').sub(', "secret_token"', '')
+          File.write('admin/controllers/pages.rb', pages_ctrl)
+          load 'admin/controllers/pages.rb'
+          load 'admin/controllers/metrics.rb'
+          SampleProject::Admin.access_control.roles_for(:admin) do |role|
+            role.project_module :pages, '/pages'
+            role.project_module :metrics, '/metrics'
+          end
+
+          Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com', role: 'admin',
+                         password: 'password123', password_confirmation: 'password123')
+
+          # Seed 35 pages: 31 standard ("MatchItem" / "OtherItem" with tied ranks), plus 4 special-char titles.
+          31.times do |i|
+            label = i < 28 ? format('MatchItem %02d', i + 1) : format('OtherItem %02d', i + 1)
+            Page.create(title: label, body: "Body #{i + 1}", secret_token: "tok-#{35 - i}", rank: 10)
+          end
+          Page.create(title: '100% legit', body: 'percent', secret_token: 'tok-p', rank: 1)
+          Page.create(title: 'a_b literal', body: 'underscore', secret_token: 'tok-u', rank: 2)
+          Page.create(title: 'wow!bang', body: 'bang', secret_token: 'tok-b', rank: 3)
+          Page.create(title: 'back\\slash', body: 'bslash', secret_token: 'tok-s', rank: 4)
+          Metric.create(total: 42, active: true)
+
+          browser = Rack::Test::Session.new(Padrino.application)
+          extract_token = lambda do |html, selector = 'form'|
+            doc = Nokogiri::HTML(html)
+            form = doc.at_css(selector)
+            raise "Missing form #{selector}" unless form
+            form.at_css('input[name="authenticity_token"]')['value']
+          end
+
+          browser.get('/admin/sessions/new')
+          token = extract_token.call(browser.last_response.body)
+          browser.post('/admin/sessions/create', authenticity_token: token, email: 'ada@example.com', password: 'password123')
+
+          # 1. Default page 1: 25 rows, PK descending, aria-sort=descending on id, Showing 1-25 of 35
+          browser.get('/admin/pages')
+          p1_doc = Nokogiri::HTML(browser.last_response.body)
+          p1_ids = p1_doc.css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          id_aria = p1_doc.at_css('#list thead th[aria-sort]')['aria-sort']
+          summary_p1 = p1_doc.at_css('.admin-pagination p')&.text.to_s
+          search_label = p1_doc.at_css('form[role="search"] label[for="admin-search-q"]')&.text.to_s
+
+          # 2. Page 2: 10 rows, non-overlapping with page 1, aria-current=page on 2
+          browser.get('/admin/pages?page=2')
+          p2_doc = Nokogiri::HTML(browser.last_response.body)
+          p2_ids = p2_doc.css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          p2_current = p2_doc.at_css('.pagination [aria-current="page"]')&.text.to_s
+
+          # 3. Stable sort with ties (rank=10 across 31 rows) -> page 1 + page 2 cover all 35 unique ids
+          browser.get('/admin/pages?sort=rank')
+          s1_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          browser.get('/admin/pages?sort=rank&page=2')
+          s2_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          rank_aria = Nokogiri::HTML(browser.last_response.body).css('#list thead th').find { |th| th.text.strip.casecmp('rank').zero? }['aria-sort']
+
+          # 4. Allowlist enforcement: unlisted real column & SQL injection string fall back to default PK desc
+          browser.get('/admin/pages?sort=secret_token')
+          unlisted_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          browser.get('/admin/pages?sort=id;DROP+TABLE+pages')
+          sqli_status = browser.last_response.status
+          sqli_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+
+          # 5. Search escaping for %, _, !, \, case-insensitivity, empty query, and no-match state
+          search_matches = {}
+          ['100%', 'a_b', 'wow!bang', 'back\\slash', 'MATCHITEM 01'].each do |term|
+            browser.get("/admin/pages?q=#{URI.encode_www_form_component(term)}")
+            doc = Nokogiri::HTML(browser.last_response.body)
+            search_matches[term] = doc.css('#list tbody tr td:nth-child(3)').map { |td| td.text.strip }
+          end
+          browser.get('/admin/pages?q=+++')
+          empty_q_count = Nokogiri::HTML(browser.last_response.body).css('#list tbody tr').size
+          browser.get('/admin/pages?q=zzzz-no-such-record')
+          nomatch_doc = Nokogiri::HTML(browser.last_response.body)
+          nomatch_status = browser.last_response.status
+          nomatch_has_search_form = !nomatch_doc.at_css('form[role="search"]').nil?
+          nomatch_has_clear = !nomatch_doc.at_css('a[href="/admin/pages"]').nil?
+
+          # 6. Page past the end & huge page=10**30 render last page (200 OK, no redirect)
+          browser.get('/admin/pages?page=99')
+          past_status = browser.last_response.status
+          past_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          browser.get("/admin/pages?page=#{10**30}")
+          huge_status = browser.last_response.status
+          huge_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+
+          # 7. Capped count past the end renders page 1 with "5+"
+          orig_cap = Padrino::Admin::Helpers::ListHelpers::COUNT_CAP
+          Padrino::Admin::Helpers::ListHelpers.send(:remove_const, :COUNT_CAP)
+          Padrino::Admin::Helpers::ListHelpers.const_set(:COUNT_CAP, 5)
+          begin
+            browser.get('/admin/pages?page=99')
+            capped_doc = Nokogiri::HTML(browser.last_response.body)
+            capped_ids = capped_doc.css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+            capped_summary = capped_doc.at_css('.admin-pagination p')&.text.to_s
+          ensure
+            Padrino::Admin::Helpers::ListHelpers.send(:remove_const, :COUNT_CAP)
+            Padrino::Admin::Helpers::ListHelpers.const_set(:COUNT_CAP, orig_cap)
+          end
+
+          # 8. Hostile inputs all return 200 OK
+          hostile_statuses = [
+            '/admin/pages?page[]=1&sort[]=title&q[]=a',
+            '/admin/pages?page[a]=1&sort[a]=title&q[a]=x',
+            '/admin/pages?page=%FF&sort=%FF&q=%FF%FE',
+            '/admin/pages?q=abc%00def',
+            "/admin/pages?q=#{'a' * 5000}"
+          ].map do |path|
+            browser.get(path)
+            browser.last_response.status
+          end
+
+          # 9. Model without searchable columns omits search form
+          browser.get('/admin/metrics')
+          metrics_has_search = !Nokogiri::HTML(browser.last_response.body).at_css('form[role="search"]').nil?
+
+          # 10. Page model collision: edit -> update, delete, destroy_many preserve page=2&sort=-title&q=MatchItem
+          state_qs = 'page=2&sort=-title&q=MatchItem'
+          browser.get("/admin/pages?#{state_qs}")
+          st_doc = Nokogiri::HTML(browser.last_response.body)
+          page2_match_ids = st_doc.css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+          first_p2_id = page2_match_ids[0]
+          second_p2_id = page2_match_ids[1]
+          third_p2_id = page2_match_ids[2]
+          edit_href = st_doc.at_css("a[href*='/pages/edit/#{first_p2_id}']")['href']
+
+          browser.get(edit_href)
+          edit_doc = Nokogiri::HTML(browser.last_response.body)
+          update_action = edit_doc.at_css("form[action*='/pages/update/#{first_p2_id}']")['action']
+          has_hidden_page_input = !edit_doc.at_css('input[type="hidden"][name="page"]').nil?
+          token = extract_token.call(browser.last_response.body, "form[action*='/pages/update/#{first_p2_id}']")
+          browser.put(update_action, authenticity_token: token, page: { title: 'MatchItem 00 Updated', body: 'Edited', rank: '10' })
+          update_redirect = browser.last_response['Location']
+          updated_title = (ENV['ORM'] == 'sequel' ? Page[first_p2_id] : Page.find(first_p2_id)).title
+
+          # Single delete preserves query state
+          browser.get("/admin/pages?#{state_qs}")
+          del_doc = Nokogiri::HTML(browser.last_response.body)
+          del_form = del_doc.at_css("form[action*='/pages/destroy/#{second_p2_id}']")
+          del_token = del_form.at_css('input[name="authenticity_token"]')['value']
+          browser.delete(del_form['action'], authenticity_token: del_token)
+          delete_redirect = browser.last_response['Location']
+
+          # Bulk delete on page 2 only deletes checked visible row(s) and preserves query state
+          browser.get("/admin/pages?#{state_qs}")
+          bulk_doc = Nokogiri::HTML(browser.last_response.body)
+          bulk_form = bulk_doc.at_css('#bulk-delete-form')
+          bulk_token = bulk_form.at_css('input[name="authenticity_token"]')['value']
+          count_before_bulk = Page.count
+          browser.delete(bulk_form['action'], authenticity_token: bulk_token, page_ids: [third_p2_id.to_s])
+          bulk_redirect = browser.last_response['Location']
+          count_after_bulk = Page.count
+
+          puts "RESULTS #{JSON.generate(
+            p1_size: p1_ids.size, p2_size: p2_ids.size,
+            p1_desc: p1_ids == p1_ids.sort.reverse,
+            pages_disjoint_total: (p1_ids + p2_ids).uniq.size,
+            id_aria: id_aria, summary_p1: summary_p1, search_label: search_label, p2_current: p2_current,
+            stable_tie_total: (s1_ids + s2_ids).uniq.size, rank_aria: rank_aria,
+            unlisted_falls_back: unlisted_ids == p1_ids,
+            sqli_status: sqli_status, sqli_falls_back: sqli_ids == p1_ids,
+            search_matches: search_matches, empty_q_count: empty_q_count,
+            nomatch_status: nomatch_status, nomatch_has_search_form: nomatch_has_search_form, nomatch_has_clear: nomatch_has_clear,
+            past_status: past_status, past_matches_p2: past_ids == p2_ids,
+            huge_status: huge_status, huge_matches_p2: huge_ids == p2_ids,
+            capped_matches_p1: capped_ids == p1_ids, capped_summary: capped_summary,
+            hostile_statuses: hostile_statuses, metrics_has_search: metrics_has_search,
+            page2_match_size: page2_match_ids.size, edit_href: edit_href, update_action: update_action,
+            has_hidden_page_input: has_hidden_page_input, updated_title: updated_title,
+            update_redirect: update_redirect, delete_redirect: delete_redirect, bulk_redirect: bulk_redirect,
+            bulk_deleted_only_one: (count_before_bulk - count_after_bulk) == 1
+          )}"
+        RUBY
+
+        env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__), 'ORM' => orm }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: project)
+        raw = out[/^RESULTS (.*)$/, 1]
+        assert raw, "#{status}\n#{out}\n#{err}"
+        r = JSON.parse(raw)
+
+        assert_equal 25, r['p1_size']
+        assert_equal 10, r['p2_size']
+        assert r['p1_desc'], 'expected default sort to be primary key descending'
+        assert_equal 35, r['pages_disjoint_total']
+        assert_equal 'descending', r['id_aria']
+        assert_includes r['summary_p1'], '1'
+        assert_includes r['summary_p1'], '25'
+        assert_includes r['summary_p1'], '35'
+        refute_empty r['search_label']
+        assert_equal '2', r['p2_current']
+        assert_equal 35, r['stable_tie_total'], 'expected tied rank rows to stay disjoint across pages'
+        assert_equal 'ascending', r['rank_aria']
+        assert r['unlisted_falls_back'], 'expected unlisted real column sort to fall back to default'
+        assert_equal 200, r['sqli_status']
+        assert r['sqli_falls_back']
+        assert_equal ['100% legit'], r['search_matches']['100%']
+        assert_equal ['a_b literal'], r['search_matches']['a_b']
+        assert_equal ['wow!bang'], r['search_matches']['wow!bang']
+        assert_equal ['back\\slash'], r['search_matches']['back\\slash']
+        assert_equal ['MatchItem 01'], r['search_matches']['MATCHITEM 01']
+        assert_equal 25, r['empty_q_count']
+        assert_equal 200, r['nomatch_status']
+        assert r['nomatch_has_search_form']
+        assert r['nomatch_has_clear']
+        assert_equal 200, r['past_status']
+        assert r['past_matches_p2'], 'expected past-the-end page to render last page'
+        assert_equal 200, r['huge_status']
+        assert r['huge_matches_p2'], 'expected huge page=10**30 to bound offset and render last page'
+        assert r['capped_matches_p1'], 'expected capped count past-the-end to render page 1'
+        assert_includes r['capped_summary'], '5+'
+        assert_equal [200, 200, 200, 200, 200], r['hostile_statuses']
+        refute r['metrics_has_search'], 'expected model without string/text columns to omit search form'
+        assert_equal 3, r['page2_match_size']
+        refute r['has_hidden_page_input'], 'state must stay in query string, never a hidden page input'
+        assert_includes r['edit_href'], 'page=2'
+        assert_includes r['edit_href'], 'sort=-title'
+        assert_includes r['edit_href'], 'q=MatchItem'
+        assert_includes r['update_action'], 'page=2'
+        assert_equal 'MatchItem 00 Updated', r['updated_title']
+        assert_includes r['update_redirect'], 'page=2'
+        assert_includes r['update_redirect'], 'sort=-title'
+        assert_includes r['update_redirect'], 'q=MatchItem'
+        assert_includes r['delete_redirect'], 'page=2'
+        assert_includes r['delete_redirect'], 'sort=-title'
+        assert_includes r['delete_redirect'], 'q=MatchItem'
+        assert_includes r['bulk_redirect'], 'page=2'
+        assert_includes r['bulk_redirect'], 'sort=-title'
+        assert_includes r['bulk_redirect'], 'q=MatchItem'
+        assert r['bulk_deleted_only_one']
+      end
+    end
+  end
+
+  it 'generates v2 Mongoid index action and drives admin_list against a Mongoid::Criteria double' do
+    capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=mongoid', '-e=erb') }
+    project = "#{@apptmp}/sample_project"
+    capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
+    acct_ctrl = File.read("#{project}/admin/controllers/accounts.rb")
+    assert_includes acct_ctrl, 'admin_list(Account.all, sort: ["id", "name", "surname", "email"], search: ["name", "surname", "email"])'
+    assert_includes acct_ctrl, '@accounts = @list.records'
+
+    # Exercise the Mongoid branch of ListHelpers without requiring a live MongoDB server.
+    fake_mongoid = Module.new
+    fake_criteria_class = Class.new do
+      attr_reader :klass, :selector, :order_spec, :skip_val, :limit_val
+
+      def initialize(klass, rows, selector: {}, order_spec: nil, skip_val: 0, limit_val: nil)
+        @klass = klass
+        @rows = rows
+        @selector = selector
+        @order_spec = order_spec
+        @skip_val = skip_val
+        @limit_val = limit_val
+      end
+
+      def any_of(clauses)
+        self.class.new(@klass, @rows, selector: { '$or' => clauses }, order_spec: @order_spec, skip_val: @skip_val, limit_val: @limit_val)
+      end
+
+      def order_by(spec)
+        self.class.new(@klass, @rows, selector: @selector, order_spec: spec, skip_val: @skip_val, limit_val: @limit_val)
+      end
+
+      def skip(num)
+        self.class.new(@klass, @rows, selector: @selector, order_spec: @order_spec, skip_val: num, limit_val: @limit_val)
+      end
+
+      def limit(num)
+        self.class.new(@klass, @rows, selector: @selector, order_spec: @order_spec, skip_val: @skip_val, limit_val: num)
+      end
+
+      def collection
+        rows = filtered_rows
+        Struct.new(:rows) do
+          def count_documents(_sel, limit: nil)
+            limit ? [rows.size, limit].min : rows.size
+          end
+        end.new(rows)
+      end
+
+      def to_a
+        sorted = filtered_rows
+        if @order_spec
+          sorted = sorted.sort do |a, b|
+            cmp = 0
+            @order_spec.each do |col, dir|
+              va = a[col]
+              vb = b[col]
+              cmp = dir == :desc ? (vb <=> va) : (va <=> vb)
+              break unless cmp.zero?
+            end
+            cmp
+          end
+        end
+        sliced = sorted.drop(@skip_val)
+        @limit_val ? sliced.first(@limit_val) : sliced
+      end
+
+      private
+
+      def filtered_rows
+        return @rows unless @selector['$or']
+
+        @rows.select do |row|
+          @selector['$or'].any? { |clause| clause.all? { |k, re| re.match?(row[k].to_s) } }
+        end
+      end
+    end
+    fake_mongoid.const_set(:Criteria, fake_criteria_class)
+    fake_mongoid.const_set(:Document, Module.new)
+    saved_mongoid = Object.const_get(:Mongoid) if Object.const_defined?(:Mongoid, false)
+    Object.send(:remove_const, :Mongoid) if Object.const_defined?(:Mongoid, false)
+    Object.const_set(:Mongoid, fake_mongoid)
+
+    fake_model = Struct.new(:fields).new({ '_id' => true, 'title' => true, 'body' => true, 'secret' => true })
+    rows = (1..30).map { |i| { '_id' => i, 'title' => (i == 1 ? 'a.*(b)+[c]?^$\\' : "Doc #{i}"), 'body' => "Body #{i}" } }
+    criteria = fake_criteria_class.new(fake_model, rows)
+
+    host = Class.new do
+      include Padrino::Admin::Helpers::ListHelpers
+      attr_accessor :request
+    end.new
+    make_req = lambda do |get_hash|
+      obj = Object.new
+      obj.instance_variable_set(:@get, get_hash)
+      obj.singleton_class.class_eval do
+        define_method('GET') { @get } # rubocop:disable Naming/MethodName
+      end
+      obj
+    end
+
+    # Regex escaping on Mongoid search
+    host.request = make_req.call({ 'q' => 'a.*(b)+[c]?^$\\' })
+    res = host.admin_list(criteria, sort: %w[title body], search: %w[title body])
+    assert_equal 1, res.records.size
+    assert_equal 'a.*(b)+[c]?^$\\', res.records.first['title']
+
+    # Unlisted sort falls back to _id desc; huge page clamps to page 2
+    host.request = make_req.call({ 'sort' => 'secret', 'page' => (10**30).to_s })
+    res2 = host.admin_list(criteria, sort: %w[title body], search: %w[title body])
+    assert_equal 2, res2.page
+    assert_equal 5, res2.records.size
+    assert_equal([5, 4, 3, 2, 1], res2.records.map { |r| r['_id'] })
+    assert_nil res2.sort_col
+    assert_equal 'none', res2.aria_sort('title')
+
+    # Hostile inputs
+    host.request = make_req.call({ 'page' => ['2'], 'sort' => { 'a' => 'title' }, 'q' => "Doc\0 1" })
+    res3 = host.admin_list(criteria, sort: %w[title body], search: %w[title body])
+    assert_equal 1, res3.page
+    assert_equal 'Doc 1', res3.query
+  ensure
+    Object.send(:remove_const, :Mongoid) if Object.const_defined?(:Mongoid, false)
+    Object.const_set(:Mongoid, saved_mongoid) if saved_mongoid
+  end
+end

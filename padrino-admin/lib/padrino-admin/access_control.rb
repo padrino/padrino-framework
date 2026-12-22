@@ -21,6 +21,7 @@ module Padrino
           Padrino::Auth.setup(app, Padrino::Admin::AccessControl::Base)
           app.helpers Padrino::Admin::Helpers::AuthenticationHelpers
           app.helpers Padrino::Admin::Helpers::ViewHelpers
+          app.helpers Padrino::Admin::Helpers::ListHelpers
         end
         alias included registered
 

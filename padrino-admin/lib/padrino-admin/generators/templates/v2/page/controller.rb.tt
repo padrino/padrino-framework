@@ -5,7 +5,8 @@
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
   get :index do
     @title = '<%= @orm.name_plural.capitalize %>'
-    @<%= @orm.name_plural %> = <%= @orm.all %>
+    @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %>)
+    @<%= @orm.name_plural %> = @list.records
     render '<%= @orm.name_plural %>/index'
   end
 
@@ -45,8 +46,8 @@
       if <%= @orm.update_attributes("params[:#{@orm.name_param}]") %>
         flash[:success] = pat(:update_success, model: '<%= @orm.name_singular.capitalize %>', id: params[:id])
         params[:save_and_continue] ?
-          redirect(url(:<%= @orm.name_plural %>, :edit, id: @<%= @orm.name_singular %>.id)) :
-          redirect(url(:<%= @orm.name_plural %>, :index))
+          redirect(url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @<%= @orm.name_singular %>.id))) :
+          redirect(url(:<%= @orm.name_plural %>, :index, admin_list_params))
       else
         flash.now[:error] = pat(:update_error, model: '<%= @orm.name_singular %>')
         render '<%= @orm.name_plural %>/edit'
@@ -69,7 +70,7 @@
       else
         flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
       end
-      redirect url(:<%= @orm.name_plural %>, :index)
+      redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
     else
       halt 404
     end
@@ -85,7 +86,7 @@
           end
     if ids.empty?
       flash[:error] = pat(:destroy_many_error, model: '<%= @orm.name_singular %>')
-      redirect(url(:<%= @orm.name_plural %>, :index))
+      redirect(url(:<%= @orm.name_plural %>, :index, admin_list_params))
     end
     <%= @orm.name_plural %> = <%= @orm.find_by_ids('ids') %>
 <% if @orm.klass_name == @admin_model -%>
@@ -99,6 +100,6 @@
     else
       flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
     end
-    redirect url(:<%= @orm.name_plural %>, :index)
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
   end
 end
