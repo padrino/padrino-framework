@@ -205,6 +205,7 @@ module Padrino
     def safe_load(file, options = {})
       began_at = Time.now
       file     = figure_path(file)
+      return false if Storage.preparing?(file)
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
@@ -213,9 +214,6 @@ module Padrino
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       begin
         with_silence { require(file) }
-        Storage.commit(file)
-        update_modification_time(file)
-        untracked_files.delete(file)
       rescue Exception => e
         unless options[:cyclic]
           logger.exception e, :short
@@ -224,6 +222,9 @@ module Padrino
         Storage.rollback(file)
         raise
       end
+      Storage.commit(file)
+      update_modification_time(file)
+      untracked_files.delete(file)
     end
 
     ##
@@ -427,7 +428,7 @@ module Padrino
     # Returns absolute path of the file.
     #
     def figure_path(file)
-      return file if Pathname.new(file).absolute?
+      return File.expand_path(file) if Pathname.new(file).absolute?
       $LOAD_PATH.each do |path|
         found = File.join(path, file)
         return File.expand_path(found) if File.file?(found)

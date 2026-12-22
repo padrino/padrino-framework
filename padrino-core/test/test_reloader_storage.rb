@@ -1,4 +1,5 @@
 require_relative 'helper'
+require 'tmpdir'
 
 describe 'Padrino::Reloader::Storage' do
   describe '#classes' do
@@ -144,6 +145,89 @@ describe 'Padrino::Reloader::Storage' do
       @storage.stub(:all_classes, -> { @storage.send(:heap_classes) }) do
         assert_includes track_file, StorageTrackedClass
       end
+    end
+  end
+
+  describe 're-entrant safe_load and rollback' do
+    after do
+      Padrino.clear!
+      Padrino::Reloader.clear!
+      %i[ReentrantPartialClass ReentrantMountApp ReentrantOkClass DeletedMidLoadClass].each do |const|
+        Object.send(:remove_const, const) if Object.const_defined?(const, false)
+      end
+    end
+
+    it 'should surface the original MounterException when a single-file script mounts itself before defining the app' do
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, 'app.rb')
+        File.write(file, <<~RUBY)
+          class ReentrantPartialClass; end
+          Padrino.mount('ReentrantMountApp', app_file: __FILE__).to('/')
+          class ReentrantMountApp < Padrino::Application; end
+        RUBY
+
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          error = assert_raises(Padrino::Mounter::MounterException) do
+            Padrino::Reloader.safe_load(file)
+          end
+          assert_match(/Unable to locate app for 'ReentrantMountApp'/, error.message)
+        end
+        refute Object.const_defined?(:ReentrantPartialClass, false)
+      end
+    end
+
+    it 'should surface the original error and roll back partial constants after a re-entrant safe_load' do
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, 'reentrant_fail.rb')
+        File.write(file, <<~RUBY)
+          class ReentrantPartialClass; end
+          Padrino::Reloader.safe_load(__FILE__, force: true)
+          raise 'original load failure'
+        RUBY
+
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          error = assert_raises(RuntimeError) do
+            Padrino::Reloader.safe_load(file)
+          end
+          assert_equal 'original load failure', error.message
+        end
+        refute Object.const_defined?(:ReentrantPartialClass, false)
+      end
+    end
+
+    it 'should commit cleanly after a re-entrant safe_load that succeeds' do
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, 'reentrant_ok.rb')
+        File.write(file, <<~RUBY)
+          class ReentrantOkClass; end
+          Padrino::Reloader.safe_load(__FILE__, force: true)
+        RUBY
+
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          Padrino::Reloader.safe_load(file)
+        end
+        assert Object.const_defined?(:ReentrantOkClass, false)
+      end
+    end
+
+    it 'should surface Errno::ENOENT if the file disappears right after require succeeds' do
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, 'deleted_mid_load.rb')
+        File.write(file, <<~RUBY)
+          class DeletedMidLoadClass; end
+          File.delete(__FILE__)
+        RUBY
+
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          assert_raises(Errno::ENOENT) do
+            Padrino::Reloader.safe_load(file)
+          end
+        end
+      end
+    end
+
+    it 'should ignore rollback when prepare was not called for that file' do
+      assert_nil Padrino::Reloader::Storage.rollback('never_prepared_file.rb')
     end
   end
 end
