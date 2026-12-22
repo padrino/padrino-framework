@@ -118,6 +118,25 @@ module Padrino
           text = admin_short_text(record.public_send(attribute), limit: limit) if attribute && record.respond_to?(attribute)
           text.to_s.empty? ? admin_short_text(record.id, limit: limit) : text
         end
+
+        ##
+        # Returns the error messages of +record+ that its form can't show beside a field.
+        #
+        # @param [Object] record
+        # @param [Symbol] model
+        #   The model name for the translation of the attributes.
+        # @param [Array<Symbol>] fields
+        #   The attributes the form has fields for.
+        # @return [Array<String>]
+        #
+        def admin_other_errors(record, model, fields)
+          errors = record.errors
+          names = errors.respond_to?(:attribute_names) ? errors.attribute_names : errors.keys
+          (names - fields).flat_map do |name|
+            label = Array(name).map { |attribute| mat(model, attribute) }.join(', ') unless name == :base
+            Array(errors[name]).map { |message| [label, message].compact.join(' ') }
+          end
+        end
       end
     end
   end

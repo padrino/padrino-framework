@@ -1,9 +1,9 @@
 require_relative 'helper'
 
 describe 'ViewHelpers' do
-  describe 'for #admin_record_label method' do
-    let(:view) { Object.new.extend(Padrino::Admin::Helpers::ViewHelpers) }
+  let(:view) { Object.new.extend(Padrino::Helpers::TranslationHelpers, Padrino::Admin::Helpers::ViewHelpers) }
 
+  describe 'for #admin_record_label method' do
     def label(title, **options)
       view.admin_record_label(Struct.new(:id, :title).new(7, title), :title, **options)
     end
@@ -37,6 +37,17 @@ describe 'ViewHelpers' do
       assert_equal "caf\uFFFD", label("caf\xE9")
       assert_equal 'caf??', label("caf\u00e9".b)
       assert_equal "caf#{'?' * 54}...", label("caf\u00e9#{"\u00e9" * 80}".b)
+    end
+  end
+
+  describe 'for #admin_other_errors method' do
+    it 'should give the errors of attributes without a field' do
+      sequel = { title: ['is short'], base: ['Closed'], %i[title author] => ['is already taken'] }
+      active = Class.new(SimpleDelegator) { def attribute_names; keys; end }.new({ title: ['is short'], photo: ["can't be blank", 'is small'] })
+      errors = ->(all) { view.admin_other_errors(Struct.new(:errors).new(all), :post, %i[title]) }
+      assert_equal ['Closed', 'Title, Author is already taken'], errors.call(sequel)
+      assert_equal ["Photo can't be blank", 'Photo is small'], errors.call(active)
+      assert_empty errors.call({})
     end
   end
 end

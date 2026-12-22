@@ -484,10 +484,11 @@ describe 'AdminUiV2' do
     capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
     capture_io { generate(:admin_app, "--root=#{project}") }
     column = Struct.new(:name, :type, :array)
-    { binary: false, blob: false, json: true, jsonb: true, Hash => true, Array => true, [:string] => true }.each do |type, listed|
+    [[:activerecord, :binary, false], [:sequel, :blob, false], [:activerecord, :json, true], [:sequel, :jsonb, true],
+     [:mongoid, Hash, true], [:mongoid, Array, true], [:activerecord, [:string], true]].each do |adapter, type, listed|
       photo = type.is_a?(Array) ? column.new(:photo, type.first, true) : column.new(:photo, type)
       page = Padrino::Generators::AdminPage.new(['attachment'], root: project, force: true)
-      page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', :sequel, [column.new(:id, :integer), photo, column.new(:caption, :string)])
+      page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', adapter, [column.new(:id, :integer), photo, column.new(:caption, :string)])
       capture_io { page.invoke_all }
       controller, list, form = %w[controllers/attachments.rb views/attachments/index.erb views/attachments/_form.erb].map { |file| File.read("#{project}/admin/#{file}") }
       [controller, list, form].each { |content| assert_includes content, 'caption' }
@@ -591,9 +592,13 @@ describe 'AdminUiV2' do
       session.get '/admin/entries'
       raw_pages = [session.last_response]
       [short, long].each { |id| session.get "/admin/entries/edit/#{id}"; raw_pages << session.last_response }
+      Entry.class_eval { def validate; super; errors.add(:base, 'Closed <today>'); errors.add(:photo, 'is missing'); end }
+      session.post '/admin/entries/create', entry: { body: 'x' }
+      errors_page = Nokogiri::HTML(session.last_response.body)
       raw_text = raw_pages.map { |page| page.body.dup.force_encoding('UTF-8') }
 
       puts "RESULTS #{JSON.generate(
+        other_errors: errors_page.css('form .alert-danger div').map(&:text),
         raw_statuses: raw_pages.map(&:status),
         raw_cells: raw_text[0].include?('<td>??t?? raw</td>'),
         raw_h1: Nokogiri::HTML(raw_text[1], nil, 'UTF-8').at_css('h1').text.strip,
@@ -621,6 +626,7 @@ describe 'AdminUiV2' do
     assert raw, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(raw)
 
+    assert_equal ['Closed <today>', 'Photo is missing'], r['other_errors']
     assert_equal [200, 200, 200], r['raw_statuses'], err
     assert r['raw_cells']
     assert_includes r['raw_h1'], '??t?? raw'
