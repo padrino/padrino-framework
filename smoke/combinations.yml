@@ -321,3 +321,14 @@
   adapter: sqlite
   test: minitest
   shape: api
+# JRuby: padrino-gen's SQL ORM templates add C-extension gems (sqlite3, pg, mysql2, trilogy),
+# so the JRuby row runs without an ORM using pure-Ruby components (erb, minitest, mocha, webrick).
+- name: none-erb-minitest-jruby
+  orm: none
+  renderer: erb
+  test: minitest
+  mock: mocha
+  script: none
+  stylesheet: none
+  server: webrick
+  ruby: 'jruby-9.4'

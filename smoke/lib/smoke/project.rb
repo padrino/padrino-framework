@@ -1,6 +1,7 @@
 require 'fileutils'
 require 'net/http'
 require 'socket'
+require 'uri'
 require 'yaml'
 
 module Smoke
@@ -154,13 +155,13 @@ module Smoke
       raise StepFailed.new('admin', %w[rake db:seed], path, 'no account created', output) unless output.include?('successfully created')
     end
 
-    # The server answers with the rendered view and the admin login redirect, then stops cleanly on TERM (#2395).
+    # The server answers with the rendered view, logs into the admin and renders its pages, then stops cleanly on TERM (#2395).
     def boot!
       port = free_port
       pid = Shell.spawn(%w[bundle exec padrino start -a] + [combination.server, '-p', port.to_s], chdir: path)
       combination.lean? ? expect_response('boot', port, '/', '404') : expect_response('boot', port, '/posts', '200', marker)
       expect_response('boot', port, '/up', '200', 'OK') unless combination.lean?
-      expect_response('boot', port, '/admin', '302') if combination.admin?
+      verify_admin_login(port) if combination.admin?
       Process.kill('TERM', pid)
       status = wait_for(pid, 10)
       # Puma re-raises TERM and dies by the signal, which supervisors count as a clean stop.
@@ -181,6 +182,15 @@ module Smoke
       padrino('rerun', %w[g component] + flags)
       changes = run('rerun', %w[git status --porcelain])
       raise StepFailed.new('rerun', %w[git status --porcelain], path, 'project changed', changes + run('rerun', %w[git diff])) unless changes.empty?
+    end
+
+    # Re-running `g admin` on a project that already has one leaves it unchanged and stops on closed input.
+    def rerun_admin!
+      return unless combination.admin?
+
+      padrino('rerun_admin', %w[g admin])
+      changes = run('rerun_admin', %w[git status --porcelain])
+      raise StepFailed.new('rerun_admin', %w[git status --porcelain], path, 'project changed', changes + run('rerun_admin', %w[git diff])) unless changes.empty?
     end
 
     # Adding another component to an existing project keeps its test suite working (#2420, #2427).
@@ -233,6 +243,65 @@ module Smoke
 
       raise StepFailed.new(step, ['GET', url], path, "#{response.code} (want #{code}#{" with #{body.inspect}" if body})",
                            "#{response.body}\n--- server log\n#{server_log}")
+    end
+
+    # Logs into the admin with the seeded account and CSRF token, then renders the generated admin_page list and new form.
+    def verify_admin_login(port)
+      expect_response('admin_login', port, '/admin', '302')
+      cookies = {}
+      login_page = send_request('admin_login', port, Net::HTTP::Get.new('/admin/sessions/new'), '200')
+      merge_cookies(cookies, login_page)
+      token = extract_csrf_token(login_page.body)
+      raise StepFailed.new('admin_login', %w[GET /admin/sessions/new], path, 'missing authenticity_token', login_page.body) if token.nil? || token.empty?
+      raise StepFailed.new('admin_login', %w[GET /admin/sessions/new], path, 'missing session cookie', login_page.body) if cookies.empty?
+
+      post = Net::HTTP::Post.new('/admin/sessions/create')
+      post['Cookie'] = cookie_header(cookies)
+      post.set_form_data('authenticity_token' => token, 'email' => 'smoke@example.com', 'password' => 'smokepass1')
+      login = send_request('admin_login', port, post, %w[302 303])
+      location = login['location'].to_s
+      if location.include?('/sessions/new')
+        raise StepFailed.new('admin_login', %w[POST /admin/sessions/create], path, "redirected back to login (#{location})", server_log)
+      end
+
+      merge_cookies(cookies, login)
+
+      list_req = Net::HTTP::Get.new('/admin/posts')
+      list_req['Cookie'] = cookie_header(cookies)
+      send_request('admin_login', port, list_req, '200', '/admin/posts/new')
+
+      new_req = Net::HTTP::Get.new('/admin/posts/new')
+      new_req['Cookie'] = cookie_header(cookies)
+      send_request('admin_login', port, new_req, '200', 'post[title]')
+    end
+
+    def send_request(step, port, request, codes, body = nil)
+      expected = Array(codes)
+      response = Net::HTTP.start('127.0.0.1', port) { |http| http.request(request) }
+      return response if expected.include?(response.code) && (body.nil? || response.body.include?(body))
+
+      raise StepFailed.new(step, [request.method, request.path], path,
+                           "#{response.code} (want #{expected.join('/')}#{" with #{body.inspect}" if body})",
+                           "#{response.body}\n--- server log\n#{server_log}")
+    end
+
+    def extract_csrf_token(html)
+      tag = html.scan(/<input\b[^>]*>/i).find { |input| input =~ /\bname=["']authenticity_token["']/i }
+      tag && tag[/\bvalue=["']([^"']+)["']/i, 1]
+    end
+
+    def merge_cookies(cookies, response)
+      Array(response.get_fields('set-cookie')).each do |header|
+        pair = header.split(';', 2).first
+        next unless pair&.include?('=')
+
+        name, value = pair.split('=', 2)
+        cookies[name.strip] = value
+      end
+    end
+
+    def cookie_header(cookies)
+      cookies.map { |name, value| "#{name}=#{value}" }.join('; ')
     end
 
     def wait_for(pid, seconds)

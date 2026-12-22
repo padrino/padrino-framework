@@ -45,6 +45,7 @@ describe 'Smoke::Runner' do
   it 'calls every step even for a project without an orm' do
     run_quietly
     assert_includes RecordingProject.calls, :migrate_empty!
+    assert_includes RecordingProject.calls, :rerun_admin!
   end
 
   it 'stops at the failing step and re-raises' do

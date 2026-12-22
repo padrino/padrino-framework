@@ -85,4 +85,12 @@ describe 'Smoke::Combination' do
     error = assert_raises(ArgumentError) { Smoke::Combination.find('nope') }
     assert_includes error.message, combos.first.name
   end
+
+  it 'includes a JRuby row using pure-Ruby components' do
+    jruby = combos.find { |c| c.ruby.start_with?('jruby') }
+    refute_nil jruby
+    assert_equal 'none', jruby.orm
+    assert_equal 'webrick', jruby.server
+    refute jruby.admin?
+  end
 end

@@ -5,7 +5,7 @@ module Smoke
   # Runs every step for one combination in a fresh temp directory.
   module Runner
     STEPS = %i[generate! configure_db! bundle! migrate_empty! scaffold! db_tasks! admin! test_suite! boot!
-               rerun_same! add_component!].freeze
+               rerun_same! rerun_admin! add_component!].freeze
 
     module_function
 
