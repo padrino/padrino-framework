@@ -524,7 +524,18 @@ describe 'AdminShowPage' do
         c.get '/admin/metrics'
         metric_link = Nokogiri::HTML(c.last_response.body).at_css('a.admin-record-link')
 
+        # SQLite can hold text as a blob, which comes back as raw bytes.
+        raw_id = Article.dataset.insert(title: "\u00c9" * 300, body: Sequel.blob("\u00e9 raw\nline"), author_id: author.id, created_at: Time.now, updated_at: Time.now)
+        c.get "/admin/articles/show/#{raw_id}"
+        raw_status = c.last_response.status
+        raw_doc = Nokogiri::HTML(c.last_response.body)
+        c.get '/admin/articles'
+        long_link = Nokogiri::HTML(c.last_response.body).at_css("a.admin-record-link[href='/admin/articles/show/#{raw_id}']")
+
         puts "RESULTS #{JSON.generate({
+          raw_status: raw_status,
+          raw_texts: raw_doc.css('dd.admin-show-text').map(&:text),
+          long_link: long_link&.text,
           new_status: new_status,
           edit_status: edit_status,
           missing_status: missing_status,
@@ -560,6 +571,10 @@ describe 'AdminShowPage' do
       assert_operator res['author_queries'], :<=, 1
       assert_operator res['category_queries'], :<=, 1
       assert_equal "##{res['gone_id']}", res['show2_category']
+      assert_equal 200, res['raw_status']
+      assert_includes res['raw_texts'], "?? raw\nline"
+      assert_includes res['raw_texts'], "\u00c9" * 300
+      assert_equal "#{"\u00c9" * 119}\u2026", res['long_link']
       assert_match(%r{\A/admin/metrics/show/\d+\z}, res['metric_href'])
       assert_match(/\A\d+\z/, res['metric_text'])
     ensure
@@ -629,7 +644,7 @@ describe 'AdminShowPage' do
       assert_includes ctrl, 'halt 404'
       assert_includes show, 'admin_field_association_label(@mongoid_show_article.author_id, MongoidShowAuthor)'
       assert_includes show, 'content_tag(:dd, @mongoid_show_article.price'
-      assert_includes show, 'h(@mongoid_show_article.created_at)'
+      assert_includes show, 'h(admin_safe_text(@mongoid_show_article.created_at))'
       assert_includes show, '#bi-check-lg'
       refute_includes show, 'crypted_password'
       refute_includes show, '.salt'

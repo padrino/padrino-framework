@@ -26,6 +26,14 @@ module Padrino
         # String column names recognized for v2 email inputs.
         EMAIL_COLUMN_FORMAT = /\Aemail\z|_email\z/i.freeze
 
+        # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
+        # arrays a type only with the extension that converts them; without it they are plain text.
+        UNEDITABLE_TYPES = {
+          activerecord: /\A(binary|jsonb?|hstore)\z/,
+          sequel: /\A(blob|jsonb?|hstore|\w+_array)\z/,
+          mongoid: /\A(BSON::Binary|Hash|Array|Set)\z/
+        }.freeze
+
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
 
         def initialize(name, orm, columns = nil, column_fields = nil)
@@ -37,6 +45,7 @@ module Padrino
           @name_plural    = @name_singular.pluralize
           @orm            = orm.to_sym
           @columns        = columns
+          @given_columns  = !columns.nil?
           @column_fields  = column_fields
         end
 
@@ -79,12 +88,32 @@ module Padrino
           !column.nil? && %i[binary blob].include?(type_name(column.type))
         end
 
+        def text_editable?(name)
+          column = columns.find { |candidate| candidate.name.to_s == name.to_s }
+          return true if column.nil?
+
+          uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
+          # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
+          return !uneditable if orm != :activerecord || @given_columns
+
+          # The model can read a text column as a list, or a JSON column as a string.
+          type = @klass.type_for_attribute(name.to_s)
+          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) # a PostgreSQL array
+
+          !uneditable || %i[string text].include?(type.type)
+        end
+
+        # The columns a generated form has fields for.
+        def form_columns
+          column_fields.select { |column| text_editable?(column[:name]) }
+        end
+
         def columns
           @columns ||=
             case orm
             when :activerecord then @klass.columns
             when :mongoid      then @klass.fields.values.reject { |col| %w[_id _type].include?(col.name) }
-            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i; Column.new(k, v[:type]) }
+            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/; Column.new(k, v[:type]) }
             else raise OrmError, "Adapter #{orm} is not yet supported!"
             end
         end
@@ -110,7 +139,7 @@ module Padrino
           fields = []
           columns.each do |column|
             col_name = column.name.to_s
-            next if excluded_columns.include?(col_name) || binary_column?(col_name)
+            next if excluded_columns.include?(col_name) || !text_editable?(col_name)
 
             if is_admin_model && col_name == 'crypted_password'
               fields << { name: :password, field_type: :password_field }
@@ -171,7 +200,7 @@ module Padrino
             !NON_SEARCHABLE_COLUMNS.include?(name) &&
               !%w[created_at updated_at].include?(name) &&
               !enum?(column.name) &&
-              !binary_column?(column.name) &&
+              text_editable?(column.name) &&
               %i[text_field text_area].include?(field_type(column.type))
           end
         end
@@ -278,6 +307,10 @@ module Padrino
         end
 
         private
+
+        def uneditable_type?(type)
+          UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
+        end
 
         # Whether the model maps the column's values to names: an Active Record enum, or a Sequel
         # enum plugin column whose reader returns the name.

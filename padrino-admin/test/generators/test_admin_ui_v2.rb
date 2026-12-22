@@ -479,21 +479,22 @@ describe 'AdminUiV2' do
     end
   end
 
-  it 'should leave binary columns out of the list and the form, and not name records by them' do
+  it 'should leave out of the form the columns a text field cannot edit, and binary ones out of the list too' do
     project = "#{@apptmp}/sample_project"
     capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
     capture_io { generate(:admin_app, "--root=#{project}") }
-    column = Padrino::Admin::Generators::Orm::Column
-    %i[binary blob].each do |type|
-      columns = [column.new(:id, :integer), column.new(:photo, type), column.new(:caption, :string)]
+    column = Struct.new(:name, :type, :array)
+    [[:activerecord, :binary, false], [:sequel, :blob, false], [:activerecord, :json, true], [:sequel, :jsonb, true],
+     [:mongoid, Hash, true], [:mongoid, Array, true], [:activerecord, [:string], true]].each do |adapter, type, listed|
+      photo = type.is_a?(Array) ? column.new(:photo, type.first, true) : column.new(:photo, type)
       page = Padrino::Generators::AdminPage.new(['attachment'], root: project, force: true)
-      page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', :sequel, columns)
+      page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', adapter, [column.new(:id, :integer), photo, column.new(:caption, :string)])
       capture_io { page.invoke_all }
-      %w[controllers/attachments.rb views/attachments/index.erb views/attachments/_form.erb views/attachments/show.erb].each do |file|
-        content = File.read("#{project}/admin/#{file}")
-        refute_match(/[:.]photo\b/, content, file)
-        assert_includes content, 'caption', file
-      end
+      names = %w[controllers/attachments.rb views/attachments/_form.erb views/attachments/index.erb views/attachments/show.erb]
+      controller, form, list, show = names.map { |file| File.read("#{project}/admin/#{file}") }
+      [controller, form, list, show].each { |content| assert_includes content, 'caption' }
+      [controller, form].each { |content| refute_match(/[:.]photo\b/, content, type.inspect) }
+      [list, show].each { |content| assert_equal listed, content.match?(/[:.]photo\b/), type.inspect }
     end
   end
 
@@ -586,7 +587,30 @@ describe 'AdminUiV2' do
       session.get "/admin/entries/edit/#{mb_entry.id}"
       mb_h1 = Nokogiri::HTML(session.last_response.body).at_css('h1').text.strip
 
+      # Text that a SQLite column holds as a blob comes back as raw bytes.
+      short, long = ["\u00e9t\u00e9 raw", "\u00e9" * 300].map { |body| Entry.dataset.insert(body: Sequel.blob(body)) }
+      session.get '/admin/entries'
+      raw_pages = [session.last_response]
+      [short, long].each { |id| session.get "/admin/entries/edit/#{id}"; raw_pages << session.last_response }
+      invalid_id = "caf\xE9"
+      invalid_id_statuses = [invalid_id, [invalid_id]].map { |ids| session.delete('/admin/entries/destroy_many', entry_ids: ids); session.last_response.status }
+      Entry.class_eval { def validate; super; errors.add(:base, 'Closed <today>'); errors.add(:photo, 'is missing'); end }
+      session.post '/admin/entries/create', entry: { body: 'x' }
+      errors_page = Nokogiri::HTML(session.last_response.body)
+      Account.dataset.update(email: '<i>ada</i>@example.com')
+      session.get '/admin/entries'
+      last_list = Nokogiri::HTML(session.last_response.body)
+      raw_text = raw_pages.map { |page| page.body.dup.force_encoding('UTF-8') }
+
       puts "RESULTS #{JSON.generate(
+        other_errors: errors_page.css('form .alert-danger div').map(&:text),
+        nav_email: last_list.at_css('.admin-nav-email').inner_html,
+        remembered_boxes: last_list.css('input[type=checkbox]').reject { |box| box['autocomplete'] == 'off' }.size,
+        raw_statuses: raw_pages.map(&:status),
+        invalid_id_statuses: invalid_id_statuses,
+        raw_cells: raw_text[0].include?('>??t?? raw</a></td>'),
+        raw_h1: Nokogiri::HTML(raw_text[1], nil, 'UTF-8').at_css('h1').text.strip,
+        raw_field: raw_text[1].include?("\u00e9t\u00e9 raw</textarea>"),
         create_status: create_status,
         flash_present: !flash_text.empty?,
         flash_text: flash_text,
@@ -594,6 +618,7 @@ describe 'AdminUiV2' do
         edit_label: edit_label,
         del_confirm: del_confirm,
         del_label: del_label,
+        cells: list_doc.css('tbody td').map { |cell| cell.text.strip.length }.max,
         edit_title: edit_title,
         edit_h1: edit_h1,
         edit_has_raw_script: edit_has_raw_script,
@@ -609,6 +634,14 @@ describe 'AdminUiV2' do
     assert raw, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(raw)
 
+    assert_equal ['Closed <today>', 'Photo is missing'], r['other_errors']
+    assert_equal [200, 200, 200], r['raw_statuses'], err
+    assert_equal [302, 302], r['invalid_id_statuses'], err
+    assert_equal '&lt;i&gt;ada&lt;/i&gt;@example.com', r['nav_email']
+    assert_equal 0, r['remembered_boxes'], 'a browser would tick other records after a delete'
+    assert r['raw_cells']
+    assert_includes r['raw_h1'], '??t?? raw'
+    assert r['raw_field'], 'expected the form field to keep the stored bytes'
     assert_equal 302, r['create_status']
     assert r['flash_present'], 'expected success flash to survive session cookie limit for 4,500-char body'
     assert_operator r['flash_text'].length, :<=, 120
@@ -622,6 +655,7 @@ describe 'AdminUiV2' do
     assert_operator r['edit_label'].length, :<=, 100
     assert_operator r['del_confirm'].length, :<=, 100
     assert_operator r['del_label'].length, :<=, 100
+    assert_operator r['cells'], :<=, 120
 
     assert r['mb_valid_utf8']
     assert_includes r['mb_flash'], '日本語テスト'

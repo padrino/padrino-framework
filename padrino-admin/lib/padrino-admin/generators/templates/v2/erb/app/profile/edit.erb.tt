@@ -17,6 +17,14 @@
 
 <div class="admin-card admin-form-card p-4">
   <%% form_for :<%= @model_singular %>, url(:profile, :update), method: :put do |f| %>
+    <%% other_errors = admin_other_errors(@<%= @model_singular %>, :<%= @model_singular %>, %i[name surname email password password_confirmation]) %>
+    <%% if other_errors.any? %>
+      <div class="alert alert-danger" role="alert">
+        <%% other_errors.each do |message| %>
+          <div><%%= h(message) %></div>
+        <%% end %>
+      </div>
+    <%% end %>
     <%% if @<%= @model_singular %>.respond_to?(:name) %>
       <%% error = <%= err_expr.call(:name) %> %>
       <div class="mb-3">
@@ -39,14 +47,16 @@
       </div>
     <%% end %>
 
-    <%% error = <%= err_expr.call(:email) %> %>
-    <div class="mb-3">
-      <%%= f.label :email, caption: mat(:<%= @model_singular %>, :email), class: 'form-label' %>
-      <%%= f.email_field :email, class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'email' %>
-      <%% if error %>
-        <div class="invalid-feedback"><%%= f.error_message_on(:email) %></div>
-      <%% end %>
-    </div>
+    <%% if @<%= @model_singular %>.respond_to?(:email) %>
+      <%% error = <%= err_expr.call(:email) %> %>
+      <div class="mb-3">
+        <%%= f.label :email, caption: mat(:<%= @model_singular %>, :email), class: 'form-label' %>
+        <%%= f.email_field :email, class: "form-control#{error ? ' is-invalid' : ''}", autocomplete: 'email' %>
+        <%% if error %>
+          <div class="invalid-feedback"><%%= f.error_message_on(:email) %></div>
+        <%% end %>
+      </div>
+    <%% end %>
 
     <hr class="my-4">
     <h2 class="h5 mb-1"><%%= h(pat(:change_password, default: 'Change password')) %></h2>

@@ -51,7 +51,7 @@
         <thead>
           <tr>
             <th scope="col" class="admin-col-select">
-              <input type="checkbox" id="select-all-rows" class="form-check-input" aria-label="<%%= h(pat(:select_all)) %>">
+              <input type="checkbox" id="select-all-rows" autocomplete="off" class="form-check-input" aria-label="<%%= h(pat(:select_all)) %>">
             </th>
             <%- columns.each do |column| -%>
             <%%= admin_list_sort_header([:<%= @orm.name_plural %>, :index], '<%= column.name %>', mat(:<%= @orm.name_singular %>, :<%= column.name %>), @list) %>
@@ -63,11 +63,11 @@
           <%% @<%= @orm.name_plural %>.each do |<%= @orm.name_singular %>| %>
             <tr>
               <td class="admin-col-select">
-                <input type="checkbox" name="<%= @orm.name_singular %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.id) %>" form="bulk-delete-form" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
+                <input type="checkbox" name="<%= @orm.name_singular %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.id) %>" form="bulk-delete-form" autocomplete="off" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
               </td>
               <%- columns.each do |column| -%>
               <%- if column == link_col -%>
-              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h(<%= @orm.name_singular %>.<%= column.name %>.to_s.scrub.strip.empty? ? "##{<%= @orm.name_singular %>.id}" : <%= @orm.name_singular %>.<%= column.name %>) %></a></td>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h((text = admin_short_text(<%= @orm.name_singular %>.<%= column.name %>, limit: 120)).empty? ? "##{<%= @orm.name_singular %>.id}" : text) %></a></td>
               <%- elsif column.name.to_s == 'created_at' || column.name.to_s == 'updated_at' -%>
               <td class="text-nowrap"><%%= h(time_ago_in_words(<%= @orm.name_singular %>.<%= column.name %>)) if <%= @orm.name_singular %>.<%= column.name %> %></td>
               <%- elsif @orm.field_type(column.type) == :check_box -%>
@@ -84,7 +84,7 @@
               <%- elsif @orm.decimal?(column.type) -%>
               <%%= content_tag(:td, <%= @orm.name_singular %>.<%= column.name %>) %>
               <%- else -%>
-              <td><%%= h(<%= @orm.name_singular %>.<%= column.name %>) %></td>
+              <td><%%= h(admin_short_text(<%= @orm.name_singular %>.<%= column.name %>, limit: 120)) %></td>
               <%- end -%>
               <%- end -%>
               <td class="admin-col-actions">

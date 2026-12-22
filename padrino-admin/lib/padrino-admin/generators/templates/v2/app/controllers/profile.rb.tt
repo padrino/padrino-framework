@@ -11,7 +11,7 @@
     raw = params[:<%= @model_singular %>]
     permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation') : {}
 
-    changing_email = permitted.key?('email') && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
+    changing_email = permitted.key?('email') && @<%= @model_singular %>.respond_to?(:email) && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
     changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?
     unless changing_password
       permitted.delete('password')

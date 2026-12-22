@@ -33,7 +33,7 @@ module Padrino
           keys = klass.respond_to?(:defined_enums) && klass.defined_enums.is_a?(Hash) ? Array(klass.defined_enums[col]&.keys).map(&:to_s) : []
           current = record.respond_to?(col) ? record.public_send(col).to_s : ''
           options = keys.map { |key| [Padrino::Inflections.humanize(key), key] }
-          options << [Padrino::Inflections.humanize(current), current] if !current.empty? && !keys.include?(current)
+          options << [Padrino::Inflections.humanize(admin_short_text(current)), current] if !current.empty? && !keys.include?(current)
           options
         end
 
@@ -149,19 +149,19 @@ module Padrino
 
         def admin_field_record_label(record, primary_key)
           if record.respond_to?(:name) && record.respond_to?(:surname)
-            full = [record.name, record.surname].map { |v| v.to_s.strip }.reject(&:empty?).join(' ')
-            return full unless full.empty?
+            full = [record.name, record.surname].map { |value| admin_short_text(value) }.reject(&:empty?).join(' ')
+            return admin_short_text(full) unless full.empty?
           end
 
           DISPLAY_ATTRIBUTES.each do |attr|
             next unless record.respond_to?(attr)
 
-            value = record.public_send(attr).to_s.strip
+            value = admin_short_text(record.public_send(attr))
             return value unless value.empty?
           end
 
-          str = record.to_s.strip
-          return str if !str.empty? && !DEFAULT_INSPECT_FORMAT.match?(str)
+          text = admin_short_text(record)
+          return text unless text.empty? || DEFAULT_INSPECT_FORMAT.match?(record.to_s.strip)
 
           "##{record.public_send(primary_key)}"
         end
