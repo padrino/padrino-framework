@@ -3,16 +3,11 @@
     @title = pat(:dashboard, default: 'Dashboard')
     @dashboard_cards = project_modules.map do |mod|
       model = mod.name.to_s.classify.safe_constantize
-      count = begin
-        model.count if model && model.respond_to?(:count)
-      rescue StandardError
-        nil
-      end
       {
         name: mod.human_name,
         path: url(mod.path),
         new_path: (url(mod.name, :new) rescue nil),
-        count: count
+        count: (model.count if model.respond_to?(:count) rescue nil)
       }
     end
     render 'base/index'

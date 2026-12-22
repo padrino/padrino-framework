@@ -163,263 +163,263 @@ describe 'AdminUiV2' do
         end
 
         script = <<~'RUBY'
-          ENV['RACK_ENV'] = 'development'
-          require 'json'
-          require 'nokogiri'
-          require 'rack/test'
-          require 'thor/group'
-          require 'padrino-admin'
-          require 'thor/group'
-      require 'padrino-gen'
-          Padrino::Generators.load_components!
+              ENV['RACK_ENV'] = 'development'
+              require 'json'
+              require 'nokogiri'
+              require 'rack/test'
+              require 'thor/group'
+              require 'padrino-admin'
+              require 'thor/group'
+          require 'padrino-gen'
+              Padrino::Generators.load_components!
 
-          module BCrypt
-            class Password < String
-              def self.create(secret); new("hashed:#{secret}"); end
-              def ==(other); to_s == "hashed:#{other}"; end
-              alias is_password? ==
-            end
-          end
-
-          if ENV['ORM'] == 'sequel'
-            require 'sequel'
-            Sequel.extension :migration
-            Sequel.sqlite('db/sample_project_development.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
-          else
-            require 'active_record'
-            ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'db/sample_project_development.db')
-            ActiveRecord::Migration.verbose = false
-            Dir['db/migrate/*.rb'].sort.each do |file|
-              code = File.read(file).sub(/< ActiveRecord::Migration$/, '< ActiveRecord::Migration[ActiveRecord::Migration.current_version]')
-              File.write(file, code)
-            end
-            ActiveRecord::MigrationContext.new('db/migrate').migrate
-          end
-
-          File.write('admin/controllers/base.rb', File.read('admin/controllers/base.rb').sub(/end\s*\z/, <<~'EXTRA'))
-              get :forbidden_check, map: '/forbidden_check' do
-                halt 403
+              module BCrypt
+                class Password < String
+                  def self.create(secret); new("hashed:#{secret}"); end
+                  def ==(other); to_s == "hashed:#{other}"; end
+                  alias is_password? ==
+                end
               end
-              get :boom, map: '/boom' do
-                raise 'intentional 500'
+
+              if ENV['ORM'] == 'sequel'
+                require 'sequel'
+                Sequel.extension :migration
+                Sequel.sqlite('db/sample_project_development.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
+              else
+                require 'active_record'
+                ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'db/sample_project_development.db')
+                ActiveRecord::Migration.verbose = false
+                Dir['db/migrate/*.rb'].sort.each do |file|
+                  code = File.read(file).sub(/< ActiveRecord::Migration$/, '< ActiveRecord::Migration[ActiveRecord::Migration.current_version]')
+                  File.write(file, code)
+                end
+                ActiveRecord::MigrationContext.new('db/migrate').migrate
               end
-            end
-          EXTRA
-          File.write('admin/app.rb', File.read('admin/app.rb').sub("access_control.roles_for :admin do |role|\n", <<~'ROLE'))
-            disable :show_exceptions
-            access_control.roles_for :admin do |role|
-              role.allow '/forbidden_check'
-              role.allow '/boom'
-          ROLE
 
-          require File.expand_path('config/boot')
-          Padrino::Generators::AdminPage.start(%w[post -r .])
-          load 'admin/controllers/posts.rb'
-          SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :posts, '/posts' }
-          if ENV['ORM'] == 'activerecord'
-            Padrino::Generators::AdminPage.start(%w[blog/note -r .])
-            load 'admin/controllers/notes.rb'
-            SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :notes, '/notes' }
-          end
+              File.write('admin/controllers/base.rb', File.read('admin/controllers/base.rb').sub(/end\s*\z/, <<~'EXTRA'))
+                  get :forbidden_check, map: '/forbidden_check' do
+                    halt 403
+                  end
+                  get :boom, map: '/boom' do
+                    raise 'intentional 500'
+                  end
+                end
+              EXTRA
+              File.write('admin/app.rb', File.read('admin/app.rb').sub("access_control.roles_for :admin do |role|\n", <<~'ROLE'))
+                disable :show_exceptions
+                access_control.roles_for :admin do |role|
+                  role.allow '/forbidden_check'
+                  role.allow '/boom'
+              ROLE
 
-          Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com', role: 'admin',
-                         password: 'password123', password_confirmation: 'password123')
-          Account.create(name: 'Bob', surname: 'Reader', email: 'bob@example.com', role: 'guest',
-                         password: 'password123', password_confirmation: 'password123')
+              require File.expand_path('config/boot')
+              Padrino::Generators::AdminPage.start(%w[post -r .])
+              load 'admin/controllers/posts.rb'
+              SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :posts, '/posts' }
+              if ENV['ORM'] == 'activerecord'
+                Padrino::Generators::AdminPage.start(%w[blog/note -r .])
+                load 'admin/controllers/notes.rb'
+                SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :notes, '/notes' }
+              end
 
-          browser = Rack::Test::Session.new(Padrino.application)
-          extract_token = lambda do |html, form_selector = 'form'|
-            doc = Nokogiri::HTML(html)
-            form = doc.at_css(form_selector)
-            raise "Missing form #{form_selector}" unless form
-            input = form.at_css('input[name="authenticity_token"]')
-            raise "Missing CSRF token in #{form_selector}" unless input
-            input['value']
-          end
+              Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com', role: 'admin',
+                             password: 'password123', password_confirmation: 'password123')
+              Account.create(name: 'Bob', surname: 'Reader', email: 'bob@example.com', role: 'guest',
+                             password: 'password123', password_confirmation: 'password123')
 
-          # 1. CSRF rejection without token & login autofocus + dynamic html lang
-          browser.get('/admin/sessions/new')
-          login_status = browser.last_response.status
-          login_doc = Nokogiri::HTML(browser.last_response.body)
-          login_h1 = login_doc.css('h1').size
-          login_email_autofocus = !login_doc.at_css('input#email[autofocus]').nil?
-          login_lang_default = login_doc.at_css('html')['lang']
-          login_labels = login_doc.css('form label').map { |l| l.text.strip }
-          token = extract_token.call(browser.last_response.body)
-          browser.post('/admin/sessions/create', email: 'ada@example.com', password: 'password123')
-          csrf_refused_status = browser.last_response.status
+              browser = Rack::Test::Session.new(Padrino.application)
+              extract_token = lambda do |html, form_selector = 'form'|
+                doc = Nokogiri::HTML(html)
+                form = doc.at_css(form_selector)
+                raise "Missing form #{form_selector}" unless form
+                input = form.at_css('input[name="authenticity_token"]')
+                raise "Missing CSRF token in #{form_selector}" unless input
+                input['value']
+              end
 
-          # 2. Wrong password preserves email without double escaping
-          browser.get('/admin/sessions/new')
-          token = extract_token.call(browser.last_response.body)
-          browser.post('/admin/sessions/create', authenticity_token: token, email: 'a"b@example.com', password: 'wrong')
-          wrong_pw_status = browser.last_response.status
-          email_input = Nokogiri::HTML(browser.last_response.body).at_css('input[name="email"]')
-          raise "Unexpected wrong_pw response (#{wrong_pw_status}):\n#{browser.last_response.body[0, 1200]}" unless email_input
-          wrong_pw_email_val = email_input['value']
+              # 1. CSRF rejection without token & login autofocus + dynamic html lang
+              browser.get('/admin/sessions/new')
+              login_status = browser.last_response.status
+              login_doc = Nokogiri::HTML(browser.last_response.body)
+              login_h1 = login_doc.css('h1').size
+              login_email_autofocus = !login_doc.at_css('input#email[autofocus]').nil?
+              login_lang_default = login_doc.at_css('html')['lang']
+              login_labels = login_doc.css('form label').map { |l| l.text.strip }
+              token = extract_token.call(browser.last_response.body)
+              browser.post('/admin/sessions/create', email: 'ada@example.com', password: 'password123')
+              csrf_refused_status = browser.last_response.status
 
-          # 3. Valid login + dashboard real counts
-          token = extract_token.call(browser.last_response.body)
-          browser.post('/admin/sessions/create', authenticity_token: token, email: 'ada@example.com', password: 'password123')
-          browser.follow_redirect!
-          dash_doc = Nokogiri::HTML(browser.last_response.body)
-          dash_h1 = dash_doc.css('h1').size
-          dash_counts = dash_doc.css('.admin-card').to_h { |c| [c.at_css('h2')&.text&.strip, c.at_css('.admin-stat-count')&.text&.strip] }
+              # 2. Wrong password preserves email without double escaping
+              browser.get('/admin/sessions/new')
+              token = extract_token.call(browser.last_response.body)
+              browser.post('/admin/sessions/create', authenticity_token: token, email: 'a"b@example.com', password: 'wrong')
+              wrong_pw_status = browser.last_response.status
+              email_input = Nokogiri::HTML(browser.last_response.body).at_css('input[name="email"]')
+              raise "Unexpected wrong_pw response (#{wrong_pw_status}):\n#{browser.last_response.body[0, 1200]}" unless email_input
+              wrong_pw_email_val = email_input['value']
 
-          # 4. Invalid form shows validation error; form labels have no trailing colon
-          browser.get('/admin/posts/new')
-          new_doc = Nokogiri::HTML(browser.last_response.body)
-          form_labels = new_doc.css('form label').map { |l| l.text.strip }
-          token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
-          browser.post('/admin/posts/create', authenticity_token: token, post: { title: '', body: 'x' })
-          invalid_has_feedback = !Nokogiri::HTML(browser.last_response.body).at_css('.invalid-feedback').nil?
+              # 3. Valid login + dashboard real counts
+              token = extract_token.call(browser.last_response.body)
+              browser.post('/admin/sessions/create', authenticity_token: token, email: 'ada@example.com', password: 'password123')
+              browser.follow_redirect!
+              dash_doc = Nokogiri::HTML(browser.last_response.body)
+              dash_h1 = dash_doc.css('h1').size
+              dash_counts = dash_doc.css('.admin-card').to_h { |c| [c.at_css('h2')&.text&.strip, c.at_css('.admin-stat-count')&.text&.strip] }
 
-          # 5. Create XSS payload record & verify escaping across list, edit form, title, flash, confirm dialog
-          xss_title = '<script>alert(1)</script>'
-          xss_body = '"><img src=x onerror=alert(1)> {{7*7}}'
-          token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
-          browser.post('/admin/posts/create', authenticity_token: token, post: { title: xss_title, body: xss_body, published: '1' })
-          browser.follow_redirect!
-          list_html = browser.last_response.body
-          list_doc = Nokogiri::HTML(list_html)
-          list_has_raw_script = list_html.include?('<script>alert(1)</script>')
-          list_has_raw_img = list_html.include?('<img src=x onerror=alert(1)>')
-          list_cell_texts = list_doc.css('#list tbody td').map { |td| td.text.strip }
-          list_flash = list_doc.at_css('.alert-success')&.text.to_s
-          confirm_attr = list_doc.at_css('form[action*="/posts/destroy/"]')['data-confirm'].to_s
+              # 4. Invalid form shows validation error; form labels have no trailing colon
+              browser.get('/admin/posts/new')
+              new_doc = Nokogiri::HTML(browser.last_response.body)
+              form_labels = new_doc.css('form label').map { |l| l.text.strip }
+              token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
+              browser.post('/admin/posts/create', authenticity_token: token, post: { title: '', body: 'x' })
+              invalid_has_feedback = !Nokogiri::HTML(browser.last_response.body).at_css('.invalid-feedback').nil?
 
-          post_id = Post.first.id
-          browser.get("/admin/posts/edit/#{post_id}")
-          edit_html = browser.last_response.body
-          edit_doc = Nokogiri::HTML(edit_html)
-          edit_has_raw_script = edit_html.include?('<script>alert(1)</script>')
-          edit_title_text = edit_doc.at_css('title').text
-          edit_input_val = edit_doc.at_css('input[name="post[title]"]')['value']
-          edit_body_val = edit_doc.at_css('textarea[name="post[body]"]').text.sub(/\A\n/, '')
+              # 5. Create XSS payload record & verify escaping across list, edit form, title, flash, confirm dialog
+              xss_title = '<script>alert(1)</script>'
+              xss_body = '"><img src=x onerror=alert(1)> {{7*7}}'
+              token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
+              browser.post('/admin/posts/create', authenticity_token: token, post: { title: xss_title, body: xss_body, published: '1' })
+              browser.follow_redirect!
+              list_html = browser.last_response.body
+              list_doc = Nokogiri::HTML(list_html)
+              list_has_raw_script = list_html.include?('<script>alert(1)</script>')
+              list_has_raw_img = list_html.include?('<img src=x onerror=alert(1)>')
+              list_cell_texts = list_doc.css('#list tbody td').map { |td| td.text.strip }
+              list_flash = list_doc.at_css('.alert-success')&.text.to_s
+              confirm_attr = list_doc.at_css('form[action*="/posts/destroy/"]')['data-confirm'].to_s
 
-          # 6. Create two more records and test bulk delete with array params (no-JS path)
-          token = extract_token.call(list_html, '#bulk-delete-form')
-          p2 = Post.create(title: 'Second', body: 'Two', published: false)
-          p3 = Post.create(title: 'Third', body: 'Three', published: true)
-          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: '')
-          browser.follow_redirect!
-          empty_bulk_error = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil?
+              post_id = Post.first.id
+              browser.get("/admin/posts/edit/#{post_id}")
+              edit_html = browser.last_response.body
+              edit_doc = Nokogiri::HTML(edit_html)
+              edit_has_raw_script = edit_html.include?('<script>alert(1)</script>')
+              edit_title_text = edit_doc.at_css('title').text
+              edit_input_val = edit_doc.at_css('input[name="post[title]"]')['value']
+              edit_body_val = edit_doc.at_css('textarea[name="post[body]"]').text.sub(/\A\n/, '')
 
-          token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
-          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: ['999999'])
-          browser.follow_redirect!
-          missing_only_bulk_error = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil?
+              # 6. Create two more records and test bulk delete with array params (no-JS path)
+              token = extract_token.call(list_html, '#bulk-delete-form')
+              p2 = Post.create(title: 'Second', body: 'Two', published: false)
+              p3 = Post.create(title: 'Third', body: 'Three', published: true)
+              browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: '')
+              browser.follow_redirect!
+              empty_bulk_error = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil?
 
-          token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
-          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [p2.id.to_s, p3.id.to_s, '999999'])
-          browser.follow_redirect!
-          count_after_bulk = Post.count
-          mixed_missing_bulk_ok = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-success').nil? && count_after_bulk == 1
+              token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+              browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: ['999999'])
+              browser.follow_redirect!
+              missing_only_bulk_error = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil?
 
-          # 6a. Regenerating accounts controller via admin_page keeps self-delete guards on v2
-          File.delete('admin/controllers/accounts.rb')
-          FileUtils.rm_rf('admin/views/accounts')
-          Padrino::Generators::AdminPage.start(%w[account -r=.])
-          load 'admin/controllers/accounts.rb'
-          browser.get('/admin/accounts')
-          acct_html = browser.last_response.body
-          me = Account.where(email: 'ada@example.com').first
-          token = extract_token.call(acct_html, "form[action*='/accounts/destroy/#{me.id}']")
-          browser.delete("/admin/accounts/destroy/#{me.id}", authenticity_token: token)
-          browser.follow_redirect!
-          self_single_blocked = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil? && Account.where(email: 'ada@example.com').count == 1
-          token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
-          browser.delete('/admin/accounts/destroy_many', authenticity_token: token, account_ids: [me.id.to_s])
-          browser.follow_redirect!
-          self_bulk_blocked = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil? && Account.where(email: 'ada@example.com').count == 1
-          browser.get('/admin/posts')
+              token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+              browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [p2.id.to_s, p3.id.to_s, '999999'])
+              browser.follow_redirect!
+              count_after_bulk = Post.count
+              mixed_missing_bulk_ok = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-success').nil? && count_after_bulk == 1
 
-          # 6b. Refusing record & namespaced model (blog/note) via array note_ids[] on Active Record
-          refused_flash_error = nil
-          namespaced_bulk_ok = nil
-          if ENV['ORM'] == 'activerecord'
-            locked = Post.create!(title: 'locked', body: 'keep')
-            token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
-            browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [locked.id.to_s])
-            browser.follow_redirect!
-            refused_doc = Nokogiri::HTML(browser.last_response.body)
-            refused_flash_error = !refused_doc.at_css('.alert-danger').nil? && Post.exists?(locked.id)
-            Post.where(id: locked.id).delete_all
+              # 6a. Regenerating accounts controller via admin_page keeps self-delete guards on v2
+              File.delete('admin/controllers/accounts.rb')
+              FileUtils.rm_rf('admin/views/accounts')
+              Padrino::Generators::AdminPage.start(%w[account -r=.])
+              load 'admin/controllers/accounts.rb'
+              browser.get('/admin/accounts')
+              acct_html = browser.last_response.body
+              me = Account.where(email: 'ada@example.com').first
+              token = extract_token.call(acct_html, "form[action*='/accounts/destroy/#{me.id}']")
+              browser.delete("/admin/accounts/destroy/#{me.id}", authenticity_token: token)
+              browser.follow_redirect!
+              self_single_blocked = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil? && Account.where(email: 'ada@example.com').count == 1
+              token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+              browser.delete('/admin/accounts/destroy_many', authenticity_token: token, account_ids: [me.id.to_s])
+              browser.follow_redirect!
+              self_bulk_blocked = !Nokogiri::HTML(browser.last_response.body).at_css('.alert-danger').nil? && Account.where(email: 'ada@example.com').count == 1
+              browser.get('/admin/posts')
 
-            n1 = Blog::Note.create!(title: 'first')
-            n2 = Blog::Note.create!(title: 'locked')
-            browser.get('/admin/notes')
-            notes_html = browser.last_response.body
-            notes_doc = Nokogiri::HTML(notes_html)
-            cb_name = notes_doc.at_css('.admin-row-checkbox')&.[]('name')
-            token = extract_token.call(notes_html, '#bulk-delete-form')
-            browser.delete('/admin/notes/destroy_many', authenticity_token: token, note_ids: [n1.id.to_s, n2.id.to_s])
-            browser.follow_redirect!
-            after_notes_doc = Nokogiri::HTML(browser.last_response.body)
-            namespaced_bulk_ok = (cb_name == 'note_ids[]') && !after_notes_doc.at_css('.alert-danger').nil? && (Blog::Note.pluck(:title) == ['locked'])
-            browser.get('/admin/posts')
-          end
+              # 6b. Refusing record & namespaced model (blog/note) via array note_ids[] on Active Record
+              refused_flash_error = nil
+              namespaced_bulk_ok = nil
+              if ENV['ORM'] == 'activerecord'
+                locked = Post.create!(title: 'locked', body: 'keep')
+                token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
+                browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [locked.id.to_s])
+                browser.follow_redirect!
+                refused_doc = Nokogiri::HTML(browser.last_response.body)
+                refused_flash_error = !refused_doc.at_css('.alert-danger').nil? && Post.exists?(locked.id)
+                Post.where(id: locked.id).delete_all
 
-          # 7. Single delete
-          token = extract_token.call(browser.last_response.body, "form[action*='/posts/destroy/#{post_id}']")
-          browser.delete("/admin/posts/destroy/#{post_id}", authenticity_token: token)
-          browser.follow_redirect!
-          count_after_single = Post.count
+                n1 = Blog::Note.create!(title: 'first')
+                n2 = Blog::Note.create!(title: 'locked')
+                browser.get('/admin/notes')
+                notes_html = browser.last_response.body
+                notes_doc = Nokogiri::HTML(notes_html)
+                cb_name = notes_doc.at_css('.admin-row-checkbox')&.[]('name')
+                token = extract_token.call(notes_html, '#bulk-delete-form')
+                browser.delete('/admin/notes/destroy_many', authenticity_token: token, note_ids: [n1.id.to_s, n2.id.to_s])
+                browser.follow_redirect!
+                after_notes_doc = Nokogiri::HTML(browser.last_response.body)
+                namespaced_bulk_ok = (cb_name == 'note_ids[]') && !after_notes_doc.at_css('.alert-danger').nil? && (Blog::Note.pluck(:title) == ['locked'])
+                browser.get('/admin/posts')
+              end
 
-          # 8. 404, 403, and 500 error pages & localized <html lang="...">
-          browser.get('/admin/does-not-exist')
-          status_404 = browser.last_response.status
-          h1_404 = Nokogiri::HTML(browser.last_response.body).css('h1').size
-          browser.get('/admin/forbidden_check')
-          status_403 = browser.last_response.status
-          h1_403 = Nokogiri::HTML(browser.last_response.body).css('h1').size
-          browser.get('/admin/boom')
-          status_500 = browser.last_response.status
-          h1_500 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+              # 7. Single delete
+              token = extract_token.call(browser.last_response.body, "form[action*='/posts/destroy/#{post_id}']")
+              browser.delete("/admin/posts/destroy/#{post_id}", authenticity_token: token)
+              browser.follow_redirect!
+              count_after_single = Post.count
 
-          saved_locale = I18n.locale
-          begin
-            I18n.locale = :pt_br
-            browser.get('/admin/')
-            dash_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
-            browser.get('/admin/does-not-exist')
-            err_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
-            browser.get('/admin/sessions/new')
-            login_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
-          ensure
-            I18n.locale = saved_locale
-          end
+              # 8. 404, 403, and 500 error pages & localized <html lang="...">
+              browser.get('/admin/does-not-exist')
+              status_404 = browser.last_response.status
+              h1_404 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+              browser.get('/admin/forbidden_check')
+              status_403 = browser.last_response.status
+              h1_403 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+              browser.get('/admin/boom')
+              status_500 = browser.last_response.status
+              h1_500 = Nokogiri::HTML(browser.last_response.body).css('h1').size
 
-          # 9. Log out & guest role denied access to /admin/posts
-          browser.get('/admin/')
-          token = extract_token.call(browser.last_response.body, 'form[action*="/sessions/destroy"]')
-          browser.delete('/admin/sessions/destroy', authenticity_token: token)
-          browser.get('/admin/sessions/new')
-          token = extract_token.call(browser.last_response.body)
-          browser.post('/admin/sessions/create', authenticity_token: token, email: 'bob@example.com', password: 'password123')
-          browser.get('/admin/posts')
-          guest_denied_status = browser.last_response.status
+              saved_locale = I18n.locale
+              begin
+                I18n.locale = :pt_br
+                browser.get('/admin/')
+                dash_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
+                browser.get('/admin/does-not-exist')
+                err_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
+                browser.get('/admin/sessions/new')
+                login_lang_pt_br = Nokogiri::HTML(browser.last_response.body).at_css('html')['lang']
+              ensure
+                I18n.locale = saved_locale
+              end
 
-          puts "RESULTS #{JSON.generate(
-            login_status: login_status, login_h1: login_h1, login_email_autofocus: login_email_autofocus,
-            login_lang_default: login_lang_default, login_labels: login_labels,
-            csrf_refused_status: csrf_refused_status,
-            wrong_pw_status: wrong_pw_status, wrong_pw_email_val: wrong_pw_email_val,
-            dash_h1: dash_h1, dash_counts: dash_counts, form_labels: form_labels,
-            invalid_has_feedback: invalid_has_feedback,
-            list_has_raw_script: list_has_raw_script, list_has_raw_img: list_has_raw_img,
-            list_cell_texts: list_cell_texts, list_flash: list_flash, confirm_attr: confirm_attr,
-            edit_has_raw_script: edit_has_raw_script, edit_title_text: edit_title_text,
-            edit_input_val: edit_input_val, edit_body_val: edit_body_val,
-            count_after_bulk: count_after_bulk, count_after_single: count_after_single,
-            empty_bulk_error: empty_bulk_error, missing_only_bulk_error: missing_only_bulk_error,
-            mixed_missing_bulk_ok: mixed_missing_bulk_ok, self_single_blocked: self_single_blocked,
-            self_bulk_blocked: self_bulk_blocked,
-            refused_flash_error: refused_flash_error, namespaced_bulk_ok: namespaced_bulk_ok,
-            status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
-            status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status,
-            dash_lang_pt_br: dash_lang_pt_br, err_lang_pt_br: err_lang_pt_br, login_lang_pt_br: login_lang_pt_br
-          )}"
+              # 9. Log out & guest role denied access to /admin/posts
+              browser.get('/admin/')
+              token = extract_token.call(browser.last_response.body, 'form[action*="/sessions/destroy"]')
+              browser.delete('/admin/sessions/destroy', authenticity_token: token)
+              browser.get('/admin/sessions/new')
+              token = extract_token.call(browser.last_response.body)
+              browser.post('/admin/sessions/create', authenticity_token: token, email: 'bob@example.com', password: 'password123')
+              browser.get('/admin/posts')
+              guest_denied_status = browser.last_response.status
+
+              puts "RESULTS #{JSON.generate(
+                login_status: login_status, login_h1: login_h1, login_email_autofocus: login_email_autofocus,
+                login_lang_default: login_lang_default, login_labels: login_labels,
+                csrf_refused_status: csrf_refused_status,
+                wrong_pw_status: wrong_pw_status, wrong_pw_email_val: wrong_pw_email_val,
+                dash_h1: dash_h1, dash_counts: dash_counts, form_labels: form_labels,
+                invalid_has_feedback: invalid_has_feedback,
+                list_has_raw_script: list_has_raw_script, list_has_raw_img: list_has_raw_img,
+                list_cell_texts: list_cell_texts, list_flash: list_flash, confirm_attr: confirm_attr,
+                edit_has_raw_script: edit_has_raw_script, edit_title_text: edit_title_text,
+                edit_input_val: edit_input_val, edit_body_val: edit_body_val,
+                count_after_bulk: count_after_bulk, count_after_single: count_after_single,
+                empty_bulk_error: empty_bulk_error, missing_only_bulk_error: missing_only_bulk_error,
+                mixed_missing_bulk_ok: mixed_missing_bulk_ok, self_single_blocked: self_single_blocked,
+                self_bulk_blocked: self_bulk_blocked,
+                refused_flash_error: refused_flash_error, namespaced_bulk_ok: namespaced_bulk_ok,
+                status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
+                status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status,
+                dash_lang_pt_br: dash_lang_pt_br, err_lang_pt_br: err_lang_pt_br, login_lang_pt_br: login_lang_pt_br
+              )}"
         RUBY
 
         env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__), 'ORM' => orm }

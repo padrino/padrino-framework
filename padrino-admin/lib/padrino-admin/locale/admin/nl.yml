@@ -45,7 +45,7 @@ nl:
       destroy_many_success: "%{model} %{ids} werden met succes verwijderd."
       dashboard: "Dashboard"
       skip_to_content: "Ga naar hoofdinhoud"
-      toggle_navigation: "Navigatie in- of uitschakelen"
+      toggle_navigation: "Navigatie tonen of verbergen"
       primary_navigation: "Hoofdnavigatie"
       close: "Sluiten"
       select: "Selecteren"
