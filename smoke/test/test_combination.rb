@@ -49,10 +49,8 @@ describe 'Smoke::Combination' do
 
   it 'derives admin?' do
     refute combo('orm' => 'none', 'adapter' => nil).admin?
-    refute combo('renderer' => 'liquid').admin?
-    refute combo('renderer' => 'haml').admin?
-    refute combo('renderer' => 'slim').admin?
-    assert combo('renderer' => 'erb').admin?
+    assert combo('renderer' => 'liquid').admin?
+    assert combo({}).admin?
   end
 
   it 'builds generator flags' do
@@ -73,9 +71,9 @@ describe 'Smoke::Combination' do
   end
 
   it 'never expects a lean or api project to take an admin' do
-    refute combo('renderer' => 'erb', 'shape' => 'lean').admin?
-    refute combo('renderer' => 'erb', 'shape' => 'api').admin?
-    assert combo('renderer' => 'erb', 'shape' => 'tiny').admin?
+    refute combo('shape' => 'lean').admin?
+    refute combo('shape' => 'api').admin?
+    assert combo('shape' => 'tiny').admin?
   end
 
   it 'leaves the server out of component flags' do

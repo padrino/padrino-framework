@@ -255,15 +255,6 @@ describe 'AdminAppGenerator' do
         assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.erb")
       end
 
-      %w[haml slim].each do |engine|
-        it "should stop when generating a new admin with #{engine}" do
-          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', "-e=#{engine}") }
-          out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "--root=#{@apptmp}/sample_project") }.status }
-          assert_includes out, 'ERB-only'
-          assert_no_dir_exists("#{@apptmp}/sample_project/admin")
-        end
-      end
-
       it 'should serve every script the erb admin pages include' do
         skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
@@ -479,14 +470,9 @@ describe 'AdminAppGenerator' do
     end
 
     %w[haml slim].each do |renderer|
-      it "should refuse generating a new admin in #{renderer}, and stay silent on destroy" do
+      it "should stay silent when destroying a new admin in a #{renderer} project" do
         capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
-        out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "--root=#{@apptmp}/sample_project") }.status }
-        assert_includes out, "Admin templates in #{renderer} are no longer supported"
-        assert_includes out, 'ERB-only'
-        assert_includes out, '-e erb'
-
-        capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         Thor::LineEditor.stubs(:readline).returns(nil)
         destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
         refute_includes destroy_out, 'no longer supported'
