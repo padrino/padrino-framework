@@ -31,10 +31,18 @@ module Padrino
       end
 
       def prepare
-        @outvar = options[:outvar] || self.class.default_output_variable
-        options[:trim] = '<>' if options[:trim] != false && (options[:trim].nil? || options[:trim] == true)
+        @freeze_string_literals = options[:freeze] ? true : false
+        @outvar = options[:outvar] || '_erbout'
+        trim = case options[:trim]
+               when false
+                 nil
+               when nil, true
+                 '<>'
+               else
+                 options[:trim]
+               end
 
-        @engine = SafeERB.new(data, trim_mode: options[:trim], eoutvar: @outvar)
+        @engine = SafeERB.new(data, trim_mode: trim, eoutvar: @outvar)
       end
 
       def precompiled_preamble(locals)

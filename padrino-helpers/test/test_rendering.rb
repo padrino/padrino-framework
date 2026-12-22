@@ -1048,4 +1048,56 @@ describe 'Rendering' do
       end
     end
   end
+
+  describe 'stdlib ERBTemplate compatibility with Tilt 2' do
+    it 'renders without :outvar, respects :freeze, and leaves :trim option unmutated' do
+      script = <<~RUBY
+        require 'padrino-core'
+        require 'padrino-helpers'
+        require 'padrino/rendering/erb_template'
+        abort "expected ERBTemplate, got \#{Tilt[:erb]}" unless Tilt[:erb] == Padrino::Rendering::ERBTemplate
+
+        padrino_app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          set :raise_errors, true
+          set :show_exceptions, false
+          get('/nil_outvar') { render :erb, 'ok=<%= 1 + 1 %>', layout: false, outvar: nil }
+          get('/freeze_on')  { render :erb, '<%= "lit".frozen? %>', layout: false, freeze: true }
+          get('/freeze_off') { render :erb, '<%= "lit".frozen? %>', layout: false, freeze: false }
+          get('/trim_opt') do
+            opts = { layout: false, trim: true }
+            body = render :erb, "a\n<% if true %>\nb\n<% end %>", opts
+            "\#{body}|trim=\#{opts[:trim].inspect}"
+          end
+        end
+
+        sinatra_app = Class.new(Sinatra::Base) do
+          set :raise_errors, true
+          set :show_exceptions, false
+          get('/excl') { erb 'sin=<%= 2 + 2 %>', layout: false, exclude_outvar: true }
+        end
+
+        mr = Rack::MockRequest.new(padrino_app)
+        sr = Rack::MockRequest.new(sinatra_app)
+        File.write('result.txt', [
+          mr.get('/nil_outvar').body,
+          mr.get('/freeze_on').body,
+          mr.get('/freeze_off').body,
+          mr.get('/trim_opt').body,
+          sr.get('/excl').body
+        ].join('||'))
+      RUBY
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'erubi.rb'), "raise LoadError, 'hidden'\n")
+        env = {
+          'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../Gemfile', __dir__),
+          'RUBYOPT' => nil
+        }
+        _out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', dir, '-e', script, chdir: dir)
+        assert status.success?, err
+        assert_equal "ok=2||true||false||a\nb\n|trim=true||sin=4", File.read(File.join(dir, 'result.txt'))
+      end
+    end
+  end
 end
