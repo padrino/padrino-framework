@@ -63,6 +63,15 @@ uk:
       current_password: "Поточний пароль"
       current_password_hint: "Потрібен при зміні електронної пошти або пароля."
       current_password_invalid: "Поточний пароль неправильний."
+      dashboard: "Панель керування"
+      skip_to_content: "Перейти до основного вмісту"
+      toggle_navigation: "Перемкнути навігацію"
+      primary_navigation: "Основна навігація"
+      close: "Закрити"
+      select: "Вибрати"
+      actions: "Дії"
+      empty_list: "Записів ще немає."
+      back_to_dashboard: "Повернутися до панелі керування"
       custom_errors:
         title: "помилка"
         '403':

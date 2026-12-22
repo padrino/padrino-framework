@@ -216,13 +216,79 @@ describe 'AdminAppGenerator' do
       assert_file_exists("#{@apptmp}/sample_project/master/app.rb")
     end
 
-    # users can override certain templates from a generators/templates folder in the destination_root
-    it 'should use custom generator templates from the project root, if they exist' do
-      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=activerecord') }
-      custom_template_path = "#{@apptmp}/sample_project/generators/templates/erb/app/layouts/"
-      `mkdir -p #{custom_template_path} && echo "<h1>Hello, custom generator</h1>" > #{custom_template_path}application.erb.tt`
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-      assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/layouts/application.erb")
+    # New (v2) admins read project overrides from generators/templates/v2/ (plus shared account/ overrides),
+    # while legacy overrides in generators/templates/{app,erb,haml,slim,page,assets} apply to legacy admins only.
+    it 'should use custom v2 templates from generators/templates/v2 and ignore legacy overrides for a new admin' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+      # Legacy overrides placed at generators/templates/ must not shadow v2 templates
+      FileUtils.mkdir_p("#{project}/generators/templates/erb/app/layouts")
+      FileUtils.cp("#{gem_templates}/legacy/erb/app/layouts/application.erb.tt",
+                   "#{project}/generators/templates/erb/app/layouts/application.erb.tt")
+      FileUtils.cp_r("#{gem_templates}/legacy/app", "#{project}/generators/templates/app")
+
+      # V2 overrides placed at generators/templates/v2/ must be picked up
+      v2_layout_dir = "#{project}/generators/templates/v2/erb/app/layouts"
+      FileUtils.mkdir_p(v2_layout_dir)
+      v2_layout = File.read("#{gem_templates}/v2/erb/app/layouts/application.erb.tt")
+      File.write("#{v2_layout_dir}/application.erb.tt", v2_layout.sub('Padrino Admin', 'Custom V2 Admin'))
+
+      # Shared account/ override at generators/templates/account/ still applies
+      acct_dir = "#{project}/generators/templates/account"
+      FileUtils.mkdir_p(acct_dir)
+      acct_tpl = File.read("#{gem_templates}/account/sequel.rb.tt")
+      File.write("#{acct_dir}/sequel.rb.tt", "# custom account override\n#{acct_tpl}")
+
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      assert_match_in_file(/Custom V2 Admin/, "#{project}/admin/views/layouts/application.erb")
+      assert_match_in_file(/@dashboard_cards/, "#{project}/admin/controllers/base.rb")
+      assert_match_in_file(/# custom account override/, "#{project}/models/account.rb")
+    end
+
+    it 'should prefer generators/templates/v2/account over generators/templates/account for a new admin' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+      acct_tpl = File.read("#{gem_templates}/account/sequel.rb.tt")
+
+      FileUtils.mkdir_p("#{project}/generators/templates/account")
+      File.write("#{project}/generators/templates/account/sequel.rb.tt", "# shared account override\n#{acct_tpl}")
+      FileUtils.mkdir_p("#{project}/generators/templates/v2/account")
+      File.write("#{project}/generators/templates/v2/account/sequel.rb.tt", "# v2 account override\n#{acct_tpl}")
+
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      assert_match_in_file(/# v2 account override/, "#{project}/models/account.rb")
+    end
+
+    it 'should keep applying generators/templates overrides to an existing legacy admin and ignore v2 overrides' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+      # Simulate a pre-1.0 admin on disk (no admin_ui in .components, admin/app.rb has AccessControl)
+      FileUtils.mkdir_p("#{project}/admin")
+      File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
+      comp_path = "#{project}/.components"
+      comp = YAML.load_file(comp_path)
+      comp[:admin_renderer] = 'erb'
+      File.write(comp_path, comp.to_yaml)
+
+      legacy_layout = File.read("#{gem_templates}/legacy/erb/app/layouts/application.erb.tt")
+      FileUtils.mkdir_p("#{project}/generators/templates/erb/app/layouts")
+      File.write("#{project}/generators/templates/erb/app/layouts/application.erb.tt",
+                 legacy_layout.sub('Padrino Admin', 'Custom Legacy Admin'))
+
+      v2_layout = File.read("#{gem_templates}/v2/erb/app/layouts/application.erb.tt")
+      FileUtils.mkdir_p("#{project}/generators/templates/v2/erb/app/layouts")
+      File.write("#{project}/generators/templates/v2/erb/app/layouts/application.erb.tt",
+                 v2_layout.sub('Padrino Admin', 'Should Not Be Used'))
+
+      Thor::LineEditor.stubs(:readline).returns('n')
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      assert_match_in_file(/Custom Legacy Admin/, "#{project}/admin/views/layouts/application.erb")
+      assert_no_match_in_file(/Should Not Be Used/, "#{project}/admin/views/layouts/application.erb")
     end
 
     it 'should generate the account pages in an admin app named with a plural' do
@@ -476,6 +542,27 @@ describe 'AdminAppGenerator' do
         Thor::LineEditor.stubs(:readline).returns(nil)
         destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
         refute_includes destroy_out, 'no longer supported'
+        refute_includes destroy_out, 'are deprecated'
+      end
+
+      it "should warn once when re-running admin_app on an existing legacy #{renderer} admin, and stay silent on destroy" do
+        capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        FileUtils.mkdir_p("#{project}/admin")
+        File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
+        comp_path = "#{project}/.components"
+        comp = YAML.load_file(comp_path)
+        comp[:admin_renderer] = renderer
+        File.write(comp_path, comp.to_yaml)
+
+        Thor::LineEditor.stubs(:readline).returns('n')
+        out, = capture_io { generate(:admin_app, "--root=#{project}") }
+        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
+        assert_includes out, 'new admins use ERB templates'
+        assert_includes out, 'keep their templates'
+        refute_includes out, 'will be removed in Padrino 1.0'
+
+        destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
         refute_includes destroy_out, 'are deprecated'
       end
     end

@@ -63,6 +63,15 @@ da:
       current_password: "Nuværende adgangskode"
       current_password_hint: "Påkrævet ved ændring af e-mailadresse eller adgangskode."
       current_password_invalid: "Nuværende adgangskode er ikke korrekt."
+      dashboard: "Oversigt"
+      skip_to_content: "Spring til hovedindhold"
+      toggle_navigation: "Skift navigation"
+      primary_navigation: "Primær navigation"
+      close: "Luk"
+      select: "Vælg"
+      actions: "Handlinger"
+      empty_list: "Ingen poster endnu."
+      back_to_dashboard: "Tilbage til oversigten"
       custom_errors:
         title: "Error"
         '403':

@@ -63,6 +63,15 @@ cs:
       current_password: "Současné heslo"
       current_password_hint: "Vyžadováno při změně e-mailové adresy nebo hesla."
       current_password_invalid: "Současné heslo není správné."
+      dashboard: "Přehled"
+      skip_to_content: "Přeskočit na hlavní obsah"
+      toggle_navigation: "Přepnout navigaci"
+      primary_navigation: "Hlavní navigace"
+      close: "Zavřít"
+      select: "Vybrat"
+      actions: "Akce"
+      empty_list: "Zatím žádné záznamy."
+      back_to_dashboard: "Zpět na přehled"
       custom_errors:
         title: "chyba"
         '403':

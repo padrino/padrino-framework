@@ -64,6 +64,15 @@ ru:
       current_password: "Текущий пароль"
       current_password_hint: "Требуется при изменении адреса электронной почты или пароля."
       current_password_invalid: "Текущий пароль неверный."
+      dashboard: "Панель управления"
+      skip_to_content: "Перейти к основному содержимому"
+      toggle_navigation: "Переключить навигацию"
+      primary_navigation: "Основная навигация"
+      close: "Закрыть"
+      select: "Выбрать"
+      actions: "Действия"
+      empty_list: "Записей пока нет."
+      back_to_dashboard: "Вернуться на панель управления"
       custom_errors:
         title: "ошибка"
         '403':

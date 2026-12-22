@@ -4,12 +4,16 @@
 (function () {
   'use strict';
 
-  /* Keep data-bs-theme synchronized when OS color scheme changes live. */
+  /* Mark JS-enhanced mode (also covers strict CSP where the inline head script is blocked). */
+  document.documentElement.classList.add('admin-js');
+
+  /* Apply data-bs-theme on load and keep it synchronized when OS color scheme changes live. */
   if (window.matchMedia) {
     var media = window.matchMedia('(prefers-color-scheme: dark)');
     var applyTheme = function (e) {
       document.documentElement.setAttribute('data-bs-theme', e.matches ? 'dark' : 'light');
     };
+    applyTheme(media);
     if (media.addEventListener) {
       media.addEventListener('change', applyTheme);
     }

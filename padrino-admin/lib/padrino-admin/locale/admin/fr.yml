@@ -63,6 +63,15 @@ fr:
       current_password: "Mot de passe actuel"
       current_password_hint: "Requis pour modifier votre adresse e-mail ou votre mot de passe."
       current_password_invalid: "Le mot de passe actuel n'est pas correct."
+      dashboard: "Tableau de bord"
+      skip_to_content: "Aller au contenu principal"
+      toggle_navigation: "Afficher ou masquer la navigation"
+      primary_navigation: "Navigation principale"
+      close: "Fermer"
+      select: "Sélectionner"
+      actions: "Actions"
+      empty_list: "Aucun enregistrement pour le moment."
+      back_to_dashboard: "Retour au tableau de bord"
       custom_errors:
         title: "Erreur"
         '403':

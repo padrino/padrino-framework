@@ -63,6 +63,15 @@ lv:
       current_password: "Pašreizējā parole"
       current_password_hint: "Nepieciešama, mainot e-pasta adresi vai paroli."
       current_password_invalid: "Pašreizējā parole nav pareiza."
+      dashboard: "Pārskats"
+      skip_to_content: "Pāriet uz galveno saturu"
+      toggle_navigation: "Pārslēgt navigāciju"
+      primary_navigation: "Galvenā navigācija"
+      close: "Aizvērt"
+      select: "Atlasīt"
+      actions: "Darbības"
+      empty_list: "Vēl nav neviena ieraksta."
+      back_to_dashboard: "Atpakaļ uz pārskatu"
       custom_errors:
         title: "Kļūda"
         '403':

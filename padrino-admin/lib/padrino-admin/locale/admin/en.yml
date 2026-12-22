@@ -63,6 +63,15 @@ en:
       current_password: "Current password"
       current_password_hint: "Required when changing your email address or password."
       current_password_invalid: "Current password is not correct."
+      dashboard: "Dashboard"
+      skip_to_content: "Skip to main content"
+      toggle_navigation: "Toggle navigation"
+      primary_navigation: "Primary navigation"
+      close: "Close"
+      select: "Select"
+      actions: "Actions"
+      empty_list: "No records yet."
+      back_to_dashboard: "Back to dashboard"
       custom_errors:
         title: "Error"
         '403':
