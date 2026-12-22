@@ -1154,6 +1154,7 @@ describe 'AdminPageGenerator' do
                 register Padrino::Helpers
                 enable :sessions
                 helpers Padrino::Admin::Helpers::ViewHelpers
+                helpers Padrino::Admin::Helpers::ListHelpers
                 set :views, File.expand_path('admin/views')
               end
             end
