@@ -88,7 +88,7 @@ module Padrino
         return if names.empty?
 
         say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them, " \
-            'so give a required one a default in the database or the model. If you kept an older form or use your own template, remove their fields from it.', :yellow
+            'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.', :yellow
       end
     end
   end

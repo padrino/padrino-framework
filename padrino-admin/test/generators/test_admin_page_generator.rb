@@ -871,8 +871,10 @@ describe 'AdminPageGenerator' do
             # A PostgreSQL array column, and one the model reads as a string.
             list = Struct.new(:name, :type, :array)
             lists = Padrino::Admin::Generators::Orm.new('gadget', :activerecord)
-            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false), list.new('words', :text, false)])
-            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :delimiter).new(:string, ','), 'words' => Struct.new(:type, :delimiter).new(:string, ','), 'raw' => ActiveModel::Type::String.new }
+            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false), list.new('words', :text, false),
+                                                     list.new('doc', :jsonb, false), list.new('ids', :integer, true), list.new('txt', :json, false)])
+            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :delimiter).new(:string, ','), 'words' => Struct.new(:type, :delimiter).new(:string, ','), 'raw' => ActiveModel::Type::String.new,
+                      'doc' => ActiveModel::Type::Value.new, 'ids' => ActiveModel::Type::Value.new, 'txt' => ActiveRecord::Type::Text.new }
             lists.instance_variable_set(:@klass, Class.new { define_singleton_method(:type_for_attribute) { |name| types[name] } })
             puts "LISTS \#{lists.form_columns.map { |column| column[:name] }.inspect}"
 
@@ -889,7 +891,7 @@ describe 'AdminPageGenerator' do
           assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes, conf. New", "#{out}\n#{err}"
           results = out[/^RESULTS (.*)$/, 1]
           assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
-          assert_includes out, 'LISTS ["raw"]', "#{out}\n#{err}"
+          assert_includes out, 'LISTS ["raw", "txt"]', "#{out}\n#{err}"
           assert_includes out, 'NO FIELDS 303 303 2 true', renderer
           parsed = JSON.parse(results)
           parsed.each do |label, res|
