@@ -785,6 +785,14 @@ describe 'AdminPageGenerator' do
       assert_includes users_ctrl, 'if user != current_account && user.destroy'
       assert_includes users_ctrl, 'if users.empty? || users.include?(current_account)'
       refute_includes accounts_ctrl, 'current_account'
+
+      # Another admin has its own model, and a commented-out setting doesn't count.
+      capture_io { generate(:admin_app, '-a=backoffice', '-m=Account', "--root=#{@apptmp}/sample_project") }
+      File.write("#{@apptmp}/sample_project/backoffice/app.rb", "\n# set :admin_model, 'User'\n", mode: 'a')
+      FileUtils.rm_rf(%w[controllers/accounts.rb views/accounts].map { |path| "#{@apptmp}/sample_project/backoffice/#{path}" })
+      capture_io { generate(:admin_page, 'user', 'account', '-a=backoffice', "--root=#{@apptmp}/sample_project") }
+      refute_includes File.read("#{@apptmp}/sample_project/backoffice/controllers/users.rb"), 'current_account'
+      assert_includes File.read("#{@apptmp}/sample_project/backoffice/controllers/accounts.rb"), 'if account != current_account && account.destroy'
     ensure
       Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
       Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
@@ -802,7 +810,11 @@ describe 'AdminPageGenerator' do
       db.create_table(:sequel_entries) { primary_key :code; String :title }
       entry_model = Class.new(Sequel::Model(db[:sequel_entries])) do
         self.raise_on_save_failure = false # as in a generated project
-        define_method(:before_destroy) { title == 'locked' ? cancel_action : super() }
+        define_method(:before_destroy) do
+          raise 'broken hook' if title == 'broken'
+
+          title == 'locked' ? cancel_action : super()
+        end
       end
       Object.const_set(:SequelEntry, entry_model)
       capture_io { generate(:admin_page, 'sequel_entry', "--root=#{@apptmp}/sample_project") }
@@ -823,6 +835,11 @@ describe 'AdminPageGenerator' do
         assert_equal 'error', last_response['x-flash']
       end
       assert_equal %w[first locked], entry_model.select_map(:title)
+
+      broken = entry_model.create(title: 'broken')
+      assert_raises(RuntimeError) { delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},#{broken.pk}" }
+      assert_equal %w[first locked broken], entry_model.select_map(:title)
+      broken.delete
 
       delete '/sequel_entries/destroy_many', sequel_entry_ids: ''
       assert_equal 302, last_response.status
