@@ -1,6 +1,4 @@
 require_relative 'helper'
-require 'open3'
-require 'tmpdir'
 
 describe 'Padrino::Colorizer' do
   it 'should colorize text correctly' do
@@ -43,69 +41,11 @@ describe 'Padrino::Colorizer' do
 end
 
 describe 'String#colorize' do
-  def deprecation
-    'String#colorize and String::Colorizer are deprecated'
-  end
-
-  # Runs script in a new process (the deprecation warns once per process) and returns the last
-  # line it prints (the Gemfile may print first) and its stderr.
-  def run_script(script)
-    Dir.mktmpdir do |dir|
-      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
-      out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: dir)
-      assert status.success?, err
-      [out.lines.last, err]
-    end
-  end
-
-  it 'should match Padrino::Colorizer for every color and mode, and warn once naming the first use' do
-    out, err = run_script(<<~'RUBY')
-      require 'padrino-support'
-      same = 'Hi'.colorize(:red) == Padrino::Colorizer.colorize('Hi', :red)
-      Padrino::Colorizer::COLORS.each_key do |color|
-        same &&= 'Hi'.colorize(color) == Padrino::Colorizer.colorize('Hi', color)
-        same &&= String::Colorizer.public_send(color, 'Hi') == Padrino::Colorizer.colorize('Hi', color)
-        [*Padrino::Colorizer::MODES.keys, nil].each do |mode|
-          same &&= 'Hi'.colorize(color: color, mode: mode) == Padrino::Colorizer.colorize('Hi', color, mode)
-          same &&= String::Colorizer.public_send(color, 'Hi', mode) == Padrino::Colorizer.colorize('Hi', color, mode)
-        end
-      end
-      same &&= String::Colorizer.colors == Padrino::Colorizer::COLORS && String::Colorizer.modes == Padrino::Colorizer::MODES
-      same &&= 'Hi'.colorize(color: 'red') == Padrino::Colorizer.colorize('Hi', :red)
-      print same && 'Hi'.colorize('red').nil?
-    RUBY
-    assert_equal 'true', out
-    assert_equal 1, err.scan(deprecation).size, err
-    assert_includes err, 'Padrino 1.0'
-    assert_includes err, 'Use Padrino::Colorizer.colorize(text, color, mode) instead (first used at -e:2)'
-  end
-
-  it 'should warn once, naming the first use, when String::Colorizer is used first' do
-    _out, err = run_script(<<~RUBY)
-      require 'padrino-support'
-      String::Colorizer.blue('Hi', :bold)
-      String::Colorizer.colors
-      'Hi'.colorize(:blue)
-    RUBY
-    assert_equal 1, err.scan(deprecation).size, err
-    assert_includes err, '(first used at -e:2)'
-  end
-
-  it 'should warn when first used from a thread with no caller' do
-    out, err = run_script(<<~'RUBY')
-      require 'padrino-support'
-      print Thread.new('Hi', &String::Colorizer.method(:red)).value == Padrino::Colorizer.colorize('Hi', :red)
-    RUBY
-    assert_equal 'true', out
-    assert_includes err, deprecation
-  end
-
-  it 'should warn while warnings are off, as they are while the reloader loads app files' do
-    _out, err = run_script(<<~RUBY)
-      require 'padrino-support'
-      $VERBOSE = nil
-      'Hi'.colorize(:red)
-    RUBY
-    assert_includes err, deprecation
+  it 'should not define String#colorize or String::Colorizer' do
+    refute_respond_to 'Hi', :colorize
+    assert_raises(NoMethodError) { 'Hi'.colorize(:red) }
+    refute String.const_defined?(:Colorizer, false)
+    assert_raises(NameError) { String::Colorizer }
+    assert_raises(LoadError) { require 'padrino-support/core_ext/string/colorize' }
   end
 end
