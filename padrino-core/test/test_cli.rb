@@ -215,12 +215,12 @@ describe 'Padrino::Cli' do
     assert_includes out.lines.map(&:strip), 'URL /runner/hello'
   end
 
-  it 'should refuse a migration version given in VERSION and read MIGRATION_VERSION' do
+  it 'should refuse a migration version given in VERSION and read MIGRATION_VERSION in base 10' do
     out, err, status = run_in_project(<<~RUBY)
       require 'rake'
       load 'padrino-core/cli/rake_tasks.rb'
       ENV.delete('MIGRATION_VERSION')
-      %w[3 05 +3 1_000 0x10].concat([' 5']).each do |val|
+      %w[3 05 08 008 010 0123 +3 1_000 20261221010203].concat([' 5 ']).each do |val|
         ENV['VERSION'] = val
         begin
           env_migration_version
@@ -229,28 +229,41 @@ describe 'Padrino::Cli' do
           puts "RAISED \#{val}: \#{e.message}"
         end
       end
-      ENV['VERSION'] = '08'
-      puts "INVALID OCTAL \#{env_migration_version.inspect}"
-      ENV['VERSION'] = ''
-      puts "EMPTY \#{env_migration_version.inspect}"
-      ENV['VERSION'] = '1.2.3'
-      puts "NOT A MIGRATION \#{env_migration_version.inspect}"
+      %w[0x10 1.2.3 abc].concat(['']).each do |val|
+        ENV['VERSION'] = val
+        puts "IGNORED VERSION \#{val.inspect}=\#{env_migration_version.inspect}"
+      end
       ENV['VERSION'] = '3'
-      ENV['MIGRATION_VERSION'] = '4'
-      puts "MIGRATION_VERSION \#{env_migration_version.inspect}"
-      ENV['MIGRATION_VERSION'] = 'three'
-      puts "INVALID \#{env_migration_version.inspect}"
+      %w[4 010 08 0123 20261221010203 1_000].concat([' 010 ']).each do |val|
+        ENV['MIGRATION_VERSION'] = val
+        puts "MV \#{val.inspect}=\#{env_migration_version.inspect}"
+      end
+      %w[0x10 abc].concat(['']).each do |val|
+        ENV['MIGRATION_VERSION'] = val
+        puts "MV_INVALID \#{val.inspect}=\#{env_migration_version.inspect}"
+      end
     RUBY
     assert status.success?, err
     lines = out.lines.map(&:strip)
-    %w[3 05 +3 1_000 0x10].concat([' 5']).each do |val|
+    %w[3 05 08 008 010 0123 +3 1_000 20261221010203].concat([' 5 ']).each do |val|
       assert_includes lines, "RAISED #{val}: Padrino no longer reads the migration version from VERSION since 1.0. Use MIGRATION_VERSION=#{val} instead."
     end
-    assert_includes lines, 'INVALID OCTAL nil'
-    assert_includes lines, 'EMPTY nil'
-    assert_includes lines, 'NOT A MIGRATION nil'
-    assert_includes lines, 'MIGRATION_VERSION 4'
-    assert_includes lines, 'INVALID nil'
-    assert_includes err, 'Environment variable MIGRATION_VERSION=three should be non-existant or Integer'
+    assert_includes lines, 'IGNORED VERSION "0x10"=nil'
+    assert_includes lines, 'IGNORED VERSION "1.2.3"=nil'
+    assert_includes lines, 'IGNORED VERSION "abc"=nil'
+    assert_includes lines, 'IGNORED VERSION ""=nil'
+    assert_includes lines, 'MV "4"=4'
+    assert_includes lines, 'MV "010"=10'
+    assert_includes lines, 'MV "08"=8'
+    assert_includes lines, 'MV "0123"=123'
+    assert_includes lines, 'MV "20261221010203"=20261221010203'
+    assert_includes lines, 'MV "1_000"=1000'
+    assert_includes lines, 'MV " 010 "=10'
+    assert_includes lines, 'MV_INVALID "0x10"=nil'
+    assert_includes lines, 'MV_INVALID "abc"=nil'
+    assert_includes lines, 'MV_INVALID ""=nil'
+    assert_includes err, 'Environment variable MIGRATION_VERSION=0x10 should be non-existant or Integer'
+    assert_includes err, 'Environment variable MIGRATION_VERSION=abc should be non-existant or Integer'
+    assert_includes err, 'Environment variable MIGRATION_VERSION= should be non-existant or Integer'
   end
 end
