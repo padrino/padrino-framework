@@ -428,7 +428,7 @@ module Padrino
     # Returns absolute path of the file.
     #
     def figure_path(file)
-      return File.expand_path(file) if Pathname.new(file).absolute?
+      return file if Pathname.new(file).absolute?
       $LOAD_PATH.each do |path|
         found = File.join(path, file)
         return File.expand_path(found) if File.file?(found)
