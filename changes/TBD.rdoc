@@ -1,0 +1,4 @@
+- FIX #TBD Rendering a template with `content_type:` no longer raises when its engine returns a frozen string (@nesquena)
+- FIX #TBD Sinatra's `exclude_outvar:` render option is no longer passed on to the template engine, which made Haml and Slim warn about an invalid option (@nesquena)
+- FIX #TBD Without Erubi, `render :erb` with `outvar: nil` no longer raises `NoMethodError` under Tilt 2, and `freeze: true` freezes the template's string literals (@nesquena)
+- FIX #TBD In a Sinatra app that uses `Padrino::Helpers` without Padrino's rendering, a template that raises no longer leaves its engine set for the rest of the request (@nesquena)
