@@ -118,16 +118,32 @@ module Padrino
         end
 
         ##
-        # Returns Thor source paths for admin templates: project overrides first,
-        # then the selected UI template set, then shared templates (account models, seeds).
+        # Returns Thor source paths for admin templates:
+        # - New (v2) admins read project overrides from `generators/templates/v2/`
+        #   before the gem's `templates/v2/`, and still allow shared `account/`
+        #   overrides in `generators/templates/` (checked after `templates/v2/`
+        #   so pre-1.0 overrides under `app/`, `assets/`, `erb/`, `haml/`, `slim/`,
+        #   and `page/` cannot shadow v2 templates).
+        # - Legacy admins read project overrides from `generators/templates/`
+        #   before the gem's `templates/legacy/`.
         #
         def admin_source_paths(generator_dir)
-          paths = [
-            File.join(generator_dir, 'templates', admin_template_set),
-            File.join(generator_dir, 'templates')
-          ]
-          custom = destination_root('generators', 'templates')
-          paths.unshift(custom.to_s) if File.exist?(custom)
+          template_set = admin_template_set
+          gem_set = File.join(generator_dir, 'templates', template_set)
+          gem_shared = File.join(generator_dir, 'templates')
+          custom_root = destination_root('generators', 'templates')
+
+          if template_set == NEW_ADMIN_UI_TEMPLATES
+            paths = []
+            custom_v2 = destination_root('generators', 'templates', NEW_ADMIN_UI_TEMPLATES)
+            paths << custom_v2.to_s if File.exist?(custom_v2)
+            paths << gem_set
+            paths << custom_root.to_s if File.exist?(custom_root)
+            paths << gem_shared
+          else
+            paths = [gem_set, gem_shared]
+            paths.unshift(custom_root.to_s) if File.exist?(custom_root)
+          end
           paths
         end
 

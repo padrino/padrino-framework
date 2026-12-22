@@ -54,6 +54,15 @@ lv:
       showing: "Rāda %{from}–%{to} no %{total}"
       page_of: "Lapa %{page} / %{total}"
       page_num: "Lapa %{page}"
+      dashboard: "Pārskats"
+      skip_to_content: "Pāriet uz galveno saturu"
+      toggle_navigation: "Pārslēgt navigāciju"
+      primary_navigation: "Galvenā navigācija"
+      close: "Aizvērt"
+      select: "Atlasīt"
+      actions: "Darbības"
+      empty_list: "Vēl nav neviena ieraksta."
+      back_to_dashboard: "Atpakaļ uz pārskatu"
       custom_errors:
         title: "Kļūda"
         '403':

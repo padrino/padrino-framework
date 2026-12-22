@@ -54,6 +54,15 @@ tr:
       showing: "%{total} kayıttan %{from}–%{to} arası gösteriliyor"
       page_of: "Sayfa %{page} / %{total}"
       page_num: "Sayfa %{page}"
+      dashboard: "Kontrol Paneli"
+      skip_to_content: "Ana içeriğe geç"
+      toggle_navigation: "Gezinmeyi aç veya kapat"
+      primary_navigation: "Ana gezinme"
+      close: "Kapat"
+      select: "Seç"
+      actions: "İşlemler"
+      empty_list: "Henüz kayıt yok."
+      back_to_dashboard: "Kontrol paneline dön"
       custom_errors:
         title: "Hata"
         '403':

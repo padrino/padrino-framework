@@ -54,6 +54,15 @@ da:
       showing: "Viser %{from}–%{to} af %{total}"
       page_of: "Side %{page} / %{total}"
       page_num: "Side %{page}"
+      dashboard: "Oversigt"
+      skip_to_content: "Spring til hovedindhold"
+      toggle_navigation: "Skift navigation"
+      primary_navigation: "Primær navigation"
+      close: "Luk"
+      select: "Vælg"
+      actions: "Handlinger"
+      empty_list: "Ingen poster endnu."
+      back_to_dashboard: "Tilbage til oversigten"
       custom_errors:
         title: "Error"
         '403':

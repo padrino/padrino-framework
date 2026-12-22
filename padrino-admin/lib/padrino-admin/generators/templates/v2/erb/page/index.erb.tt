@@ -1,6 +1,6 @@
 <%
   display_col = @orm.columns.find { |c| !%w[id _id created_at updated_at].include?(c.name.to_s) && %i[text_field text_area].include?(@orm.field_type(c.type)) }
-  row_label_expr = display_col ? "(#{@orm.name_singular}.#{display_col.name}.to_s.strip.empty? ? #{@orm.name_singular}.id : #{@orm.name_singular}.#{display_col.name})" : "#{@orm.name_singular}.id"
+  row_label_expr = display_col ? "admin_record_label(#{@orm.name_singular}, :#{display_col.name})" : "admin_record_label(#{@orm.name_singular})"
 -%>
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
   <h1 class="h3 mb-0 admin-page-title"><%%= h(@title) %></h1>

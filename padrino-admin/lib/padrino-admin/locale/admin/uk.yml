@@ -54,6 +54,15 @@ uk:
       showing: "Показано %{from}–%{to} з %{total}"
       page_of: "Сторінка %{page} / %{total}"
       page_num: "Сторінка %{page}"
+      dashboard: "Панель керування"
+      skip_to_content: "Перейти до основного вмісту"
+      toggle_navigation: "Перемкнути навігацію"
+      primary_navigation: "Основна навігація"
+      close: "Закрити"
+      select: "Вибрати"
+      actions: "Дії"
+      empty_list: "Записів ще немає."
+      back_to_dashboard: "Повернутися до панелі керування"
       custom_errors:
         title: "помилка"
         '403':

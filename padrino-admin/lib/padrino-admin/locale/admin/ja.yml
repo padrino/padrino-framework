@@ -55,6 +55,15 @@ ja:
       showing: "%{total}件中 %{from}–%{to}件を表示"
       page_of: "%{page} / %{total} ページ"
       page_num: "%{page} ページ"
+      dashboard: "ダッシュボード"
+      skip_to_content: "メインコンテンツへ移動"
+      toggle_navigation: "ナビゲーションを切り替え"
+      primary_navigation: "メインナビゲーション"
+      close: "閉じる"
+      select: "選択"
+      actions: "操作"
+      empty_list: "レコードはまだありません。"
+      back_to_dashboard: "ダッシュボードへ戻る"
       custom_errors:
         title: "エラー"
         '403':

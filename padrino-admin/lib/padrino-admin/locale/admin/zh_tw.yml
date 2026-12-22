@@ -54,6 +54,15 @@ zh_tw:
       showing: "顯示第 %{from}–%{to} 筆，共 %{total} 筆"
       page_of: "第 %{page} / %{total} 頁"
       page_num: "第 %{page} 頁"
+      dashboard: "儀表板"
+      skip_to_content: "跳到主要內容"
+      toggle_navigation: "切換導覽"
+      primary_navigation: "主導覽"
+      close: "關閉"
+      select: "選擇"
+      actions: "操作"
+      empty_list: "尚無記錄。"
+      back_to_dashboard: "返回儀表板"
       custom_errors:
         title: "錯誤"
         '403':

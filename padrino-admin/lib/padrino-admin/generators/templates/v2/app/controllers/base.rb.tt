@@ -7,7 +7,7 @@
         name: mod.human_name,
         path: url(mod.path),
         new_path: (url(mod.name, :new) rescue nil),
-        count: (model.count if model && model.respond_to?(:count))
+        count: (model.count if model.respond_to?(:count) rescue nil)
       }
     end
     render 'base/index'

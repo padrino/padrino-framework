@@ -54,6 +54,15 @@ it:
       showing: "Visualizzazione di %{from}–%{to} di %{total}"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"
+      dashboard: "Pannello"
+      skip_to_content: "Vai al contenuto principale"
+      toggle_navigation: "Mostra o nascondi navigazione"
+      primary_navigation: "Navigazione principale"
+      close: "Chiudi"
+      select: "Seleziona"
+      actions: "Azioni"
+      empty_list: "Nessun record presente."
+      back_to_dashboard: "Torna al pannello"
       custom_errors:
         title: "Errore"
         '403':

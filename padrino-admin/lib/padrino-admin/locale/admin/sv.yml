@@ -54,6 +54,15 @@ sv:
       showing: "Visar %{from}–%{to} av %{total}"
       page_of: "Sida %{page} / %{total}"
       page_num: "Sida %{page}"
+      dashboard: "Översikt"
+      skip_to_content: "Hoppa till huvudinnehåll"
+      toggle_navigation: "Växla navigering"
+      primary_navigation: "Huvudnavigering"
+      close: "Stäng"
+      select: "Välj"
+      actions: "Åtgärder"
+      empty_list: "Inga poster ännu."
+      back_to_dashboard: "Tillbaka till översikten"
       custom_errors:
         title: "Fel"
         '403':

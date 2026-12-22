@@ -54,6 +54,15 @@ fr:
       showing: "Affichage de %{from}–%{to} sur %{total}"
       page_of: "Page %{page} / %{total}"
       page_num: "Page %{page}"
+      dashboard: "Tableau de bord"
+      skip_to_content: "Aller au contenu principal"
+      toggle_navigation: "Afficher ou masquer la navigation"
+      primary_navigation: "Navigation principale"
+      close: "Fermer"
+      select: "Sélectionner"
+      actions: "Actions"
+      empty_list: "Aucun enregistrement pour le moment."
+      back_to_dashboard: "Retour au tableau de bord"
       custom_errors:
         title: "Erreur"
         '403':

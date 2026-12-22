@@ -54,6 +54,15 @@
       showing: "Viser %{from}–%{to} av %{total}"
       page_of: "Side %{page} / %{total}"
       page_num: "Side %{page}"
+      dashboard: "Oversikt"
+      skip_to_content: "Hopp til hovedinnhold"
+      toggle_navigation: "Veksle navigasjon"
+      primary_navigation: "Hovednavigasjon"
+      close: "Lukk"
+      select: "Velg"
+      actions: "Handlinger"
+      empty_list: "Ingen oppføringer ennå."
+      back_to_dashboard: "Tilbake til oversikten"
       custom_errors:
         title: "Feil"
         '403':

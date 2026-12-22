@@ -54,6 +54,15 @@ nl:
       showing: "%{from}–%{to} van %{total} weergegeven"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"
+      dashboard: "Dashboard"
+      skip_to_content: "Ga naar hoofdinhoud"
+      toggle_navigation: "Navigatie tonen of verbergen"
+      primary_navigation: "Hoofdnavigatie"
+      close: "Sluiten"
+      select: "Selecteren"
+      actions: "Acties"
+      empty_list: "Nog geen records."
+      back_to_dashboard: "Terug naar dashboard"
       custom_errors:
         title: "Fout"
         '403':

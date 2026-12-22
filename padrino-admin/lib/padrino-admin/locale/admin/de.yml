@@ -54,6 +54,15 @@ de:
       showing: "Zeige %{from}–%{to} von %{total}"
       page_of: "Seite %{page} / %{total}"
       page_num: "Seite %{page}"
+      dashboard: "Übersicht"
+      skip_to_content: "Zum Hauptinhalt springen"
+      toggle_navigation: "Navigation umschalten"
+      primary_navigation: "Hauptnavigation"
+      close: "Schließen"
+      select: "Auswählen"
+      actions: "Aktionen"
+      empty_list: "Noch keine Einträge."
+      back_to_dashboard: "Zurück zur Übersicht"
       custom_errors:
         title: "Fehler"
         '403':

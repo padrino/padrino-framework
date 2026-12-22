@@ -54,6 +54,15 @@ en:
       showing: "Showing %{from}–%{to} of %{total}"
       page_of: "Page %{page} / %{total}"
       page_num: "Page %{page}"
+      dashboard: "Dashboard"
+      skip_to_content: "Skip to main content"
+      toggle_navigation: "Toggle navigation"
+      primary_navigation: "Primary navigation"
+      close: "Close"
+      select: "Select"
+      actions: "Actions"
+      empty_list: "No records yet."
+      back_to_dashboard: "Back to dashboard"
       custom_errors:
         title: "Error"
         '403':

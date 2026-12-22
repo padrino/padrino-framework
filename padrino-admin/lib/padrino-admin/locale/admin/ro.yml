@@ -54,6 +54,15 @@ ro:
       showing: "Se afișează %{from}–%{to} din %{total}"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"
+      dashboard: "Panou de control"
+      skip_to_content: "Sari la conținutul principal"
+      toggle_navigation: "Comută navigarea"
+      primary_navigation: "Navigare principală"
+      close: "Închide"
+      select: "Selectează"
+      actions: "Acțiuni"
+      empty_list: "Nu există încă înregistrări."
+      back_to_dashboard: "Înapoi la panou"
       custom_errors:
         title: "Eroare"
         '403':

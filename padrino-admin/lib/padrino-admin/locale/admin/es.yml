@@ -54,6 +54,15 @@ es:
       showing: "Mostrando %{from}–%{to} de %{total}"
       page_of: "Página %{page} / %{total}"
       page_num: "Página %{page}"
+      dashboard: "Panel"
+      skip_to_content: "Ir al contenido principal"
+      toggle_navigation: "Alternar navegación"
+      primary_navigation: "Navegación principal"
+      close: "Cerrar"
+      select: "Seleccionar"
+      actions: "Acciones"
+      empty_list: "Aún no hay registros."
+      back_to_dashboard: "Volver al panel"
       custom_errors:
         title: "Error"
         '403':
