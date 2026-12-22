@@ -1166,7 +1166,6 @@ module Padrino
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
-          @_ct_after_filters = [response['content-type'], @_content_type]
         end
       end
 
@@ -1192,8 +1191,7 @@ module Padrino
         @_ran_filters = {}.compare_by_identity
         @params = Sinatra::IndifferentHash[@request.params]
         # force_encoding changes strings in place, so a frozen one (middleware can pass some) is copied first.
-        @params.each { |key, value| @params[key] = value.dup if value.frozen? && value.respond_to?(:force_encoding) }
-        force_encoding(@params)
+        force_encoding(copy_frozen_strings(@params))
         invoke do
           static! if settings.static? && (request.get? || request.head?)
           route!
@@ -1214,30 +1212,25 @@ module Padrino
         end
       end
 
-      def route!(base = settings, pass_block = nil, level_params = nil, level_ct = nil)
+      def route!(base = settings, pass_block = nil, level_params = nil)
         Thread.current['padrino.instance'] = self
         first_time = true
         params_before_level = level_params || Sinatra::IndifferentHash[@params]
-        ct_before_level = level_ct || [response['content-type'], @_content_type]
 
         routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
-          # The before filters run again for a parent app's routes, so they start from params and content-type as the first level did.
-          if level_params && first_time
-            @params = Sinatra::IndifferentHash[params_before_level]
-            restore_content_type(*ct_before_level)
-          end
+          # The before filters run again for a parent app's routes, so they start from params as the first level did.
+          @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
           original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout
-          original_ct = [response['content-type'], @_content_type]
           returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
-          # The next route starts from what the app's before filters made of params and content-type, as in Sinatra.
+          # The next route starts from what the app's before filters made of params, as in Sinatra.
           @params, @layout = @_params_after_filters || original_params, parent_layout
-          restore_content_type(*(@_ct_after_filters || original_ct))
+          clear_content_type unless @pinned_response
         end
 
         unless routes.empty?
@@ -1250,7 +1243,7 @@ module Padrino
         end
 
         if base.superclass.respond_to?(:router)
-          route!(base.superclass, pass_block, params_before_level, ct_before_level)
+          route!(base.superclass, pass_block, params_before_level)
           return
         end
 
@@ -1258,12 +1251,27 @@ module Padrino
         route_missing
       end
 
-      def restore_content_type(ct_header, ct_sym)
-        @_content_type = ct_sym
-        if ct_header
-          response['content-type'] = ct_header
+      # Drops the type a route set before it passed. As in Sinatra, one an app's before filter set is
+      # kept (@pinned_response), whatever the route made of it.
+      def clear_content_type
+        response.delete_header('content-type')
+        @_content_type = nil
+      end
+
+      # +params+ holds its own hashes and arrays, but shares its strings with the request.
+      def copy_frozen_strings(params)
+        case params
+        when String
+          params.frozen? ? params.dup : params
+        when Hash
+          params.each do |key, value|
+            copy = copy_frozen_strings(value)
+            params[key] = copy unless copy.equal?(value)
+          end
+        when Array
+          params.map! { |value| copy_frozen_strings(value) }
         else
-          response.delete_header('content-type')
+          params
         end
       end
 
@@ -1274,7 +1282,6 @@ module Padrino
         captured_params = captures_from_params(params)
         params_before_route = @params.dup
         @_params_after_filters = nil
-        @_ct_after_filters = nil
         route_keys = []
 
         # A value the path gave wins over the query or body. A query or body value is left as the
@@ -1297,6 +1304,7 @@ module Padrino
           before_filter!
           :filtered
         end
+        @pinned_response = !response['content-type'].nil?
         # This route's own values don't carry to the next one. A value a before filter set under a
         # name this route's path left empty is the filter's, so it stays.
         if @_params_after_filters

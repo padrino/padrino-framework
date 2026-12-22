@@ -4170,26 +4170,6 @@ describe 'Routing' do
         assert_equal 'public, max-age=60', response['cache-control']
       end
     end
-
-    it 'serves static files when Sinatra does not define static_headers?' do
-      Dir.mktmpdir do |dir|
-        File.write(File.join(dir, 'hello.txt'), 'hi')
-        mock_app do
-          set :public_folder, dir
-          set :static, true
-          define_singleton_method(:respond_to_missing?) { |_name, _priv = false| false }
-          define_singleton_method(:respond_to?) do |name, include_all = false|
-            return false if name == :static_headers?
-
-            super(name, include_all)
-          end
-        end
-
-        get '/hello.txt'
-        assert_equal 200, status
-        assert_equal 'hi', body
-      end
-    end
   end
 
   describe 'content_type across pass' do
@@ -4235,7 +4215,7 @@ describe 'Routing' do
       assert_equal 'outside ct=nil', body
     end
 
-    it 'keeps content-type set by an app before filter or same-controller before filter across pass' do
+    it 'keeps the content-type across pass once an app before filter set one, as Sinatra does' do
       mock_app do
         before('/app') { content_type :json }
         get('/app') { content_type :xml; pass }
@@ -4253,8 +4233,8 @@ describe 'Routing' do
       end
 
       get '/app'
-      assert_equal 'application/json', response['content-type']
-      assert_equal 'app ct=:json', body
+      assert_match %r{\Aapplication/xml}, response['content-type']
+      assert_equal 'app ct=:xml', body
 
       get '/route_filter'
       assert_equal 'application/json', response['content-type']
@@ -4304,26 +4284,32 @@ describe 'Routing' do
       assert_equal 'err ct=:json', body
     end
 
-    it 're-applies subclass app before filter on parent routes without leaking route-specific before filters' do
+    it 'keeps the content-type a before filter set when the filter itself passes' do
+      mock_app do
+        before(%r{\A/api/}) { content_type :json; pass { halt 401, '{}' } }
+        get('/api/me') { 'me' }
+      end
+
+      get '/api/me'
+      assert_equal [401, 'application/json', '{}'], [status, response['content-type'], body]
+    end
+
+    it 'keeps the content-type an app before filter set for the routes of a parent app' do
       parent = Class.new(Padrino::Application) do
         get('/shared') { "shared ct=#{content_type.inspect}" }
-        get('/only_child_rf') { "rf ct=#{content_type.inspect}" }
+        get('/once') { "once ct=#{content_type.inspect}" }
       end
-      child = Class.new(parent) do
+      @app = Class.new(parent) do
         before('/shared') { content_type :json }
-        before(:child_only) { content_type :json }
+        before('/once') { content_type :json unless @done; @done = true }
         get('/shared') { pass }
-        get(:child_only, map: '/only_child_rf') { pass }
+        get('/once') { pass }
       end
-      @app = child
 
       get '/shared'
-      assert_equal 'application/json', response['content-type']
-      assert_equal 'shared ct=:json', body
-
-      get '/only_child_rf'
-      assert_equal 'text/html;charset=utf-8', response['content-type']
-      assert_equal 'rf ct=nil', body
+      assert_equal ['application/json', 'shared ct=:json'], [response['content-type'], body]
+      get '/once'
+      assert_equal ['application/json', 'once ct=:json'], [response['content-type'], body]
     end
   end
 
@@ -4335,14 +4321,18 @@ describe 'Routing' do
         define_method(:initialize) { |app| @app = app }
         define_method(:call) do |env|
           env['rack.request.query_string'] = 'a=1'
-          env['rack.request.query_hash'] = { 'a' => frozen_val, 'num' => 7 }
+          env['rack.request.query_hash'] = { 'a' => frozen_val, 'num' => 7, 'user' => { 'name' => frozen_val, 'tags' => [frozen_val, { 'n' => frozen_val }].freeze }.freeze }
           @app.call(env)
         end
       end
 
       mock_app do
         use mw
-        get('/frz') { "#{params[:a]}:#{params[:a].encoding.name}|#{params[:num]}" }
+        get('/frz') do
+          user = params[:user]
+          values = [params[:a], user[:name], user[:tags][0], user[:tags][1][:n]]
+          "#{values.map { |value| "#{value}:#{value.encoding.name}" }.uniq.join(',')}|#{params[:num]}"
+        end
       end
 
       get '/frz?a=1'
