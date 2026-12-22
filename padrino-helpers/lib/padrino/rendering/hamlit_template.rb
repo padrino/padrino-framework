@@ -1,3 +1,5 @@
+Padrino::Utils.warn_deprecated('Hamlit support', 'Replace the hamlit gem with haml 6 or later, which is built on it')
+
 module Padrino
   module Rendering
     class HamlitOutputBuffer < Temple::Generators::StringBuffer
