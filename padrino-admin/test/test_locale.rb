@@ -29,8 +29,10 @@ describe 'Filters' do
       english.each do |key, text|
         next unless text.is_a?(String) && base[key]
 
-        values = text.scan(/%\{(\w+)\}/).flatten.to_h { |value| [value.to_sym, 'x'] }
-        refute_includes I18n.interpolate(base[key], values), '%{', key
+        values = text.scan(/%\{(\w+)\}/).flatten.to_h { |value| [value.to_sym, "<#{value}>"] }
+        message = I18n.interpolate(base[key], values)
+        values.each_value { |value| assert_includes message, value, key }
+        refute_match(/[%{}]/, message, key)
       end
     end
   end
