@@ -128,7 +128,8 @@ module Padrino
         # using `page`, `sort`, and `q` from `request.GET`.
         #
         # @param [Object] scope
-        #   An Active Record relation/class, Sequel dataset/class, or Mongoid criteria/class.
+        #   An Active Record relation/class, Sequel dataset/class, or Mongoid criteria/class of one table's
+        #   records, filtered or ordered; not one with joins, groups, a limit or its own selected columns.
         # @param [Array<String, Symbol>, nil] sort
         #   Allowlisted columns shown in the table that may be sorted.
         # @param [Array<String, Symbol>, nil] search
@@ -201,7 +202,7 @@ module Padrino
             page = admin_list_parse_page(get['page'])
             base[:page] = page if page > 1 && page <= MAX_PAGE
             raw_sort = admin_list_clean_string(get['sort'])
-            base[:sort] = raw_sort if raw_sort && /\A-?[A-Za-z0-9_]+\z/.match?(raw_sort)
+            base[:sort] = raw_sort if raw_sort && /\A-?[[:word:]]+\z/.match?(raw_sort)
             q = admin_list_clean_query(get['q'])
             base[:q] = q if q
           end
@@ -264,8 +265,8 @@ module Padrino
         def admin_list_pagination(route_args, list = @_admin_list)
           return ''.html_safe unless list&.records&.any?
 
-          total_label = list.capped? ? "#{admin_list_format_int(COUNT_CAP)}+" : admin_list_format_int(list.total_count)
-          summary = pat(:showing, from: admin_list_format_int(list.offset_from), to: admin_list_format_int(list.offset_to), total: total_label)
+          total_label = list.capped? ? "#{number_with_delimiter(COUNT_CAP)}+" : number_with_delimiter(list.total_count)
+          summary = pat(:showing, from: number_with_delimiter(list.offset_from), to: number_with_delimiter(list.offset_to), total: total_label)
 
           nav_html = if list.has_prev? || list.has_next?
                        admin_list_pagination_nav(route_args, list)
@@ -388,9 +389,10 @@ module Padrino
           case orm
           when :activerecord
             model = scope.klass
-            escaped = "%#{model.sanitize_sql_like(query, AR_LIKE_ESCAPE)}%"
+            # Quoted here, or the column's own type (serialize, normalizes) would convert the pattern.
+            pattern = Arel::Nodes.build_quoted("%#{model.sanitize_sql_like(query, AR_LIKE_ESCAPE)}%")
             table = model.arel_table
-            predicates = search_cols.map { |col| table[col].matches(escaped, AR_LIKE_ESCAPE) }
+            predicates = search_cols.map { |col| table[col].matches(pattern, AR_LIKE_ESCAPE) }
             scope.where(predicates.reduce(:or))
           when :sequel
             pattern = "%#{scope.escape_like(query)}%"
@@ -560,10 +562,6 @@ module Padrino
             result << num
           end
           result
-        end
-
-        def admin_list_format_int(number)
-          number.to_i.to_s.reverse.gsub(/(\d{3})(?=\d)/, '\\1,').reverse
         end
       end
     end

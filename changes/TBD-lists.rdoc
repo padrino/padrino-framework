@@ -1,0 +1,1 @@
+- NEW #TBD Lists in a new admin show 25 records a page, with a search box over the text columns and links in the headers that sort. Records come newest first unless the model has its own order, and a list counts up to 10,000 records, then shows "10,000+". Editing or deleting a record returns to the same page, order and search (@nesquena)

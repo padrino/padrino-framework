@@ -123,7 +123,7 @@ module Padrino
 
           Padrino::Generators::Model.start(params) if options[:destroy] || !model_exists
           column = Struct.new(:name, :type)
-          columns = %i[id name surname email].map { |col| column.new(col) }
+          columns = [column.new(:id, :integer)] + %i[name surname email].map { |col| column.new(col, :string) }
           column_fields = [
             { name: :name,                  field_type: :text_field },
             { name: :surname,               field_type: :text_field },
