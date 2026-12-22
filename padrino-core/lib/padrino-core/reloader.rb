@@ -209,11 +209,11 @@ module Padrino
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
 
-      Storage.prepare(file) # might call #safe_load recursively
+      old_entry = Storage.prepare(file) # might call #safe_load recursively
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       begin
         with_silence { require(file) }
-        Storage.commit(file)
+        Storage.commit(file, old_entry)
         update_modification_time(file)
         untracked_files.delete(file)
       rescue Exception => e
@@ -221,7 +221,7 @@ module Padrino
           logger.exception e, :short
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
-        Storage.rollback(file)
+        Storage.rollback(file, old_entry)
         raise
       end
     end

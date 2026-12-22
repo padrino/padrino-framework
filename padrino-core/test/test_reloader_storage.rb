@@ -122,9 +122,9 @@ describe 'Padrino::Reloader::Storage' do
     end
 
     def track_file
-      @storage.prepare('storage_tracked_file.rb')
+      old_entry = @storage.prepare('storage_tracked_file.rb')
       Object.const_set(:StorageTrackedClass, Class.new)
-      @storage.commit('storage_tracked_file.rb')
+      @storage.commit('storage_tracked_file.rb', old_entry)
       @storage.send(:files)['storage_tracked_file.rb'][:constants]
     end
 
@@ -148,11 +148,11 @@ describe 'Padrino::Reloader::Storage' do
     end
   end
 
-  describe 'an error in a file that has no rollback entry left' do
+  describe 'a file that loads itself again or is deleted while it loads' do
     after do
       Padrino.clear!
       Padrino::Reloader.clear!
-      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted].each do |const|
+      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted SelfLoadingBefore SelfLoadingAfter].each do |const|
         Object.send(:remove_const, const) if Object.const_defined?(const, false)
       end
     end
@@ -164,6 +164,7 @@ describe 'Padrino::Reloader::Storage' do
         Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
           Padrino::Reloader.safe_load(file)
         end
+        yield file if block_given?
       end
     end
 
@@ -176,6 +177,7 @@ describe 'Padrino::Reloader::Storage' do
         RUBY
       end
       assert_match(/Unable to locate app for 'SelfLoadingApp'/, error.message)
+      refute Object.const_defined?(:SelfLoadingPartial, false)
     end
 
     it 'should raise the error the file raised' do
@@ -186,6 +188,17 @@ describe 'Padrino::Reloader::Storage' do
         RUBY
       end
       assert_equal 'original load failure', error.message
+    end
+
+    it 'should load a file that is fine and track all its classes' do
+      load_file(<<~RUBY) do |file|
+        class SelfLoadingBefore; end
+        Padrino::Reloader.safe_load(__FILE__, force: true)
+        class SelfLoadingAfter; end
+      RUBY
+        assert_equal [SelfLoadingBefore, SelfLoadingAfter].to_set,
+                     Padrino::Reloader::Storage.send(:files)[file][:constants].select(&:name).to_set
+      end
     end
 
     it 'should raise Errno::ENOENT when the file is deleted while it loads' do
