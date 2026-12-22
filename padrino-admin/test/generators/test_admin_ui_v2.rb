@@ -25,8 +25,9 @@ describe 'AdminUiV2' do
 
       it "generates ERB pages without -e in a #{renderer} project, also when run again" do
         capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        Thor::LineEditor.stubs(:readline).returns(nil)
         2.times do
-          capture_io { generate(:admin_app, '--force', "--root=#{@apptmp}/sample_project") }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
           assert_equal ['.erb'], Dir["#{@apptmp}/sample_project/admin/views/**/*.*"].map { |view| File.extname(view) }.uniq
         end
         components = YAML.load_file("#{@apptmp}/sample_project/.components")

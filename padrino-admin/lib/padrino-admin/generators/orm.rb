@@ -161,8 +161,10 @@ module Padrino
           end
         end
 
+        # On Sequel in one transaction, so an error part-way through deletes nothing.
         def multiple_destroy(params = nil)
-          "#{params}.map(&:destroy).all?"
+          destroyed = "#{params}.map(&:destroy).all?"
+          orm == :sequel ? "#{klass_name}.db.transaction { #{destroyed} }" : destroyed
         end
 
         def has_error(field)
