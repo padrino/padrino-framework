@@ -555,3 +555,60 @@ describe 'options :source_location' do
     refute_match(/\[.+?\] hello vendor/, Padrino.logger.log.string)
   end
 end
+
+describe 'Kernel#logger visibility' do
+  it 'should keep bare logger working without a receiver' do
+    holder = Class.new { def fetch; logger; end }.new
+    assert_same Padrino.logger, logger
+    assert_same Padrino.logger, holder.fetch
+    assert_equal 'method', defined?(logger)
+  end
+
+  it 'should be private on objects without their own logger method' do
+    obj = Object.new
+    refute_respond_to obj, :logger
+    assert_includes obj.private_methods, :logger
+    assert_raises(NoMethodError) { obj.logger }
+  end
+
+  it 'should be public on an app class, as extensions call it when they are registered' do
+    registered_with = nil
+    extension = Module.new do
+      define_singleton_method(:registered) { |app| registered_with = app.logger }
+    end
+    mock_app { register extension }
+
+    assert_same Padrino.logger, registered_with
+    assert_same Padrino.logger, @app.logger
+    assert_same Padrino.logger, @app.new!.settings.logger
+  end
+
+  it 'should let obj.logger reach method_missing on objects that define it' do
+    cfg = Padrino::Configuration::Config.new
+    refute_respond_to cfg, :logger
+    assert_nil cfg.logger
+    cfg.logger = :custom
+    assert_equal :custom, cfg.logger
+    assert_respond_to cfg, :logger
+
+    proxy = Class.new do
+      def method_missing(name, *)
+        name == :logger ? :from_method_missing : super
+      end
+
+      def respond_to_missing?(name, include_private = false)
+        name == :logger || super
+      end
+    end.new
+    assert_equal :from_method_missing, proxy.logger
+  end
+
+  it 'should keep Padrino.logger, Padrino::Logger.logger, and Padrino::Application#logger public' do
+    assert_respond_to Padrino, :logger
+    assert_same Padrino.logger, Padrino::Logger.logger
+    mock_app
+    instance = @app.new!
+    assert_respond_to instance, :logger
+    assert_same Padrino.logger, instance.logger
+  end
+end
