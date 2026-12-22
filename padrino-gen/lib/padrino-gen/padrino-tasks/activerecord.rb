@@ -163,7 +163,12 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       end
 
       desc 'Resets your database using your migrations for the current environment.'
-      task reset: ['ar:drop', 'ar:create', 'ar:migrate']
+      task :reset do
+        env_migration_version
+        Rake::Task['ar:drop'].invoke
+        Rake::Task['ar:create'].invoke
+        Rake::Task['ar:migrate'].invoke
+      end
 
       desc "Runs the 'up' for a given MIGRATION_VERSION."
       task(up: :skeleton) { migrate_as(:up) }

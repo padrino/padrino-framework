@@ -207,6 +207,46 @@ describe 'ActiveRecord tasks' do
     assert_match(/create_table "widgets"/, schema)
   end
 
+  it 'should refuse VERSION=008 in ar:migrate and parse zero-padded MIGRATION_VERSION in base 10' do
+    File.write(File.join(@root, 'db', 'migrate', '008_create_gadgets.rb'), <<~RUBY)
+      class CreateGadgets < ActiveRecord::Migration[ActiveRecord::Migration.current_version]
+        def change
+          create_table(:gadgets) { |t| t.string :name }
+        end
+      end
+    RUBY
+    File.write(File.join(@root, 'db', 'migrate', '010_create_sprockets.rb'), <<~RUBY)
+      class CreateSprockets < ActiveRecord::Migration[ActiveRecord::Migration.current_version]
+        def change
+          create_table(:sprockets) { |t| t.string :name }
+        end
+      end
+    RUBY
+
+    err = rake_failing('ar:migrate', 'VERSION=008')
+    assert_includes err, 'Use MIGRATION_VERSION=008 instead.'
+    refute File.exist?(File.join(@root, 'db', 'schema.rb'))
+
+    rake 'ar:migrate', 'MIGRATION_VERSION=008'
+    assert_match(/create_table "gadgets"/, schema)
+    refute_match(/create_table "sprockets"/, schema)
+
+    rake 'ar:migrate', 'MIGRATION_VERSION=010'
+    assert_match(/create_table "sprockets"/, schema)
+  end
+
+  it 'should refuse VERSION before dropping the database in ar:migrate:reset' do
+    rake 'ar:migrate'
+    assert_match(/create_table "widgets"/, schema)
+
+    err = rake_failing('ar:migrate:reset', 'VERSION=2')
+    assert_includes err, 'Use MIGRATION_VERSION=2 instead.'
+
+    out, _, status = run_rake 'ar:version'
+    assert status.success?
+    assert_includes out, 'Current version: 1'
+  end
+
   it 'should dump the schema after ar:rollback' do
     rake 'ar:migrate'
     rake 'ar:rollback'
