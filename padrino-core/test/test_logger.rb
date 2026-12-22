@@ -604,10 +604,7 @@ describe 'Kernel#logger visibility' do
     assert_same custom, child.new!.settings.logger
     assert_same Padrino.logger, child.new!.logger
 
-    active = true
-    mod = Module.new do
-      define_method(:logger) { active ? custom : super() }
-    end
+    mod = Module.new { define_method(:logger) { custom } }
     begin
       Padrino::Application.register mod
       app = Class.new(Padrino::Application)
@@ -615,7 +612,8 @@ describe 'Kernel#logger visibility' do
       assert_same custom, app.new!.settings.logger
       assert_same Padrino.logger, app.new!.logger
     ensure
-      active = false
+      # The module stays in the ancestors, so take its method away.
+      mod.send(:remove_method, :logger)
       Padrino::Application.instance_variable_get(:@extensions).delete(mod)
     end
   end
