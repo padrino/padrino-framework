@@ -157,7 +157,7 @@ describe 'AdminFields' do
           validates :title, presence: true
 
           def priority
-            super&.capitalize
+            super == 'low' ? 'high' : super
           end
         end
       RUBY
@@ -279,10 +279,10 @@ describe 'AdminFields' do
             value = input.name == 'textarea' ? input.text.sub(/\A\n/, '') : input['value'].to_s
             [input['name'], input['type'] == 'number' && value !~ /\A-?[\d.]+\z/ ? '' : value]
           end
-          form.css("select[name^='#{model}[']").each { |menu| fields[menu['name']] = (menu.at_css('option[selected]') || menu.at_css('option'))['value'].to_s }
+          form.css("select[name^='#{model}[']").each { |menu| fields[menu['name']] = (menu.css('option[selected]').last || menu.at_css('option'))['value'].to_s }
           fields
         end
-        article.update_columns(country_code: '', email: "a@b.co\nc@d.co", priority: 1)
+        article.update_columns(country_code: '', email: "a@b.co\nc@d.co", priority: 0)
         browser.get("/admin/articles/edit/#{article.id}")
         browser.put("/admin/articles/update/#{article.id}", untouched.call(browser.last_response.body, 'article'))
         kept = [browser.last_response.status] + Article.connection.select_rows("SELECT country_code, email, priority FROM articles WHERE id = #{article.id}").first
@@ -368,7 +368,7 @@ describe 'AdminFields' do
       assert_equal [['', ''], %w[low Low], %w[high High]], res['priority_options']
       assert_equal [['', ''], ['1', 'Jane Austen'], ['2', 'Mary Shelley']], res['author_options'], 'expected no record to be chosen for a new article'
       assert res['hint_escaped']
-      assert_equal [302, '', "a@b.co\nc@d.co", 1], res['kept'], 'expected an untouched save to keep what the form shows'
+      assert_equal [302, '', "a@b.co\nc@d.co", 0], res['kept'], 'expected an untouched save to keep what the form shows'
       assert_match(/\A#\d+\z/, res['unnamed'])
       assert_equal 201, res['at_limit'], 'expected a menu of 200 records and a blank'
       assert_equal [200, nil], res['unset_link']
@@ -427,6 +427,13 @@ describe 'AdminFields' do
               primary_key :id
               String :title, null: false
             end
+            create_table :slots do
+              Time :starts_at, primary_key: true
+              String :name
+            end
+            create_table :languages do
+              String :code, primary_key: true
+            end
             create_table :templates do
               primary_key :id
               String :name
@@ -436,6 +443,9 @@ describe 'AdminFields' do
               String :title, null: false
               String :contact_email
               foreign_key :template_id, :templates
+              foreign_key :slot_at, :slots, type: Time
+              foreign_key :language_code, :languages, type: String
+              Integer :keyless_id
               Integer :status
               foreign_key :team_id, :teams, null: false
               foreign_key :category_id, :categories
@@ -449,6 +459,9 @@ describe 'AdminFields' do
       File.write("#{project}/models/team.rb", "class Team < Sequel::Model; end\n")
       File.write("#{project}/models/category.rb", "class Category < Sequel::Model; end\n")
       # Tilt::Template is what a view finds first under this name.
+      File.write("#{project}/models/slot.rb", "class Slot < Sequel::Model; unrestrict_primary_key; end\n")
+      File.write("#{project}/models/language.rb", "class Language < Sequel::Model; end\n")
+      File.write("#{project}/models/keyless.rb", "class Keyless < Sequel::Model(:slots); no_primary_key; end\n")
       File.write("#{project}/models/template.rb", "class Template < Sequel::Model; end\n")
       File.write("#{project}/models/post.rb", <<~'RUBY')
         class Post < Sequel::Model
@@ -458,6 +471,9 @@ describe 'AdminFields' do
           many_to_one :team
           many_to_one :category
           many_to_one :template
+          many_to_one :slot, key: :slot_at
+          many_to_one :language, key: :language_code
+          many_to_one :keyless
           many_to_one :by_slug, class: :Team, key: :team_slug, primary_key: :slug
           many_to_one :ghost, class: :MissingGhostModel
 
@@ -499,7 +515,7 @@ describe 'AdminFields' do
       form_src = File.read("#{project}/admin/views/posts/_form.erb")
       assert_includes form_src, 'admin_field_association(f, :team_id, ::Team, include_blank: false'
       assert_includes form_src, 'admin_field_association(f, :category_id, ::Category, include_blank: true'
-      refute_includes form_src, 'admin_field_association(f, :team_slug'
+      refute_match(/admin_field_association\(f, :(team_slug|language_code|keyless_id)/, form_src)
 
       script = <<~'RUBY'
         ENV['RACK_ENV'] = 'test'
@@ -565,6 +581,12 @@ describe 'AdminFields' do
         large_html = Nokogiri::HTML(browser.last_response.body)
         team_queries_large = queries.count { |sql| sql.include?('`teams`') || sql.include?('"teams"') }
 
+        # A key that is a time is one value, not the list of numbers Array() makes of it.
+        2.times { |i| Slot.create(starts_at: Time.utc(2026, 1, 1, 9 + i), name: "Slot #{i}") }
+        post.update(slot_at: Slot.order(:starts_at).last.starts_at)
+        browser.get("/admin/posts/edit/#{post.id}")
+        time_key = Nokogiri::HTML(browser.last_response.body).css('select[name="post[slot_at]"] option[selected]').map(&:text)
+
         # A linked record the list leaves out, here a deleted one, stays selected.
         cat1.db.run('PRAGMA foreign_keys = OFF')
         cat1.delete
@@ -577,7 +599,7 @@ describe 'AdminFields' do
 
         puts "RESULTS #{JSON.generate(
           blank_links: blank_links, template_options: template_options,
-          gone: gone && [gone['value'], gone.text],
+          gone: gone && [gone['value'], gone.text], time_key: time_key,
           new_status: new_status,
           team_queries_small: team_queries_small,
           status_input_type: new_html.at_css('input[name="post[status]"]')&.[]('type'),
@@ -625,6 +647,7 @@ describe 'AdminFields' do
       assert_includes large_hint, "Current: #{last_name}"
 
       assert_equal %w[1 #1], res['gone']
+      assert_equal ['Slot 1'], res['time_key']
 
       email_type, has_crypted, roles = res['account']
       assert_equal %w[text email], email_type
@@ -678,6 +701,7 @@ describe 'AdminFields' do
       end
       Object.const_set(:MongoidAuthor, author_klass)
       Object.const_set(:MongoidCountry, country_klass)
+      Object.const_set(:MongoidKeyless, Class.new { include Mongoid::Document; define_singleton_method(:fields) { {} } })
 
       post_klass = Class.new do
         include Mongoid::Document
@@ -688,6 +712,7 @@ describe 'AdminFields' do
             'author_id' => field_struct.new('author_id', bson_id_type),
             'editor_id' => field_struct.new('editor_id', bson_id_type),
             'country_id' => field_struct.new('country_id', Object),
+            'keyless_id' => field_struct.new('keyless_id', Object),
             'author_slug' => field_struct.new('author_slug', String),
             'ghost_id' => field_struct.new('ghost_id', bson_id_type),
             'parent_id' => field_struct.new('parent_id', bson_id_type)
@@ -698,6 +723,7 @@ describe 'AdminFields' do
             'author' => rel_class.new(name: 'author', foreign_key: 'author_id', klass_proc: -> { MongoidAuthor }, optional: false),
             'editor' => rel_class.new(name: 'editor', foreign_key: 'editor_id', klass_proc: -> { MongoidAuthor }, optional: true),
             'country' => rel_class.new(name: 'country', foreign_key: 'country_id', klass_proc: -> { MongoidCountry }, optional: true),
+            'keyless' => rel_class.new(name: 'keyless', foreign_key: 'keyless_id', klass_proc: -> { MongoidKeyless }, optional: true),
             'by_slug' => rel_class.new(name: 'by_slug', foreign_key: 'author_slug', klass_proc: -> { MongoidAuthor }, primary_key: 'slug'),
             'ghost' => rel_class.new(name: 'ghost', foreign_key: 'ghost_id', klass_proc: -> { raise NameError, 'uninitialized constant Ghost' }),
             'parent' => rel_class.new(name: 'parent', foreign_key: 'parent_id', klass_proc: -> { MongoidAuthor }, polymorphic: true)
@@ -717,11 +743,13 @@ describe 'AdminFields' do
       assert_equal :association_select, fields['editor_id'][:field_type]
       assert fields['editor_id'][:include_blank]
       assert_equal :text_field, fields['country_id'][:field_type]
+      assert_equal :text_field, fields['keyless_id'][:field_type]
       assert_equal :text_field, fields['author_slug'][:field_type]
       assert_equal :text_field, fields['ghost_id'][:field_type]
       assert_equal :text_field, fields['parent_id'][:field_type]
     ensure
       Object.send(:remove_const, :MongoidPost) if Object.const_defined?(:MongoidPost, false)
+      Object.send(:remove_const, :MongoidKeyless) if Object.const_defined?(:MongoidKeyless, false)
       Object.send(:remove_const, :MongoidCountry) if Object.const_defined?(:MongoidCountry, false)
       Object.send(:remove_const, :MongoidAuthor) if Object.const_defined?(:MongoidAuthor, false)
       Object.send(:remove_const, :Mongoid) if defined?(mongoid_mod) && Object.const_defined?(:Mongoid, false) && Object.const_get(:Mongoid).equal?(mongoid_mod)

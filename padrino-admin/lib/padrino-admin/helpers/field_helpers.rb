@@ -72,7 +72,7 @@ module Padrino
             options = rows.map { |row| [admin_field_record_label(row, primary_key), row.public_send(primary_key).to_s] }
             # A record the list leaves out (deleted, or hidden by a default scope) stays selected, so saving keeps it.
             options << ["##{current}", current.to_s] unless current.to_s.empty? || options.any? { |_, value| value == current.to_s }
-            select_opts = { options: options, class: "form-select#{error ? ' is-invalid' : ''}" }
+            select_opts = { options: options, value: current.to_s, class: "form-select#{error ? ' is-invalid' : ''}" }
             # Without a blank, a browser would save the first record for a link that isn't set.
             select_opts[:include_blank] = true if include_blank || current.to_s.empty?
             select_opts[:autofocus] = true if autofocus
