@@ -70,15 +70,17 @@ module Padrino
         def admin_field_association(form, column, target_klass, include_blank: false, fallback: :number_field, error: false, autofocus: false)
           primary_key = admin_field_primary_key(target_klass)
           rows = admin_field_fetch_rows(target_klass, primary_key, ASSOCIATION_LIMIT + 1)
+          current = form.object.public_send(column) if form.object.respond_to?(column)
           if rows.size <= ASSOCIATION_LIMIT
             options = rows.map { |row| [admin_field_record_label(row, primary_key), row.public_send(primary_key).to_s] }
+            # A record the list leaves out (deleted, or hidden by a default scope) stays selected, so saving keeps it.
+            options << ["##{current}", current.to_s] unless current.to_s.empty? || options.any? { |_, value| value == current.to_s }
             select_opts = { options: options, class: "form-select#{error ? ' is-invalid' : ''}" }
             select_opts[:include_blank] = true if include_blank
             select_opts[:autofocus] = true if autofocus
             form.select(column, select_opts)
           else
-            current_val = form.object.respond_to?(column) ? form.object.public_send(column) : nil
-            linked = current_val.nil? || current_val.to_s.empty? ? nil : admin_field_find_record(target_klass, primary_key, current_val)
+            linked = admin_field_find_record(target_klass, primary_key, current) unless current.to_s.empty?
             hint_id = "#{form.model_name}_#{column}_hint"
             input_opts = { class: "form-control#{error ? ' is-invalid' : ''}", 'aria-describedby' => hint_id }
             input_opts[:autofocus] = true if autofocus

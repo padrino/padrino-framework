@@ -450,11 +450,18 @@ describe 'AdminFields' do
         large_html = Nokogiri::HTML(browser.last_response.body)
         team_queries_large = queries.count { |sql| sql.include?('`teams`') || sql.include?('"teams"') }
 
+        # A linked record the list leaves out, here a deleted one, stays selected.
+        cat1.db.run('PRAGMA foreign_keys = OFF')
+        cat1.delete
+        browser.get("/admin/posts/edit/#{post.id}")
+        gone = Nokogiri::HTML(browser.last_response.body).at_css('select[name="post[category_id]"] option[selected]')
+
         browser.get("/admin/accounts/edit/#{custom_acct.id}")
         acct_html = Nokogiri::HTML(browser.last_response.body)
         acct_roles = acct_html.css('select[name="account[role]"] option').map { |o| [o['value'], !o['selected'].nil?] }
 
         puts "RESULTS #{JSON.generate(
+          gone: gone && [gone['value'], gone.text],
           new_status: new_status,
           team_queries_small: team_queries_small,
           status_input_type: new_html.at_css('input[name="post[status]"]')&.[]('type'),
@@ -498,6 +505,8 @@ describe 'AdminFields' do
       assert_equal 'number', large_type
       assert_equal last_id, large_val
       assert_includes large_hint, "Current: #{last_name}"
+
+      assert_equal %w[1 #1], res['gone']
 
       email_type, has_crypted, roles = res['account']
       assert_equal 'email', email_type
