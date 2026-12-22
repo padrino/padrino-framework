@@ -272,7 +272,7 @@ describe 'AdminPageGenerator' do
           assert_match_in_file "text_field :#{field}", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
         end
         assert_match_in_file 'label :email', "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
-        assert_match_in_file "text_field :email, class: \"form-control\#{error ? ' is-invalid' : ''}\", inputmode: 'email'", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
+        assert_match_in_file "text_field :email, class: \"form-control\#{error ? ' is-invalid' : ''}\" %>", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
         assert_no_match_in_file(/bypass/, "#{@apptmp}/sample_project/admin/views/sessions/new.erb")
       end
 
@@ -934,7 +934,7 @@ describe 'AdminPageGenerator' do
         assert_match_in_file "text_field :#{field}", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
       end
       assert_match_in_file 'label :email', "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
-      assert_match_in_file "text_field :email, class: \"form-control\#{error ? ' is-invalid' : ''}\", inputmode: 'email'", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
+      assert_match_in_file "text_field :email, class: \"form-control\#{error ? ' is-invalid' : ''}\" %>", "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
       assert_match_in_file "role.project_module :friends, '/friends'", "#{@apptmp}/sample_project/admin/app.rb"
       # For Page
       assert_file_exists "#{@apptmp}/sample_project/admin/controllers/pages.rb"

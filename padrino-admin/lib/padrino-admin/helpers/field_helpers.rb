@@ -94,20 +94,6 @@ module Padrino
           end
         end
 
-        ##
-        # Returns the submitted +values+ with nil, rather than an empty string, for each of the +links+ left blank.
-        #
-        # @param [Hash, nil] values
-        # @param [Array<Symbol>] links
-        # @return [Hash]
-        #
-        def admin_field_values(values, *links)
-          values ||= {}
-          return values unless values.is_a?(Hash)
-
-          links.each_with_object(values.dup) { |link, result| result[link.to_s] = nil if result[link.to_s] == '' }
-        end
-
         private
 
         def admin_field_primary_key(klass)
@@ -144,21 +130,28 @@ module Padrino
 
         def admin_field_record_label(record, primary_key)
           if record.respond_to?(:name) && record.respond_to?(:surname)
-            full = [record.name, record.surname].map { |value| admin_short_text(value) }.reject(&:empty?).join(' ')
+            full = %i[name surname].map { |attr| admin_field_label_text(record, attr) }.reject(&:empty?).join(' ')
             return admin_short_text(full) unless full.empty?
           end
 
           DISPLAY_ATTRIBUTES.each do |attr|
             next unless record.respond_to?(attr)
 
-            value = admin_short_text(record.public_send(attr))
+            value = admin_field_label_text(record, attr)
             return value unless value.empty?
           end
 
-          text = admin_short_text(record)
+          text = admin_field_label_text(record, :to_s)
           return text unless text.empty? || DEFAULT_INSPECT_FORMAT.match?(record.to_s.strip)
 
           "##{record.public_send(primary_key)}"
+        end
+
+        # One record that can't give its name must not take the whole form down.
+        def admin_field_label_text(record, attr)
+          admin_short_text(record.public_send(attr))
+        rescue StandardError
+          ''
         end
       end
     end

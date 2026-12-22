@@ -169,7 +169,7 @@ module Padrino
               next
             end
 
-            if (assoc = belongs_to_association(column))
+            if (assoc = belongs_to_association(column)) && blank_unsets_link?(column, assoc)
               fields << {
                 name: column.name,
                 field_type: :association_select,
@@ -182,20 +182,10 @@ module Padrino
 
             input = enum?(column.name) ? :text_field : field_type(column.type)
             step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
-            # Not an email input: a browser rewrites or refuses some addresses the record already holds.
-            if col_name.casecmp?('email') && %i[string text citext].include?(type_name(column.type))
-              input = :text_field
-              inputmode = 'email'
-            end
+            inputmode = 'email' if is_admin_model && col_name == 'email'
             fields << { name: column.name, field_type: input, step: step, inputmode: inputmode }
           end
           fields
-        end
-
-        # Links whose key isn't a number: an empty string is a value to them, not the lack of one.
-        def blankable_links
-          v2_column_fields.select { |field| field[:field_type] == :association_select && field[:fallback_type] != :number_field }
-                          .map { |field| field[:name].to_sym }
         end
 
         def all
@@ -387,7 +377,7 @@ module Padrino
                        else
                          ar_column_nullable?(col_name) && !ar_presence_validated?(assoc.name)
                        end
-            { target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+            { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
           when :sequel
             return nil unless @klass.respond_to?(:association_reflections)
 
@@ -406,7 +396,7 @@ module Padrino
 
             schema = @klass.respond_to?(:db_schema) ? @klass.db_schema[col_name.to_sym] : nil
             optional = schema ? (schema[:allow_null] != false) : true
-            { target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+            { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
           when :mongoid
             return nil unless @klass.respond_to?(:relations)
 
@@ -428,7 +418,17 @@ module Padrino
                        else
                          false
                        end
-            { target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+            { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+          end
+        end
+
+        # Whether the ORM reads the empty string a menu's blank submits as no link. For a text key it is
+        # a value like any other, so such a link keeps its plain input.
+        def blank_unsets_link?(column, assoc)
+          case orm
+          when :activerecord then @klass.type_for_attribute(column.name.to_s).cast('').nil?
+          when :sequel       then ![nil, :string, :blob].include?(@klass.db_schema[column.name.to_sym]&.fetch(:type))
+          when :mongoid      then assoc[:target].fields['_id'].type != String
           end
         end
 
