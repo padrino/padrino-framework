@@ -1,1 +1,1 @@
-- FIX #2659 `js_escape_html` (`escape_javascript`) writes every `<` as `\u003c`, which JavaScript reads back as `<`. It used to write `</` as `<\/` and leave other `<` as they were, so a test that compares its output as text may need updating (@nesquena)
+- FIX #2659 `js_escape_html` (`escape_javascript`) also puts a backslash after the `<` of `<!` and `<s`, as it does for `</`, so that text such as `<!--` and `<script` can't affect the inline script it is written in. JavaScript reads the same text back (@nesquena)
