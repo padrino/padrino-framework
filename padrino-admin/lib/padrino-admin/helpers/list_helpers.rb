@@ -175,7 +175,8 @@ module Padrino
             begin
               admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
             rescue StandardError => e
-              raise unless searching && admin_list_database_error?(orm, e)
+              raise unless searching && admin_list_database_error?(orm, e) &&
+                           admin_list_works_unsearched?(orm, normalized_scope, sort_col, sort_dir, pk, keep_scope_order, per_page)
 
               Padrino.logger&.error("The search for #{query.inspect} in #{allowed_search.join(', ')} failed: #{e.message}")
               search_failed = true
@@ -418,6 +419,15 @@ module Padrino
             regex = ::Regexp.new(::Regexp.escape(query), ::Regexp::IGNORECASE)
             scope.any_of(search_cols.map { |col| { col => regex } })
           end
+        end
+
+        # Tells a search the database can't do from a list that doesn't work at all.
+        def admin_list_works_unsearched?(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order, per_page)
+          ordered = admin_list_apply_order(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order)
+          admin_list_execute_page(orm, scope, ordered, 1, per_page)
+          true
+        rescue StandardError
+          false
         end
 
         # An error of the database's, not one in the app's own code.
