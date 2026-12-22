@@ -206,10 +206,10 @@ describe 'AdminListsV2' do
           browser.get('/admin/pages?q=+++')
           empty_q_count = Nokogiri::HTML(browser.last_response.body).css('#list tbody tr').size
           run_sql = ->(sql) { ENV['ORM'] == 'sequel' ? Page.db.run(sql) : Page.connection.execute(sql) }
-          run_sql.call('ALTER TABLE pages RENAME TO moved')
+          run_sql.call('ALTER TABLE pages RENAME COLUMN title TO moved')
           browser.get('/admin/pages?q=MatchItem')
           failed_search = [browser.last_response.status, Nokogiri::HTML(browser.last_response.body).at_css('.admin-card p').text]
-          run_sql.call('ALTER TABLE moved RENAME TO pages')
+          run_sql.call('ALTER TABLE pages RENAME COLUMN moved TO title')
           browser.get('/admin/pages?q=zzzz-no-such-record')
           nomatch_doc = Nokogiri::HTML(browser.last_response.body)
           nomatch_status = browser.last_response.status
@@ -608,6 +608,9 @@ describe 'AdminListsV2' do
       search = -> { host.admin_list(failing.call(error, 'LIKE'), search: %w[title]) }
       error == NameError ? assert_raises(error, &search) : assert(search.call.search_failed?)
     end
+    raised = assert_raises(Sequel::DatabaseError) { host.admin_list(failing.call(Sequel::DatabaseError, 'SELECT'), search: %w[title]) }
+    assert_equal 'no operator', raised.message
+    assert_raises(Sequel::DatabaseError) { host.admin_list(notes.where(typo: 1), search: %w[title]) }
     assert_equal 2, logged.size
     refute host.admin_list(notes, search: %w[title]).search_failed?
     query = {}
