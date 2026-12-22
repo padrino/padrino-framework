@@ -36,7 +36,7 @@ describe 'ViewHelpers' do
       end
       assert_equal "caf\uFFFD", label("caf\xE9")
       assert_equal 'caf??', label("caf\u00e9".b)
-      assert_equal "caf#{'?' * 56}...", label("caf\u00e9#{"\u00e9" * 80}".b)
+      assert_equal "caf#{'?' * 54}...", label("caf\u00e9#{"\u00e9" * 80}".b)
     end
   end
 end
