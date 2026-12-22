@@ -421,7 +421,8 @@ describe 'FormatHelpers' do
       assert_equal '\\n\\n<p>hello<\\/p>\\n', js_escape_html(Padrino::SafeBuffer.new("\n\r<p>hello</p>\r\n"))
     end
     it 'should break up the text browsers look for inside an inline script' do
-      assert_equal '<\!--<\script> <\/SCRIPT> <\Script a < b <p>', js_escape_html('<!--<script> </SCRIPT> <Script a < b <p>')
+      assert_equal '<\!--<\script> <\/SCRIPT> <\Script', js_escape_html('<!--<script> </SCRIPT> <Script')
+      assert_equal 'a < b <strong> <!DOCTYPE', js_escape_html('a < b <strong> <!DOCTYPE')
       assert_equal '<\!--'.b, js_escape_html('<!--'.b)
     end
     it 'should leave a "<" for the template to escape' do

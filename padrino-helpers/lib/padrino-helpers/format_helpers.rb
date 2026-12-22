@@ -418,7 +418,7 @@ module Padrino
       }.freeze
       # The "<" itself stays, so that a template still escapes it. Browsers give "</", "<!--" and "<script" a meaning
       # inside an inline script, so those get a backslash, which JavaScript drops.
-      JS_ESCAPE_REGEXP = %r{(\\|<(?=[/!sS])|\r\n|[\n\r"'`$])}.freeze
+      JS_ESCAPE_REGEXP = %r{(\\|<(?=/|!--|(?i:script))|\r\n|[\n\r"'`$])}.freeze
 
       JS_UTF8_ESCAPE_MAP = {
         "\u2028" => '\u2028',
