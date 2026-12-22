@@ -141,11 +141,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     task migrate: :skeleton do
       ActiveRecord::Migration.verbose = ENV['VERBOSE'] ? ENV['VERBOSE'] == 'true' : true
 
-      if less_than_active_record_5_2?
-        ActiveRecord::Migrator.migrate('db/migrate/', env_migration_version)
-      else
-        migration_context.migrate(env_migration_version)
-      end
+      migration_context.migrate(env_migration_version)
 
       dump_schema
     end
@@ -218,12 +214,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     desc 'Raises an error if there are pending migrations.'
     task abort_if_pending_migrations: :skeleton do
       if defined? ActiveRecord
-        pending_migrations =
-          if less_than_active_record_5_2?
-            ActiveRecord::Migrator.open(ActiveRecord::Migrator.migrations_paths).pending_migrations
-          else
-            migration_context.open.pending_migrations
-          end
+        pending_migrations = migration_context.open.pending_migrations
 
         if pending_migrations.any?
           puts "You have #{pending_migrations.size} pending migrations:"
@@ -414,11 +405,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     version = env_migration_version
     raise 'MIGRATION_VERSION is required' unless version
 
-    if less_than_active_record_5_2?
-      ActiveRecord::Migrator.run(type, 'db/migrate/', version)
-    else
-      migration_context.run(type, version)
-    end
+    migration_context.run(type, version)
 
     dump_schema
   end
@@ -426,11 +413,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   def move_as(type)
     step = ENV['STEP'] ? ENV['STEP'].to_i : 1
 
-    if less_than_active_record_5_2?
-      ActiveRecord::Migrator.send(type, 'db/migrate/', step)
-    else
-      migration_context.send(type, step)
-    end
+    migration_context.send(type, step)
 
     dump_schema
   end
@@ -453,45 +436,25 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     "#{Padrino.root}/db/#{Padrino.env}_structure.sql"
   end
 
-  def less_than_active_record_5_2?
-    ActiveRecord.version < Gem::Version.create('5.2.0')
-  end
-
-  def less_than_active_record_6_0?
-    ActiveRecord.version < Gem::Version.create('6.0.0')
-  end
-
   def less_than_active_record_6_1?
     ActiveRecord.version < Gem::Version.create('6.1.0')
   end
 
   def migration_context
-    if less_than_active_record_6_0?
-      ActiveRecord::MigrationContext.new(ActiveRecord::Migrator.migrations_paths)
-    else
-      connection = ActiveRecord::Base.connection
-      connection = connection.pool unless connection.respond_to?(:migration_context)
-      connection.migration_context
-    end
+    connection = ActiveRecord::Base.connection
+    connection = connection.pool unless connection.respond_to?(:migration_context)
+    connection.migration_context
   end
 
   def with_database(env_name)
-    if less_than_active_record_6_0?
-      config = ActiveRecord::Base.configurations.with_indifferent_access[env_name]
+    db_configs = ActiveRecord::Base.configurations.configs_for(env_name: env_name.to_s)
 
-      yield config
-    else
-      db_configs = ActiveRecord::Base.configurations.configs_for(env_name: env_name.to_s)
-
-      db_configs.each do |db_config|
-        yield configuration_hash(db_config)
-      end
+    db_configs.each do |db_config|
+      yield configuration_hash(db_config)
     end
   end
 
   def dump_targets(env_name)
-    return [[ActiveRecord::Base.configurations.with_indifferent_access[env_name], nil]] if less_than_active_record_6_0?
-
     ActiveRecord::Base.configurations.configs_for(env_name: env_name.to_s).map do |db_config|
       name = db_config.respond_to?(:name) ? db_config.name : db_config.spec_name
       [configuration_hash(db_config), name]
@@ -499,17 +462,12 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   def with_all_databases(&block)
-    if less_than_active_record_6_0?
-      ActiveRecord::Base.configurations.each_value(&block)
-    else
-      ActiveRecord::Base.configurations.configs_for.each do |db_config|
-        block.call(configuration_hash(db_config))
-      end
+    ActiveRecord::Base.configurations.configs_for.each do |db_config|
+      block.call(configuration_hash(db_config))
     end
   end
 
   def configuration_hash(configuration)
-    return configuration if less_than_active_record_6_0?
     config = less_than_active_record_6_1? ? configuration.config : configuration.configuration_hash
     config.with_indifferent_access
   end

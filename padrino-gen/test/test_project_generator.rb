@@ -634,9 +634,10 @@ describe 'ProjectGenerator' do
       it 'should properly generate default' do
         out, = capture_io { generate(:project, 'project.com', "--root=#{@apptmp}", '--orm=activerecord', '--script=none') }
         assert_match(/applying.*?activerecord.*?orm/, out)
-        assert_match_in_file(/gem 'activerecord', '>= 3.1', require: 'active_record'/, "#{@apptmp}/project.com/Gemfile")
+        assert_match_in_file(/gem 'activerecord', '>= 6.0', require: 'active_record'/, "#{@apptmp}/project.com/Gemfile")
         assert_match_in_file(/gem 'sqlite3'/, "#{@apptmp}/project.com/Gemfile")
-        assert_match_in_file(/ActiveRecord::Base.establish_connection/, "#{@apptmp}/project.com/config/database.rb")
+        assert_match_in_file(/^ActiveRecord::Base\.establish_connection\(Padrino\.env\)$/, "#{@apptmp}/project.com/config/database.rb")
+        assert_no_match_in_file(/ActiveRecord::VERSION/, "#{@apptmp}/project.com/config/database.rb")
         assert_match_in_file(/project_com/, "#{@apptmp}/project.com/config/database.rb")
       end
 
@@ -685,8 +686,9 @@ describe 'ProjectGenerator' do
     it 'should properly generate for mongoid' do
       out, = capture_io { generate(:project, 'project.com', "--root=#{@apptmp}", '--orm=mongoid', '--script=none') }
       assert_match(/applying.*?mongoid.*?orm/, out)
-      assert_match_in_file(/gem 'mongoid'/, "#{@apptmp}/project.com/Gemfile")
-      assert_match_in_file(/Mongoid::Config.sessions =/, "#{@apptmp}/project.com/config/database.rb")
+      assert_match_in_file(/^gem 'mongoid', '>= 7\.0'$/, "#{@apptmp}/project.com/Gemfile")
+      assert_match_in_file(/^Mongoid::Config\.load_configuration clients: database_settings$/, "#{@apptmp}/project.com/config/database.rb")
+      assert_no_match_in_file(/Mongoid::Config\.sessions|Mongoid::VERSION/, "#{@apptmp}/project.com/config/database.rb")
     end
 
     it 'should set a process-wide default time zone for mongoid' do
@@ -931,7 +933,7 @@ describe 'ProjectGenerator' do
       assert_match(/Run `npm install`/, out)
       assert_match(/<%= vite_client_tag %>/, out)
       assert_match_in_file(/gem 'vite_padrino', '~> 3.0'/, "#{@apptmp}/sample_project/Gemfile")
-      assert_match_in_file(/^gem 'activesupport', '>= 3.1'$/, "#{@apptmp}/sample_project/Gemfile")
+      assert_match_in_file(/^gem 'activesupport', '>= 6.0'$/, "#{@apptmp}/sample_project/Gemfile")
       assert_match_in_file(%r{^Bundler\.require\(:default, RACK_ENV\)\nrequire 'active_support/core_ext/object/try'}, "#{@apptmp}/sample_project/config/boot.rb")
       assert_match_in_file(/register VitePadrino/, "#{@apptmp}/sample_project/app/app.rb")
       assert_match_in_file(/"publicOutputDir": "vite-dev"/, "#{@apptmp}/sample_project/config/vite.json")
