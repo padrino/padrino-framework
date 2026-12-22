@@ -230,7 +230,10 @@ module Padrino
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
-        output.extend(Sinatra::Base::ContentTyped).content_type = content_type if content_type
+        if content_type
+          output = output.dup if output.frozen?
+          output.extend(Sinatra::Base::ContentTyped).content_type = content_type
+        end
         output
       end
 

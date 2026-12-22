@@ -962,4 +962,52 @@ describe 'Rendering' do
       end
     end
   end
+
+  describe 'frozen template output with content_type' do
+    it 'duplicates frozen output before attaching content_type and preserves SafeBuffer safety' do
+      frozen_template = Class.new(Tilt::Template) do
+        def prepare; end
+
+        def evaluate(_scope, _locals, &_block)
+          data.dup.freeze
+        end
+      end
+      frozen_safe_template = Class.new(Tilt::Template) do
+        def prepare; end
+
+        def evaluate(_scope, _locals, &_block)
+          Padrino::SafeBuffer.new(data).freeze
+        end
+      end
+
+      Tilt.register(frozen_template, 'padrino_frozen_test')
+      Tilt.register(frozen_safe_template, 'padrino_frozen_safe_test')
+
+      begin
+        safe_result = nil
+        mock_app do
+          set :raise_errors, true
+          set :show_exceptions, false
+          get('/css') { render :padrino_frozen_test, 'body { color: red }', layout: false, content_type: :css }
+          get('/safe') do
+            safe_result = render :padrino_frozen_safe_test, '<b>ok</b>', layout: false, content_type: :html
+          end
+        end
+
+        get '/css'
+        assert_equal 200, status
+        assert_equal 'text/css;charset=utf-8', response['Content-Type']
+        assert_equal 'body { color: red }', body
+
+        get '/safe'
+        assert_equal 200, status
+        assert_equal 'text/html;charset=utf-8', response['Content-Type']
+        assert_equal '<b>ok</b>', body
+        assert_kind_of Padrino::SafeBuffer, safe_result
+        assert safe_result.html_safe?
+      ensure
+        Tilt.default_mapping.unregister('padrino_frozen_test', 'padrino_frozen_safe_test')
+      end
+    end
+  end
 end
