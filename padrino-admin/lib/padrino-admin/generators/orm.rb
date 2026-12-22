@@ -132,8 +132,8 @@ module Padrino
 
         def find_by_ids(params = nil)
           case orm
-          when :sequel then "#{klass_name}.where(id: #{params})"
-          when :activerecord, :mongoid then "#{klass_name}.find(#{params})"
+          when :sequel, :activerecord then "#{klass_name}.where(#{klass_name}.primary_key => #{params})"
+          when :mongoid then "#{klass_name}.in(_id: #{params})"
           else raise OrmError, "Adapter #{orm} is not yet supported!"
           end
         end

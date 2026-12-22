@@ -124,11 +124,8 @@ module Padrino
             { name: :role,                  field_type: :text_field }
           ]
 
-          controller = destination_root("#{@admin_path}/controllers/#{@model_plural}.rb")
-          controller_before = File.binread(controller) if File.exist?(controller)
-
           unless options[:destroy]
-            admin_app = Padrino::Generators::AdminPage.new([@model_singular], root: options[:root], destroy: options[:destroy], admin_model: @model_singular, admin_name: options[:admin_name])
+            admin_app = Padrino::Generators::AdminPage.new([@model_singular], root: options[:root], destroy: options[:destroy], admin_model: @model_name, admin_name: options[:admin_name])
             admin_app.default_orm = Padrino::Admin::Generators::Orm.new(@model_singular, orm, columns, column_fields)
             admin_app.invoke_all
           end
@@ -172,9 +169,6 @@ module Padrino
           # TODO FIXME This doesn't make much sense in here. Review.
           # gsub_file destination_root("admin/views/#{@model_plural}/_form.#{ext}"), "f.text_field :role, class: :text_field", "f.select :role, options: access_control.roles"
 
-          # Destroy account only if not logged in.
-          controller_after = File.binread(controller) if File.exist?(controller)
-          gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
           return if self.behavior == :revoke
 
           instructions = []

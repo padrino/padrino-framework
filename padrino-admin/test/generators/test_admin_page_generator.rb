@@ -599,6 +599,13 @@ describe 'AdminPageGenerator' do
           create_table(:posts) { |t| t.string :title }
           create_table(:entries, id: false) { |t| t.primary_key :code; t.string :title }
           create_table(:notes) { |t| t.string :title }
+          create_table(:accounts) do |t|
+            t.string :name
+            t.string :surname
+            t.string :email
+            t.string :crypted_password
+            t.string :role
+          end
         end
         class Record < ActiveRecord::Base
           self.abstract_class = true
@@ -611,13 +618,17 @@ describe 'AdminPageGenerator' do
         module Blog
           class Note < Record; end
         end
-        Padrino::Generators::AdminPage.start(%w[post entry blog/note -r=.])
+        require File.expand_path('models/account')
+        File.delete('admin/controllers/accounts.rb')
+        FileUtils.rm_rf('admin/views/accounts')
+        Padrino::Generators::AdminPage.start(%w[post entry blog/note account -r=.])
         module SampleProject
           Admin = Sinatra.new(Padrino::Application) do
             register Padrino::Helpers
             enable :sessions
             helpers Padrino::Admin::Helpers::ViewHelpers
             set :views, File.expand_path('admin/views')
+            helpers { def current_account; Account.find_by(email: 'me@example.com'); end }
             after { headers 'x-flash' => flash.next.keys.join }
           end
         end
@@ -626,6 +637,7 @@ describe 'AdminPageGenerator' do
         load 'admin/controllers/posts.rb'
         load 'admin/controllers/entries.rb'
         load 'admin/controllers/notes.rb'
+        load 'admin/controllers/accounts.rb'
         browser = Rack::MockRequest.new(SampleProject::Admin)
         status = lambda do |verb, path, params = {}|
           browser.request(verb, path, params: params, lint: true).status
@@ -645,12 +657,28 @@ describe 'AdminPageGenerator' do
             status.call('DELETE', "/#{plural}/destroy/#{id}"),
             model.exists?(id)
           ]
-          ids = %w[first second third fourth locked].to_h { |title| [title, model.create!(title: title).id] }
+          ids = %w[first second third fourth fifth locked].to_h { |title| [title, model.create!(title: title).id] }
+          key = "#{param.delete_prefix('blog_')}_ids"
           [%w[first], %w[second third], %w[locked], %w[fourth locked]].each do |titles|
-            params = { "#{param.delete_prefix('blog_')}_ids" => ids.values_at(*titles).join(',') }
-            response = browser.request('DELETE', "/#{plural}/destroy_many", params: params, lint: true)
+            response = browser.request('DELETE', "/#{plural}/destroy_many", params: { key => ids.values_at(*titles).join(',') }, lint: true)
             results[plural] << [response.status, response['x-flash'], model.pluck(:title)]
           end
+          ['', ' , ', '999', "#{ids['fifth']},999"].each do |raw_ids|
+            response = browser.request('DELETE', "/#{plural}/destroy_many", params: { key => raw_ids }, lint: true)
+            results[plural] << [response.status, response['x-flash'], model.pluck(:title)]
+          end
+        end
+        me = Account.create!(email: 'me@example.com', role: 'admin', crypted_password: 'x')
+        other = Account.create!(email: 'other@example.com', role: 'admin', crypted_password: 'x')
+        results['accounts'] = []
+        [
+          ['DELETE', "/accounts/destroy/#{me.id}", {}],
+          ['DELETE', '/accounts/destroy_many', { 'account_ids' => "#{other.id},#{me.id}" }],
+          ['DELETE', '/accounts/destroy_many', { 'account_ids' => '999' }],
+          ['DELETE', '/accounts/destroy_many', { 'account_ids' => "#{other.id},999" }]
+        ].each do |verb, path, params|
+          response = browser.request(verb, path, params: params, lint: true)
+          results['accounts'] << [response.status, response['x-flash'], Account.order(:id).pluck(:email)]
         end
         puts "RESULTS #{JSON.generate(results)}"
       RUBY
@@ -660,12 +688,86 @@ describe 'AdminPageGenerator' do
       assert results, "#{status}\n#{out}\n#{err}"
       expected = [
         200, 303, 'changed', 404, 404, 404, 303, false,
-        [303, 'success', %w[second third fourth locked]],
-        [303, 'success', %w[fourth locked]],
-        [303, 'error', %w[fourth locked]],
-        [303, 'error', %w[locked]]
+        [303, 'success', %w[second third fourth fifth locked]],
+        [303, 'success', %w[fourth fifth locked]],
+        [303, 'error', %w[fourth fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'success', %w[locked]]
       ]
-      assert_equal({ 'posts' => expected, 'entries' => expected, 'notes' => expected }, JSON.parse(results))
+      expected_accounts = [
+        [303, 'error', %w[me@example.com other@example.com]],
+        [303, 'error', %w[me@example.com other@example.com]],
+        [303, 'error', %w[me@example.com other@example.com]],
+        [303, 'success', %w[me@example.com]]
+      ]
+      assert_equal({ 'posts' => expected, 'entries' => expected, 'notes' => expected, 'accounts' => expected_accounts }, JSON.parse(results))
+    end
+
+    it 'should guard only the configured admin_model when admin_page is run by hand with -m' do
+      saved_user = Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      capture_io { generate(:admin_app, '-m=User', "--root=#{@apptmp}/sample_project") }
+      db = Sequel.sqlite
+      db.create_table(:users) { primary_key :id; String :email; String :role }
+      db.create_table(:accounts) { primary_key :id; String :email }
+      Object.const_set(:User, Class.new(Sequel::Model(db[:users])))
+      Object.const_set(:Account, Class.new(Sequel::Model(db[:accounts])))
+      File.delete("#{@apptmp}/sample_project/admin/controllers/users.rb")
+      FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/users")
+      capture_io { generate(:admin_page, 'user', 'account', "--root=#{@apptmp}/sample_project") }
+      users_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/users.rb")
+      accounts_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
+      assert_includes users_ctrl, 'if user != current_account && user.destroy'
+      assert_includes users_ctrl, 'if users.empty? || users.include?(current_account)'
+      refute_includes accounts_ctrl, 'current_account'
+    ensure
+      Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
+      Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      Object.const_set(:User, saved_user) if saved_user
+      Object.const_set(:Account, saved_account) if saved_account
+    end
+
+    it 'should delete selected records on a Sequel model with a custom primary key' do
+      saved_app = Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
+      saved_entry = Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      db = Sequel.sqlite
+      db.create_table(:sequel_entries) { primary_key :code; String :title }
+      entry_model = Class.new(Sequel::Model(db[:sequel_entries]))
+      Object.const_set(:SequelEntry, entry_model)
+      capture_io { generate(:admin_page, 'sequel_entry', "--root=#{@apptmp}/sample_project") }
+      mock_app do
+        enable :sessions
+        helpers Padrino::Admin::Helpers::ViewHelpers
+        after { headers 'x-flash' => flash.next.keys.join }
+      end
+      Object.const_set(:SampleProject, Module.new).const_set(:Admin, @app)
+      load "#{@apptmp}/sample_project/admin/controllers/sequel_entries.rb"
+      first = entry_model.create(title: 'first')
+      second = entry_model.create(title: 'second')
+
+      delete '/sequel_entries/destroy_many', sequel_entry_ids: ''
+      assert_equal 302, last_response.status
+      assert_equal 'error', last_response['x-flash']
+
+      delete '/sequel_entries/destroy_many', sequel_entry_ids: '999'
+      assert_equal 302, last_response.status
+      assert_equal 'error', last_response['x-flash']
+
+      delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},999"
+      assert_equal 302, last_response.status
+      assert_equal 'success', last_response['x-flash']
+      assert_equal [second.pk], entry_model.select_map(:code)
+    ensure
+      Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
+      Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
+      Object.const_set(:SampleProject, saved_app) if saved_app
+      Object.const_set(:SequelEntry, saved_entry) if saved_entry
     end
 
     it 'should correctly generate a new padrino admin application with multiple models at the same time' do

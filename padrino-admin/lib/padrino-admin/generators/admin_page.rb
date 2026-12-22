@@ -51,7 +51,7 @@ module Padrino
           @admin_name = options[:admin_name].classify
           @admin_path = options[:admin_name].underscore
           check_app_existence(@admin_path)
-          @admin_model = options[:admin_model]
+          @admin_model = admin_model_name
           warned_renderer = false
           models.each do |model|
             @orm = default_orm || Padrino::Admin::Generators::Orm.new(model, adapter)
@@ -78,6 +78,19 @@ module Padrino
         else
           exit_outside_app_root!
         end
+      end
+
+      private
+
+      def admin_model_name
+        raw = options[:admin_model]
+        if raw.nil?
+          app_file = destination_root(@admin_path, 'app.rb')
+          content = File.read(app_file) if File.exist?(app_file)
+          match = content&.match(/^\s*set[\s(]+:admin_model\s*,\s*(?:['"]([^'"]+)['"]|([A-Z][\w:]*))/)
+          raw = match ? (match[1] || match[2]) : 'Account'
+        end
+        raw.to_s.underscore.camelize
       end
     end
   end
