@@ -489,7 +489,7 @@ describe 'AdminUiV2' do
       page = Padrino::Generators::AdminPage.new(['attachment'], root: project, force: true)
       page.default_orm = Padrino::Admin::Generators::Orm.new('attachment', :sequel, columns)
       capture_io { page.invoke_all }
-      %w[controllers/attachments.rb views/attachments/index.erb views/attachments/_form.erb].each do |file|
+      %w[controllers/attachments.rb views/attachments/index.erb views/attachments/_form.erb views/attachments/show.erb].each do |file|
         content = File.read("#{project}/admin/#{file}")
         refute_match(/[:.]photo\b/, content, file)
         assert_includes content, 'caption', file
