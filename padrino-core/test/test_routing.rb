@@ -4191,4 +4191,139 @@ describe 'Routing' do
       end
     end
   end
+
+  describe 'content_type across pass' do
+    it 'resets content-type and content_type reader after a route body passes' do
+      mock_app do
+        get('/x') { content_type :json; pass }
+        get('/x') { "html ct=#{content_type.inspect}" }
+      end
+
+      get '/x'
+      assert_equal 200, status
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'html ct=nil', body
+    end
+
+    it 'resets content-type set by provides:, custom condition, or controller before when passing outside' do
+      mock_app do
+        set(:set_ct_cond) { |v| condition { content_type :json; v } }
+
+        get('/prov', provides: :json) { pass }
+        get('/prov') { "prov ct=#{content_type.inspect} accept=#{request.accept.first}" }
+
+        get('/cond', set_ct_cond: false) { 'first' }
+        get('/cond') { "cond ct=#{content_type.inspect}" }
+
+        controller do
+          before { content_type :json }
+          get('/ctrl') { pass }
+        end
+        get('/ctrl') { "outside ct=#{content_type.inspect}" }
+      end
+
+      get '/prov', {}, { 'HTTP_ACCEPT' => 'application/json, text/html' }
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'prov ct=nil accept=application/json', body
+
+      get '/cond'
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'cond ct=nil', body
+
+      get '/ctrl'
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'outside ct=nil', body
+    end
+
+    it 'keeps content-type set by an app before filter or same-controller before filter across pass' do
+      mock_app do
+        before('/app') { content_type :json }
+        get('/app') { content_type :xml; pass }
+        get('/app') { "app ct=#{content_type.inspect}" }
+
+        before(:r1) { content_type :json }
+        get(:r1, map: '/route_filter') { pass }
+        get(:r2, map: '/route_filter') { "rf ct=#{content_type.inspect}" }
+
+        controller do
+          before { content_type :json }
+          get('/same_ctrl') { content_type :xml; pass }
+          get('/same_ctrl') { "ctrl ct=#{content_type.inspect}" }
+        end
+      end
+
+      get '/app'
+      assert_equal 'application/json', response['content-type']
+      assert_equal 'app ct=:json', body
+
+      get '/route_filter'
+      assert_equal 'application/json', response['content-type']
+      assert_equal 'rf ct=:json', body
+
+      get '/same_ctrl'
+      assert_equal 'application/json', response['content-type']
+      assert_equal 'ctrl ct=:json', body
+    end
+
+    it 'resets content-type before pass { block }, 404, after filter, and parent app, while keeping it for error handlers' do
+      after_ct = nil
+      parent = Class.new(Padrino::Application) do
+        get('/parent') { "parent ct=#{content_type.inspect}" }
+      end
+      child = Class.new(parent) do
+        set :show_exceptions, false
+        set :raise_errors, false
+        after { after_ct = [content_type, response['content-type']] }
+        not_found { "nf ct=#{content_type.inspect}" }
+        error(RuntimeError) { "err ct=#{content_type.inspect}" }
+
+        get('/parent') { content_type :json; pass }
+        get('/blk') { content_type :json; pass { "blk ct=#{content_type.inspect}" } }
+        get('/miss') { content_type :json; pass }
+        get('/boom') { content_type :json; raise 'boom' }
+      end
+      @app = child
+
+      get '/parent'
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'parent ct=nil', body
+      assert_equal [nil, nil], after_ct
+
+      get '/blk'
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'blk ct=nil', body
+
+      get '/miss'
+      assert_equal 404, status
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'nf ct=nil', body
+
+      get '/boom'
+      assert_equal 500, status
+      assert_equal 'application/json', response['content-type']
+      assert_equal 'err ct=:json', body
+    end
+
+    it 're-applies subclass app before filter on parent routes without leaking route-specific before filters' do
+      parent = Class.new(Padrino::Application) do
+        get('/shared') { "shared ct=#{content_type.inspect}" }
+        get('/only_child_rf') { "rf ct=#{content_type.inspect}" }
+      end
+      child = Class.new(parent) do
+        before('/shared') { content_type :json }
+        before(:child_only) { content_type :json }
+        get('/shared') { pass }
+        get(:child_only, map: '/only_child_rf') { pass }
+      end
+      @app = child
+
+      get '/shared'
+      assert_equal 'application/json', response['content-type']
+      assert_equal 'shared ct=:json', body
+
+      get '/only_child_rf'
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'rf ct=nil', body
+    end
+  end
 end

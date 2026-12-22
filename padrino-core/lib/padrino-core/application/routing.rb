@@ -1166,6 +1166,7 @@ module Padrino
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
+          @_ct_after_filters = [response['content-type'], @_content_type]
         end
       end
 
@@ -1211,24 +1212,30 @@ module Padrino
         end
       end
 
-      def route!(base = settings, pass_block = nil, level_params = nil)
+      def route!(base = settings, pass_block = nil, level_params = nil, level_ct = nil)
         Thread.current['padrino.instance'] = self
         first_time = true
         params_before_level = level_params || Sinatra::IndifferentHash[@params]
+        ct_before_level = level_ct || [response['content-type'], @_content_type]
 
         routes = base.compiled_router.call(@request) do |route, params, path_params|
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
           next if route.user_agent && !(route.user_agent === @request.user_agent)
-          # The before filters run again for a parent app's routes, so they start from params as the first level did.
-          @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
+          # The before filters run again for a parent app's routes, so they start from params and content-type as the first level did.
+          if level_params && first_time
+            @params = Sinatra::IndifferentHash[params_before_level]
+            restore_content_type(*ct_before_level)
+          end
           original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout
+          original_ct = [response['content-type'], @_content_type]
           returned_pass_block = invoke_route(route, params, path_params, first_time)
           pass_block = returned_pass_block if returned_pass_block
           first_time = false if first_time
-          # The next route starts from what the app's before filters made of params, as in Sinatra.
+          # The next route starts from what the app's before filters made of params and content-type, as in Sinatra.
           @params, @layout = @_params_after_filters || original_params, parent_layout
+          restore_content_type(*(@_ct_after_filters || original_ct))
         end
 
         unless routes.empty?
@@ -1241,12 +1248,21 @@ module Padrino
         end
 
         if base.superclass.respond_to?(:router)
-          route!(base.superclass, pass_block, params_before_level)
+          route!(base.superclass, pass_block, params_before_level, ct_before_level)
           return
         end
 
         route_eval(&pass_block) if pass_block
         route_missing
+      end
+
+      def restore_content_type(ct_header, ct_sym)
+        @_content_type = ct_sym
+        if ct_header
+          response['content-type'] = ct_header
+        else
+          response.delete_header('content-type')
+        end
       end
 
       def invoke_route(route, params, path_params, first_time)
@@ -1256,6 +1272,7 @@ module Padrino
         captured_params = captures_from_params(params)
         params_before_route = @params.dup
         @_params_after_filters = nil
+        @_ct_after_filters = nil
         route_keys = []
 
         # A value the path gave wins over the query or body. A query or body value is left as the

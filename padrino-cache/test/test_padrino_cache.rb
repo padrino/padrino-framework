@@ -2592,5 +2592,22 @@ describe 'PadrinoCache' do
       assert_equal [200, 'down 1'], [status, body]
       assert_match(/could not store .*IOError: store down/, log.string)
     end
+
+    it 'should not store a passed route content-type in the cached page' do
+      counting_app do |calls|
+        get('/passed_ct') { content_type :json; pass }
+        get('/passed_ct', cache: true) { "html #{calls[:passed_ct] += 1} ct=#{content_type.inspect}" }
+      end
+
+      get '/passed_ct'
+      assert_equal 200, status
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'html 1 ct=nil', body
+
+      get '/passed_ct'
+      assert_equal 200, status
+      assert_equal 'text/html;charset=utf-8', response['content-type']
+      assert_equal 'html 1 ct=nil', body
+    end
   end
 end
