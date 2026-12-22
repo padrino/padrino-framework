@@ -43,6 +43,15 @@ de:
       delete_warning: "Konnte %{model} mit der ID %{id} nicht finden."
       destroy_many_error: "Sie müssen mindestens ein %{model} zu, löschen auswählen."
       destroy_many_success: "%{model} %{ids} wurden erfolgreich gelöscht."
+      dashboard: "Übersicht"
+      skip_to_content: "Zum Hauptinhalt springen"
+      toggle_navigation: "Navigation umschalten"
+      primary_navigation: "Hauptnavigation"
+      close: "Schließen"
+      select: "Auswählen"
+      actions: "Aktionen"
+      empty_list: "Noch keine Einträge."
+      back_to_dashboard: "Zurück zur Übersicht"
       custom_errors:
         title: "Fehler"
         '403':

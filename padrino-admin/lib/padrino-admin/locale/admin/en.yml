@@ -43,6 +43,15 @@ en:
       delete_warning: "Couldn't find the %{model} with ID %{id}."
       destroy_many_error: "You must select at least one %{model} to delete."
       destroy_many_success: "%{model} %{ids} were successfully deleted."
+      dashboard: "Dashboard"
+      skip_to_content: "Skip to main content"
+      toggle_navigation: "Toggle navigation"
+      primary_navigation: "Primary navigation"
+      close: "Close"
+      select: "Select"
+      actions: "Actions"
+      empty_list: "No records yet."
+      back_to_dashboard: "Back to dashboard"
       custom_errors:
         title: "Error"
         '403':

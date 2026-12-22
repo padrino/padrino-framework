@@ -43,6 +43,15 @@ tr:
       delete_warning: "ID %{id} ile %{model} bulamadı."
       destroy_many_error: "Silmek için en az bir %{model} seçmelisiniz."
       destroy_many_success: " %{model} %{ids} başarıyla silindi."
+      dashboard: "Kontrol Paneli"
+      skip_to_content: "Ana içeriğe geç"
+      toggle_navigation: "Gezinmeyi aç veya kapat"
+      primary_navigation: "Ana gezinme"
+      close: "Kapat"
+      select: "Seç"
+      actions: "İşlemler"
+      empty_list: "Henüz kayıt yok."
+      back_to_dashboard: "Kontrol paneline dön"
       custom_errors:
         title: "Hata"
         '403':

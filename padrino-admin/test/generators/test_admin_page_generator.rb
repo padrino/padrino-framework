@@ -296,7 +296,7 @@ describe 'AdminPageGenerator' do
       [nil, :string, :integer, :float, :boolean, String, Float].each { |type| refute orm.decimal?(type), "#{type.inspect} doesn't hold decimals" }
     end
 
-    %w[erb haml slim].each do |renderer|
+    %w[erb legacy_erb haml slim].each do |renderer|
       # Mongoid reports a decimal field's type as the class BigDecimal, not as :decimal.
       [false, true].each do |mongoid_types|
         it "should show decimal columns in the list in plain decimal notation (#{renderer}#{', Mongoid types' if mongoid_types})" do
@@ -317,7 +317,8 @@ describe 'AdminPageGenerator' do
             capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
             capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
           else
-            generate_legacy_admin("#{@apptmp}/sample_project", orm: 'sequel', renderer: renderer)
+            legacy_ext = renderer == 'legacy_erb' ? 'erb' : renderer
+            generate_legacy_admin("#{@apptmp}/sample_project", orm: 'sequel', renderer: legacy_ext)
           end
           # A decimal column can hold other values: Active Record reads a decimal with scale 0 as an Integer.
           types = { quantity: :decimal }
@@ -356,7 +357,9 @@ describe 'AdminPageGenerator' do
           Sequel::Model.db.drop_table?(:prices)
         end
       end
+    end
 
+    %w[erb haml slim].each do |renderer|
       it "should render the list menu with the same classes as the stylesheet and script expect (legacy #{renderer})" do
         generate_legacy_admin("#{@apptmp}/sample_project", orm: 'sequel', renderer: renderer)
         capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
@@ -508,7 +511,7 @@ describe 'AdminPageGenerator' do
           attributes = { name: 'Widget', quantity: '7', price: '9.99', weight: '1.25', released_on: '2026-11-11',
                          published_at: '2026-11-11T10:30', opens_at: '09:15', active: '1' }
           new_page = page.call('/admin/gadgets/new')
-          results = { 'new' => inputs.call(new_page), 'help' => new_page.css('.help-inline').map { |help| help.text.strip } }
+          results = { 'new' => inputs.call(new_page), 'help' => new_page.css('.help-inline, .form-text').map { |help| help.text.strip } }
           browser.post('/admin/gadgets/create', gadget: attributes)
           results['create'] = location.call(browser.last_response)
           browser.post('/admin/gadgets/create', gadget: attributes, save_and_continue: 'Save and continue')
@@ -529,7 +532,7 @@ describe 'AdminPageGenerator' do
         assert_equal({ 'name' => ['text', nil], 'notes' => ['textarea', nil], 'quantity' => ['number', nil],
                        'price' => %w[number any], 'weight' => %w[number any], 'released_on' => ['date', nil],
                        'published_at' => ['datetime-local', nil], 'opens_at' => ['time', nil], 'active' => ['checkbox', nil] }, types)
-        assert_equal [''] * results['help'].size, results['help']
+        assert_equal(renderer == 'erb' ? [] : [''] * 9, results['help'])
         assert_equal '/admin/gadgets', results['create']
         assert_equal '/admin/gadgets/edit/2', results['create and continue']
         assert_equal '/admin/gadgets', results['update']
@@ -928,8 +931,9 @@ describe 'AdminPageGenerator' do
         generate_legacy_admin("#{@apptmp}/sample_project", orm: 'sequel', renderer: renderer)
         out, = capture_io { generate(:admin_page, 'friend', 'page', "--root=#{@apptmp}/sample_project") }
         assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
-        assert_includes out, 'Padrino 1.0'
-        assert_includes out, '-e erb'
+        assert_includes out, 'new admins use ERB templates'
+        assert_includes out, 'keep their templates'
+        refute_includes out, 'will be removed in Padrino 1.0'
 
         destroy_out, = capture_io { generate(:admin_page, 'friend', 'page', '--destroy', "--root=#{@apptmp}/sample_project") }
         refute_includes destroy_out, 'are deprecated'

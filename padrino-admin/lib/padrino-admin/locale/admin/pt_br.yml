@@ -43,6 +43,15 @@ pt_br:
       delete_warning: "Não foi possível encontrar o %{model} com ID %{id}."
       destroy_many_error: "Você deve selecionar pelo menos um %{model} excluir."
       destroy_many_success: "%{model} %{ids} foram apagados com sucesso."
+      dashboard: "Painel"
+      skip_to_content: "Ir para o conteúdo principal"
+      toggle_navigation: "Alternar navegação"
+      primary_navigation: "Navegação principal"
+      close: "Fechar"
+      select: "Selecionar"
+      actions: "Ações"
+      empty_list: "Nenhum registro ainda."
+      back_to_dashboard: "Voltar ao painel"
       custom_errors:
         title: "Erro"
         '403':

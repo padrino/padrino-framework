@@ -43,6 +43,15 @@ zh_cn:
       delete_warning: "未发现ID为 %{id} 的 %{model} 。"
       destroy_many_error: "您要删除 %{model} ，至少要选择一个。"
       destroy_many_success: "%{model} %{ids} 全部删除。"
+      dashboard: "仪表盘"
+      skip_to_content: "跳到主要内容"
+      toggle_navigation: "切换导航"
+      primary_navigation: "主导航"
+      close: "关闭"
+      select: "选择"
+      actions: "操作"
+      empty_list: "暂无记录。"
+      back_to_dashboard: "返回仪表盘"
       custom_errors:
         title: "错误"
         '403':

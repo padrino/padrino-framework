@@ -43,6 +43,15 @@ uk:
       delete_warning: "Не вдалося знайти %{model} з ідентифікатором %{id}."
       destroy_many_error: "Ви повинні вибрати хоча б одне %{model} моделлю для видалення."
       destroy_many_success: "%{model} %{ids} ідентифікатори були успішно видалені."
+      dashboard: "Панель керування"
+      skip_to_content: "Перейти до основного вмісту"
+      toggle_navigation: "Перемкнути навігацію"
+      primary_navigation: "Основна навігація"
+      close: "Закрити"
+      select: "Вибрати"
+      actions: "Дії"
+      empty_list: "Записів ще немає."
+      back_to_dashboard: "Повернутися до панелі керування"
       custom_errors:
         title: "помилка"
         '403':

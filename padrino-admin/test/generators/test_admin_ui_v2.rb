@@ -696,4 +696,116 @@ describe 'AdminUiV2' do
     Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
     Object.const_set(:Account, saved_account) if saved_account
   end
+
+  it 'should render unescaped aria-current, data-confirm-bulk, no-JS nav/theme fallbacks, and survive missing dashboard tables' do
+    skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+    saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+    capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-a=sqlite', '-e=erb') }
+    project = "#{@apptmp}/sample_project"
+    capture_io { generate(:admin_app, "--root=#{project}") }
+
+    js = File.read("#{project}/public/admin/javascripts/application.js")
+    css = File.read("#{project}/public/admin/stylesheets/application.css")
+    err_layout = File.read("#{project}/admin/views/layouts/error.erb")
+    assert_includes js, "document.documentElement.classList.add('admin-js')"
+    assert_includes js, 'applyTheme(media);'
+    assert_includes err_layout, "javascript_include_tag 'application'"
+    refute_includes css, ':root:not([data-bs-theme])'
+    assert_includes css, 'html:not(.admin-js) .admin-navbar .navbar-collapse'
+
+    db_path = File.join(project, 'db/sample_project_test.sqlite3')
+    File.write(File.join(project, 'config/database.rb'), "Sequel::Model.db = Sequel.sqlite(#{db_path.inspect})\n")
+
+    require 'sequel'
+    Sequel.extension :migration
+    db = Sequel.sqlite(db_path)
+    Sequel::Migrator.run(db, File.join(project, 'db/migrate'))
+    db.disconnect
+
+    verify_script = <<~'RUBY'
+      require 'json'
+      require 'nokogiri'
+      require 'rack/test'
+      require 'sequel'
+      module BCrypt
+        class Password < String
+          def self.create(secret); new("hashed:#{secret}"); end
+          def ==(other); to_s == "hashed:#{other}"; end
+        end
+      end
+      require File.expand_path('config/boot')
+
+      # Constant whose .count raises a database error (missing table) must not 500 the dashboard
+      class Phantom
+        def self.count
+          raise Sequel::DatabaseError, 'no such table: phantoms'
+        end
+      end
+      SampleProject::Admin.access_control.roles_for :admin do |role|
+        role.project_module :phantoms, '/phantoms'
+      end
+
+      admin = Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com',
+                             password: 'password123', password_confirmation: 'password123', role: 'admin')
+      session = Rack::Test::Session.new(Padrino.application)
+      session.env('rack.session', SampleProject::Admin.session_id => admin.id)
+
+      session.get '/admin'
+      dash_status = session.last_response.status
+      dash_body = session.last_response.body
+      dash_doc = Nokogiri::HTML(dash_body)
+      dash_aria = dash_doc.at_css('a.nav-link.active')&.[]('aria-current')
+      phantom_card = dash_doc.css('.admin-card').find { |card| card.text.include?('Phantoms') }
+      phantom_count = phantom_card&.at_css('.admin-stat-count')&.text
+
+      session.get '/admin/accounts'
+      list_body = session.last_response.body
+      list_doc = Nokogiri::HTML(list_body)
+      list_aria = list_doc.at_css('a.nav-link.active')&.[]('aria-current')
+      bulk_confirm = list_doc.at_css('form#bulk-delete-form')&.[]('data-confirm-bulk')
+
+      puts "RESULTS #{JSON.generate(
+        dash_status: dash_status,
+        dash_escaped_aria: dash_body.include?('&quot;page&quot;'),
+        dash_aria: dash_aria,
+        phantom_card_present: !phantom_card.nil?,
+        phantom_count: phantom_count,
+        list_escaped_aria: list_body.include?('&quot;page&quot;'),
+        list_aria: list_aria,
+        bulk_confirm: bulk_confirm
+      )}"
+    RUBY
+
+    env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__), 'RACK_ENV' => 'test' }
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', verify_script, chdir: project)
+    raw = out[/^RESULTS (.*)$/, 1]
+    assert raw, "#{status}\n#{out}\n#{err}"
+    r = JSON.parse(raw)
+
+    assert_equal 200, r['dash_status'], 'missing table on a dashboard module must not return 500'
+    refute r['dash_escaped_aria'], 'aria-current must not be double-escaped'
+    assert_equal 'page', r['dash_aria']
+    assert r['phantom_card_present']
+    assert_nil r['phantom_count']
+    refute r['list_escaped_aria'], 'aria-current must not be double-escaped on module pages'
+    assert_equal 'page', r['list_aria']
+    assert_equal 'true', r['bulk_confirm']
+  ensure
+    Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+    Object.const_set(:Account, saved_account) if saved_account
+  end
+
+  it 'should define all v2 admin UI strings in all 21 admin locale files' do
+    required = %w[dashboard skip_to_content toggle_navigation primary_navigation close select actions empty_list back_to_dashboard]
+    locale_files = Dir.glob(File.expand_path('../../lib/padrino-admin/locale/admin/*.yml', __dir__)).sort
+    assert_equal 21, locale_files.size
+    locale_files.each do |file|
+      data = YAML.load_file(file)
+      admin = data.values.first.fetch('padrino').fetch('admin')
+      required.each do |key|
+        value = admin[key]
+        assert value.is_a?(String) && !value.strip.empty?, "missing #{key} in #{File.basename(file)}"
+      end
+    end
+  end
 end

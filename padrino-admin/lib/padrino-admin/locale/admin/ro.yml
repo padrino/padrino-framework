@@ -43,6 +43,15 @@ ro:
       delete_warning: "Nu am putut găsi %{model} cu ID-ul %{id}."
       destroy_many_error: "Trebuie să selectați cel puțin un  de %{model} pentru a șterge."
       destroy_many_success: "%{model} de id-uri %{ids} au fost șterse cu succes."
+      dashboard: "Panou de control"
+      skip_to_content: "Sari la conținutul principal"
+      toggle_navigation: "Comută navigarea"
+      primary_navigation: "Navigare principală"
+      close: "Închide"
+      select: "Selectează"
+      actions: "Acțiuni"
+      empty_list: "Nu există încă înregistrări."
+      back_to_dashboard: "Înapoi la panou"
       custom_errors:
         title: "Eroare"
         '403':

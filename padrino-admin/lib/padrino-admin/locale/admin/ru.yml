@@ -44,6 +44,15 @@ ru:
       delete_warning: "Не удалось найти %{model} с идентификатором %{id}."
       destroy_many_error: "Вы должны выбрать хотя бы один %{model} для удаления."
       destroy_many_success: "%{model} с идентификаторами %{ids} были успешно удалены."
+      dashboard: "Панель управления"
+      skip_to_content: "Перейти к основному содержимому"
+      toggle_navigation: "Переключить навигацию"
+      primary_navigation: "Основная навигация"
+      close: "Закрыть"
+      select: "Выбрать"
+      actions: "Действия"
+      empty_list: "Записей пока нет."
+      back_to_dashboard: "Вернуться на панель управления"
       custom_errors:
         title: "ошибка"
         '403':

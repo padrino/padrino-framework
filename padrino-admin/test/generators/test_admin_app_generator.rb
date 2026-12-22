@@ -544,6 +544,27 @@ describe 'AdminAppGenerator' do
         refute_includes destroy_out, 'no longer supported'
         refute_includes destroy_out, 'are deprecated'
       end
+
+      it "should warn once when re-running admin_app on an existing legacy #{renderer} admin, and stay silent on destroy" do
+        capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        FileUtils.mkdir_p("#{project}/admin")
+        File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
+        comp_path = "#{project}/.components"
+        comp = YAML.load_file(comp_path)
+        comp[:admin_renderer] = renderer
+        File.write(comp_path, comp.to_yaml)
+
+        Thor::LineEditor.stubs(:readline).returns('n')
+        out, = capture_io { generate(:admin_app, "--root=#{project}") }
+        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
+        assert_includes out, 'new admins use ERB templates'
+        assert_includes out, 'keep their templates'
+        refute_includes out, 'will be removed in Padrino 1.0'
+
+        destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
+        refute_includes destroy_out, 'are deprecated'
+      end
     end
 
     it 'should not warn when generating admin templates in erb' do

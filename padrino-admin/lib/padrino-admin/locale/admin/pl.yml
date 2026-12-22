@@ -43,6 +43,15 @@ pl:
       delete_warning: "Nie można znaleźć %{model} z ID %{id}."
       destroy_many_error: "Musisz wybrać przynajmniej jeden %{model} do usunięcia."
       destroy_many_success: "%{model} %{ids} zostały usunięte."
+      dashboard: "Panel"
+      skip_to_content: "Przejdź do głównej treści"
+      toggle_navigation: "Przełącz nawigację"
+      primary_navigation: "Główna nawigacja"
+      close: "Zamknij"
+      select: "Zaznacz"
+      actions: "Akcje"
+      empty_list: "Brak rekordów."
+      back_to_dashboard: "Powrót do panelu"
       custom_errors:
         title: "Błąd"
         '403':

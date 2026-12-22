@@ -1,10 +1,11 @@
 /* Padrino Admin UI 2 — restrained styles on top of Bootstrap 5.3.
  * Guarantees >= 4.5:1 WCAG AA contrast in both light and dark themes,
  * visible focus indicators, safe wrapping for long strings, and a
- * no-JS prefers-color-scheme: dark fallback.
+ * readable light fallback when JavaScript is disabled.
  */
 
 :root {
+  color-scheme: light;
   --admin-canvas-bg: #f6f8fa;
   --admin-surface-bg: #ffffff;
   --admin-border: #d0d7de;
@@ -21,6 +22,7 @@
 }
 
 [data-bs-theme="dark"] {
+  color-scheme: dark;
   --admin-canvas-bg: #0d1117;
   --admin-surface-bg: #161b22;
   --admin-border: #30363d;
@@ -35,31 +37,6 @@
   --bs-link-hover-color: #96cbff;
   --bs-form-invalid-color: #ff949d;
   --bs-form-invalid-border-color: #ff949d;
-}
-
-/* Fallback when JS is disabled and the OS prefers dark mode */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-bs-theme]) {
-    --admin-canvas-bg: #0d1117;
-    --admin-surface-bg: #161b22;
-    --admin-border: #30363d;
-    --admin-focus-ring: #58a6ff;
-    --bs-body-bg: #0d1117;
-    --bs-body-bg-rgb: 13, 17, 23;
-    --bs-body-color: #e6edf3;
-    --bs-body-color-rgb: 230, 237, 243;
-    --bs-emphasis-color: #ffffff;
-    --bs-secondary-color: #9ea7b3;
-    --bs-tertiary-bg: #161b22;
-    --bs-border-color: #30363d;
-    --bs-card-bg: #161b22;
-    --bs-table-bg: #161b22;
-    --bs-table-color: #e6edf3;
-    --bs-link-color: #6cb6ff;
-    --bs-link-hover-color: #96cbff;
-    --bs-form-invalid-color: #ff949d;
-    --bs-form-invalid-border-color: #ff949d;
-  }
 }
 
 html,
@@ -180,6 +157,19 @@ body {
 }
 
 @media (max-width: 991.98px) {
+  html:not(.admin-js) .admin-navbar .navbar-toggler {
+    display: none;
+  }
+
+  html:not(.admin-js) .admin-navbar .navbar-collapse {
+    display: block;
+  }
+
+  html:not(.admin-js) .admin-navbar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
   .admin-nav-account {
     padding-top: 0.5rem;
     border-top: 1px solid var(--admin-border);

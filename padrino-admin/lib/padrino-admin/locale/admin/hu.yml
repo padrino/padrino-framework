@@ -43,6 +43,15 @@ hu:
       delete_warning: "Nem található a %{model} azonosító %{id}."
       destroy_many_error: "Ki kell választani legalább egy %{model} törölni."
       destroy_many_success: "%{model} %{ids} sikeresen törölve."
+      dashboard: "Vezérlőpult"
+      skip_to_content: "Ugrás a fő tartalomra"
+      toggle_navigation: "Navigáció megnyitása vagy bezárása"
+      primary_navigation: "Fő navigáció"
+      close: "Bezárás"
+      select: "Kijelölés"
+      actions: "Műveletek"
+      empty_list: "Még nincsenek bejegyzések."
+      back_to_dashboard: "Vissza a vezérlőpultra"
       custom_errors:
         title: "Hiba"
         '403':

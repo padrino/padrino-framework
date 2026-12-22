@@ -43,6 +43,15 @@ fr:
       delete_warning: "Impossible de trouver le %{model} avec l'ID %{id}."
       destroy_many_error: "Vous devez sélectionner au moins un %{model} à supprimer."
       destroy_many_success: "%{model} %{ids} a été supprimé avec succès."
+      dashboard: "Tableau de bord"
+      skip_to_content: "Aller au contenu principal"
+      toggle_navigation: "Afficher ou masquer la navigation"
+      primary_navigation: "Navigation principale"
+      close: "Fermer"
+      select: "Sélectionner"
+      actions: "Actions"
+      empty_list: "Aucun enregistrement pour le moment."
+      back_to_dashboard: "Retour au tableau de bord"
       custom_errors:
         title: "Erreur"
         '403':

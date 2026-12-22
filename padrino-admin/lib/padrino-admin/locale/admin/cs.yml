@@ -43,6 +43,15 @@ cs:
       delete_warning: "Nelze najít %{model} s ID %{id}."
       destroy_many_error: "Musíte vybrat alespoň jeden %{model} odstranit."
       destroy_many_success: " %{model} %{ids} byly úspěšně smazány."
+      dashboard: "Přehled"
+      skip_to_content: "Přeskočit na hlavní obsah"
+      toggle_navigation: "Přepnout navigaci"
+      primary_navigation: "Hlavní navigace"
+      close: "Zavřít"
+      select: "Vybrat"
+      actions: "Akce"
+      empty_list: "Zatím žádné záznamy."
+      back_to_dashboard: "Zpět na přehled"
       custom_errors:
         title: "chyba"
         '403':

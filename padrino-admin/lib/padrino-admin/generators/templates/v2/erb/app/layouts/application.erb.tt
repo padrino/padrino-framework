@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light dark">
     <script>
       (function () {
+        document.documentElement.classList.add('admin-js');
         var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
       })();
@@ -45,7 +45,7 @@
         <nav class="collapse navbar-collapse admin-navbar-collapse" id="admin-nav" aria-label="<%%= h(pat(:primary_navigation, default: 'Primary navigation')) %>">
           <ul class="navbar-nav me-auto my-2 my-lg-0 gap-1 flex-lg-wrap admin-navbar-nav">
             <li class="nav-item">
-              <a class="nav-link d-inline-flex align-items-center gap-1<%%= request.path_info == '/' ? ' active' : '' %>" href="<%%= url(:base, :index) %>"<%%= request.path_info == '/' ? ' aria-current="page"' : '' %>>
+              <a class="nav-link d-inline-flex align-items-center gap-1<%%= request.path_info == '/' ? ' active' : '' %>" href="<%%= url(:base, :index) %>"<%% if request.path_info == '/' %> aria-current="page"<%% end %>>
                 <svg class="bi" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-house"></use></svg>
                 <span><%%= h(pat(:dashboard, default: 'Dashboard')) %></span>
               </a>
@@ -53,7 +53,7 @@
             <%% project_modules.each do |project_module| %>
               <%% active = request.path_info =~ /^#{Regexp.escape(project_module.path)}(\/|\z)/ %>
               <li class="nav-item">
-                <a class="nav-link<%%= active ? ' active' : '' %>" href="<%%= url(project_module.path) %>"<%%= active ? ' aria-current="page"' : '' %>>
+                <a class="nav-link<%%= active ? ' active' : '' %>" href="<%%= url(project_module.path) %>"<%% if active %> aria-current="page"<%% end %>>
                   <%%= h(project_module.human_name) %>
                 </a>
               </li>

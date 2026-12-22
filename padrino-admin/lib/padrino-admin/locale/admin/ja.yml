@@ -44,6 +44,15 @@ ja:
       delete_warning: "ID %{id} の %{model} が見つかりませんでした。"
       destroy_many_error: "削除するには、少なくとも1つの %{model} を選択する必要があります。"
       destroy_many_success: "%{model} %{ids} は正常に削除されました。"
+      dashboard: "ダッシュボード"
+      skip_to_content: "メインコンテンツへ移動"
+      toggle_navigation: "ナビゲーションを切り替え"
+      primary_navigation: "メインナビゲーション"
+      close: "閉じる"
+      select: "選択"
+      actions: "操作"
+      empty_list: "レコードはまだありません。"
+      back_to_dashboard: "ダッシュボードへ戻る"
       custom_errors:
         title: "エラー"
         '403':
