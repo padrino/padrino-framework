@@ -395,7 +395,7 @@ describe 'AdminPageGenerator' do
         capture_io { generate(:admin_page, 'gadget', "--root=#{project}") }
         script = <<~'RUBY'
           ENV['RACK_ENV'] = 'test'
-          %w[json sequel haml slim erubi nokogiri rack/test].each { |lib| require lib }
+          %w[json sequel haml slim nokogiri rack/test].each { |lib| require lib }
           require File.expand_path('config/boot')
           account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
           browser = Rack::Test::Session.new(Padrino.application)
