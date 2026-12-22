@@ -41,8 +41,8 @@ module Padrino
       end
 
       def rollback(name)
-        # A file that loads itself again while it loads has used up its entry. Raising here
-        # would hide the error that stopped the file.
+        # The entry is already gone for a file that loaded itself again while it was loading, or
+        # was deleted meanwhile. Raising here would hide the error that stopped the file.
         return unless (entry = @old_entries[name])
 
         new_classes(entry[:constants]).each do |klass|
