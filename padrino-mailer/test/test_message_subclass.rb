@@ -258,7 +258,7 @@ describe 'Padrino::Mailer::Message subclass isolation' do
       assert status.success?, err
       assert_equal '2|Padrino::Mailer::Message|true|This is a foo message in mailers/sample dir', out.lines.last
       refute_includes err, 'Mail::Message'
-      refute_includes err, 'deprecated'
+      refute_includes err, 'padrino-mailer'
     end
   end
 
@@ -399,7 +399,7 @@ describe 'Padrino::Mailer::Message subclass isolation' do
       assert status.success?, err
       assert_equal 'true|false|true|Padrino::Mailer::Message|ok', out.lines.last
       refute_includes err, 'Mail::Message'
-      refute_includes err, 'deprecated'
+      refute_includes err, 'padrino-mailer'
     end
   end
 end
