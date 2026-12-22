@@ -59,7 +59,8 @@ module Padrino
           default_ext = options[:destroy] && admin_ui != CURRENT_ADMIN_UI ? fetch_component_choice(:admin_renderer) : ('erb' if uses_new_ui)
           tmp_ext = options[:renderer] || default_ext || fetch_component_choice(:renderer)
           unless supported_ext.include?(tmp_ext.to_sym)
-            say "<= You are using '#{tmp_ext}' and for admin we only support '#{supported_ext.join(', ')}'. Please use #{supported_ext.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
+            choices = uses_new_ui ? [:erb] : supported_ext
+            say "<= You are using '#{tmp_ext}' and for admin we only support '#{choices.join(', ')}'. Please use #{choices.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
             exit 1
           end
 

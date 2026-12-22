@@ -88,7 +88,8 @@ module Padrino
 
         ##
         # Returns a compact, single-line label for +record+ from +attribute+ (falling
-        # back to `record.id`), shortened on a character boundary to +limit+ characters.
+        # back to `record.id`), shortened to +limit+ characters. Bytes that aren't valid
+        # text are replaced, so a record that holds them still has a label.
         #
         # @param [Object] record
         # @param [Symbol, String, nil] attribute
@@ -97,11 +98,13 @@ module Padrino
         #
         def admin_record_label(record, attribute = nil, limit: RECORD_LABEL_LIMIT)
           raw = attribute && record.respond_to?(attribute) ? record.public_send(attribute).to_s : ''
-          text = raw.gsub(/\s+/, ' ').strip
+          raw = raw.encoding == Encoding::BINARY ? raw.dup.force_encoding(Encoding::UTF_8) : raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+          text = raw.scrub.gsub(/[[:space:]]+/, ' ').strip
           text = record.id.to_s if text.empty?
           return text if text.length <= limit
 
-          "#{text[0, limit - 1]}\u2026"
+          # Without the last cluster, which the cut may have split.
+          "#{text[0, limit].grapheme_clusters[0...-1].join}\u2026"
         end
       end
     end
