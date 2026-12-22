@@ -20,6 +20,9 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
+        # Types of a key a form can offer in a menu: each has one text form, and a blank means no link.
+        MENU_KEY_TYPES = %i[integer uuid objectid].freeze
+
         # Column types every database can put in order: PostgreSQL can't sort JSON, XML or points.
         SORTABLE_TYPES = %i[string text integer bigint boolean date datetime timestamp timestamptz time enum uuid citext].concat(FRACTIONAL_TYPES).freeze
 
@@ -160,7 +163,7 @@ module Padrino
               next
             end
 
-            if (assoc = belongs_to_association(column)) && blank_unsets_link?(column, assoc)
+            if (assoc = belongs_to_association(column)) && MENU_KEY_TYPES.include?(type_name(assoc[:key_type]))
               fields << {
                 name: column.name,
                 field_type: :association_select,
@@ -406,7 +409,7 @@ module Padrino
                        else
                          ar_column_nullable?(col_name) && !ar_presence_validated?(assoc.name)
                        end
-            { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+            { key_type: column.type, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
           when :sequel
             return nil unless @klass.respond_to?(:association_reflections)
 
@@ -425,7 +428,7 @@ module Padrino
 
             schema = @klass.respond_to?(:db_schema) ? @klass.db_schema[col_name.to_sym] : nil
             optional = schema ? (schema[:allow_null] != false) : true
-            { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+            { key_type: column.type, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
           when :mongoid
             return nil unless @klass.respond_to?(:relations)
 
@@ -447,23 +450,11 @@ module Padrino
                        else
                          false
                        end
-            { target: target, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
+            { key_type: target.fields['_id'].type, target_class_name: target.name, optional: optional, fallback_type: field_type(column.type) }
           end
         # A model that can't describe its link keeps a plain input instead of stopping the generator.
         rescue StandardError
           nil
-        end
-
-        # Whether the ORM reads the empty string a menu's blank submits as no link. For a text key it is
-        # a value like any other, so such a link keeps its plain input.
-        def blank_unsets_link?(column, assoc)
-          case orm
-          when :activerecord then @klass.type_for_attribute(column.name.to_s).cast('').nil?
-          when :sequel       then ![nil, :string, :blob].include?(@klass.db_schema[column.name.to_sym]&.[](:type))
-          when :mongoid      then assoc[:target].fields['_id'].type != String
-          end
-        rescue StandardError
-          false
         end
 
         def resolve_assoc_class

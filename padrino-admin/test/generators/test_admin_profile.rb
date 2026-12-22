@@ -211,6 +211,13 @@ describe 'AdminProfile' do
           computed_inputs = Nokogiri::HTML(browser.last_response.body).css('input[name^="account["]').map { |input| input['name'] }
           browser.put('/admin/profile', account: { name: 'Typed', surname: 'Saved' })
           computed = [browser.last_response.status, Account.find_by_id(original_id).surname]
+          Account.class_eval { private :email }
+          browser.put('/admin/profile', account: { email: 'unread@example.com' })
+          Account.class_eval { public :email }
+          computed << Account.find_by_id(original_id).email
+          Account.class_eval { define_method(:#{orm == 'sequel' ? 'validate' : 'run_validations!'}) { super(); errors.add(:name, 'is taken'); false } }
+          browser.put('/admin/profile', account: { surname: 'Other' })
+          computed += [browser.last_response.status, browser.last_response.body.include?('is taken')]
 
           puts "RESULTS \#{JSON.generate(
             anon_get: anon_get,
@@ -254,7 +261,7 @@ describe 'AdminProfile' do
         assert_equal [[200, true], [200, true]], res['blank_passwords']
         assert_equal [302, 302], res['not_a_form']
         assert_equal %w[account[surname] account[email] account[password] account[password_confirmation]], res['computed_inputs']
-        assert_equal [302, 'Saved'], res['computed']
+        assert_equal [302, 'Saved', 'sam.new@example.com', 200, true], res['computed']
         assert_equal [302, 'sam.third@example.com', 'demoted'], res['meanwhile']
       ensure
         Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
