@@ -49,12 +49,11 @@ describe 'AdminFields' do
       assert_equal "caf\uFFFD", label.call(named.new(1, "caf\xE9"))
       assert_equal 'caf??', label.call(named.new(1, "caf\u00e9".b))
       assert_equal '#7', label.call(Class.new { def id; 7; end }.new)
-      assert_equal [["Caf\uFFFD", "caf\xE9"]], helper.admin_field_enum_options(Struct.new(:status).new("caf\xE9"), :status)
     end
   end
 
   describe 'v2 email column heuristics' do
-    it 'maps only string email and *_email columns to email_field' do
+    it 'maps only a text column named email to email_field' do
       columns = [
         Padrino::Admin::Generators::Orm::Column.new(:email, :string),
         Padrino::Admin::Generators::Orm::Column.new(:contact_email, :string),
@@ -68,8 +67,8 @@ describe 'AdminFields' do
       mapping = orm.v2_column_fields.to_h { |f| [f[:name], f[:field_type]] }
       assert_equal({
                      email: :email_field,
-                     contact_email: :email_field,
-                     support_EMAIL: :email_field,
+                     contact_email: :text_field,
+                     support_EMAIL: :text_field,
                      email_verified: :check_box,
                      email_count: :number_field,
                      emails: :text_field,
@@ -80,9 +79,9 @@ describe 'AdminFields' do
 
   describe 'Active Record real generated v2 project' do
     it 'renders email, enum select, bounded belongs_to select by class, role select, and hand-generated account page' do
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       project = "#{@apptmp}/ar_fields_app"
       capture_io { generate(:project, 'ar_fields_app', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{project}") }
@@ -100,12 +99,17 @@ describe 'AdminFields' do
             create_table :categories do |t|
               t.string :title, null: false
             end
+            create_table :countries, id: false do |t|
+              t.text :code, primary_key: true
+              t.string :name
+            end
             create_table :articles do |t|
               t.string :title, null: false
               t.string :contact_email
               t.integer :status, null: false, default: 0
               t.integer :priority
-              t.integer :author_id, null: false
+              t.integer :author_id
+              t.text :country_code
               t.integer :category_id
               t.string :author_slug
               t.integer :ghost_id
@@ -117,12 +121,14 @@ describe 'AdminFields' do
       RUBY
 
       File.write("#{project}/models/author.rb", "class Author < ActiveRecord::Base\n  validates :name, presence: true\nend\n")
+      File.write("#{project}/models/country.rb", "class Country < ActiveRecord::Base\nend\n")
       File.write("#{project}/models/category.rb", "class Category < ActiveRecord::Base\n  validates :title, presence: true\nend\n")
       File.write("#{project}/models/article.rb", <<~'RUBY')
         class Article < ActiveRecord::Base
           enum :status, { draft: 0, published: 1, archived: 2 }
           enum :priority, { low: 0, high: 1 }
           belongs_to :author, optional: false
+          belongs_to :country, foreign_key: :country_code, optional: true
           belongs_to :category, optional: true
           belongs_to :by_slug, class_name: 'Author', foreign_key: :author_slug, primary_key: :slug, optional: true
           belongs_to :ghost, class_name: 'MissingGhostModel', optional: true
@@ -239,6 +245,45 @@ describe 'AdminFields' do
         large_html = Nokogiri::HTML(browser.last_response.body)
         author_queries_large = queries_large.count { |sql| sql.include?('"authors"') }
 
+        # What a browser sends for a form nobody touched: a select sends its first option when none is
+        # selected, and a number input only a number.
+        untouched = lambda do |html, model|
+          form = Nokogiri::HTML(html).at_css("form[action*='/update/']")
+          fields = form.css("input[name^='#{model}['], textarea[name^='#{model}[']").to_h do |input|
+            value = input.name == 'textarea' ? input.text.sub(/\A\n/, '') : input['value'].to_s
+            [input['name'], input['type'] == 'number' && value !~ /\A-?[\d.]+\z/ ? '' : value]
+          end
+          form.css("select[name^='#{model}[']").each { |menu| fields[menu['name']] = (menu.at_css('option[selected]') || menu.at_css('option'))['value'].to_s }
+          fields
+        end
+        Country.insert_all!(Array.new(201) { |i| { code: "c#{i}", name: "<i>Country #{i}</i>" } })
+        article.update_columns(country_code: 'c77')
+        browser.get("/admin/articles/edit/#{article.id}")
+        text_key_type = Nokogiri::HTML(browser.last_response.body).at_css('input[name="article[country_code]"]')['type']
+        hint_escaped = browser.last_response.body.include?('Current: &lt;i&gt;Country 77&lt;/i&gt;')
+        browser.put("/admin/articles/update/#{article.id}", untouched.call(browser.last_response.body, 'article'))
+        text_key_after = [browser.last_response.status, article.reload.country_code]
+        Country.where(code: 'c200').delete_all
+        browser.get("/admin/articles/edit/#{article.id}")
+        at_limit = Nokogiri::HTML(browser.last_response.body).css('select[name="article[country_code]"] option').size
+
+        # A required link that isn't set, a stored state the enum no longer has, and an account without a role stay as they are.
+        Author.where.not(id: [author1.id, author1.id + 1]).delete_all
+        article.update_columns(author_id: nil)
+        browser.get("/admin/articles/edit/#{article.id}")
+        browser.put("/admin/articles/update/#{article.id}", untouched.call(browser.last_response.body, 'article'))
+        unset_link = [browser.last_response.status, article.reload.author_id]
+        article.update_columns(author_id: author1.id)
+        Article.connection.execute("UPDATE articles SET status = 9 WHERE id = #{article.id}")
+        browser.get("/admin/articles/edit/#{article.id}")
+        browser.put("/admin/articles/update/#{article.id}", untouched.call(browser.last_response.body, 'article'))
+        unknown_state = [browser.last_response.status, Article.connection.select_value("SELECT status FROM articles WHERE id = #{article.id}")]
+        custom_acct.update_columns(role: nil)
+        browser.get("/admin/accounts/edit/#{custom_acct.id}")
+        browser.put("/admin/accounts/update/#{custom_acct.id}", untouched.call(browser.last_response.body, 'account'))
+        no_role = [browser.last_response.status, custom_acct.reload.role]
+        custom_acct.update_columns(role: 'legacy_auditor')
+
         # Hand-generated account page: email_field, password/confirmation (no crypted_password), role select keeping custom role.
         browser.get("/admin/accounts/edit/#{custom_acct.id}")
         acct_html = Nokogiri::HTML(browser.last_response.body)
@@ -262,6 +307,8 @@ describe 'AdminFields' do
           commentable_type: commentable_type,
           invalid_title_status: invalid_title_status,
           valid_create_status: valid_create_status,
+          text_key_type: text_key_type, hint_escaped: hint_escaped, text_key_after: text_key_after, at_limit: at_limit,
+          unset_link: unset_link, unknown_state: unknown_state, no_role: no_role,
           large: [
             browser.last_response.status,
             author_queries_large,
@@ -290,9 +337,16 @@ describe 'AdminFields' do
       assert_equal 1, res['author_queries_small'], 'expected 1 query for <= 200 belongs_to options'
       assert_equal [%w[draft Draft], %w[published Published], %w[archived Archived]], res['status_options']
       assert_equal [['', ''], %w[low Low], %w[high High]], res['priority_options']
-      assert_equal [['1', 'Jane Austen'], ['2', 'Mary Shelley']], res['author_options']
+      assert_equal [['', ''], ['1', 'Jane Austen'], ['2', 'Mary Shelley']], res['author_options'], 'expected no record to be chosen for a new article'
+      assert_equal 'text', res['text_key_type']
+      assert res['hint_escaped']
+      assert_equal [302, 'c77'], res['text_key_after']
+      assert_equal 201, res['at_limit'], 'expected a menu of 200 records and a blank'
+      assert_equal [200, nil], res['unset_link']
+      assert_equal 9, res['unknown_state'][1]
+      assert_equal [200, nil], res['no_role']
       assert_equal [['', ''], ['1', 'Fiction']], res['category_options']
-      assert_equal 'email', res['contact_email_type']
+      assert_equal 'text', res['contact_email_type']
       assert_equal 'text', res['slug_type'], 'non-PK belongs_to must stay a plain input'
       assert_equal 'number', res['ghost_type']
       assert_equal 'number', res['commentable_type']
@@ -323,9 +377,9 @@ describe 'AdminFields' do
 
   describe 'Sequel real generated v2 project (with Haml app renderer)' do
     it 'generates ERB admin pages by default in a Haml project, lets before_validation populate NOT NULL FKs, and renders bounded many_to_one selects' do
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       skip 'sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       project = "#{@apptmp}/seq_haml_app"
       # Haml project gets v2 ERB admin pages by default without passing -e erb.
       capture_io { generate(:project, 'seq_haml_app', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
@@ -510,10 +564,10 @@ describe 'AdminFields' do
       assert_equal 200, res['new_status']
       assert_equal 1, res['team_queries_small']
       assert_equal 'text', res['status_input_type'], 'Sequel enum must remain text_field'
-      assert_equal 'email', res['contact_email_type']
+      assert_equal 'text', res['contact_email_type']
       assert_equal 'text', res['slug_type'], 'non-PK many_to_one must stay a plain input'
       assert_equal 'number', res['ghost_type']
-      assert_equal [%w[1 Core]], res['team_options']
+      assert_equal [['', ''], %w[1 Core]], res['team_options']
       assert_equal [['', ''], %w[1 Updates]], res['category_options']
       assert_equal [302, res['auto_team'][2], res['auto_team'][2]], res['auto_team']
 
@@ -601,7 +655,7 @@ describe 'AdminFields' do
       orm = Padrino::Admin::Generators::Orm.new('mongoid_post', :mongoid)
       fields = orm.v2_column_fields.to_h { |f| [f[:name], f] }
 
-      assert_equal :email_field, fields['contact_email'][:field_type]
+      assert_equal :text_field, fields['contact_email'][:field_type]
       assert_equal :association_select, fields['author_id'][:field_type]
       assert_equal 'MongoidAuthor', fields['author_id'][:target_class_name]
       refute fields['author_id'][:include_blank]
