@@ -24,7 +24,7 @@ describe 'AdminListsV2' do
   %w[sequel activerecord].each do |orm|
     describe "generated v2 list on #{orm} (no JS, Page model collision, sorting, search, pagination, hostile inputs)" do
       it "drives pagination, sorting, search, Page model state preservation, and hostile inputs on #{orm}" do
-        skip 'activerecord and sqlite3 are only bundled on MRI' if orm == 'activerecord' && RUBY_ENGINE == 'jruby'
+        skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
         project = "#{@apptmp}/sample_project"
@@ -170,6 +170,21 @@ describe 'AdminListsV2' do
           s2_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
           rank_aria = Nokogiri::HTML(browser.last_response.body).css('#list thead th').find { |th| th.text.strip.casecmp('rank').zero? }['aria-sort']
 
+          # Ties follow the primary key in the direction of the sort, which is not the order SQLite finds them in.
+          browser.get('/admin/pages?sort=-rank')
+          tied_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
+
+          # Links and the search form carry the sort and the search, and what was typed stays text.
+          browser.get('/admin/pages?sort=rank&q=MatchItem')
+          link_doc = Nokogiri::HTML(browser.last_response.body)
+          rank_link = link_doc.css('#list thead th a').find { |a| a.text.strip.casecmp('rank').zero? }['href']
+          next_link = link_doc.at_css('.pagination a[rel="next"]')['href']
+          search_sort = link_doc.at_css('form[role="search"] input[name="sort"]')&.[]('value')
+          markup = '"><img src=x onerror=alert(1)>'
+          browser.get("/admin/pages?q=#{URI.encode_www_form_component(markup)}")
+          markup_doc = Nokogiri::HTML(browser.last_response.body)
+          markup_kept = markup_doc.at_css('#admin-search-q')['value'] == markup && markup_doc.css('img[src="x"]').empty?
+
           # 4. Allowlist enforcement: unlisted real column & SQL injection string fall back to default PK desc
           browser.get('/admin/pages?sort=secret_token')
           unlisted_ids = Nokogiri::HTML(browser.last_response.body).css('#list tbody input.admin-row-checkbox').map { |el| el['value'].to_i }
@@ -243,10 +258,13 @@ describe 'AdminListsV2' do
           browser.get(edit_href)
           edit_doc = Nokogiri::HTML(browser.last_response.body)
           update_action = edit_doc.at_css("form[action*='/pages/update/#{first_p2_id}']")['action']
+          cancel_href = edit_doc.css("form[action*='/pages/update/'] a").last['href']
           has_hidden_page_input = !edit_doc.at_css('input[type="hidden"][name="page"]').nil?
           token = extract_token.call(browser.last_response.body, "form[action*='/pages/update/#{first_p2_id}']")
           browser.put(update_action, authenticity_token: token, page: { title: 'MatchItem 00 Updated', body: 'Edited', rank: '10' })
           update_redirect = browser.last_response['Location']
+          browser.put(update_action, authenticity_token: token, page: { rank: '10' }, save_and_continue: 'true')
+          continue_redirect = browser.last_response['Location']
           updated_title = (ENV['ORM'] == 'sequel' ? Page[first_p2_id] : Page.find(first_p2_id)).title
 
           # Single delete preserves query state
@@ -272,6 +290,8 @@ describe 'AdminListsV2' do
             p1_desc: p1_ids == p1_ids.sort.reverse,
             pages_disjoint_total: (p1_ids + p2_ids).uniq.size,
             id_aria: id_aria, summary_p1: summary_p1, search_label: search_label, p2_current: p2_current,
+            tied_in_order: tied_ids == tied_ids.sort.reverse, rank_link: rank_link, next_link: next_link, search_sort: search_sort,
+            markup_kept: markup_kept, cancel_href: cancel_href, continue_redirect: continue_redirect,
             stable_tie_total: (s1_ids + s2_ids).uniq.size, rank_aria: rank_aria,
             unlisted_falls_back: unlisted_ids == p1_ids,
             sqli_status: sqli_status, sqli_falls_back: sqli_ids == p1_ids,
@@ -306,6 +326,13 @@ describe 'AdminListsV2' do
         assert_equal '2', r['p2_current']
         assert_equal 35, r['stable_tie_total'], 'expected tied rank rows to stay disjoint across pages'
         assert_equal 'ascending', r['rank_aria']
+        assert r['tied_in_order'], 'expected ties to follow the primary key'
+        assert_equal '/admin/pages?sort=-rank&q=MatchItem', r['rank_link']
+        assert_equal '/admin/pages?sort=rank&q=MatchItem&page=2', r['next_link']
+        assert_equal 'rank', r['search_sort']
+        assert r['markup_kept'], 'expected the searched text to be escaped'
+        assert_equal '/admin/pages?page=2&sort=-title&q=MatchItem', r['cancel_href']
+        assert_match(%r{/admin/pages/edit/\d+\?page=2&sort=-title&q=MatchItem\z}, r['continue_redirect'])
         assert r['unlisted_falls_back'], 'expected unlisted real column sort to fall back to default'
         assert_equal 200, r['sqli_status']
         assert r['sqli_falls_back']
@@ -498,7 +525,31 @@ describe 'AdminListsV2' do
     Object.const_set(:Mongoid, saved_mongoid) if saved_mongoid
   end
 
+  it 'searches only text columns and sorts only by columns a database can put in order' do
+    column = Struct.new(:name, :type, :array)
+    columns = [column.new(:id, :uuid), column.new(:title, :string), column.new(:body, :text), column.new(:tags, :string, true),
+               column.new(:rank, :integer), column.new(:price, :decimal), column.new(:at, :datetime), column.new(:ref, :uuid),
+               column.new(:meta, :json), column.new(:doc, :xml), column.new(:place, :point), column.new(:raw, nil), column.new(:photo, :binary)]
+    %i[activerecord sequel].each do |adapter|
+      orm = Padrino::Admin::Generators::Orm.new('post', adapter, columns)
+      assert_equal %w[title body], orm.searchable_columns
+      assert_equal %w[id title body rank price at ref], orm.sortable_columns
+    end
+  end
+
+  it 'leaves out of the search a PostgreSQL list of texts, which Sequel reads as text' do
+    schema = { id: { type: :integer, db_type: 'integer' }, title: { type: :string, db_type: 'text' }, tags: { type: nil, db_type: 'text[]' } }
+    Object.const_set(:ListedPost, Class.new { define_singleton_method(:db_schema) { schema } })
+    orm = Padrino::Admin::Generators::Orm.new('listed_post', :sequel)
+    assert_equal %w[title], orm.searchable_columns
+    assert_equal %w[id title], orm.sortable_columns
+  ensure
+    Object.send(:remove_const, :ListedPost)
+  end
+
   it 'preserves a scope own order on Sequel and Active Record until a valid sort param replaces it' do
+    skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
     # Sequel ordered scope: keeps :position ASC + :id ASC tie-breaker with no header marked sorted;
     # valid sort param replaces it.
     db = Sequel.sqlite
@@ -539,8 +590,6 @@ describe 'AdminListsV2' do
     assert_equal %w[Charlie Beta Alpha], seq_replaced.records.map(&:title)
 
     # Active Record: both explicit .order(:position) and default_scope { order(:position) }
-    next if RUBY_ENGINE == 'jruby'
-
     script = <<~'RUBY'
       require 'json'
       require 'active_record'
@@ -549,6 +598,7 @@ describe 'AdminListsV2' do
       ActiveRecord::Schema.verbose = false
       ActiveRecord::Schema.define do
         create_table(:items) { |t| t.string :title; t.integer :position }
+        create_table(:contacts) { |t| t.string :phone; t.text :tags }
       end
       class PlainItem < ActiveRecord::Base
         self.table_name = 'items'
@@ -557,6 +607,11 @@ describe 'AdminListsV2' do
         self.table_name = 'items'
         default_scope { order(:position) }
       end
+      class Contact < ActiveRecord::Base
+        attribute :phone, Class.new(ActiveRecord::Type::String) { def serialize(value); value && value.delete('^0-9'); end }.new
+        serialize :tags, coder: Class.new { def self.dump(list); raise 'not a list' unless list.is_a?(Array); list.join(' '); end; def self.load(text); text.to_s.split; end }
+      end
+      Contact.create!(phone: '555-0100', tags: %w[red blue])
       PlainItem.create!(title: 'Charlie', position: 2)
       PlainItem.create!(title: 'Alpha', position: 1)
       PlainItem.create!(title: 'Beta', position: 1)
@@ -580,7 +635,13 @@ describe 'AdminListsV2' do
       r_explicit_sorted = host.admin_list(PlainItem.order(:position), sort: %w[id title position])
       r_default_sorted  = host.admin_list(DefaultScopedItem.all, sort: %w[id title position])
 
+      converted = %w[phone tags].zip(%w[5501 blu]).map do |column, text|
+        host.request = make_req.call({ 'q' => text })
+        host.admin_list(Contact.all, search: [column]).records.size
+      end
+
       puts "RESULTS #{JSON.generate(
+        converted: converted,
         explicit_titles: r_explicit.records.map(&:title),
         explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
         default_titles: r_default.records.map(&:title),
@@ -594,6 +655,7 @@ describe 'AdminListsV2' do
     results = out[/^RESULTS (.*)$/, 1]
     assert results, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(results)
+    assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
     assert_equal %w[Alpha Beta Charlie], r['explicit_titles']
     assert_equal %w[none none], r['explicit_aria']
     assert_equal %w[Alpha Beta Charlie], r['default_titles']
@@ -603,6 +665,8 @@ describe 'AdminListsV2' do
   end
 
   it 'translates pagination summary and labels using admin locale files' do
+    skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
     saved_locale = I18n.locale
     db = Sequel.sqlite
     db.create_table(:localized_items) do
@@ -617,6 +681,13 @@ describe 'AdminListsV2' do
       helpers Padrino::Admin::Helpers::ViewHelpers
       helpers Padrino::Admin::Helpers::ListHelpers
       controllers :items do
+        get(:many) do
+          list = Padrino::Admin::Helpers::ListHelpers::Result.new(
+            records: [1], page: 60, per_page: 25, total_count: 10_000, capped: true, has_next: true,
+            query: nil, sort_col: nil, sort_dir: nil, default_sort: nil, sortable_columns: [], searchable_columns: []
+          )
+          admin_list_pagination(%i[items index], list)
+        end
         get(:index) do
           list = admin_list(model.dataset, sort: %w[id title], per_page: 2)
           admin_list_pagination(%i[items index], list)
@@ -632,6 +703,9 @@ describe 'AdminListsV2' do
     assert_includes last_response.body, 'Suivant'
     assert_includes last_response.body, 'aria-label="Pagination"'
     assert_includes last_response.body, 'Page 1 / 2'
+    I18n.locale = :de
+    get '/items/many'
+    assert_includes last_response.body, "1.476\u20131.476 von 10.000+"
   ensure
     I18n.locale = saved_locale
   end

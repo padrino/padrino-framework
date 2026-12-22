@@ -20,6 +20,9 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
+        # Column types every database can put in order: PostgreSQL can't sort JSON, XML or points.
+        SORTABLE_TYPES = %i[string text integer bigint boolean date datetime timestamp timestamptz time enum uuid citext].concat(FRACTIONAL_TYPES).freeze
+
         # Columns never included in generated v2 list search.
         NON_SEARCHABLE_COLUMNS = %w[id _id crypted_password password_digest password_hash salt].freeze
 
@@ -190,7 +193,9 @@ module Padrino
         end
 
         def sortable_columns
-          columns.map { |column| column.name.to_s }.reject { |name| binary_column?(name) }
+          columns.map { |column| column.name.to_s }.select do |name|
+            %w[id _id].include?(name) || (orm == :mongoid ? !binary_column?(name) : SORTABLE_TYPES.include?(database_type(name)))
+          end
         end
 
         # First non-sensitive text/string column suitable as a display label and show link.
@@ -236,7 +241,7 @@ module Padrino
             name = column.name.to_s
             next if NON_SEARCHABLE_COLUMNS.include?(name)
             next if enum?(column.name)
-            next unless %i[string text].include?(type_name(column.type))
+            next unless %i[string text citext].include?(database_type(name))
 
             names << name
           end
@@ -333,6 +338,16 @@ module Padrino
 
         # A column's type as a lowercase symbol: Active Record and Sequel give a symbol, Mongoid a
         # class (BigDecimal => :bigdecimal, Mongoid::Boolean => :boolean).
+        # The column's type, or nil when a query can't treat it as a single value of a known type.
+        def database_type(name)
+          column = columns.find { |candidate| candidate.name.to_s == name }
+          return if column.type.nil? || (column.respond_to?(:array) && column.array)
+          # Sequel reads a PostgreSQL text[] as text here (see columns).
+          return if orm == :sequel && !@given_columns && @klass.db_schema[column.name][:db_type].to_s.end_with?('[]')
+
+          type_name(column.type)
+        end
+
         def type_name(type)
           return :string if type.nil?
           type.is_a?(Symbol) ? type : Padrino::Inflections.demodulize(type).downcase.to_sym

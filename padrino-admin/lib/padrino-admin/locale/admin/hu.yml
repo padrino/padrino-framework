@@ -48,7 +48,7 @@ hu:
       pagination: "Lapozás"
       search: "Keresés"
       search_placeholder: "Keresés..."
-      clear: "Törlés"
+      clear: "Alaphelyzet"
       clear_search: "Keresés törlése"
       no_search_results: "Nincs a keresésnek megfelelő találat."
       showing: "%{from}–%{to} megjelenítése (összesen %{total})"
