@@ -48,7 +48,7 @@ ro:
       pagination: "Paginare"
       search: "Căutare"
       search_placeholder: "Căutare..."
-      clear: "Șterge"
+      clear: "Resetează"
       clear_search: "Șterge căutarea"
       no_search_results: "Nicio înregistrare nu corespunde căutării."
       showing: "Se afișează %{from}–%{to} din %{total}"
