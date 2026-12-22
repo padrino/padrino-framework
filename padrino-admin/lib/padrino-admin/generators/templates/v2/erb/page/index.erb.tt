@@ -107,7 +107,7 @@
   </div>
 <%% elsif @list && @list.query %>
   <div class="admin-card p-5 text-center">
-    <p class="text-body-secondary mb-3"><%%= h(pat(:no_search_results)) %></p>
+    <p class="text-body-secondary mb-3"><%%= h(@list.search_failed? ? pat(:search_failed, default: "This search couldn't be done.") : pat(:no_search_results)) %></p>
     <a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params(q: nil, page: nil)) %>" class="btn btn-outline-secondary"><%%= h(pat(:clear_search)) %></a>
   </div>
 <%% else %>

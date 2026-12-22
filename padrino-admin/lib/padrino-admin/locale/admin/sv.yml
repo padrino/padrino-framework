@@ -51,6 +51,7 @@ sv:
       clear: "Rensa"
       clear_search: "Rensa sökning"
       no_search_results: "Inga poster matchade din sökning."
+      search_failed: "Sökningen kunde inte utföras."
       showing: "Visar %{from}–%{to} av %{total}"
       page_of: "Sida %{page} / %{total}"
       page_num: "Sida %{page}"

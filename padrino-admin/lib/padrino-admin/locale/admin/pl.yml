@@ -51,6 +51,7 @@ pl:
       clear: "Wyczyść"
       clear_search: "Wyczyść wyszukiwanie"
       no_search_results: "Brak rekordów pasujących do wyszukiwania."
+      search_failed: "Nie udało się wykonać wyszukiwania."
       showing: "Wyświetlanie %{from}–%{to} z %{total}"
       page_of: "Strona %{page} / %{total}"
       page_num: "Strona %{page}"

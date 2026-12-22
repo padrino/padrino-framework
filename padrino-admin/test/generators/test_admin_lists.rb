@@ -205,6 +205,11 @@ describe 'AdminListsV2' do
           end
           browser.get('/admin/pages?q=+++')
           empty_q_count = Nokogiri::HTML(browser.last_response.body).css('#list tbody tr').size
+          run_sql = ->(sql) { ENV['ORM'] == 'sequel' ? Page.db.run(sql) : Page.connection.execute(sql) }
+          run_sql.call('ALTER TABLE pages RENAME TO moved')
+          browser.get('/admin/pages?q=MatchItem')
+          failed_search = [browser.last_response.status, Nokogiri::HTML(browser.last_response.body).at_css('.admin-card p').text]
+          run_sql.call('ALTER TABLE moved RENAME TO pages')
           browser.get('/admin/pages?q=zzzz-no-such-record')
           nomatch_doc = Nokogiri::HTML(browser.last_response.body)
           nomatch_status = browser.last_response.status
@@ -300,7 +305,7 @@ describe 'AdminListsV2' do
             unlisted_falls_back: unlisted_ids == p1_ids,
             sqli_status: sqli_status, sqli_falls_back: sqli_ids == p1_ids,
             search_matches: search_matches, empty_q_count: empty_q_count,
-            nomatch_status: nomatch_status, nomatch_has_search_form: nomatch_has_search_form, nomatch_has_clear: nomatch_has_clear,
+            failed_search: failed_search, nomatch_status: nomatch_status, nomatch_has_search_form: nomatch_has_search_form, nomatch_has_clear: nomatch_has_clear,
             past_status: past_status, past_matches_p2: past_ids == p2_ids,
             huge_status: huge_status, huge_matches_p2: huge_ids == p2_ids,
             capped_matches_p1: capped_ids == p1_ids, capped_summary: capped_summary,
@@ -319,6 +324,7 @@ describe 'AdminListsV2' do
         r = JSON.parse(raw)
 
         assert_equal 25, r['p1_size']
+        assert_equal [200, "This search couldn't be done."], r['failed_search']
         assert_equal 10, r['p2_size']
         assert r['p1_desc'], 'expected default sort to be primary key descending'
         assert_equal 35, r['pages_disjoint_total']
@@ -570,7 +576,7 @@ describe 'AdminListsV2' do
     Object.send(:remove_const, :ListedPost) if Object.const_defined?(:ListedPost, false)
   end
 
-  it 'shows no matches and logs the error when the database refuses a search, but raises when the list itself fails' do
+  it 'says and logs that the database could not do a search, but does not hide errors of the app or of a list without a search' do
     skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
     db = Sequel.sqlite
@@ -596,12 +602,14 @@ describe 'AdminListsV2' do
     assert_includes logged.first, 'title'
     assert_includes logged.first, 'no operator'
 
-    [Sequel::DatabaseError, Sequel::DatabaseDisconnectError].each do |error|
-      raised = assert_raises(error) { host.admin_list(failing.call(error, 'SELECT'), search: %w[title]) }
-      assert_equal 'no operator', raised.message
+    assert list.search_failed?
+
+    [Sequel::DatabaseDisconnectError, NameError].each do |error|
+      search = -> { host.admin_list(failing.call(error, 'LIKE'), search: %w[title]) }
+      error == NameError ? assert_raises(error, &search) : assert(search.call.search_failed?)
     end
-    assert_raises(Sequel::DatabaseError) { host.admin_list(notes.where(typo: 1), search: %w[title]) }
-    assert_equal 1, logged.size
+    assert_equal 2, logged.size
+    refute host.admin_list(notes, search: %w[title]).search_failed?
     query = {}
     assert_raises(Sequel::DatabaseError) { host.admin_list(failing.call(Sequel::DatabaseError, 'SELECT'), search: %w[title]) }
   end
@@ -706,8 +714,9 @@ describe 'AdminListsV2' do
       refused = host.admin_list(refusing, search: %w[title])
 
       broken = begin
-        host.admin_list(PlainItem.where('typo = 1'), search: %w[title])
-      rescue ActiveRecord::StatementInvalid => e
+        after_find = PlainItem.all.extending { def to_a; to_sql.include?('LIKE') ? raise(NameError, 'typo') : super; end }
+        host.admin_list(after_find, search: %w[title])
+      rescue NameError => e
         e.message
       end
 
@@ -728,7 +737,7 @@ describe 'AdminListsV2' do
 
       puts "RESULTS #{JSON.generate(
         converted: converted, selected: [selected.records.size, selected.total_count],
-        refused: [refused.records.size, refused.query], broken: broken, odd_names: odd_names,
+        refused: [refused.records.size, refused.query, refused.search_failed?], broken: broken, odd_names: odd_names,
         explicit_titles: r_explicit.records.map(&:title),
         explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
         default_titles: r_default.records.map(&:title),
@@ -743,8 +752,8 @@ describe 'AdminListsV2' do
     assert results, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(results)
     assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
-    assert_equal [0, 'Alpha'], r['refused']
-    assert_includes r['broken'], 'typo'
+    assert_equal [0, 'Alpha', true], r['refused']
+    assert_equal 'typo', r['broken']
     assert_equal [[[2, 1], nil], [[2, 1], 'título'], [[1, 2], '-título'], [[2, 1], '-first-name']], r['odd_names']
     assert_equal [1, 3], r['selected'], 'expected a scope that selects its own columns to be counted'
     assert_equal %w[Alpha Beta Charlie], r['explicit_titles']

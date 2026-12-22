@@ -32,7 +32,7 @@ module Padrino
 
           # @api private
           def initialize(records:, page:, per_page:, total_count:, capped:, has_next:,
-                         query:, sort_col:, sort_dir:, default_sort:, sortable_columns:, searchable_columns:)
+                         query:, sort_col:, sort_dir:, default_sort:, sortable_columns:, searchable_columns:, search_failed: false)
             @records            = records
             @page               = page
             @per_page           = per_page
@@ -45,6 +45,12 @@ module Padrino
             @default_sort       = default_sort
             @sortable_columns   = sortable_columns
             @searchable_columns = searchable_columns
+            @search_failed      = search_failed
+          end
+
+          # @return [Boolean] Whether the database couldn't do the search, which leaves the list empty.
+          def search_failed?
+            @search_failed
           end
 
           # @return [Boolean] Whether the total count exceeded {COUNT_CAP} and is capped.
@@ -169,9 +175,10 @@ module Padrino
             begin
               admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
             rescue StandardError => e
-              raise unless searching && admin_list_works_unsearched?(orm, normalized_scope, sort_col, sort_dir, pk, keep_scope_order, per_page)
+              raise unless searching && admin_list_database_error?(orm, e)
 
-              Padrino.logger&.error("The database can't search #{allowed_search.join(', ')}, so the list shows no matches: #{e.message}")
+              Padrino.logger&.error("The search for #{query.inspect} in #{allowed_search.join(', ')} failed: #{e.message}")
+              search_failed = true
               [1, [], false, 0, false]
             end
 
@@ -187,7 +194,8 @@ module Padrino
             sort_dir: sort_dir,
             default_sort: default_sort,
             sortable_columns: allowed_sort,
-            searchable_columns: allowed_search
+            searchable_columns: allowed_search,
+            search_failed: search_failed || false
           )
         end
 
@@ -412,13 +420,13 @@ module Padrino
           end
         end
 
-        # Tells a search the database can't do from a list that doesn't work at all.
-        def admin_list_works_unsearched?(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order, per_page)
-          ordered = admin_list_apply_order(orm, scope, sort_col, sort_dir, primary_keys, keep_scope_order)
-          admin_list_execute_page(orm, scope, ordered, 1, per_page)
-          true
-        rescue StandardError
-          false
+        # An error of the database's, not one in the app's own code.
+        def admin_list_database_error?(orm, error)
+          case orm
+          when :activerecord then error.is_a?(ActiveRecord::StatementInvalid)
+          when :sequel then error.is_a?(Sequel::DatabaseError)
+          when :mongoid then defined?(Mongo::Error) && error.is_a?(Mongo::Error)
+          end
         end
 
         def admin_list_order_pairs(sort_col, sort_dir, primary_keys)

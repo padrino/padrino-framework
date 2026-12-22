@@ -51,6 +51,7 @@ ro:
       clear: "Resetează"
       clear_search: "Șterge căutarea"
       no_search_results: "Nicio înregistrare nu corespunde căutării."
+      search_failed: "Căutarea nu a putut fi efectuată."
       showing: "Se afișează %{from}–%{to} din %{total}"
       page_of: "Pagina %{page} / %{total}"
       page_num: "Pagina %{page}"

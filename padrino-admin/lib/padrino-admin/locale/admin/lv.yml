@@ -51,6 +51,7 @@ lv:
       clear: "Notīrīt"
       clear_search: "Notīrīt meklēšanu"
       no_search_results: "Meklēšanai neatbilst neviens ieraksts."
+      search_failed: "Meklēšanu neizdevās veikt."
       showing: "Rāda %{from}–%{to} no %{total}"
       page_of: "Lapa %{page} / %{total}"
       page_num: "Lapa %{page}"
