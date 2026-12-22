@@ -96,6 +96,50 @@ module Padrino
           end
         end
 
+        ##
+        # Returns the display label for an associated +target_klass+ record with foreign key
+        # +value+ via {#admin_field_record_label}, falling back to `"#<value>"` when the
+        # record is missing, or `""` when +value+ is blank. Issues at most one query.
+        #
+        # @param [Object] value
+        # @param [Class] target_klass
+        # @return [String]
+        #
+        def admin_field_association_label(value, target_klass)
+          return '' if value.to_s.empty?
+
+          primary_key = admin_field_primary_key(target_klass)
+          linked = admin_field_find_record(target_klass, primary_key, value)
+          linked ? admin_field_record_label(linked, primary_key) : "##{value}"
+        end
+
+        ##
+        # Returns a human-readable display label for +record+.
+        #
+        # @param [Object] record
+        # @param [String, Symbol, nil] primary_key
+        # @return [String]
+        #
+        def admin_field_record_label(record, primary_key = nil)
+          primary_key ||= admin_field_primary_key(record.class)
+          if record.respond_to?(:name) && record.respond_to?(:surname)
+            full = [record.name, record.surname].map { |v| v.to_s.strip }.reject(&:empty?).join(' ')
+            return full unless full.empty?
+          end
+
+          DISPLAY_ATTRIBUTES.each do |attr|
+            next unless record.respond_to?(attr)
+
+            value = record.public_send(attr).to_s.strip
+            return value unless value.empty?
+          end
+
+          str = record.to_s.strip
+          return str if !str.empty? && !DEFAULT_INSPECT_FORMAT.match?(str)
+
+          "##{record.public_send(primary_key)}"
+        end
+
         private
 
         def admin_field_primary_key(klass)
@@ -128,25 +172,6 @@ module Padrino
           end
         rescue StandardError
           nil
-        end
-
-        def admin_field_record_label(record, primary_key)
-          if record.respond_to?(:name) && record.respond_to?(:surname)
-            full = [record.name, record.surname].map { |v| v.to_s.strip }.reject(&:empty?).join(' ')
-            return full unless full.empty?
-          end
-
-          DISPLAY_ATTRIBUTES.each do |attr|
-            next unless record.respond_to?(attr)
-
-            value = record.public_send(attr).to_s.strip
-            return value unless value.empty?
-          end
-
-          str = record.to_s.strip
-          return str if !str.empty? && !DEFAULT_INSPECT_FORMAT.match?(str)
-
-          "##{record.public_send(primary_key)}"
         end
       end
     end

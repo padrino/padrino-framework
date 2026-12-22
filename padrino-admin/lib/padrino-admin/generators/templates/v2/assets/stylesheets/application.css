@@ -364,6 +364,70 @@ body {
   max-width: 44rem;
 }
 
+/* Record show links & detail view */
+.admin-record-link {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.admin-record-link:hover,
+.admin-record-link:focus-visible {
+  text-decoration: underline;
+}
+
+.admin-show-card {
+  max-width: 52rem;
+}
+
+.admin-show-label {
+  font-weight: 600;
+  font-size: 0.875rem;
+  padding-top: 0.75rem;
+  padding-bottom: 0.125rem;
+  margin-bottom: 0;
+}
+
+.admin-show-label:first-of-type {
+  padding-top: 0;
+}
+
+.admin-show-value {
+  padding-top: 0;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--admin-border);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-show-value:last-of-type {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.admin-show-text {
+  white-space: pre-wrap;
+}
+
+@media (min-width: 576px) {
+  .admin-show-label,
+  .admin-show-value {
+    padding-block: 0.625rem;
+    border-bottom: 1px solid var(--admin-border);
+  }
+
+  .admin-show-label:first-of-type,
+  .admin-show-value:first-of-type {
+    padding-top: 0;
+  }
+
+  .admin-show-label:last-of-type,
+  .admin-show-value:last-of-type {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+}
+
 /* Auth & Error centered shells */
 .admin-centered-shell {
   min-height: 100vh;

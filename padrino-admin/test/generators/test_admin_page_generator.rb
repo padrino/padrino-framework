@@ -303,6 +303,7 @@ describe 'AdminPageGenerator' do
                 render 'prices/index', layout: false
               end
               get(:new) {}
+              get(:show, with: :id) {}
               get(:edit, with: :id) {}
               delete(:destroy, with: :id) {}
               delete(:destroy_many) {}
@@ -387,6 +388,7 @@ describe 'AdminPageGenerator' do
                 render 'switches/index', layout: false
               end
               get(:new) {}
+              get(:show, with: :id) {}
               get(:edit, with: :id) {}
               delete(:destroy, with: :id) {}
               delete(:destroy_many) {}

@@ -158,6 +158,45 @@ module Padrino
           columns.map { |column| column.name.to_s }
         end
 
+        # First non-sensitive text/string column suitable as a display label and show link.
+        def display_column
+          columns.find do |column|
+            name = column.name.to_s
+            !NON_SEARCHABLE_COLUMNS.include?(name) &&
+              !%w[created_at updated_at].include?(name) &&
+              !enum?(column.name) &&
+              %i[text_field text_area].include?(field_type(column.type))
+          end
+        end
+
+        # Columns shown on a generated v2 show page: every column the list shows except
+        # sensitive password/salt columns from NON_SEARCHABLE_COLUMNS.
+        def v2_show_columns
+          hidden = NON_SEARCHABLE_COLUMNS - %w[id _id]
+          columns.each_with_object([]) do |column, fields|
+            col_name = column.name.to_s
+            next if hidden.include?(col_name)
+
+            assoc = nil
+            kind = if %w[created_at updated_at].include?(col_name)
+                     :time_ago
+                   elsif field_type(column.type) == :check_box
+                     :boolean
+                   elsif decimal?(column.type)
+                     :decimal
+                   elsif enum?(column.name)
+                     :enum
+                   elsif (assoc = belongs_to_association(column))
+                     :association
+                   else
+                     :plain
+                   end
+            entry = { name: column.name, kind: kind }
+            entry[:target_class_name] = assoc[:target_class_name] if kind == :association
+            fields << entry
+          end
+        end
+
         def searchable_columns
           columns.each_with_object([]) do |column, names|
             name = column.name.to_s

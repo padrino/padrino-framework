@@ -1,0 +1,54 @@
+<%
+  display_col = @orm.display_column
+  display_expr = display_col ? "(@#{@orm.name_singular}.#{display_col.name}.to_s.strip.empty? ? @#{@orm.name_singular}.id : @#{@orm.name_singular}.#{display_col.name})" : "@#{@orm.name_singular}.id"
+-%>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <h1 class="h3 mb-0 admin-page-title"><%%= h(@title) %></h1>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params) %>" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1">
+      <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-arrow-left"></use></svg>
+      <span><%%= h(pat(:list)) %></span>
+    </a>
+    <a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @<%= @orm.name_singular %>.id)) %>" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-1">
+      <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-pencil"></use></svg>
+      <span><%%= h(pat(:edit)) %></span>
+    </a>
+    <%% form_tag url(:<%= @orm.name_plural %>, :destroy, admin_list_params(id: @<%= @orm.name_singular %>.id)), method: :delete, class: 'd-inline m-0', 'data-confirm' => pat(:delete_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}"), 'data-confirm-title' => pat(:confirm) do %>
+      <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1">
+        <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-trash"></use></svg>
+        <span><%%= h(pat(:delete)) %></span>
+      </button>
+    <%% end %>
+  </div>
+</div>
+
+<div class="admin-card admin-show-card p-4">
+  <dl class="row mb-0 admin-show-list">
+    <%- @orm.v2_show_columns.each do |column| -%>
+    <dt class="col-sm-3 text-body-secondary admin-show-label"><%%= h(mat(:<%= @orm.name_singular %>, :<%= column[:name] %>)) %></dt>
+    <%- case column[:kind] -%>
+    <%- when :time_ago -%>
+    <dd class="col-sm-9 admin-show-value"><%%= h(time_ago_in_words(@<%= @orm.name_singular %>.<%= column[:name] %>)) if @<%= @orm.name_singular %>.<%= column[:name] %> %></dd>
+    <%- when :boolean -%>
+    <dd class="col-sm-9 admin-show-value">
+      <%% unless @<%= @orm.name_singular %>.<%= column[:name] %>.nil? %>
+        <%% if @<%= @orm.name_singular %>.<%= column[:name] %> %>
+          <svg class="bi admin-bool-true" width="16" height="16" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-check-lg"></use></svg>
+        <%% else %>
+          <svg class="bi admin-bool-false" width="16" height="16" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-x-lg"></use></svg>
+        <%% end %>
+        <span class="visually-hidden"><%%= h(@<%= @orm.name_singular %>.<%= column[:name] %>.to_s) %></span>
+      <%% end %>
+    </dd>
+    <%- when :decimal -%>
+    <%%= content_tag(:dd, @<%= @orm.name_singular %>.<%= column[:name] %>, class: 'col-sm-9 admin-show-value') %>
+    <%- when :enum -%>
+    <dd class="col-sm-9 admin-show-value"><%%= h(Padrino::Inflections.humanize(@<%= @orm.name_singular %>.<%= column[:name] %>.to_s)) unless @<%= @orm.name_singular %>.<%= column[:name] %>.to_s.empty? %></dd>
+    <%- when :association -%>
+    <dd class="col-sm-9 admin-show-value"><%%= h(admin_field_association_label(@<%= @orm.name_singular %>.<%= column[:name] %>, <%= column[:target_class_name] %>)) %></dd>
+    <%- else -%>
+    <dd class="col-sm-9 admin-show-value admin-show-text"><%%= h(@<%= @orm.name_singular %>.<%= column[:name] %>) %></dd>
+    <%- end -%>
+    <%- end -%>
+  </dl>
+</div>

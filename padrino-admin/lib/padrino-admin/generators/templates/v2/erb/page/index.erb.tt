@@ -1,5 +1,6 @@
 <%
-  display_col = @orm.columns.find { |c| !%w[id _id created_at updated_at].include?(c.name.to_s) && %i[text_field text_area].include?(@orm.field_type(c.type)) }
+  display_col = @orm.display_column
+  link_col = display_col || @orm.columns.find { |c| %w[id _id].include?(c.name.to_s) } || @orm.columns.first
   row_label_expr = display_col ? "(#{@orm.name_singular}.#{display_col.name}.to_s.strip.empty? ? #{@orm.name_singular}.id : #{@orm.name_singular}.#{display_col.name})" : "#{@orm.name_singular}.id"
 -%>
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
@@ -64,7 +65,11 @@
                 <input type="checkbox" name="<%= @orm.name_singular %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.id) %>" form="bulk-delete-form" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
               </td>
               <%- @orm.columns.each do |column| -%>
-              <%- if column.name.to_s == 'created_at' || column.name.to_s == 'updated_at' -%>
+              <%- if column == display_col -%>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h(<%= @orm.name_singular %>.<%= column.name %>.to_s.strip.empty? ? "##{<%= @orm.name_singular %>.id}" : <%= @orm.name_singular %>.<%= column.name %>) %></a></td>
+              <%- elsif column == link_col && %w[id _id].include?(column.name.to_s) -%>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h(<%= @orm.name_singular %>.<%= column.name %>) %></a></td>
+              <%- elsif column.name.to_s == 'created_at' || column.name.to_s == 'updated_at' -%>
               <td class="text-nowrap"><%%= h(time_ago_in_words(<%= @orm.name_singular %>.<%= column.name %>)) if <%= @orm.name_singular %>.<%= column.name %> %></td>
               <%- elsif @orm.field_type(column.type) == :check_box -%>
               <td>
@@ -78,7 +83,13 @@
                 <%% end %>
               </td>
               <%- elsif @orm.decimal?(column.type) -%>
+              <%- if column == link_col -%>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= content_tag(:span, <%= @orm.name_singular %>.<%= column.name %>.nil? ? "##{<%= @orm.name_singular %>.id}" : <%= @orm.name_singular %>.<%= column.name %>) %></a></td>
+              <%- else -%>
               <%%= content_tag(:td, <%= @orm.name_singular %>.<%= column.name %>) %>
+              <%- end -%>
+              <%- elsif column == link_col -%>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h(<%= @orm.name_singular %>.<%= column.name %>.to_s.strip.empty? ? "##{<%= @orm.name_singular %>.id}" : <%= @orm.name_singular %>.<%= column.name %>) %></a></td>
               <%- else -%>
               <td><%%= h(<%= @orm.name_singular %>.<%= column.name %>) %></td>
               <%- end -%>

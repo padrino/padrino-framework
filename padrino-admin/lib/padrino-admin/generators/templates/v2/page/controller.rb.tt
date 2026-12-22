@@ -1,5 +1,5 @@
 <%
-  display_col = @orm.columns.find { |c| !%w[id _id created_at updated_at].include?(c.name.to_s) && %i[text_field text_area].include?(@orm.field_type(c.type)) }
+  display_col = @orm.display_column
   display_expr = display_col ? "(@#{@orm.name_singular}.#{display_col.name}.to_s.strip.empty? ? @#{@orm.name_singular}.id : @#{@orm.name_singular}.#{display_col.name})" : "@#{@orm.name_singular}.id"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
@@ -26,6 +26,16 @@
       @title = pat(:new_title, model: '<%= @orm.name_singular %>')
       flash.now[:error] = pat(:create_error, model: '<%= @orm.name_singular %>')
       render '<%= @orm.name_plural %>/new'
+    end
+  end
+
+  get :show, with: :id do
+    @<%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
+    if @<%= @orm.name_singular %>
+      @title = "#{mt(:<%= @orm.name_singular %>)}: #{<%= display_expr %>}"
+      render '<%= @orm.name_plural %>/show'
+    else
+      halt 404
     end
   end
 

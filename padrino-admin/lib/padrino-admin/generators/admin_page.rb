@@ -69,6 +69,7 @@ module Padrino
             template "#{ext}/page/edit.#{ext}.tt",  destination_root("#{@admin_path}/views/#{@orm.name_plural}/edit.#{ext}")
             template "#{ext}/page/index.#{ext}.tt", destination_root("#{@admin_path}/views/#{@orm.name_plural}/index.#{ext}")
             template "#{ext}/page/new.#{ext}.tt",   destination_root("#{@admin_path}/views/#{@orm.name_plural}/new.#{ext}")
+            template "#{ext}/page/show.#{ext}.tt",  destination_root("#{@admin_path}/views/#{@orm.name_plural}/show.#{ext}") if uses_new_ui
 
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
