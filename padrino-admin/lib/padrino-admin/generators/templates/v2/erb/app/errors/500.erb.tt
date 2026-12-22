@@ -1,0 +1,5 @@
+<div class="mb-3 text-danger">
+  <svg class="bi" width="40" height="40" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-exclamation-octagon"></use></svg>
+</div>
+<h1 class="h3 mb-2"><%%= h(pat('custom_errors.500.title')) %></h1>
+<p class="text-body-secondary mb-0"><%%= h(pat('custom_errors.500.description')) %></p>

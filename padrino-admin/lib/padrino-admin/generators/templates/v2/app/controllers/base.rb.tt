@@ -1,0 +1,15 @@
+<%= @app_name %>::<%= @admin_name %>.controllers :base do
+  get :index, map: '/' do
+    @title = pat(:dashboard, default: 'Dashboard')
+    @dashboard_cards = project_modules.map do |mod|
+      model = mod.name.to_s.classify.safe_constantize
+      {
+        name: mod.human_name,
+        path: url(mod.path),
+        new_path: (url(mod.name, :new) rescue nil),
+        count: (model.count if model && model.respond_to?(:count))
+      }
+    end
+    render 'base/index'
+  end
+end

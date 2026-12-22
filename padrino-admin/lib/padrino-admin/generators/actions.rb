@@ -15,8 +15,7 @@ module Padrino
         LEGACY_ADMIN_UI_TEMPLATES = 'legacy'.freeze
 
         # Template subdirectory under templates/ for new (admin_ui: 2) admins.
-        # Points to legacy until the new shell templates land.
-        NEW_ADMIN_UI_TEMPLATES = 'legacy'.freeze
+        NEW_ADMIN_UI_TEMPLATES = 'v2'.freeze
 
         ##
         # Tell us which orm we are using.
@@ -30,6 +29,8 @@ module Padrino
         # Tell us which rendering engine you are using.
         #
         def ext
+          return :erb if admin_ui == CURRENT_ADMIN_UI
+
           fetch_component_choice(:admin_renderer).to_sym rescue :haml
         end
 

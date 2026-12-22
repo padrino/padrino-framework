@@ -338,7 +338,7 @@ describe 'AccountModelGenerator' do
 
   describe 'activerecord' do
     before do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=activerecord') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       @model = "#{@apptmp}/sample_project/models/account.rb"
     end
@@ -399,7 +399,7 @@ describe 'AccountModelGenerator' do
 
   describe 'mongoid' do
     before do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=mongoid') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=mongoid') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       @model = "#{@apptmp}/sample_project/models/account.rb"
     end
@@ -479,7 +479,7 @@ describe 'AccountModelGenerator' do
 
   describe 'sequel' do
     before do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       @model = "#{@apptmp}/sample_project/models/account.rb"
     end

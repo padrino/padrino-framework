@@ -6,7 +6,7 @@ module Smoke
     COMPONENT_TYPES = %w[orm renderer test mock script stylesheet].freeze
     COMPONENTS_DIR = CHECKOUT.join('padrino-gen/lib/padrino-gen/generators/components')
     SQL_ORMS = %w[activerecord sequel].freeze
-    ADMIN_RENDERERS = %w[erb haml slim].freeze
+    ADMIN_RENDERERS = %w[erb].freeze
     ADAPTERS = %w[sqlite postgres mysql2 trilogy].freeze
     SERVERS = %w[webrick puma thin falcon].freeze
     SHAPES = %w[tiny lean api].freeze

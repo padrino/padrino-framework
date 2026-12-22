@@ -1,0 +1,347 @@
+/* Padrino Admin UI 2 — restrained styles on top of Bootstrap 5.3.
+ * Guarantees >= 4.5:1 WCAG AA contrast in both light and dark themes,
+ * visible focus indicators, safe wrapping for long strings, and a
+ * no-JS prefers-color-scheme: dark fallback.
+ */
+
+:root {
+  --admin-canvas-bg: #f6f8fa;
+  --admin-surface-bg: #ffffff;
+  --admin-border: #d0d7de;
+  --admin-focus-ring: #0969da;
+  --bs-primary: #0b5ed7;
+  --bs-primary-rgb: 11, 94, 215;
+  --bs-link-color: #0b5ed7;
+  --bs-link-color-rgb: 11, 94, 215;
+  --bs-link-hover-color: #084298;
+  --bs-danger: #c82333;
+  --bs-danger-rgb: 200, 35, 51;
+  --bs-form-invalid-color: #b02a37;
+  --bs-form-invalid-border-color: #b02a37;
+}
+
+[data-bs-theme="dark"] {
+  --admin-canvas-bg: #0d1117;
+  --admin-surface-bg: #161b22;
+  --admin-border: #30363d;
+  --admin-focus-ring: #58a6ff;
+  --bs-body-bg: #0d1117;
+  --bs-body-color: #e6edf3;
+  --bs-secondary-color: #9ea7b3;
+  --bs-tertiary-bg: #161b22;
+  --bs-border-color: #30363d;
+  --bs-link-color: #6cb6ff;
+  --bs-link-color-rgb: 108, 182, 255;
+  --bs-link-hover-color: #96cbff;
+  --bs-form-invalid-color: #ff949d;
+  --bs-form-invalid-border-color: #ff949d;
+}
+
+/* Fallback when JS is disabled and the OS prefers dark mode */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-bs-theme]) {
+    --admin-canvas-bg: #0d1117;
+    --admin-surface-bg: #161b22;
+    --admin-border: #30363d;
+    --admin-focus-ring: #58a6ff;
+    --bs-body-bg: #0d1117;
+    --bs-body-bg-rgb: 13, 17, 23;
+    --bs-body-color: #e6edf3;
+    --bs-body-color-rgb: 230, 237, 243;
+    --bs-emphasis-color: #ffffff;
+    --bs-secondary-color: #9ea7b3;
+    --bs-tertiary-bg: #161b22;
+    --bs-border-color: #30363d;
+    --bs-card-bg: #161b22;
+    --bs-table-bg: #161b22;
+    --bs-table-color: #e6edf3;
+    --bs-link-color: #6cb6ff;
+    --bs-link-hover-color: #96cbff;
+    --bs-form-invalid-color: #ff949d;
+    --bs-form-invalid-border-color: #ff949d;
+  }
+}
+
+html,
+body {
+  min-height: 100%;
+  background-color: var(--admin-canvas-bg);
+  color: var(--bs-body-color);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Accessible focus outlines across both themes */
+:focus-visible {
+  outline: 2px solid var(--admin-focus-ring) !important;
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 1080;
+  padding: 0.5rem 0.75rem;
+  background: var(--admin-surface-bg);
+  color: var(--bs-body-color);
+  border: 2px solid var(--admin-focus-ring);
+  border-radius: 0.375rem;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+/* Navbar */
+.admin-navbar {
+  background-color: var(--admin-surface-bg);
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.admin-navbar .navbar-brand {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--bs-body-color);
+}
+
+.admin-navbar .nav-link {
+  color: var(--bs-body-color);
+  font-weight: 500;
+  border-radius: 0.375rem;
+  padding-inline: 0.75rem;
+}
+
+.admin-navbar .nav-link:hover {
+  background-color: rgba(128, 128, 128, 0.12);
+}
+
+.admin-navbar .navbar-nav .nav-link.active {
+  background-color: rgba(11, 94, 215, 0.12);
+  color: #084298;
+  font-weight: 600;
+}
+
+[data-bs-theme="dark"] .admin-navbar .navbar-nav .nav-link.active {
+  background-color: rgba(108, 182, 255, 0.16);
+  color: #79c0ff;
+}
+
+/* Icons */
+.bi {
+  display: inline-block;
+  vertical-align: -0.125em;
+  flex-shrink: 0;
+}
+
+/* Button contrast refinements (>= 4.5:1 in light and dark) */
+.btn-primary {
+  --bs-btn-bg: #0b5ed7;
+  --bs-btn-border-color: #0b5ed7;
+  --bs-btn-hover-bg: #094db3;
+  --bs-btn-hover-border-color: #0846a3;
+  --bs-btn-active-bg: #084298;
+  --bs-btn-active-border-color: #084298;
+  --bs-btn-color: #ffffff;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-active-color: #ffffff;
+}
+
+.btn-danger {
+  --bs-btn-bg: #c82333;
+  --bs-btn-border-color: #c82333;
+  --bs-btn-hover-bg: #a71d2a;
+  --bs-btn-hover-border-color: #9b1b27;
+  --bs-btn-active-bg: #921925;
+  --bs-btn-active-border-color: #921925;
+  --bs-btn-color: #ffffff;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-active-color: #ffffff;
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: #495057;
+  --bs-btn-border-color: #6c757d;
+  --bs-btn-hover-bg: #495057;
+  --bs-btn-hover-border-color: #495057;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-disabled-color: #495057;
+  --bs-btn-disabled-border-color: #6c757d;
+}
+
+.btn-outline-danger {
+  --bs-btn-color: #b02a37;
+  --bs-btn-border-color: #c82333;
+  --bs-btn-hover-bg: #c82333;
+  --bs-btn-hover-border-color: #c82333;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-disabled-color: #b02a37;
+  --bs-btn-disabled-border-color: #c82333;
+}
+
+[data-bs-theme="dark"] .btn-outline-secondary {
+  --bs-btn-color: #c9d1d9;
+  --bs-btn-border-color: #6e7681;
+  --bs-btn-hover-bg: #30363d;
+  --bs-btn-hover-border-color: #8b949e;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-disabled-color: #c9d1d9;
+  --bs-btn-disabled-border-color: #6e7681;
+}
+
+[data-bs-theme="dark"] .btn-outline-primary {
+  --bs-btn-color: #6cb6ff;
+  --bs-btn-border-color: #58a6ff;
+  --bs-btn-hover-bg: #0b5ed7;
+  --bs-btn-hover-border-color: #0b5ed7;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-disabled-color: #6cb6ff;
+  --bs-btn-disabled-border-color: #58a6ff;
+}
+
+[data-bs-theme="dark"] .btn-outline-danger {
+  --bs-btn-color: #ff949d;
+  --bs-btn-border-color: #f85149;
+  --bs-btn-hover-bg: #c82333;
+  --bs-btn-hover-border-color: #c82333;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-disabled-color: #ff949d;
+  --bs-btn-disabled-border-color: #f85149;
+}
+
+/* Surfaces & cards */
+.admin-card {
+  background-color: var(--admin-surface-bg);
+  border: 1px solid var(--admin-border);
+  border-radius: 0.5rem;
+  max-width: 100%;
+  contain: inline-size layout;
+}
+
+.admin-main {
+  flex: 1 0 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.admin-page-title {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Dashboard count numerals */
+.admin-stat-count {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tables & long-value safety */
+.admin-table {
+  --bs-table-bg: var(--admin-surface-bg);
+  margin-bottom: 0;
+}
+
+.admin-table th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  border-bottom-width: 1px;
+}
+
+.admin-table td {
+  max-width: 22rem;
+  overflow-wrap: break-word;
+  word-break: normal;
+  vertical-align: middle;
+}
+
+.admin-table td:not(.admin-col-select):not(.admin-col-actions) {
+  min-width: 6rem;
+}
+
+.admin-table .admin-col-select {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  text-align: center;
+}
+
+.admin-table .admin-col-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.admin-bool-true {
+  color: #146c43;
+}
+
+.admin-bool-false {
+  color: #596168;
+}
+
+[data-bs-theme="dark"] .admin-bool-true {
+  color: #56d364;
+}
+
+[data-bs-theme="dark"] .admin-bool-false {
+  color: #9ea7b3;
+}
+
+/* Forms */
+.admin-form-card {
+  max-width: 44rem;
+}
+
+/* Auth & Error centered shells */
+.admin-centered-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem 1rem;
+}
+
+.admin-auth-card {
+  width: 100%;
+  max-width: 24rem;
+}
+
+.admin-error-card {
+  width: 100%;
+  max-width: 28rem;
+}
+
+/* Footer */
+.admin-footer {
+  border-top: 1px solid var(--admin-border);
+  background-color: var(--admin-surface-bg);
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
+}
+
+/* Native confirmation <dialog> */
+dialog.admin-dialog {
+  width: min(26rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  padding: 0;
+  border: 1px solid var(--admin-border);
+  border-radius: 0.5rem;
+  background-color: var(--admin-surface-bg);
+  color: var(--bs-body-color);
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.28);
+}
+
+dialog.admin-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.55);
+}
+
+dialog.admin-dialog .admin-dialog-body {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}

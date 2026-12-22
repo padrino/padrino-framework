@@ -1,0 +1,32 @@
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+  <h1 class="h3 mb-0 admin-page-title"><%%= h(pat(:dashboard, default: 'Dashboard')) %></h1>
+</div>
+
+<%% if @dashboard_cards.any? %>
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-3">
+    <%% @dashboard_cards.each do |card| %>
+      <div class="col">
+        <div class="admin-card h-100 p-4 d-flex flex-column justify-content-between">
+          <div>
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+              <h2 class="h6 text-body-secondary text-uppercase mb-0"><%%= h(card[:name]) %></h2>
+              <svg class="bi text-body-secondary" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-grid"></use></svg>
+            </div>
+            <%% unless card[:count].nil? %>
+              <p class="admin-stat-count mb-3"><%%= h(card[:count]) %></p>
+            <%% end %>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top">
+            <a href="<%%= card[:path] %>" class="btn btn-sm btn-outline-primary"><%%= h(pat(:list)) %></a>
+            <%% if card[:new_path] %>
+              <a href="<%%= card[:new_path] %>" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1">
+                <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-plus-lg"></use></svg>
+                <span><%%= h(pat(:new)) %></span>
+              </a>
+            <%% end %>
+          </div>
+        </div>
+      </div>
+    <%% end %>
+  </div>
+<%% end %>

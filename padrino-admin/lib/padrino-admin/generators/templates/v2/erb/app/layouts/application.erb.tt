@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <script>
+      (function () {
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+      })();
+    </script>
+    <title><%%= h(!@title.to_s.empty? ? "#{@title} | Padrino Admin" : 'Padrino Admin') %></title>
+    <%%= favicon_tag 'favicon.ico' %>
+    <%%= stylesheet_link_tag 'bootstrap.min', 'application' %>
+  </head>
+
+  <body>
+    <a class="visually-hidden-focusable skip-link" href="#main-content"><%%= h(pat(:skip_to_content, default: 'Skip to main content')) %></a>
+
+    <svg xmlns="http://www.w3.org/2000/svg" class="d-none" aria-hidden="true">
+      <!-- Bootstrap Icons 1.13.2 (https://icons.getbootstrap.com/) - MIT License, Copyright (c) 2019-2024 The Bootstrap Authors -->
+      <symbol id="bi-house" viewBox="0 0 16 16"><path d="M8.707 1.5a1 1 0 0 0-1.414 0L.646 8.146a.5.5 0 0 0 .708.708L2 8.207V13.5A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5V8.207l.646.647a.5.5 0 0 0 .708-.708L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293zM13 7.207V13.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V7.207l5-5z"/></symbol>
+      <symbol id="bi-grid" viewBox="0 0 16 16"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5zM2.5 2a.5.5 0 0 0-.5.5v3a.5.5 0 0 0 .5.5h3a.5.5 0 0 0 .5-.5v-3a.5.5 0 0 0-.5-.5zm6.5.5A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5v3A1.5 1.5 0 0 1 13.5 7h-3A1.5 1.5 0 0 1 9 5.5zm1.5-.5a.5.5 0 0 0-.5.5v3a.5.5 0 0 0 .5.5h3a.5.5 0 0 0 .5-.5v-3a.5.5 0 0 0-.5-.5zM1 10.5A1.5 1.5 0 0 1 2.5 9h3A1.5 1.5 0 0 1 7 10.5v3A1.5 1.5 0 0 1 5.5 15h-3A1.5 1.5 0 0 1 1 13.5zm1.5-.5a.5.5 0 0 0-.5.5v3a.5.5 0 0 0 .5.5h3a.5.5 0 0 0 .5-.5v-3a.5.5 0 0 0-.5-.5zm6.5.5A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 13.5zm1.5-.5a.5.5 0 0 0-.5.5v3a.5.5 0 0 0 .5.5h3a.5.5 0 0 0 .5-.5v-3a.5.5 0 0 0-.5-.5z"/></symbol>
+      <symbol id="bi-plus-lg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 2a.5.5 0 0 1 .5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5A.5.5 0 0 1 8 2"/></symbol>
+      <symbol id="bi-pencil" viewBox="0 0 16 16"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/></symbol>
+      <symbol id="bi-trash" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></symbol>
+      <symbol id="bi-person-circle" viewBox="0 0 16 16"><path d="M11 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/><path fill-rule="evenodd" d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m8-7a7 7 0 0 0-5.468 11.37C3.242 11.226 4.805 10 8 10s4.757 1.225 5.468 2.37A7 7 0 0 0 8 1"/></symbol>
+      <symbol id="bi-box-arrow-right" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M10 12.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 .5.5v2a.5.5 0 0 0 1 0v-2A1.5 1.5 0 0 0 9.5 2h-8A1.5 1.5 0 0 0 0 3.5v9A1.5 1.5 0 0 0 1.5 14h8a1.5 1.5 0 0 0 1.5-1.5v-2a.5.5 0 0 0-1 0z"/><path fill-rule="evenodd" d="M15.854 8.354a.5.5 0 0 0 0-.708l-3-3a.5.5 0 0 0-.708.708L14.293 7.5H5.5a.5.5 0 0 0 0 1h8.793l-2.147 2.146a.5.5 0 0 0 .708.708z"/></symbol>
+      <symbol id="bi-check-lg" viewBox="0 0 16 16"><path d="M12.736 3.97a.733.733 0 0 1 1.047 0c.286.289.29.756.01 1.05L7.88 12.01a.733.733 0 0 1-1.065.02L3.217 8.384a.757.757 0 0 1 0-1.06.733.733 0 0 1 1.047 0l3.052 3.093 5.4-6.425z"/></symbol>
+      <symbol id="bi-x-lg" viewBox="0 0 16 16"><path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z"/></symbol>
+      <symbol id="bi-exclamation-triangle" viewBox="0 0 16 16"><path d="M7.938 2.016A.13.13 0 0 1 8.002 2a.13.13 0 0 1 .063.016.15.15 0 0 1 .054.057l6.857 11.667c.036.06.035.124.002.183a.2.2 0 0 1-.054.06.1.1 0 0 1-.066.017H1.146a.1.1 0 0 1-.066-.017.2.2 0 0 1-.054-.06.18.18 0 0 1 .002-.183L7.884 2.073a.15.15 0 0 1 .054-.057m1.044-.45a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767z"/><path d="M7.002 12a1 1 0 1 1 2 0 1 1 0 0 1-2 0M7.1 5.995a.905.905 0 1 1 1.8 0l-.35 3.507a.552.552 0 0 1-1.1 0z"/></symbol>
+      <symbol id="bi-arrow-left" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M15 8a.5.5 0 0 0-.5-.5H2.707l3.147-3.146a.5.5 0 1 0-.708-.708l-4 4a.5.5 0 0 0 0 .708l4 4a.5.5 0 0 0 .708-.708L2.707 8.5H14.5A.5.5 0 0 0 15 8"/></symbol>
+      <symbol id="bi-list" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M2.5 12a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5"/></symbol>
+    </svg>
+
+    <header class="navbar navbar-expand-lg admin-navbar sticky-top">
+      <div class="container-xl">
+        <a class="navbar-brand d-inline-flex align-items-center gap-2" href="<%%= url(:base, :index) %>">
+          <span>Padrino Admin</span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#admin-nav" aria-controls="admin-nav" aria-expanded="false" aria-label="<%%= h(pat(:toggle_navigation, default: 'Toggle navigation')) %>">
+          <svg class="bi" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-list"></use></svg>
+        </button>
+
+        <nav class="collapse navbar-collapse" id="admin-nav" aria-label="<%%= h(pat(:primary_navigation, default: 'Primary navigation')) %>">
+          <ul class="navbar-nav me-auto my-2 my-lg-0 gap-1">
+            <li class="nav-item">
+              <a class="nav-link d-inline-flex align-items-center gap-1<%%= request.path_info == '/' ? ' active' : '' %>" href="<%%= url(:base, :index) %>"<%%= request.path_info == '/' ? ' aria-current="page"' : '' %>>
+                <svg class="bi" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-house"></use></svg>
+                <span><%%= h(pat(:dashboard, default: 'Dashboard')) %></span>
+              </a>
+            </li>
+            <%% project_modules.each do |project_module| %>
+              <%% active = request.path_info =~ /^#{Regexp.escape(project_module.path)}(\/|\z)/ %>
+              <li class="nav-item">
+                <a class="nav-link<%%= active ? ' active' : '' %>" href="<%%= url(project_module.path) %>"<%%= active ? ' aria-current="page"' : '' %>>
+                  <%%= h(project_module.human_name) %>
+                </a>
+              </li>
+            <%% end %>
+          </ul>
+
+          <div class="d-flex flex-wrap align-items-center gap-2 pt-2 pt-lg-0 border-top border-lg-0">
+            <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" href="<%%= url(:<%= @model_plural %>, :edit, id: current_account.id) %>" title="<%%= h(pat(:profile)) %>">
+              <svg class="bi" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-person-circle"></use></svg>
+              <span><%%= h(current_account.email) %></span>
+            </a>
+            <%% form_tag url(:sessions, :destroy), method: :delete, class: 'd-inline m-0' do %>
+              <button type="submit" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" title="<%%= h(pat(:logout)) %>">
+                <svg class="bi" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-box-arrow-right"></use></svg>
+                <span><%%= h(pat(:logout)) %></span>
+              </button>
+            <%% end %>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="admin-main py-4">
+      <div class="container-xl">
+        <%% { error: 'danger', warning: 'warning', success: 'success', notice: 'info' }.each do |type, class_name| %>
+          <%% next if flash[type].to_s.empty? %>
+          <div class="alert alert-<%%= class_name %> alert-dismissible fade show d-flex align-items-start justify-content-between" role="alert">
+            <div class="me-2"><%%= h(flash[type]) %></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<%%= h(pat(:close, default: 'Close')) %>"></button>
+          </div>
+        <%% end %>
+
+        <%%= yield %>
+      </div>
+    </main>
+
+    <footer class="admin-footer py-3 mt-auto">
+      <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <p class="mb-0">Copyright &copy; <%%= Time.now.year %> <%= @app_name %> &mdash; Powered by Padrino v.<%= Padrino.version %></p>
+        <ul class="list-inline mb-0 small">
+          <li class="list-inline-item"><a href="https://padrinorb.com" target="_blank" rel="noopener noreferrer">Website</a></li>
+          <li class="list-inline-item"><a href="https://padrinorb.com/guides/" target="_blank" rel="noopener noreferrer">Guides</a></li>
+          <li class="list-inline-item"><a href="https://github.com/padrino/padrino-framework" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        </ul>
+      </div>
+    </footer>
+
+    <dialog id="admin-confirm-dialog" class="admin-dialog" aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-message">
+      <div class="p-4">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <svg class="bi text-danger" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-exclamation-triangle"></use></svg>
+          <h2 id="admin-confirm-title" class="h5 mb-0" data-dialog-title data-default-title="<%%= h(pat(:confirm)) %>"><%%= h(pat(:confirm)) %></h2>
+        </div>
+        <p id="admin-confirm-message" class="admin-dialog-body text-body-secondary mb-4" data-dialog-message></p>
+        <div class="d-flex justify-content-end gap-2">
+          <button type="button" class="btn btn-outline-secondary" data-dialog-cancel><%%= h(pat(:cancel)) %></button>
+          <button type="button" class="btn btn-danger" data-dialog-confirm><%%= h(pat(:delete)) %></button>
+        </div>
+      </div>
+    </dialog>
+
+    <%%= javascript_include_tag 'bootstrap.bundle.min', 'application' %>
+  </body>
+</html>

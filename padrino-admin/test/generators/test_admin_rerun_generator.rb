@@ -39,9 +39,9 @@ describe 'AdminRerun' do
     describe "with #{orm}" do
       before do
         Object.send(:remove_const, :Account) if defined?(Account)
-        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
         capture_io { generate(:admin_app, "--root=#{@project}") }
-        %w[models/account.rb db/seeds.rb admin/controllers/accounts.rb admin/views/base/index.haml public/admin/stylesheets/application.css].each do |file|
+        %w[models/account.rb db/seeds.rb admin/controllers/accounts.rb admin/views/base/index.erb public/admin/stylesheets/application.css].each do |file|
           edit(file) { |content| content }
         end
         edit('admin/app.rb') { |content| content.sub("'/accounts'", "'/accounts' # staff only") }
@@ -128,7 +128,7 @@ describe 'AdminRerun' do
     describe "with #{orm} and an account model that can't log in" do
       before do
         Object.send(:remove_const, :Account) if defined?(Account)
-        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
         FileUtils.mkdir_p("#{@project}/models")
         File.write("#{@project}/models/account.rb", "class Account\nend\n")
       end
@@ -151,7 +151,7 @@ describe 'AdminRerun' do
     describe "with #{orm} and an admin app that only partly exists" do
       before do
         Object.send(:remove_const, :Account) if defined?(Account)
-        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
       end
 
       it 'should add the missing lines at the end of input and keep a partial app.rb' do
@@ -187,7 +187,7 @@ describe 'AdminRerun' do
 
   describe 'the admin page generator' do
     before do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@project}") }
       capture_io { with_answers { generate(:admin_page, 'section', "-r=#{@project}") } }
     end
@@ -207,7 +207,7 @@ describe 'AdminRerun' do
 
     it 'should keep edited files when it runs again at the end of input' do
       edit('admin/controllers/sections.rb') { |content| content }
-      edit('admin/views/sections/index.haml') { |content| content }
+      edit('admin/views/sections/index.erb') { |content| content }
       edit('admin/app.rb') { |content| content.sub("'/sections'", "'/sections' # staff only") }
       edited = snapshot
       capture_io { with_answers { generate(:admin_page, 'section', "-r=#{@project}") } }

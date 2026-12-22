@@ -1,0 +1,327 @@
+require_relative '../helper'
+require 'json'
+require 'nokogiri'
+require 'open3'
+
+describe 'AdminUiV2' do
+  before do
+    @apptmp = "#{Dir.tmpdir}/padrino-tests/#{SecureRandom.hex}"
+    FileUtils.mkdir_p(@apptmp)
+  end
+
+  after do
+    FileUtils.rm_rf(@apptmp)
+  end
+
+  describe 'ERB-only enforcement on new admins' do
+    %w[haml slim].each do |renderer|
+      it "stops with a clear message when running g admin -e #{renderer} on a new admin" do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "-e=#{renderer}", "--root=#{@apptmp}/sample_project") }.status }
+        assert_includes out, "Admin templates in #{renderer} are no longer supported"
+        assert_includes out, 'ERB-only'
+        assert_includes out, '-e erb'
+        assert_no_dir_exists("#{@apptmp}/sample_project/admin")
+      end
+
+      it "stops when running g admin without -e on a #{renderer} project, and succeeds with -e erb" do
+        capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "--root=#{@apptmp}/sample_project") }.status }
+        assert_includes out, 'ERB-only'
+        assert_no_dir_exists("#{@apptmp}/sample_project/admin")
+
+        erb_out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
+        refute_includes erb_out, 'no longer supported'
+        assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.erb")
+        assert_equal 2, YAML.load_file("#{@apptmp}/sample_project/.components")[:admin_ui]
+      end
+    end
+
+    it 'stops in g admin_page if a UI 2 project has a non-ERB admin_renderer in .components' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      components_path = "#{@apptmp}/sample_project/.components"
+      config = YAML.load_file(components_path)
+      config[:admin_renderer] = 'haml'
+      File.write(components_path, config.to_yaml)
+
+      out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'account', "--root=#{@apptmp}/sample_project") }.status }
+      assert_includes out, 'ERB-only'
+    end
+  end
+
+  describe 'vendored Bootstrap 5.3 assets and shell markup' do
+    it 'generates Bootstrap 5.3 assets with no jQuery, no web fonts, inline SVG sprite, and native confirm dialog' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      project = "#{@apptmp}/sample_project"
+
+      assert_file_exists("#{project}/public/admin/stylesheets/bootstrap.min.css")
+      assert_file_exists("#{project}/public/admin/stylesheets/application.css")
+      assert_file_exists("#{project}/public/admin/javascripts/bootstrap.bundle.min.js")
+      assert_file_exists("#{project}/public/admin/javascripts/application.js")
+      assert_no_file_exists("#{project}/public/admin/javascripts/jquery-3.7.1.min.js")
+      assert_no_dir_exists("#{project}/public/admin/stylesheets/fonts")
+      assert_no_dir_exists("#{project}/public/admin/images/font")
+
+      assert_match_in_file(/Bootstrap\s+v5\.3\./, "#{project}/public/admin/stylesheets/bootstrap.min.css")
+      assert_match_in_file(/data-bs-theme/, "#{project}/admin/views/layouts/application.erb")
+      assert_match_in_file(/prefers-color-scheme: dark/, "#{project}/admin/views/layouts/application.erb")
+      assert_match_in_file(/Bootstrap Icons/, "#{project}/admin/views/layouts/application.erb")
+      assert_match_in_file(/<dialog id="admin-confirm-dialog"/, "#{project}/admin/views/layouts/application.erb")
+      assert_no_match_in_file(/data-method/, "#{project}/admin/views/accounts/index.erb")
+    end
+  end
+
+  describe 'end-to-end CSRF, escaping, CRUD, bulk delete, dashboard counts, and error pages' do
+    %w[sequel activerecord].each do |orm|
+      it "runs full admin workflow with CSRF protection and strict HTML escaping (#{orm})" do
+        skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", "-d=#{orm}", '-a=sqlite') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        project = "#{@apptmp}/sample_project"
+
+        if orm == 'sequel'
+          File.write("#{project}/db/migrate/002_create_posts.rb", <<~'RUBY')
+            Sequel.migration do
+              up { create_table(:posts) { primary_key :id; String :title, null: false; Text :body; TrueClass :published } }
+              down { drop_table(:posts) }
+            end
+          RUBY
+          File.write("#{project}/models/post.rb", <<~'RUBY')
+            class Post < Sequel::Model
+              def validate
+                super
+                errors.add(:title, 'cannot be empty') if title.to_s.strip.empty?
+              end
+            end
+          RUBY
+        else
+          File.write("#{project}/db/migrate/002_create_posts.rb", <<~'RUBY')
+            class CreatePosts < ActiveRecord::Migration[6.0]
+              def change
+                create_table(:posts) { |t| t.string :title, null: false; t.text :body; t.boolean :published }
+              end
+            end
+          RUBY
+          File.write("#{project}/models/post.rb", <<~'RUBY')
+            class Post < ActiveRecord::Base
+              validates :title, presence: true
+            end
+          RUBY
+        end
+
+        script = <<~'RUBY'
+          ENV['RACK_ENV'] = 'development'
+          require 'json'
+          require 'nokogiri'
+          require 'rack/test'
+          require 'thor/group'
+          require 'padrino-admin'
+          require 'padrino-gen'
+          Padrino::Generators.load_components!
+
+          module BCrypt
+            class Password < String
+              def self.create(secret); new("hashed:#{secret}"); end
+              def ==(other); to_s == "hashed:#{other}"; end
+              alias is_password? ==
+            end
+          end
+
+          if ENV['ORM'] == 'sequel'
+            require 'sequel'
+            Sequel.extension :migration
+            Sequel.sqlite('db/sample_project_development.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
+          else
+            require 'active_record'
+            ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'db/sample_project_development.db')
+            ActiveRecord::Migration.verbose = false
+            Dir['db/migrate/*.rb'].sort.each do |file|
+              code = File.read(file).sub(/< ActiveRecord::Migration$/, '< ActiveRecord::Migration[ActiveRecord::Migration.current_version]')
+              File.write(file, code)
+            end
+            ActiveRecord::MigrationContext.new('db/migrate').migrate
+          end
+
+          File.write('admin/controllers/base.rb', File.read('admin/controllers/base.rb').sub(/end\s*\z/, <<~'EXTRA'))
+              get :forbidden_check, map: '/forbidden_check' do
+                halt 403
+              end
+              get :boom, map: '/boom' do
+                raise 'intentional 500'
+              end
+            end
+          EXTRA
+          File.write('admin/app.rb', File.read('admin/app.rb').sub("access_control.roles_for :admin do |role|\n", <<~'ROLE'))
+            disable :show_exceptions
+            access_control.roles_for :admin do |role|
+              role.allow '/forbidden_check'
+              role.allow '/boom'
+          ROLE
+
+          require File.expand_path('config/boot')
+          Padrino::Generators::AdminPage.start(%w[post -r .])
+          load 'admin/controllers/posts.rb'
+          SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :posts, '/posts' }
+
+          Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com', role: 'admin',
+                         password: 'password123', password_confirmation: 'password123')
+          Account.create(name: 'Bob', surname: 'Reader', email: 'bob@example.com', role: 'guest',
+                         password: 'password123', password_confirmation: 'password123')
+
+          browser = Rack::Test::Session.new(Padrino.application)
+          extract_token = lambda do |html, form_selector = 'form'|
+            doc = Nokogiri::HTML(html)
+            form = doc.at_css(form_selector)
+            raise "Missing form #{form_selector}" unless form
+            input = form.at_css('input[name="authenticity_token"]')
+            raise "Missing CSRF token in #{form_selector}" unless input
+            input['value']
+          end
+
+          # 1. CSRF rejection without token
+          browser.get('/admin/sessions/new')
+          login_status = browser.last_response.status
+          login_h1 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+          token = extract_token.call(browser.last_response.body)
+          browser.post('/admin/sessions/create', email: 'ada@example.com', password: 'password123')
+          csrf_refused_status = browser.last_response.status
+
+          # 2. Wrong password preserves email without double escaping
+          browser.get('/admin/sessions/new')
+          token = extract_token.call(browser.last_response.body)
+          browser.post('/admin/sessions/create', authenticity_token: token, email: 'a"b@example.com', password: 'wrong')
+          wrong_pw_status = browser.last_response.status
+          email_input = Nokogiri::HTML(browser.last_response.body).at_css('input[name="email"]')
+          raise "Unexpected wrong_pw response (#{wrong_pw_status}):\n#{browser.last_response.body[0, 1200]}" unless email_input
+          wrong_pw_email_val = email_input['value']
+
+          # 3. Valid login + dashboard real counts
+          token = extract_token.call(browser.last_response.body)
+          browser.post('/admin/sessions/create', authenticity_token: token, email: 'ada@example.com', password: 'password123')
+          browser.follow_redirect!
+          dash_doc = Nokogiri::HTML(browser.last_response.body)
+          dash_h1 = dash_doc.css('h1').size
+          dash_counts = dash_doc.css('.admin-card').to_h { |c| [c.at_css('h2')&.text&.strip, c.at_css('.admin-stat-count')&.text&.strip] }
+
+          # 4. Invalid form shows validation error
+          browser.get('/admin/posts/new')
+          new_doc = Nokogiri::HTML(browser.last_response.body)
+          token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
+          browser.post('/admin/posts/create', authenticity_token: token, post: { title: '', body: 'x' })
+          invalid_has_feedback = !Nokogiri::HTML(browser.last_response.body).at_css('.invalid-feedback').nil?
+
+          # 5. Create XSS payload record & verify escaping across list, edit form, title, flash, confirm dialog
+          xss_title = '<script>alert(1)</script>'
+          xss_body = '"><img src=x onerror=alert(1)> {{7*7}}'
+          token = extract_token.call(browser.last_response.body, 'form[action*="/posts/create"]')
+          browser.post('/admin/posts/create', authenticity_token: token, post: { title: xss_title, body: xss_body, published: '1' })
+          browser.follow_redirect!
+          list_html = browser.last_response.body
+          list_doc = Nokogiri::HTML(list_html)
+          list_has_raw_script = list_html.include?('<script>alert(1)</script>')
+          list_has_raw_img = list_html.include?('<img src=x onerror=alert(1)>')
+          list_cell_texts = list_doc.css('#list tbody td').map { |td| td.text.strip }
+          list_flash = list_doc.at_css('.alert-success')&.text.to_s
+          confirm_attr = list_doc.at_css('form[action*="/posts/destroy/"]')['data-confirm'].to_s
+
+          post_id = Post.first.id
+          browser.get("/admin/posts/edit/#{post_id}")
+          edit_html = browser.last_response.body
+          edit_doc = Nokogiri::HTML(edit_html)
+          edit_has_raw_script = edit_html.include?('<script>alert(1)</script>')
+          edit_title_text = edit_doc.at_css('title').text
+          edit_input_val = edit_doc.at_css('input[name="post[title]"]')['value']
+          edit_body_val = edit_doc.at_css('textarea[name="post[body]"]').text.sub(/\A\n/, '')
+
+          # 6. Create two more records and test bulk delete with array params (no-JS path)
+          token = extract_token.call(list_html, '#bulk-delete-form')
+          p2 = Post.create(title: 'Second', body: 'Two', published: false)
+          p3 = Post.create(title: 'Third', body: 'Three', published: true)
+          browser.delete('/admin/posts/destroy_many', authenticity_token: token, post_ids: [p2.id.to_s, p3.id.to_s])
+          browser.follow_redirect!
+          count_after_bulk = Post.count
+
+          # 7. Single delete
+          token = extract_token.call(browser.last_response.body, "form[action*='/posts/destroy/#{post_id}']")
+          browser.delete("/admin/posts/destroy/#{post_id}", authenticity_token: token)
+          browser.follow_redirect!
+          count_after_single = Post.count
+
+          # 8. 404, 403, and 500 error pages
+          browser.get('/admin/does-not-exist')
+          status_404 = browser.last_response.status
+          h1_404 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+          browser.get('/admin/forbidden_check')
+          status_403 = browser.last_response.status
+          h1_403 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+          browser.get('/admin/boom')
+          status_500 = browser.last_response.status
+          h1_500 = Nokogiri::HTML(browser.last_response.body).css('h1').size
+
+          # 9. Log out & guest role denied access to /admin/posts
+          browser.get('/admin/')
+          token = extract_token.call(browser.last_response.body, 'form[action*="/sessions/destroy"]')
+          browser.delete('/admin/sessions/destroy', authenticity_token: token)
+          browser.get('/admin/sessions/new')
+          token = extract_token.call(browser.last_response.body)
+          browser.post('/admin/sessions/create', authenticity_token: token, email: 'bob@example.com', password: 'password123')
+          browser.get('/admin/posts')
+          guest_denied_status = browser.last_response.status
+
+          puts "RESULTS #{JSON.generate(
+            login_status: login_status, login_h1: login_h1, csrf_refused_status: csrf_refused_status,
+            wrong_pw_status: wrong_pw_status, wrong_pw_email_val: wrong_pw_email_val,
+            dash_h1: dash_h1, dash_counts: dash_counts, invalid_has_feedback: invalid_has_feedback,
+            list_has_raw_script: list_has_raw_script, list_has_raw_img: list_has_raw_img,
+            list_cell_texts: list_cell_texts, list_flash: list_flash, confirm_attr: confirm_attr,
+            edit_has_raw_script: edit_has_raw_script, edit_title_text: edit_title_text,
+            edit_input_val: edit_input_val, edit_body_val: edit_body_val,
+            count_after_bulk: count_after_bulk, count_after_single: count_after_single,
+            status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
+            status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status
+          )}"
+        RUBY
+
+        env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__), 'ORM' => orm }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: project)
+        raw = out[/^RESULTS (.*)$/, 1]
+        assert raw, "#{status}\n#{out}\n#{err}"
+        r = JSON.parse(raw)
+
+        assert_equal 200, r['login_status']
+        assert_equal 1, r['login_h1']
+        assert_equal 403, r['csrf_refused_status']
+        assert_equal 200, r['wrong_pw_status']
+        assert_equal 'a"b@example.com', r['wrong_pw_email_val']
+        assert_equal 1, r['dash_h1']
+        assert_equal({ 'Accounts' => '2', 'Posts' => '0' }, r['dash_counts'])
+        assert r['invalid_has_feedback']
+        refute r['list_has_raw_script']
+        refute r['list_has_raw_img']
+        assert_includes r['list_cell_texts'], '<script>alert(1)</script>'
+        assert_includes r['list_cell_texts'], '"><img src=x onerror=alert(1)> {{7*7}}'
+        assert_includes r['list_flash'], '<script>alert(1)</script>'
+        assert_includes r['confirm_attr'], '<script>alert(1)</script>'
+        refute r['edit_has_raw_script']
+        assert_includes r['edit_title_text'], '<script>alert(1)</script>'
+        assert_equal '<script>alert(1)</script>', r['edit_input_val']
+        assert_equal '"><img src=x onerror=alert(1)> {{7*7}}', r['edit_body_val']
+        assert_equal 1, r['count_after_bulk']
+        assert_equal 0, r['count_after_single']
+        assert_equal 404, r['status_404']
+        assert_equal 1, r['h1_404']
+        assert_equal 403, r['status_403']
+        assert_equal 1, r['h1_403']
+        assert_equal 500, r['status_500']
+        assert_equal 1, r['h1_500']
+        assert_equal 302, r['guest_denied_status']
+      ensure
+        Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+        Object.const_set(:Account, saved_account) if saved_account
+      end
+    end
+  end
+end

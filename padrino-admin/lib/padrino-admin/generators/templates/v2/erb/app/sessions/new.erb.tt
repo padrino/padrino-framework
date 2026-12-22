@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <script>
+      (function () {
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+      })();
+    </script>
+    <title><%%= h(!@title.to_s.empty? ? "#{@title} | Padrino Admin" : "#{pat('login.title')} | Padrino Admin") %></title>
+    <%%= favicon_tag 'favicon.ico' %>
+    <%%= stylesheet_link_tag 'bootstrap.min', 'application' %>
+  </head>
+
+  <body>
+    <main class="admin-centered-shell">
+      <div class="admin-card admin-auth-card p-4 shadow-sm">
+        <div class="text-center mb-4">
+          <%%= image_tag('logo.png', alt: '', width: 56, height: 72, class: 'mb-2') %>
+          <h1 class="h4 mb-1"><%%= h(pat('login.title')) %></h1>
+          <p class="text-body-secondary small mb-0"><%= @app_name %> Admin</p>
+        </div>
+
+        <%% { error: 'danger', warning: 'warning', success: 'success', notice: 'info' }.each do |type, class_name| %>
+          <%% next if flash[type].to_s.empty? %>
+          <div class="alert alert-<%%= class_name %> alert-dismissible fade show d-flex align-items-start justify-content-between" role="alert">
+            <div class="me-2"><%%= h(flash[type]) %></div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<%%= h(pat(:close, default: 'Close')) %>"></button>
+          </div>
+        <%% end %>
+
+        <%% form_tag url(:sessions, :create), method: :post do %>
+          <div class="mb-3">
+            <label for="email" class="form-label"><%%= h(pat('login.email')) %></label>
+            <%%= email_field_tag :email, id: :email, value: params[:email], autofocus: true, autocomplete: 'email', required: true, class: 'form-control' %>
+          </div>
+
+          <div class="mb-4">
+            <label for="password" class="form-label"><%%= h(pat('login.password')) %></label>
+            <%%= password_field_tag :password, id: :password, autocomplete: 'current-password', required: true, class: 'form-control' %>
+          </div>
+
+          <div class="d-grid">
+            <%%= submit_tag pat('login.sign_in'), class: 'btn btn-primary' %>
+          </div>
+        <%% end %>
+      </div>
+    </main>
+
+    <%%= javascript_include_tag 'bootstrap.bundle.min', 'application' %>
+  </body>
+</html>

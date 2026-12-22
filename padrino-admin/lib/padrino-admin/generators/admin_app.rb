@@ -72,10 +72,17 @@ module Padrino
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
           first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
+          uses_new_ui = first_install || admin_ui == CURRENT_ADMIN_UI
+
+          if !options[:destroy] && uses_new_ui && tmp_ext.to_sym != :erb
+            say "<= Admin templates in #{tmp_ext} are no longer supported: new Padrino admins are ERB-only. " \
+                'Pass -e erb (or --renderer=erb) to generate ERB admin templates; existing views keep working at runtime.', :yellow
+            exit 1
+          end
 
           stop_for_model_without_login(model_path) if first_install && !options[:destroy]
 
-          if !options[:destroy] && tmp_ext.to_sym != :erb
+          if !options[:destroy] && !uses_new_ui && tmp_ext.to_sym != :erb
             say "Admin templates in #{tmp_ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
                 'Pass -e erb (or --renderer=erb) to generate ERB admin templates now; existing views keep working at runtime.', :yellow
           end

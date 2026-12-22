@@ -106,7 +106,7 @@ describe 'AdminAppGenerator' do
     end
 
     it 'should reuse an existing account model' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       Object.const_set(:Account, Class.new)
       begin
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
@@ -121,13 +121,13 @@ describe 'AdminAppGenerator' do
     end
 
     it 'should generate the account model test with the project test_config path' do
-      capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=activerecord', '-t=minitest') }
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb', '-t=minitest') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       assert_match_in_file %r{__dir__\}/\.\./test_config\.rb}, "#{@apptmp}/sample_project/test/models/account_test.rb"
     end
 
     it 'should generate seeds that read the account from piped input' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       script = <<~RUBY
         require 'thor'
@@ -177,14 +177,14 @@ describe 'AdminAppGenerator' do
     end
 
     it 'should set SameSite=Lax and Secure in production on the admin session cookie' do
-      capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=activerecord') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=activerecord') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       assert_match_in_file(/^    set :sessions, same_site: :lax, secure: Padrino\.env == :production$/, "#{@apptmp}/sample_project/admin/app.rb")
       assert_no_match_in_file(/^\s*enable\s+:sessions/, "#{@apptmp}/sample_project/admin/app.rb")
     end
 
     it 'should generate the admin app' do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=activerecord') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       assert_dir_exists("#{@apptmp}/sample_project")
       assert_dir_exists("#{@apptmp}/sample_project/admin")
@@ -197,9 +197,10 @@ describe 'AdminAppGenerator' do
       assert_dir_exists("#{@apptmp}/sample_project/public/admin")
       assert_dir_exists("#{@apptmp}/sample_project/public/admin/stylesheets")
       assert_file_exists("#{@apptmp}/sample_project/public/admin/stylesheets/application.css")
-      assert_file_exists("#{@apptmp}/sample_project/public/admin/stylesheets/bootstrap.css")
+      assert_file_exists("#{@apptmp}/sample_project/public/admin/stylesheets/bootstrap.min.css")
       assert_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/application.js")
-      assert_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/jquery-3.7.1.min.js")
+      assert_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/bootstrap.bundle.min.js")
+      assert_no_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/jquery-3.7.1.min.js")
       assert_file_exists("#{@apptmp}/sample_project/models/account.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/seeds.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_accounts.rb")
@@ -210,22 +211,22 @@ describe 'AdminAppGenerator' do
     end
 
     it 'should generate the master app' do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=activerecord') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project", '--admin-name=master') }
       assert_file_exists("#{@apptmp}/sample_project/master/app.rb")
     end
 
     # users can override certain templates from a generators/templates folder in the destination_root
     it 'should use custom generator templates from the project root, if they exist' do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
-      custom_template_path = "#{@apptmp}/sample_project/generators/templates/slim/app/layouts/"
-      `mkdir -p #{custom_template_path} && echo "h1 = 'Hello, custom generator' " > #{custom_template_path}application.slim.tt`
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=activerecord') }
+      custom_template_path = "#{@apptmp}/sample_project/generators/templates/erb/app/layouts/"
+      `mkdir -p #{custom_template_path} && echo "<h1>Hello, custom generator</h1>" > #{custom_template_path}application.erb.tt`
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-      assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/layouts/application.slim")
+      assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/layouts/application.erb")
     end
 
     it 'should generate the account pages in an admin app named with a plural' do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel') }
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
       begin
         capture_io { generate(:admin_app, '-a=admins', "--root=#{@apptmp}/sample_project") }
       rescue SystemExit => e
@@ -241,23 +242,8 @@ describe 'AdminAppGenerator' do
     end
 
     describe 'renderers' do
-      it 'should correctly generate a new padrino admin application with haml renderer (default)' do
-        capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-        assert_dir_exists("#{@apptmp}/sample_project/admin/views")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/_form.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/edit.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/index.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/new.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/base/index.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/sessions/new.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/base/index.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.haml")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/sessions/new.haml")
-      end
-
       it 'should correctly generate a new padrino admin application with erb renderer' do
-        capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         assert_dir_exists("#{@apptmp}/sample_project/admin/views")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/_form.erb")
@@ -266,131 +252,121 @@ describe 'AdminAppGenerator' do
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/new.erb")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/base/index.erb")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/sessions/new.erb")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/base/index.erb")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.erb")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/sessions/new.erb")
       end
 
-      it 'should correctly generate a new padrino admin application with slim renderer' do
-        capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=slim') }
+      %w[haml slim].each do |engine|
+        it "should stop when generating a new admin with #{engine}" do
+          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', "-e=#{engine}") }
+          out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "--root=#{@apptmp}/sample_project") }.status }
+          assert_includes out, 'ERB-only'
+          assert_no_dir_exists("#{@apptmp}/sample_project/admin")
+        end
+      end
+
+      it 'should serve every script the erb admin pages include' do
+        skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-        assert_dir_exists("#{@apptmp}/sample_project/admin/views")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/_form.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/edit.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/index.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/new.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/base/index.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/sessions/new.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/base/index.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/layouts/application.slim")
-        assert_file_exists("#{@apptmp}/sample_project/admin/views/sessions/new.slim")
+        script = <<~'RUBY'
+          ENV['RACK_ENV'] = 'test'
+          %w[sequel nokogiri rack/test].each { |lib| require lib }
+          Sequel.extension :migration
+          Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
+          require File.expand_path('config/boot')
+          account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
+
+          browser = Rack::Test::Session.new(Padrino.application)
+          check = lambda do |page|
+            browser.get(page)
+            puts "PAGE #{page} #{browser.last_response.status}"
+            srcs = Nokogiri::HTML(browser.last_response.body).css('script[src]').map { |tag| tag['src'] }
+            srcs.select { |src| src.start_with?('/') }.each do |src|
+              puts "SCRIPT #{page} #{src} #{browser.get(src).status}"
+            end
+          end
+          check.call('/admin/sessions/new')
+          browser.env('rack.session', SampleProject::Admin.session_id => account_id)
+          check.call('/admin/')
+          check.call('/admin/accounts')
+        RUBY
+        env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
+        assert status.success?, err
+        pages = out.lines.grep(/\APAGE /).map(&:split)
+        scripts = out.lines.grep(/\ASCRIPT /).map(&:split)
+        statuses = pages.map { |line| line[1, 2] }
+        assert_equal [['/admin/sessions/new', '200'], ['/admin/', '200'], ['/admin/accounts', '200']], statuses
+        pages.each do |(_, page)|
+          refute_empty scripts.select { |line| line[1] == page }, "#{page} includes no local scripts"
+        end
+        scripts.each do |(_, page, src, code)|
+          assert_equal '200', code, "#{page} includes #{src}, which is not served"
+        end
       end
 
-      %w[haml erb slim].each do |engine|
-        it "should serve every script the #{engine} admin pages include" do
-          skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
-          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-          script = <<~'RUBY'
-            ENV['RACK_ENV'] = 'test'
-            %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
-            Sequel.extension :migration
-            Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
-            require File.expand_path('config/boot')
-            account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
+      it "should load only the admin's own assets on the erb admin pages, with no IE conditional comments" do
+        skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        script = <<~'RUBY'
+          ENV['RACK_ENV'] = 'test'
+          %w[sequel nokogiri rack/test].each { |lib| require lib }
+          Sequel.extension :migration
+          Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
+          require File.expand_path('config/boot')
+          account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
 
-            browser = Rack::Test::Session.new(Padrino.application)
-            check = lambda do |page|
-              browser.get(page)
-              puts "PAGE #{page} #{browser.last_response.status}"
-              srcs = Nokogiri::HTML(browser.last_response.body).css('script[src]').map { |tag| tag['src'] }
-              srcs.select { |src| src.start_with?('/') }.each do |src|
-                puts "SCRIPT #{page} #{src} #{browser.get(src).status}"
-              end
-            end
-            check.call('/admin/sessions/new')
-            browser.env('rack.session', SampleProject::Admin.session_id => account_id)
-            check.call('/admin/')
-            check.call('/admin/accounts')
-          RUBY
-          env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
-          out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
-          assert status.success?, err
-          pages = out.lines.grep(/\APAGE /).map(&:split)
-          scripts = out.lines.grep(/\ASCRIPT /).map(&:split)
-          statuses = pages.map { |line| line[1, 2] }
-          assert_equal [['/admin/sessions/new', '200'], ['/admin/', '200'], ['/admin/accounts', '200']], statuses
-          pages.each do |(_, page)|
-            refute_empty scripts.select { |line| line[1] == page }, "#{page} includes no local scripts"
+          browser = Rack::Test::Session.new(Padrino.application)
+          check = lambda do |page|
+            browser.get(page)
+            puts "PAGE #{page} #{browser.last_response.status}"
+            html = Nokogiri::HTML(browser.last_response.body)
+            html.css('link[href], script[src]').each { |tag| puts "ASSET #{page} #{tag['href'] || tag['src']}" }
+            html.xpath('//comment()').each { |comment| puts "COMMENT #{page} #{comment.text.split.join(' ')}" }
           end
-          scripts.each do |(_, page, src, code)|
-            assert_equal '200', code, "#{page} includes #{src}, which is not served"
-          end
+          check.call('/admin/sessions/new')
+          browser.env('rack.session', SampleProject::Admin.session_id => account_id)
+          check.call('/admin/')
+          check.call('/admin/accounts/edit/0')
+        RUBY
+        env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
+        assert status.success?, err
+        statuses = out.lines.grep(/\APAGE /).map { |line| line.split[1, 2] }
+        assert_equal [['/admin/sessions/new', '200'], ['/admin/', '200'], ['/admin/accounts/edit/0', '404']], statuses
+        assets = out.lines.grep(/\AASSET /).map(&:split)
+        refute_empty assets
+        assets.each do |(_, page, url)|
+          assert_match %r{\A/(?!/)}, url, "#{page} loads #{url} from another site"
         end
+        assert_empty out.lines.grep(/\ACOMMENT .*\[if /)
+      end
 
-        it "should load only the admin's own assets on the #{engine} admin pages, with no IE conditional comments" do
-          skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
-          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-          script = <<~'RUBY'
-            ENV['RACK_ENV'] = 'test'
-            %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
-            Sequel.extension :migration
-            Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
-            require File.expand_path('config/boot')
-            account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
-
-            browser = Rack::Test::Session.new(Padrino.application)
-            check = lambda do |page|
-              browser.get(page)
-              puts "PAGE #{page} #{browser.last_response.status}"
-              html = Nokogiri::HTML(browser.last_response.body)
-              html.css('link[href], script[src]').each { |tag| puts "ASSET #{page} #{tag['href'] || tag['src']}" }
-              html.xpath('//comment()').each { |comment| puts "COMMENT #{page} #{comment.text.split.join(' ')}" }
-            end
-            check.call('/admin/sessions/new')
-            browser.env('rack.session', SampleProject::Admin.session_id => account_id)
-            check.call('/admin/')
-            check.call('/admin/accounts/edit/0')
-          RUBY
-          env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
-          out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
-          assert status.success?, err
-          statuses = out.lines.grep(/\APAGE /).map { |line| line.split[1, 2] }
-          assert_equal [['/admin/sessions/new', '200'], ['/admin/', '200'], ['/admin/accounts/edit/0', '404']], statuses
-          assets = out.lines.grep(/\AASSET /).map(&:split)
-          refute_empty assets
-          assets.each do |(_, page, url)|
-            assert_match %r{\A/(?!/)}, url, "#{page} loads #{url} from another site"
-          end
-          assert_empty out.lines.grep(/\ACOMMENT .*\[if /)
-        end
-
-        it "should show the year of the request, not of the generation, in the #{engine} admin footer" do
-          skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
-          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
-          Time.stubs(:now).returns(Time.new(2001, 2, 3))
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-          Time.unstub(:now)
-          script = <<~'RUBY'
-            ENV['RACK_ENV'] = 'test'
-            %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
-            Sequel.extension :migration
-            Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
-            require File.expand_path('config/boot')
-            account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
-            browser = Rack::Test::Session.new(Padrino.application)
-            browser.env('rack.session', SampleProject::Admin.session_id => account_id)
-            browser.get('/admin/')
-            puts "YEAR #{Time.now.year}"
-            puts "FOOTER #{Nokogiri::HTML(browser.last_response.body).at_css('footer p')&.text.to_s.split.join(' ')}"
-          RUBY
-          env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
-          out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
-          assert status.success?, err
-          footer = out[/^FOOTER (.*)$/, 1]
-          assert_includes footer, "Copyright \u00A9 #{out[/^YEAR (\d+)$/, 1]} "
-        end
+      it 'should show the year of the request, not of the generation, in the erb admin footer' do
+        skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+        Time.stubs(:now).returns(Time.new(2001, 2, 3))
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        Time.unstub(:now)
+        script = <<~'RUBY'
+          ENV['RACK_ENV'] = 'test'
+          %w[sequel nokogiri rack/test].each { |lib| require lib }
+          Sequel.extension :migration
+          Sequel.sqlite('db/sample_project_test.db') { |db| Sequel::Migrator.run(db, 'db/migrate') }
+          require File.expand_path('config/boot')
+          account_id = Account.dataset.insert(email: 'admin@example.com', role: 'admin', crypted_password: 'unused')
+          browser = Rack::Test::Session.new(Padrino.application)
+          browser.env('rack.session', SampleProject::Admin.session_id => account_id)
+          browser.get('/admin/')
+          puts "YEAR #{Time.now.year}"
+          puts "FOOTER #{Nokogiri::HTML(browser.last_response.body).at_css('footer p')&.text.to_s.split.join(' ')}"
+        RUBY
+        env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
+        assert status.success?, err
+        footer = out[/^FOOTER (.*)$/, 1]
+        assert_includes footer, "Copyright \u00A9 #{out[/^YEAR (\d+)$/, 1]} "
       end
     end
 
@@ -404,18 +380,18 @@ describe 'AdminAppGenerator' do
     end
 
     it 'should correctly generate a new padrino admin application with a custom model' do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=slim') }
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project", '-m=User') }
       assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/controllers/users.rb")
       assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/controllers/users.rb")
-      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/_form.slim")
-      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/_form.slim")
-      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/edit.slim")
-      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/edit.slim")
-      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/index.slim")
-      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/index.slim")
-      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/new.slim")
-      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/new.slim")
+      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/_form.erb")
+      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/_form.erb")
+      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/edit.erb")
+      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/edit.erb")
+      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/index.erb")
+      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/index.erb")
+      assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/new.erb")
+      assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/views/users/new.erb")
       assert_no_match_in_file(/Account/, "#{@apptmp}/sample_project/models/user.rb")
       assert_match_in_file(/User/, "#{@apptmp}/sample_project/models/user.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_users.rb")
@@ -458,7 +434,7 @@ describe 'AdminAppGenerator' do
 
     describe 'activerecord middleware' do
       it 'should add it for #activerecord' do
-        capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         assert_match_in_file(/  use ConnectionPoolManagement/m, "#{@apptmp}/sample_project/admin/app.rb")
       end
@@ -473,13 +449,13 @@ describe 'AdminAppGenerator' do
       end
 
       it 'should list activesupport once when admin is added after vite' do
-        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel', '--script=vite') }
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel', '--script=vite') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         assert_activesupport_listed_once("#{@apptmp}/sample_project/Gemfile")
       end
 
       it 'should list activesupport once when vite is added after admin' do
-        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
         capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         capture_io { generate(:component, '--script=vite', "-r=#{@apptmp}/sample_project") }
         assert_activesupport_listed_once("#{@apptmp}/sample_project/Gemfile")
@@ -503,15 +479,17 @@ describe 'AdminAppGenerator' do
     end
 
     %w[haml slim].each do |renderer|
-      it "should warn once when generating admin templates in #{renderer}, and stay silent on destroy" do
+      it "should refuse generating a new admin in #{renderer}, and stay silent on destroy" do
         capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
-        out, = capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
-        assert_includes out, 'Padrino 1.0'
+        out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "--root=#{@apptmp}/sample_project") }.status }
+        assert_includes out, "Admin templates in #{renderer} are no longer supported"
+        assert_includes out, 'ERB-only'
         assert_includes out, '-e erb'
 
+        capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
         Thor::LineEditor.stubs(:readline).returns(nil)
         destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
+        refute_includes destroy_out, 'no longer supported'
         refute_includes destroy_out, 'are deprecated'
       end
     end
@@ -520,6 +498,7 @@ describe 'AdminAppGenerator' do
       capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
       out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
+      refute_includes out, 'no longer supported'
     end
 
     describe 'admin_ui template set selection' do
@@ -572,32 +551,39 @@ describe 'AdminAppGenerator' do
         components_path = "#{project}/.components"
 
         # Simulate a pre-1.0 legacy Haml admin (no admin_ui marker)
-        capture_io { generate(:admin_app, "--root=#{project}") }
+        FileUtils.mkdir_p("#{project}/admin")
+        File.write("#{project}/admin/app.rb", "module SampleProject\n  class Admin < Padrino::Application\n    register Padrino::Admin::AccessControl\n  end\nend\n")
         config = YAML.load_file(components_path)
-        config.delete(:admin_ui)
+        config[:admin_renderer] = 'haml'
         File.write(components_path, config.to_yaml)
 
-        # Add a second admin with capitals (-a StaffPanel -e erb)
+        # Add a second admin with capitals (-a StaffPanel -e erb) -> v2 ERB files; legacy stays haml
         Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_app, '-a=StaffPanel', '-e=erb', "--root=#{project}") }
         updated = YAML.load_file(components_path)
         assert_equal 'haml', updated[:admin_renderer]
         assert_equal({ 'staff_panel' => 2 }, updated[:admin_ui])
+        assert_file_exists "#{project}/staff_panel/views/layouts/application.erb"
+        assert_file_exists "#{project}/public/staff_panel/stylesheets/bootstrap.min.css"
 
         # Add a third admin (-a billing_admin -e erb)
         capture_io { generate(:admin_app, '-a=billing_admin', '-e=erb', "--root=#{project}") }
         assert_equal({ 'staff_panel' => 2, 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        assert_file_exists "#{project}/billing_admin/views/layouts/application.erb"
 
         # Destroy one of the two new admins: the other stays marked and legacy stays unmarked
         capture_io { generate(:admin_app, '-a=StaffPanel', '--destroy', "--root=#{project}") }
         assert_equal({ 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
         assert_equal 'haml', YAML.load_file(components_path)[:admin_renderer]
+        assert_no_file_exists "#{project}/staff_panel/views/layouts/application.erb"
 
-        # Destroy the legacy admin and generate again under the same name -> now marked UI 2
+        # Destroy the legacy admin and generate again under the same name -> now UI 2 ERB
         capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
         assert_equal({ 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
         capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
         assert_equal({ 'billing_admin' => 2, 'admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        assert_file_exists "#{project}/admin/views/layouts/application.erb"
+        assert_file_exists "#{project}/public/admin/stylesheets/bootstrap.min.css"
       end
     end
   end

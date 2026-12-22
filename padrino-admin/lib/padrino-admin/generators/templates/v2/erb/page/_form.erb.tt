@@ -1,0 +1,28 @@
+<% @orm.column_fields.each_with_index do |column, index| -%>
+<%% error = <%= @orm.has_error(column[:name]) %> %>
+<% if column[:field_type] == :check_box -%>
+<div class="mb-3">
+  <div class="form-check">
+    <%%= f.check_box :<%= column[:name] %>, class: "form-check-input#{error ? ' is-invalid' : ''}"<%- if index == 0 -%>, autofocus: true<%- end -%> %>
+    <%%= f.label :<%= column[:name] %>, class: 'form-check-label' %>
+  </div>
+  <%% if error %>
+    <div class="invalid-feedback d-block"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
+  <%% end %>
+</div>
+<% else -%>
+<div class="mb-3">
+  <%%= f.label :<%= column[:name] %>, class: 'form-label' %>
+  <%%= f.<%= column[:field_type] %> :<%= column[:name] %>, class: "form-control#{error ? ' is-invalid' : ''}"<%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if index == 0 -%>, autofocus: true<%- end -%> %>
+  <%% if error %>
+    <div class="invalid-feedback"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
+  <%% end %>
+</div>
+<% end -%>
+<% end -%>
+
+<div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top">
+  <%%= f.submit pat(:save), class: 'btn btn-primary' %>
+  <%%= f.submit pat(:save_and_continue), class: 'btn btn-outline-secondary', name: 'save_and_continue' %>
+  <%%= link_to pat(:cancel), url(:<%= @orm.name_plural %>, :index), class: 'btn btn-outline-secondary ms-auto' %>
+</div>
