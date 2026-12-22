@@ -65,8 +65,14 @@
     }
   });
 
+  /* On every page view: after Back, the browser can restore the button's state once this script has run,
+     and Safari resets the checkboxes just after this event. They have autocomplete="off", since
+     the browser would restore them by position, on other records. */
   if (selectAll || bulkBtn) {
-    syncSelection();
+    window.addEventListener('pageshow', function () {
+      syncSelection();
+      setTimeout(syncSelection);
+    });
   }
 
   /* Native <dialog> confirmation for delete and bulk-delete forms. */
@@ -131,8 +137,8 @@
         pendingForm = null;
         if (dialog.open) dialog.close();
         if (!form) return;
-        form.dataset.confirmed = 'true';
         if (typeof form.requestSubmit === 'function') {
+          form.dataset.confirmed = 'true';
           form.requestSubmit();
         } else {
           form.submit();

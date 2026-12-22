@@ -67,7 +67,7 @@
           <div class="d-flex flex-wrap align-items-center gap-2 admin-nav-account">
             <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 admin-nav-profile" href="<%%= url(:<%= @model_plural %>, :edit, id: current_account.id) %>" title="<%%= h(pat(:profile)) %>">
               <svg class="bi" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-person-circle"></use></svg>
-              <span class="admin-nav-email"><%%= h(current_account.email) %></span>
+              <span class="admin-nav-email"><%%= h(admin_record_label(current_account, :email)) %></span>
             </a>
             <%% form_tag url(:sessions, :destroy), method: :delete, class: 'd-inline m-0' do %>
               <button type="submit" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" title="<%%= h(pat(:logout)) %>">

@@ -28,7 +28,7 @@ module Padrino
       class_option :skip_migration, type: :boolean, aliases: '-s', default: false
       class_option :root,           type: :string,  aliases: '-r', default: '.', desc: 'The root destination'
       class_option :destroy,        type: :boolean, aliases: '-d', default: false
-      class_option :renderer,       type: :string,  aliases: '-e',                     desc: 'Rendering engine (erb, haml, slim)'
+      class_option :renderer,       type: :string,  aliases: '-e',                     desc: 'Rendering engine (new admins support only erb)'
       class_option :admin_model,    type: :string,  aliases: '-m', default: 'Account', desc: 'The name of model for access controlling'
       class_option :admin_name,     type: :string,  aliases: '-a', default: 'admin',   desc: 'The admin application name and path'
 

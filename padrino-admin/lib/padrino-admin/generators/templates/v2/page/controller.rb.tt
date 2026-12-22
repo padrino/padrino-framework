@@ -17,7 +17,7 @@
   end
 
   post :create do
-    @<%= @orm.name_singular %> = <%= @orm.build("params[:#{@orm.name_param}]") %>
+    @<%= @orm.name_singular %> = <%= @orm.build("params[:#{@orm.name_param}] || {}") %>
     if <%= @orm.save %>
       @title = pat(:create_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
       flash[:success] = pat(:create_success, model: "<%= @orm.klass_name %> #{<%= display_expr %>}")
@@ -43,7 +43,7 @@
     @<%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
     if @<%= @orm.name_singular %>
       @title = pat(:update_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
-      if <%= @orm.update_attributes("params[:#{@orm.name_param}]") %>
+      if <%= @orm.update_attributes("params[:#{@orm.name_param}] || {}") %>
         flash[:success] = pat(:update_success, model: '<%= @orm.name_singular.capitalize %>', id: params[:id])
         params[:save_and_continue] ?
           redirect(url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @<%= @orm.name_singular %>.id))) :
@@ -80,8 +80,8 @@
     @title = '<%= @orm.name_plural.capitalize %>'
     raw_ids = params[:<%= @orm.name_singular %>_ids]
     ids = case raw_ids
-          when Array then raw_ids.map { |id| id.to_s.strip }.reject(&:empty?)
-          when String then raw_ids.split(',').map(&:strip).reject(&:empty?)
+          when Array then raw_ids.map { |id| id.to_s.scrub.strip }.reject(&:empty?)
+          when String then raw_ids.scrub.split(',').map(&:strip).reject(&:empty?)
           else []
           end
     if ids.empty?
