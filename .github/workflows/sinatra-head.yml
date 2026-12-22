@@ -1,0 +1,38 @@
+name: Sinatra Head
+
+# Runs the full test suite nightly against Sinatra's main branch (both sinatra and rack-protection)
+# to catch upstream breaking changes early without ever turning pull requests or master red.
+on:
+  schedule:
+    - cron: '37 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sinatra-head
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.repository == 'padrino/padrino-framework'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SINATRA_EDGE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1.336.0
+        with:
+          ruby-version: '3.3'
+      - name: Install dependencies against Sinatra main
+        run: bundle install
+      - name: Show Sinatra revision
+        run: |
+          bundle info sinatra
+          bundle info rack-protection
+      - name: Run test suite
+        run: bundle exec rake test
