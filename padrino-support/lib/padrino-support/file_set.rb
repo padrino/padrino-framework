@@ -26,7 +26,3 @@ module Padrino
     end
   end
 end
-
-# Deprecated: top-level FileSet is removed in Padrino 1.0. Autoloading keeps it out of apps that
-# don't reference it, and warns once on the first reference.
-Object.autoload(:FileSet, File.expand_path('top_level_file_set.rb', __dir__)) unless Object.const_defined?(:FileSet, false)
