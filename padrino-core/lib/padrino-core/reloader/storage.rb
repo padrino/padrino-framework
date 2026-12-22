@@ -18,10 +18,6 @@ module Padrino
         files.delete(name)
       end
 
-      def preparing?(name)
-        !!(@old_entries && @old_entries.key?(name))
-      end
-
       def prepare(name)
         file = remove(name)
         reset_concerns(name)
@@ -30,15 +26,9 @@ module Padrino
           constants: all_classes,
           features: old_features = $LOADED_FEATURES.dup
         }
-        prepared = false
-        begin
-          features = file && file[:features] || []
-          features.each { |feature| Reloader.safe_load(feature, force: true) }
-          Reloader.remove_feature(name) if old_features.include?(name)
-          prepared = true
-        ensure
-          @old_entries.delete(name) unless prepared
-        end
+        features = file && file[:features] || []
+        features.each { |feature| Reloader.safe_load(feature, force: true) }
+        Reloader.remove_feature(name) if old_features.include?(name)
       end
 
       def commit(name)
