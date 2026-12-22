@@ -1,1 +1,0 @@
-- FIX #TBD `js_escape_html` (`escape_javascript`) writes every `<` as `\u003c`, which JavaScript reads back as `<`. It used to write `</` as `<\/` and leave other `<` as they were, so a test that compares its output as text may need updating (@nesquena)
