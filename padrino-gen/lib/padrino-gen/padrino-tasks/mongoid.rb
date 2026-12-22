@@ -2,95 +2,33 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
   require 'mongoid'
 
   namespace :mi do
-    if Mongoid::VERSION =~ /^[012]\./
-      # Mongoid 2 API
-      def mongoid_collections
-        Mongoid.master.collections
-      end
+    def mongoid_collections
+      Mongoid.default_client.collections
+    end
 
-      def mongoid_collection(name)
-        Mongoid.master.collection(name)
-      end
+    def mongoid_collection(name)
+      Mongoid.default_client[name]
+    end
 
-      def mongoid_new_collection(collection, name)
-        collection.db.collection(name)
-      end
+    def mongoid_new_collection(_collection, name)
+      Mongoid.default_client[name]
+    end
 
-      def enum_mongoid_documents(collection, &block)
-        collection.find({}, timeout: false, sort: '_id') do |cursor|
-          cursor.each(&block)
-        end
-      end
+    def enum_mongoid_documents(collection, &block)
+      collection.find.sort(_id: 1).each(&block)
+    end
 
-      def insert_mongoid_document(collection, doc)
-        collection.insert(doc, safe: true)
-      end
+    def insert_mongoid_document(collection, doc)
+      collection.insert_one(doc)
+    end
 
-      def rename_mongoid_collection(collection, new_name)
-        collection.rename(new_name)
-      end
-    elsif Mongoid::VERSION =~ /^[34]\./ && !Mongoid.respond_to?(:default_client)
-      # Mongoid 3/4 (Moped) API
-      def mongoid_collections
-        Mongoid.default_session.collections
-      end
-
-      def mongoid_collection(name)
-        Mongoid.default_session[name]
-      end
-
-      def mongoid_new_collection(_collection, name)
-        Mongoid.default_session[name]
-      end
-
-      def enum_mongoid_documents(collection, &block)
-        collection.find.sort(_id: 1).each(&block)
-      end
-
-      def insert_mongoid_document(collection, doc)
-        collection.insert(doc)
-      end
-
-      def rename_mongoid_collection(collection, new_name)
-        db_name = collection.database.name
-        collection.database.session.with(database: :admin) do |admin|
-          admin.command(
-            renameCollection: "#{db_name}.#{collection.name}",
-            to: "#{db_name}.#{new_name}",
-            dropTarget: true
-          )
-        end
-      end
-    else
-      # Mongoid 5+ (Mongo::Client) API
-      def mongoid_collections
-        Mongoid.default_client.collections
-      end
-
-      def mongoid_collection(name)
-        Mongoid.default_client[name]
-      end
-
-      def mongoid_new_collection(_collection, name)
-        Mongoid.default_client[name]
-      end
-
-      def enum_mongoid_documents(collection, &block)
-        collection.find.sort(_id: 1).each(&block)
-      end
-
-      def insert_mongoid_document(collection, doc)
-        collection.insert_one(doc)
-      end
-
-      def rename_mongoid_collection(collection, new_name)
-        db_name = collection.database.name
-        collection.client.use(:admin).command(
-          renameCollection: "#{db_name}.#{collection.name}",
-          to: "#{db_name}.#{new_name}",
-          dropTarget: true
-        )
-      end
+    def rename_mongoid_collection(collection, new_name)
+      db_name = collection.database.name
+      collection.client.use(:admin).command(
+        renameCollection: "#{db_name}.#{collection.name}",
+        to: "#{db_name}.#{new_name}",
+        dropTarget: true
+      )
     end
 
     desc 'Drops all the collections for the database for the current Padrino.env'
@@ -127,9 +65,7 @@ if PadrinoTasks.load?(:mongoid, defined?(Mongoid))
 
     def convert_ids(obj)
       if obj.is_a?(String) && obj =~ /^[a-f0-9]{24}$/
-        if defined?(Moped::BSON)
-          Moped::BSON::ObjectId.from_string(obj)
-        elsif BSON::ObjectId.respond_to?(:from_string)
+        if BSON::ObjectId.respond_to?(:from_string)
           BSON::ObjectId.from_string(obj)
         else
           BSON::ObjectId(obj)
