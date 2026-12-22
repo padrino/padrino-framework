@@ -157,7 +157,8 @@ module Padrino
           sort_col, sort_dir, explicit_sort = admin_list_parse_sort(get['sort'], allowed_sort, default_col)
           keep_scope_order = scope_ordered && !explicit_sort
 
-          filtered = if query && allowed_search.any?
+          searching = query && allowed_search.any?
+          filtered = if searching
                        admin_list_apply_search(orm, normalized_scope, allowed_search, query)
                      else
                        normalized_scope
@@ -165,7 +166,14 @@ module Padrino
           ordered = admin_list_apply_order(orm, filtered, sort_col, sort_dir, pk, keep_scope_order)
 
           page, records, has_next, total_count, capped =
-            admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
+            begin
+              admin_list_execute_page(orm, filtered, ordered, requested_page, per_page)
+            rescue StandardError => e
+              raise unless searching && admin_list_search_refused?(orm, e)
+
+              Padrino.logger&.error("The database can't search #{allowed_search.join(', ')}, so the list shows no matches: #{e.message}")
+              [1, [], false, 0, false]
+            end
 
           @_admin_list = Result.new(
             records: records,
@@ -401,6 +409,17 @@ module Padrino
           when :mongoid
             regex = ::Regexp.new(::Regexp.escape(query), ::Regexp::IGNORECASE)
             scope.any_of(search_cols.map { |col| { col => regex } })
+          end
+        end
+
+        # Whether the database rejected a search as such, for a column type or text it can't compare.
+        # A lost connection is not that.
+        def admin_list_search_refused?(orm, error)
+          case orm
+          when :activerecord
+            error.is_a?(ActiveRecord::StatementInvalid) && !error.is_a?(ActiveRecord::QueryAborted)
+          when :sequel
+            error.instance_of?(Sequel::DatabaseError)
           end
         end
 

@@ -23,6 +23,9 @@ module Padrino
         # Column types every database can put in order: PostgreSQL can't sort JSON, XML or points.
         SORTABLE_TYPES = %i[string text integer bigint boolean date datetime timestamp timestamptz time enum uuid citext].concat(FRACTIONAL_TYPES).freeze
 
+        # Column types a search can match a piece of text in; object is a Mongoid field declared without a type.
+        SEARCHABLE_TYPES = %i[string text citext object].freeze
+
         # Columns never included in generated v2 list search.
         NON_SEARCHABLE_COLUMNS = %w[id _id crypted_password password_digest password_hash salt].freeze
 
@@ -125,7 +128,7 @@ module Padrino
             case orm
             when :activerecord then @klass.columns
             when :mongoid      then @klass.fields.values.reject { |col| %w[_id _type].include?(col.name) }
-            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/; Column.new(k, v[:type]) }
+            when :sequel       then @klass.db_schema.map { |k, v| Column.new(k, v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/ ? :text : v[:type]) }
             else raise OrmError, "Adapter #{orm} is not yet supported!"
             end
         end
@@ -212,7 +215,7 @@ module Padrino
             name = column.name.to_s
             next if NON_SEARCHABLE_COLUMNS.include?(name)
             next if enum?(column.name)
-            next unless %i[string text citext].include?(database_type(name))
+            next unless SEARCHABLE_TYPES.include?(database_type(name))
 
             names << name
           end
@@ -307,14 +310,27 @@ module Padrino
           end
         end
 
-        # The column's type, or nil when a query can't treat it as a single value of a known type.
+        # The type a query can treat the column as, or nil for one it can't search or sort: a list, a type
+        # Active Record or Sequel doesn't know, or an encrypted value.
         def database_type(name)
           column = columns.find { |candidate| candidate.name.to_s == name }
-          return if column.type.nil? || (column.respond_to?(:array) && column.array)
-          # Sequel reads a PostgreSQL text[] as text here (see columns).
-          return if orm == :sequel && !@given_columns && @klass.db_schema[column.name][:db_type].to_s.end_with?('[]')
-
-          type_name(column.type)
+          type = column.type
+          type = nil if column.respond_to?(:array) && column.array
+          # A PostgreSQL domain over an array has the type of its items.
+          if @klass && !@given_columns
+            case orm
+            when :activerecord
+              type = nil if @klass.type_for_attribute(name).respond_to?(:delimiter)
+              type = nil if @klass.respond_to?(:encrypted_attributes) && @klass.encrypted_attributes&.include?(name.to_sym)
+            when :sequel
+              schema = @klass.db_schema[column.name]
+              # Sequel knows no type for MySQL's longtext and tinytext.
+              type = schema[:type] || (:text if /\A(?:long|tiny)text\b/i.match?(schema[:db_type].to_s))
+              type = nil if schema[:db_type].to_s.end_with?('[]')
+              type = nil if @klass.instance_variable_get(:@column_encryption_metadata)&.key?(column.name)
+            end
+          end
+          type && type_name(type)
         end
 
         # A column's type as a lowercase symbol: Active Record and Sequel give a symbol, Mongoid a
