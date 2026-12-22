@@ -152,7 +152,7 @@ describe 'Padrino::Reloader::Storage' do
     after do
       Padrino.clear!
       Padrino::Reloader.clear!
-      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted SelfLoadingBefore SelfLoadingAfter].each do |const|
+      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted SelfLoadingBefore SelfLoadingAfter SelfLoadingParent SelfLoadingOther].each do |const|
         Object.send(:remove_const, const) if Object.const_defined?(const, false)
       end
     end
@@ -198,6 +198,27 @@ describe 'Padrino::Reloader::Storage' do
       RUBY
         assert_equal [SelfLoadingBefore, SelfLoadingAfter].to_set,
                      Padrino::Reloader::Storage.send(:files)[file][:constants].select(&:name).to_set
+      end
+    end
+
+    it 'should load a file again when what it needs is defined after it, and raise when nothing defines it' do
+      Dir.mktmpdir do |dir|
+        first = File.join(dir, 'a.rb')
+        second = File.join(dir, 'b.rb')
+        File.write(first, <<~RUBY)
+          Padrino.require_dependencies(__FILE__, force: true)
+          class SelfLoadingAfter < SelfLoadingParent; end
+        RUBY
+        File.write(second, 'class SelfLoadingOther; end')
+        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
+          error = assert_raises(NameError) { Padrino.require_dependencies(first, second) }
+          assert_match(/SelfLoadingParent/, error.message)
+
+          File.write(second, 'class SelfLoadingParent; end')
+          Padrino::Reloader.clear!
+          Padrino.require_dependencies(first, second)
+        end
+        assert_equal SelfLoadingParent, SelfLoadingAfter.superclass
       end
     end
 

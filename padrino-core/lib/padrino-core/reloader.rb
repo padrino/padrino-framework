@@ -209,6 +209,7 @@ module Padrino
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
 
+      old_mtime = MTIMES[file]
       old_entry = Storage.prepare(file) # might call #safe_load recursively
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       begin
@@ -222,6 +223,8 @@ module Padrino
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
         Storage.rollback(file, old_entry)
+        # A file that loaded itself again was marked as loaded by that load.
+        old_mtime ? MTIMES[file] = old_mtime : MTIMES.delete(file)
         raise
       end
     end
