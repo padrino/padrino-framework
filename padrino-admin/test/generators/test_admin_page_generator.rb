@@ -704,8 +704,8 @@ describe 'AdminPageGenerator' do
       end
 
       it 'should go by the type Sequel converts the column to' do
-        subject = orm(:sequel, title: :string, note: nil, choice: :set, photo: :blob, meta: :json, tags: :string_array, span: :int4range)
-        assert_equal(%i[title note choice], subject.form_columns.map { |column| column[:name] })
+        subject = orm(:sequel, title: :string, note: nil, choice: :set, photo: :blob, meta: :json, data: :jsonb, attrs: :hstore, tags: :string_array, span: :int4range)
+        assert_equal(%i[title note choice span], subject.form_columns.map { |column| column[:name] })
       end
 
       it 'should leave out a text list that Sequel converts' do
@@ -717,8 +717,9 @@ describe 'AdminPageGenerator' do
 
       it 'should leave the lists, hashes and bytes of a Mongoid model out' do
         binary = Class.new { def self.to_s; 'BSON::Binary'; end }
-        subject = orm(:mongoid, title: String, meta: Hash, tags: Array, span: Range, raw: binary)
-        assert_equal(%i[title], subject.form_columns.map { |column| column[:name] })
+        custom = Class.new { def self.to_s; 'Geo::Set'; end }
+        subject = orm(:mongoid, title: String, meta: Hash, tags: Array, ids: Set, raw: binary, area: custom)
+        assert_equal(%i[title area], subject.form_columns.map { |column| column[:name] })
       end
 
       it 'should not look at the model when the columns are given' do
@@ -731,33 +732,27 @@ describe 'AdminPageGenerator' do
 
       %w[erb haml slim].each do |renderer|
         it "should leave them out of #{renderer} forms and say so" do
+          skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
           capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
           capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
 
           db = Sequel.sqlite
           db.create_table!(:sq_json_items) do
             primary_key :id
-            column :ser_meta, :text
             File :payload
             String :title
             column :meta, :json # plain text without an extension that converts it
           end
-          Object.const_set(:SqJsonItem, Class.new(Sequel::Model(db[:sq_json_items])) { plugin :serialization, :json, :ser_meta })
+          Object.const_set(:SqJsonItem, Class.new(Sequel::Model(db[:sq_json_items])))
 
           page = -> { capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }.first }
           path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
-          assert_includes page.call, "can't hold the value: ser_meta, payload. If"
+          assert_includes page.call, "can't hold these SqJsonItem columns: payload. New"
           form = File.read(path)
-          refute_match(/:ser_meta|:payload/, form)
+          refute_includes form, ':payload'
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
-
-          # A form that isn't overwritten may still have the column.
-          File.write(path, "#{form}\n:payload\n")
-          Thor::LineEditor.stubs(:readline).returns('n')
-          out = page.call
-          assert_includes out, "can't hold the value: ser_meta. If"
-          assert_includes out, 'The SqJsonItem form has fields for: payload.'
 
           out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
           refute_includes out, 'text field'
@@ -795,7 +790,6 @@ describe 'AdminPageGenerator' do
               ActiveSupport::JSON.singleton_class.define_method(:decode) { |json| ::JSON.parse(json) }
             end
             ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
-            ActiveRecord::Encryption.configure(primary_key: 'a' * 32, deterministic_key: 'b' * 32, key_derivation_salt: 'c' * 32)
             ActiveRecord::Schema.verbose = false
             ActiveRecord::Schema.define do
               create_table :gadgets do |t|
@@ -803,21 +797,14 @@ describe 'AdminPageGenerator' do
                 t.json :req_meta, null: false
                 t.binary :payload
                 t.text :notes
-                t.text :prefs
-                t.text :secret
                 t.json :raw_json
-                t.string :span
                 t.string :title
               end
               create_table(:memos) { |t| t.json :data }
             end
             class Gadget < ActiveRecord::Base
               attribute :notes, :json
-              serialize :prefs, coder: JSON
-              serialize :secret, coder: JSON
-              encrypts :secret
               attribute :raw_json, :string
-              attribute :span, Class.new(ActiveModel::Type::Value) { def type; :int4range; end }.new
             end
             class Memo < ActiveRecord::Base; end
             Padrino::Generators::AdminPage.start(['gadget', 'memo', '-r', Dir.pwd])
@@ -851,7 +838,7 @@ describe 'AdminPageGenerator' do
             raw_bytes = "\\x89PNG\\r\\n\\x1a\\n\\x00\\xFF\\xFE".b
             out_cases = {}
             cases.each do |label, val|
-              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, payload: raw_bytes, prefs: { 'k' => 1 }, raw_json: '{"a": 1}')
+              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, payload: raw_bytes, raw_json: '{"a": 1}')
               get_res = browser.request('GET', "/gadgets/edit/\#{g.id}", lint: true)
               html = get_res.body
               submitted = {}
@@ -871,7 +858,6 @@ describe 'AdminPageGenerator' do
                 put: put_res.status,
                 meta_kept: g.meta == val,
                 req_meta_kept: g.req_meta == { 'k' => 1 },
-                prefs_kept: g.prefs == { 'k' => 1 },
                 raw_json_kept: g.raw_json == '{"a": 1}',
                 payload_kept: g.payload == raw_bytes,
                 submitted_keys: submitted.keys.sort
@@ -880,8 +866,8 @@ describe 'AdminPageGenerator' do
             # A PostgreSQL array column, and one the model reads as a string.
             list = Struct.new(:name, :type, :array)
             lists = Padrino::Admin::Generators::Orm.new('gadget', :activerecord)
-            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true)])
-            types = { 'tags' => Struct.new(:type, :subtype).new(:string, nil), 'raw' => ActiveModel::Type::String.new }
+            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false)])
+            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :subtype).new(:string, nil), 'raw' => ActiveModel::Type::String.new }
             lists.instance_variable_set(:@klass, Class.new { define_singleton_method(:type_for_attribute) { |name| types[name] } })
             puts "LISTS \#{lists.form_columns.map { |column| column[:name] }.inspect}"
 
@@ -895,7 +881,7 @@ describe 'AdminPageGenerator' do
 
           env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
           out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
-          assert_includes out, "can't hold the value: meta, req_meta, payload, notes, prefs, secret, span. If", "#{out}\n#{err}"
+          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes. New", "#{out}\n#{err}"
           results = out[/^RESULTS (.*)$/, 1]
           assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
           assert_includes out, 'LISTS ["raw"]', "#{out}\n#{err}"
@@ -906,7 +892,6 @@ describe 'AdminPageGenerator' do
             assert_equal 303, res['put'], "#{renderer}/#{label}"
             assert res['meta_kept'], "#{renderer}/#{label} meta was corrupted"
             assert res['req_meta_kept'], "#{renderer}/#{label} req_meta was corrupted"
-            assert res['prefs_kept'], "#{renderer}/#{label} prefs was corrupted"
             assert res['raw_json_kept'], "#{renderer}/#{label} raw_json was corrupted"
             assert res['payload_kept'], "#{renderer}/#{label} payload was corrupted"
             assert_equal %w[raw_json title], res['submitted_keys'], "#{renderer}/#{label}"

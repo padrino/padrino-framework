@@ -20,13 +20,12 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
-        # Types whose value isn't the text a form field sends back, so saving one from a text field
-        # damages it. Sequel gives most of them only with the extension that converts the column;
-        # without it, a JSON or array column is plain text.
+        # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
+        # arrays a type only with the extension that converts them; without it they are plain text.
         UNEDITABLE_TYPES = {
-          activerecord: /\A(binary|jsonb?|hstore|cidr|interval|point|(int4|int8|num|ts|tstz|date)(multi)?range)\z/,
-          sequel: /\A(blob|jsonb?|hstore|\w+_array|(int4|int8|num|ts|tstz|date)(multi)?range)\z/,
-          mongoid: /\A(hash|array|set|range|binary)\z/
+          activerecord: /\A(binary|jsonb?|hstore)\z/,
+          sequel: /\A(blob|jsonb?|hstore|\w+_array)\z/,
+          mongoid: /\A(BSON::Binary|Hash|Array|Set)\z/
         }.freeze
 
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
@@ -77,25 +76,20 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
-        # Whether a text field can show the column's value and save it back unchanged.
         def text_editable?(name)
           column = columns.find { |candidate| candidate.name.to_s == name.to_s }
           return true if column.nil?
 
           type = column.type
           list = column.respond_to?(:array) && column.array
-          # With given columns the model's table may not exist yet, as when padrino g admin runs first.
+          # The model can read a column as another type. With given columns its table may not exist yet, as
+          # when padrino g admin runs before the migration.
           if orm == :activerecord && !@given_columns
-            type = @klass.type_for_attribute(name.to_s)
-            type = type.cast_type if type.respond_to?(:cast_type) # an encrypted attribute
-            return false if type.is_a?(::ActiveRecord::Type::Serialized)
-
-            list &&= type.respond_to?(:subtype) # not when the model reads the list as something else
-            type = type.type
-          elsif orm == :sequel && @klass.respond_to?(:serialization_map)
-            return false if @klass.serialization_map.key?(name.to_sym)
+            attribute_type = @klass.type_for_attribute(name.to_s)
+            type = attribute_type.type
+            list &&= attribute_type.respond_to?(:subtype)
           end
-          !list && !UNEDITABLE_TYPES.fetch(orm).match?(type_name(type).to_s)
+          !list && !UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
         end
 
         # The columns a generated form has fields for.

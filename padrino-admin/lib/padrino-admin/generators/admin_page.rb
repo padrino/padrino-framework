@@ -83,15 +83,12 @@ module Padrino
 
       private
 
-      # A form that was kept (a re-run) or comes from the project's own template may have them.
       def report_uneditable_columns
-        names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name].to_s }
-        form = destination_root("#{@admin_path}/views/#{@orm.name_plural}/_form.#{ext}")
-        source = File.exist?(form) ? File.binread(form) : ''
-        present, left_out = names.partition { |name| source.match?(/:#{Regexp.escape(name.b)}\b/n) }
+        names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name] }
+        return if names.empty?
 
-        say "Left out of the #{@orm.klass_name} form, because a text field can't hold the value: #{left_out.join(', ')}. If a record needs one, add a field of your own.", :yellow if left_out.any?
-        say "The #{@orm.klass_name} form has fields for: #{present.join(', ')}. A text field can't hold these values and overwrites them when the form is saved.", :yellow if present.any?
+        say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them. " \
+            'If you kept an older form or use your own template, remove their fields from it.', :yellow
       end
     end
   end
