@@ -180,6 +180,10 @@ describe 'AdminListsV2' do
           rank_link = link_doc.css('#list thead th a').find { |a| a.text.strip.casecmp('rank').zero? }['href']
           next_link = link_doc.at_css('.pagination a[rel="next"]')['href']
           search_sort = link_doc.at_css('form[role="search"] input[name="sort"]')&.[]('value')
+          browser.get('/admin/pages?sort=rank&q=MatchItem&page=2')
+          page2_doc = Nokogiri::HTML(browser.last_response.body)
+          title_link = page2_doc.css('#list thead th a').find { |a| a.text.strip.casecmp('title').zero? }['href']
+          clear_link = page2_doc.at_css('form[role="search"] a')['href']
           markup = '"><img src=x onerror=alert(1)>'
           browser.get("/admin/pages?q=#{URI.encode_www_form_component(markup)}")
           markup_doc = Nokogiri::HTML(browser.last_response.body)
@@ -291,7 +295,7 @@ describe 'AdminListsV2' do
             pages_disjoint_total: (p1_ids + p2_ids).uniq.size,
             id_aria: id_aria, summary_p1: summary_p1, search_label: search_label, p2_current: p2_current,
             tied_in_order: tied_ids == tied_ids.sort.reverse, rank_link: rank_link, next_link: next_link, search_sort: search_sort,
-            markup_kept: markup_kept, cancel_href: cancel_href, continue_redirect: continue_redirect,
+            title_link: title_link, clear_link: clear_link, markup_kept: markup_kept, cancel_href: cancel_href, continue_redirect: continue_redirect,
             stable_tie_total: (s1_ids + s2_ids).uniq.size, rank_aria: rank_aria,
             unlisted_falls_back: unlisted_ids == p1_ids,
             sqli_status: sqli_status, sqli_falls_back: sqli_ids == p1_ids,
@@ -330,6 +334,8 @@ describe 'AdminListsV2' do
         assert_equal '/admin/pages?sort=-rank&q=MatchItem', r['rank_link']
         assert_equal '/admin/pages?sort=rank&q=MatchItem&page=2', r['next_link']
         assert_equal 'rank', r['search_sort']
+        assert_equal '/admin/pages?sort=title&q=MatchItem', r['title_link'], 'expected a new order to start on the first page'
+        assert_equal '/admin/pages?sort=rank', r['clear_link']
         assert r['markup_kept'], 'expected the searched text to be escaped'
         assert_equal '/admin/pages?page=2&sort=-title&q=MatchItem', r['cancel_href']
         assert_match(%r{/admin/pages/edit/\d+\?page=2&sort=-title&q=MatchItem\z}, r['continue_redirect'])
@@ -529,11 +535,11 @@ describe 'AdminListsV2' do
     column = Struct.new(:name, :type, :array)
     columns = [column.new(:id, :uuid), column.new(:title, :string), column.new(:body, :text), column.new(:tags, :string, true),
                column.new(:rank, :integer), column.new(:price, :decimal), column.new(:at, :datetime), column.new(:ref, :uuid),
-               column.new(:meta, :json), column.new(:doc, :xml), column.new(:place, :point), column.new(:raw, nil), column.new(:photo, :binary)]
+               column.new(:meta, :json), column.new(:doc, :xml), column.new(:place, :point), column.new(:raw, nil), column.new(:photo, :binary), column.new(:crypted_password, :string)]
     %i[activerecord sequel].each do |adapter|
       orm = Padrino::Admin::Generators::Orm.new('post', adapter, columns)
       assert_equal %w[title body], orm.searchable_columns
-      assert_equal %w[id title body rank price at ref], orm.sortable_columns
+      assert_equal %w[id title body rank price at ref crypted_password], orm.sortable_columns
     end
   end
 
@@ -558,6 +564,8 @@ describe 'AdminListsV2' do
       String :title
       Integer :position
     end
+    # Sorting by position alone, SQLite follows this index and gives ties in reverse.
+    db.run('CREATE INDEX ranked_items_backwards ON ranked_items (position, id DESC)')
     ranked = Class.new(Sequel::Model(db[:ranked_items]))
     ranked.create(title: 'Charlie', position: 2)
     ranked.create(title: 'Alpha', position: 1)
@@ -635,13 +643,16 @@ describe 'AdminListsV2' do
       r_explicit_sorted = host.admin_list(PlainItem.order(:position), sort: %w[id title position])
       r_default_sorted  = host.admin_list(DefaultScopedItem.all, sort: %w[id title position])
 
+      host.request = make_req.call({ 'page' => '2' })
+      selected = host.admin_list(PlainItem.select('items.*, 1 AS one'), sort: %w[id], per_page: 2)
+
       converted = %w[phone tags].zip(%w[5501 blu]).map do |column, text|
         host.request = make_req.call({ 'q' => text })
         host.admin_list(Contact.all, search: [column]).records.size
       end
 
       puts "RESULTS #{JSON.generate(
-        converted: converted,
+        converted: converted, selected: [selected.records.size, selected.total_count],
         explicit_titles: r_explicit.records.map(&:title),
         explicit_aria: [r_explicit.aria_sort('id'), r_explicit.aria_sort('position')],
         default_titles: r_default.records.map(&:title),
@@ -656,6 +667,7 @@ describe 'AdminListsV2' do
     assert results, "#{status}\n#{out}\n#{err}"
     r = JSON.parse(results)
     assert_equal [1, 1], r['converted'], 'expected a search to reach the stored text of columns the model converts'
+    assert_equal [1, 3], r['selected'], 'expected a scope that selects its own columns to be counted'
     assert_equal %w[Alpha Beta Charlie], r['explicit_titles']
     assert_equal %w[none none], r['explicit_aria']
     assert_equal %w[Alpha Beta Charlie], r['default_titles']
@@ -665,9 +677,9 @@ describe 'AdminListsV2' do
   end
 
   it 'translates pagination summary and labels using admin locale files' do
+    saved_locale = I18n.locale
     skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
-    saved_locale = I18n.locale
     db = Sequel.sqlite
     db.create_table(:localized_items) do
       primary_key :id
@@ -688,6 +700,7 @@ describe 'AdminListsV2' do
           )
           admin_list_pagination(%i[items index], list)
         end
+        get(:header) { admin_list_sort_header(%i[items index], :id, '<b>Id</b>', admin_list(model.dataset, sort: %w[id])) }
         get(:index) do
           list = admin_list(model.dataset, sort: %w[id title], per_page: 2)
           admin_list_pagination(%i[items index], list)
@@ -703,6 +716,8 @@ describe 'AdminListsV2' do
     assert_includes last_response.body, 'Suivant'
     assert_includes last_response.body, 'aria-label="Pagination"'
     assert_includes last_response.body, 'Page 1 / 2'
+    get '/items/header'
+    assert_includes last_response.body, '&lt;b&gt;Id&lt;/b&gt;'
     I18n.locale = :de
     get '/items/many'
     assert_includes last_response.body, "1.476\u20131.476 von 10.000+"
