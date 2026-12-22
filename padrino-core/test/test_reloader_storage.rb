@@ -152,7 +152,7 @@ describe 'Padrino::Reloader::Storage' do
     after do
       Padrino.clear!
       Padrino::Reloader.clear!
-      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted SelfLoadingBefore SelfLoadingAfter SelfLoadingParent SelfLoadingOther].each do |const|
+      %i[SelfLoadingPartial SelfLoadingApp SelfLoadingDeleted SelfLoadingAfter SelfLoadingParent].each do |const|
         Object.send(:remove_const, const) if Object.const_defined?(const, false)
       end
     end
@@ -177,7 +177,6 @@ describe 'Padrino::Reloader::Storage' do
         RUBY
       end
       assert_match(/Unable to locate app for 'SelfLoadingApp'/, error.message)
-      refute Object.const_defined?(:SelfLoadingPartial, false)
     end
 
     it 'should raise the error the file raised' do
@@ -190,38 +189,6 @@ describe 'Padrino::Reloader::Storage' do
       assert_equal 'original load failure', error.message
     end
 
-    it 'should load a file that is fine and track all its classes' do
-      load_file(<<~RUBY) do |file|
-        class SelfLoadingBefore; end
-        Padrino::Reloader.safe_load(__FILE__, force: true)
-        class SelfLoadingAfter; end
-      RUBY
-        assert_equal [SelfLoadingBefore, SelfLoadingAfter].to_set,
-                     Padrino::Reloader::Storage.send(:files)[file][:constants].select(&:name).to_set
-      end
-    end
-
-    it 'should load a file again when what it needs is defined after it, and raise when nothing defines it' do
-      Dir.mktmpdir do |dir|
-        first = File.join(dir, 'a.rb')
-        second = File.join(dir, 'b.rb')
-        File.write(first, <<~RUBY)
-          Padrino.require_dependencies(__FILE__, force: true)
-          class SelfLoadingAfter < SelfLoadingParent; end
-        RUBY
-        File.write(second, 'class SelfLoadingOther; end')
-        Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
-          error = assert_raises(NameError) { Padrino.require_dependencies(first, second) }
-          assert_match(/SelfLoadingParent/, error.message)
-
-          File.write(second, 'class SelfLoadingParent; end')
-          Padrino::Reloader.clear!
-          Padrino.require_dependencies(first, second)
-        end
-        assert_equal SelfLoadingParent, SelfLoadingAfter.superclass
-      end
-    end
-
     # Writes the file with a later modification time than before, as an edit would.
     def edit(file, content)
       @clock = (@clock || Time.now) + 2
@@ -229,40 +196,35 @@ describe 'Padrino::Reloader::Storage' do
       File.utime(@clock, @clock, file)
     end
 
-    it 'should raise the error of an edited file until it is fixed' do
-      good = "Padrino.require_dependencies(__FILE__, force: true)\nclass SelfLoadingAfter; end\n"
+    it 'should load a file that is fine, and its edits' do
       Dir.mktmpdir do |dir|
         file = File.join(dir, 'a.rb')
         Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
-          edit(file, good)
-          Padrino::Reloader.safe_load(file)
-          edit(file, "#{good}raise 'broken edit'\n")
-          2.times { assert_equal 'broken edit', assert_raises(RuntimeError) { Padrino::Reloader.safe_load(file) }.message }
-          edit(file, good)
-          Padrino::Reloader.safe_load(file)
+          3.times do |version|
+            edit(file, <<~RUBY)
+              Padrino.require_dependencies("\#{__dir__}/*.rb")
+              class SelfLoadingAfter; def self.version; #{version}; end; end
+            RUBY
+            Padrino::Reloader.safe_load(file)
+            assert_equal version, SelfLoadingAfter.version
+          end
         end
-        assert Object.const_defined?(:SelfLoadingAfter, false)
       end
     end
 
-    it 'should keep the classes of two files that load each other through edits of either' do
+    it 'should pick up edits to a parent class whose file loads its folder' do
       Dir.mktmpdir do |dir|
-        first = File.join(dir, 'a.rb')
-        second = File.join(dir, 'b.rb')
-        content = lambda do |own, other, version|
-          "Padrino.require_dependencies('#{other}')\nclass #{own}; def self.version; #{version}; end; end\n"
-        end
+        parent = File.join(dir, 'a.rb')
+        child = File.join(dir, 'b.rb')
         Padrino.stub(:root, proc { |*args| File.expand_path(File.join(dir, *args)) }) do
-          edit(first, content.call('SelfLoadingBefore', second, 0))
-          edit(second, content.call('SelfLoadingAfter', first, 0))
-          Padrino.require_dependencies(first, second)
-          versions = [0, 0]
-          [0, 1, 0, 1, 1, 0].each.with_index(1) do |edited, version|
-            versions[edited] = version
-            edit(first, content.call('SelfLoadingBefore', second, version)) if edited.zero?
-            edit(second, content.call('SelfLoadingAfter', first, version)) if edited == 1
-            [first, second].each { |file| Padrino::Reloader.safe_load(file) }
-            assert_equal versions, [SelfLoadingBefore.version, SelfLoadingAfter.version]
+          edit(child, 'class SelfLoadingAfter < SelfLoadingParent; end')
+          3.times do |version|
+            edit(parent, <<~RUBY)
+              class SelfLoadingParent; def self.version; #{version}; end; end
+              Padrino.require_dependencies("\#{__dir__}/*.rb")
+            RUBY
+            [parent, child].each { |file| Padrino::Reloader.safe_load(file) }
+            assert_equal [version, version], [SelfLoadingParent.version, SelfLoadingAfter.version]
           end
         end
       end

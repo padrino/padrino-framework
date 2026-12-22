@@ -32,16 +32,18 @@ module Padrino
       end
 
       def commit(name)
-        entry = {
-          constants: new_classes(@old_entries[name][:constants]),
-          features: Set.new($LOADED_FEATURES - @old_entries[name][:features] - [name])
+        return unless (old_entry = @old_entries.delete(name))
+
+        files[name] = {
+          constants: new_classes(old_entry[:constants]),
+          features: Set.new($LOADED_FEATURES - old_entry[:features] - [name])
         }
-        files[name] = entry
-        @old_entries.delete(name)
       end
 
       def rollback(name)
-        new_classes(@old_entries[name][:constants]).each do |klass|
+        return unless (old_entry = @old_entries.delete(name))
+
+        new_classes(old_entry[:constants]).each do |klass|
           loaded_in_name = files.each do |file, data|
             next if file == name
             break if data[:constants].include?(klass)
@@ -49,7 +51,6 @@ module Padrino
 
           Reloader.remove_constant(klass) if loaded_in_name
         end
-        @old_entries.delete(name)
       end
 
       private
