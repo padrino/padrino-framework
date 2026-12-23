@@ -31,7 +31,7 @@ jobs:
 <% end -%>
 <% test_commands.each do |command| -%>
 <% if command.end_with?('cucumber') -%>
-      # The sample features/add.feature fails until you replace it with features of your own.
+      # The sample features/add.feature fails until you replace it with features of your own<%= ' and name one of your apps in features/support/env.rb' if options.lean? %>.
 <% end -%>
       - run: <%= command %>
 <% end -%>

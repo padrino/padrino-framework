@@ -1276,6 +1276,7 @@ describe 'ProjectGenerator' do
     it 'should tailor Dockerfile packages and server for activerecord postgres, mongoid, none, and vite' do
       capture_io { generate(:project, 'pg_app', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '--server=falcon', '--script=none', '--docker') }
       pg_docker = File.read("#{@apptmp}/pg_app/Dockerfile")
+      assert_includes pg_docker, 'run `bundle exec rake ar:create ar:migrate` in a container'
       assert_includes pg_docker, 'libpq-dev'
       assert_includes pg_docker, 'libpq5'
       assert_includes pg_docker, "database server's host, user and password"
@@ -1486,6 +1487,10 @@ describe 'ProjectGenerator' do
       assert_includes mg_md, 'bundle exec rake spec'
       assert_includes mg_md, '- Tests: `bundle exec cucumber` (the sample `features/add.feature` fails until you replace it)'
       assert_includes mg_md, '- `spec/` and `features/`: the tests'
+
+      capture_io { generate(:project, 'lean_cucumber', "--root=#{@apptmp}", '-d=none', '-t=cucumber', '--script=none', '--lean', '--agents', '--ci') }
+      assert_match_in_file(%r{until you replace it and name one of your apps in `features/support/env\.rb`\)$}, "#{@apptmp}/lean_cucumber/AGENTS.md")
+      assert_match_in_file(%r{with features of your own and name one of your apps in features/support/env\.rb\.$}, "#{@apptmp}/lean_cucumber/.github/workflows/ci.yml")
 
       capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '-t=none', '--script=none', '--lean', '--agents') }
       none_md = File.read("#{@apptmp}/none_app/AGENTS.md")
