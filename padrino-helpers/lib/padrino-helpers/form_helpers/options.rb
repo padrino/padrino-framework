@@ -50,7 +50,7 @@ module Padrino
         #   option_is_selected?('red', 'Red', ['green', 'blue']) => false
         #
         def option_is_selected?(value, caption, selected_values)
-          check_value = value.nil? ? caption : value
+          check_value = value || caption
           check_text = TagHelpers.value_to_s(check_value)
 
           Array(selected_values).any? { |selected| check_text == TagHelpers.value_to_s(selected) || TagHelpers.decimal_equal?(selected, check_value) }
@@ -58,12 +58,12 @@ module Padrino
 
         def option_selected_in?(option_items, selected_values)
           option_items.any? do |caption, value, attributes|
-            attributes = option_attributes(caption, value, attributes)
+            attributes = option_tag_attributes(caption, value, attributes)
             attributes[:selected] || option_is_selected?(attributes[:value], caption, selected_values)
           end
         end
 
-        def option_attributes(caption, value, attributes)
+        def option_tag_attributes(caption, value, attributes)
           # An attribute that is false isn't written, and the browser would send the caption.
           { value: value == false ? 'false' : value || caption }.merge(attributes || {})
         end
@@ -75,7 +75,7 @@ module Padrino
           return [] if option_items.none?
 
           option_items.map do |caption, value, attributes|
-            html_attributes = option_attributes(caption, value, attributes)
+            html_attributes = option_tag_attributes(caption, value, attributes)
             html_attributes[:selected] ||= option_is_selected?(html_attributes[:value], caption, state[:selected])
             html_attributes[:disabled] ||= option_is_selected?(html_attributes[:value], caption, state[:disabled])
             content_tag(:option, caption, html_attributes)

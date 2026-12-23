@@ -200,6 +200,33 @@ describe 'FormBuilder' do
       assert_equal({ value: false, id: 'user_first_name' }, standard_builder.send(:default_options, :first_name, {}))
     end
 
+    it 'should work for a builder with its own markup for groups' do
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def labeled_group(field, options = {})
+          options = { id: field_id(field), selected: field_value(field) }.update(options)
+          selected_values = resolve_checked_values(field, options)
+          variants_for_group(options).map do |caption, value|
+            text = Padrino::Helpers::TagHelpers.value_to_s(value)
+            yield(value: text, checked: selected_values.include?(text)) + caption
+          end.join
+        end
+      end
+      roles = [1, 2].map { |id| Struct.new(:id, :name).new(id, "Role #{id}") }
+      @user.stubs(:first_name).returns([2])
+      html = builder.new(self, @user).check_box_group(:first_name, collection: roles)
+      assert_equal [%w[1], ['2" checked="checked']], html.scan(%r{value="(.*?)"? />})
+    end
+
+    it 'should give a builder that overrides resolve_checked_values the value of the field' do
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def resolve_checked_values(_field, options)
+          Array(options[:selected]).map(&:to_s)
+        end
+      end
+      @user.stubs(:first_name).returns([2])
+      assert_match(/value="2"[^>]* checked/, builder.new(self, @user).check_box_group(:first_name, options: %w[1 2]))
+    end
+
     it 'should take the value of a select from a builder that overrides default_options' do
       builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
         def default_options(field, options, defaults = {})
@@ -1009,7 +1036,9 @@ describe 'FormBuilder' do
   describe 'for a field holding false' do
     it 'should send false back from a hidden or text field' do
       @user.stubs(active: false)
-      %i[hidden_field text_field].each { |input| assert_includes standard_builder.send(input, :active), 'name="user[active]" value="false" id="user_active"' }
+      inputs = Padrino::Helpers::FormBuilder::AbstractFormBuilder.field_types - %i[text_area password_field file_field radio_button check_box select color_field]
+      inputs.each { |input| assert_includes standard_builder.send(input, :active), 'value="false"', input.to_s }
+      assert_match(%r{>\s*false</textarea>}, standard_builder.text_area(:active))
     end
 
     it 'should leave the value out for a field holding nil' do
