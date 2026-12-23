@@ -8,6 +8,32 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
     true
   end
 
+  # An app's own models load with the app, and Sequel refuses to define a model without its table, which the
+  # task may be about to create. So :skeleton defines them without their columns; :environment adds the columns.
+  models_without_columns = []
+
+  task :allow_missing_tables do
+    PADRINO_ROOT ||= Rake.application.original_dir
+    require 'padrino-core'
+    Padrino.before_load { ::Sequel::Model.require_valid_table = false }
+    Padrino.after_load do
+      ::Sequel::Model.require_valid_table = true
+      ObjectSpace.each_object(Class) do |model|
+        next unless model < ::Sequel::Model && model.instance_variable_get(:@dataset)
+
+        model.columns
+      rescue ::Sequel::Error
+        models_without_columns << model
+      end
+    end
+  end
+
+  task skeleton: :allow_missing_tables
+
+  task :environment do
+    models_without_columns.each { |model| model.set_dataset(model.dataset) }.clear
+  end
+
   namespace :sq do
     namespace :migrate do
       desc 'Perform automigration (reset your db data)'

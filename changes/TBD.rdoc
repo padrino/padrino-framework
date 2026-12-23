@@ -1,0 +1,1 @@
+- FIX #TBD `rake sq:migrate` and the other Sequel tasks run on a fresh database when a mounted app has models of its own (`app/models`), instead of stopping at the first model whose table doesn't exist yet (@nesquena)
