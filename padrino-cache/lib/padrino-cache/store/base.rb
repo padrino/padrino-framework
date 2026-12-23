@@ -32,14 +32,14 @@ module Padrino
         end
 
         def store(key, value, options = {})
-          synchronize { store_unlocked(key, value, options) }
+          synchronize { store_unlocked(key, value, resolve_expires_at(options)) }
         end
 
         def create(key, value, options = {})
           synchronize do
             return false if fetch_entry_unlocked(key, {})
 
-            store_unlocked(key, value, options)
+            store_unlocked(key, value, resolve_expires_at(options))
             true
           end
         end
@@ -56,11 +56,13 @@ module Padrino
           end
         end
 
+        # A counter keeps the time limit it was stored with unless +:expires+ is given.
         def increment(key, amount = 1, options = {})
           synchronize do
-            current = load_unlocked(key, {})
+            current, expires_at = fetch_entry_unlocked(key, {})
+            expires_at = resolve_expires_at(options) if current.nil? || !options[:expires].nil?
             new_value = current.nil? ? amount : Integer(current) + amount
-            store_unlocked(key, new_value, options)
+            store_unlocked(key, new_value, expires_at)
             new_value
           end
         end
@@ -111,12 +113,12 @@ module Padrino
           when 0, false
             nil
           when nil
-            default ? Time.now + default : nil
+            default ? Time.now.to_r + default : nil
           when Numeric
             ttl = value.to_r
             raise ArgumentError, ":expires must be a positive value, got #{ttl}" if ttl.negative?
 
-            ttl.zero? ? nil : Time.now + ttl
+            ttl.zero? ? nil : Time.now.to_r + ttl
           else
             raise ArgumentError, ":expires must be Numeric or false, got #{value.inspect}"
           end
@@ -129,17 +131,7 @@ module Padrino
         end
 
         def expired?(expires_at)
-          !expires_at.nil? && Time.now > expires_at
-        end
-
-        def dump_key(key)
-          normalized = key.is_a?(String) && key.ascii_only? ? key.encode(Encoding::UTF_8) : key
-          normalized = String.new(normalized) if normalized.is_a?(String) && !normalized.instance_of?(String)
-          Marshal.dump(normalized)
-        end
-
-        def hash_key(key)
-          key.instance_of?(String) ? -key : key
+          !expires_at.nil? && Time.now.to_r > expires_at
         end
 
         def dump_entry(value, expires_at)

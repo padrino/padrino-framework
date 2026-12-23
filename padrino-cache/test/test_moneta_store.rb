@@ -130,7 +130,7 @@ describe 'Padrino::Cache - Moneta adapters when moneta is installed' do
           get('/page', cache: true) { "page-#{page_hits += 1}" }
           get('/frag') { erb '<% cache("my_frag") do %>frag-<%= next_frag %><% end %>' }
           get('/ttl', cache: true) do
-            expires 0.05
+            expires 60
             "ttl-#{ttl_hits += 1}"
           end
           get('/expire') do
@@ -151,8 +151,7 @@ describe 'Padrino::Cache - Moneta adapters when moneta is installed' do
         assert_equal 'frag-2', session.get('/frag').body
         assert_equal 'ttl-1', session.get('/ttl').body
         assert_equal 'ttl-1', session.get('/ttl').body
-        sleep 0.08
-        assert_equal 'ttl-2', session.get('/ttl').body
+        Time.stub(:now, Time.now + 61) { assert_equal 'ttl-2', session.get('/ttl').body }
       end
 
       assert_equal '', err

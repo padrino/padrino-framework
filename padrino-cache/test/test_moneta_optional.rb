@@ -138,7 +138,8 @@ describe 'Padrino::Cache optional moneta' do
       RUBY
       out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: dir)
       assert status.success?, err
-      assert_equal 'nil', out
+      # The Gemfile prints the versions it was asked for on CI.
+      assert_equal 'nil', out.lines.last
       refute_includes err.gsub(/^WARNING! Haml 5 support is deprecated[^\n]*\n/, ''), 'deprecated'
     end
   end
@@ -175,8 +176,16 @@ describe 'Padrino::Cache optional moneta' do
           assert_equal 4, store.increment('counter', 3)
           assert_equal 2, store.decrement('counter', 2)
 
+          key = ['list']
+          store[key] = 'by value'
+          key << 'changed'
+          assert_equal 'by value', store[['list']]
+          assert_nil store[key]
+
           store.store('forever', 'kept', expires: false)
           store.store('short', 'gone', expires: 2)
+          store.store('limited', 1, expires: 2)
+          assert_equal 2, store.increment('limited')
 
           # Re-entrant lock check: reading/deleting inside each_key must not deadlock.
           seen = []
@@ -187,11 +196,13 @@ describe 'Padrino::Cache optional moneta' do
           assert_includes seen, 'a'
           assert_includes seen, :a
           assert_includes seen, 'forever'
+          assert_includes seen, ['list']
         end
 
         Time.stub(:now, now + 5) do
           refute store.key?('short')
           assert_nil store['short']
+          assert_equal 1, store.increment('limited')
           assert_equal 'alpha', store['a']
           assert_equal 'kept', store['forever']
         end
@@ -224,6 +235,14 @@ describe 'Padrino::Cache optional moneta' do
 
     store['huge'] = 'x' * 200
     assert_nil store['huge']
+
+    # Entries that were cleared, replaced or deleted no longer count towards max_size.
+    store.clear
+    2.times { store['a'] = 'x' * 75 }
+    store.delete('a')
+    store['a'] = 'x' * 75
+    store['b'] = '2'
+    assert store.key?('a')
   end
 
   it 'accepts max_count and max_size on Padrino::Cache.new(:LRUHash) without moneta' do
@@ -287,7 +306,7 @@ describe 'Padrino::Cache optional moneta' do
           get('/page', cache: true) { "page-#{page_hits += 1}" }
           get('/frag') { erb '<% cache("my_frag") do %>frag-<%= next_frag %><% end %>' }
           get('/ttl', cache: true) do
-            expires 0.05
+            expires 60
             "ttl-#{ttl_hits += 1}"
           end
           get('/expire') do
@@ -296,6 +315,11 @@ describe 'Padrino::Cache optional moneta' do
             'expired'
           end
         end
+
+        # The test moves this clock instead of sleeping.
+        real_now = Time.method(:now)
+        elapsed = 0
+        Time.define_singleton_method(:now) { real_now.call + elapsed }
 
         session = Rack::Test::Session.new(Rack::MockSession.new(app))
         results = [
@@ -309,7 +333,7 @@ describe 'Padrino::Cache optional moneta' do
           session.get('/ttl').body,
           session.get('/ttl').body
         ]
-        sleep 0.08
+        elapsed = 61
         results << session.get('/ttl').body
         print results.join('|')
       end
@@ -371,6 +395,50 @@ describe 'Padrino::Cache optional moneta' do
       store = Padrino::Cache.new(:File, dir: dir)
       assert_equal 401, store['hits']
       assert_equal ['hits'], store.each_key.to_a
+    end
+  end
+
+  it 'waits for another process that is creating or counting before it creates a key' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      creating = nil
+      File.open(File.join(dir, '.lock'), File::RDWR | File::CREAT) do |lock|
+        lock.flock(File::LOCK_EX)
+        creating = Thread.new { Padrino::Cache.new(:File, dir: dir).create('key', 'second') }
+        Thread.pass until creating.stop?
+        store['key'] = 'first'
+      end
+      refute creating.value
+      assert_equal 'first', store['key']
+    end
+  end
+
+  it 'counts inside each_key while another thread counts' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir, threadsafe: true)
+      store['page'] = 'cached'
+      other = nil
+      counting = Thread.new do
+        store.each_key do
+          other ||= Thread.new { store.increment('hits') }
+          Thread.pass until other.stop?
+          store.increment('seen')
+        end
+      end
+      finished = counting.join(10) && other.join(10)
+      [counting, other].compact.each(&:kill) unless finished
+      assert finished, 'two threads wait for each other'
+      assert_equal 1, store['hits']
+    end
+  end
+
+  it 'finds a file store entry by the bytes of its key' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      store["/caf\u00e9".b] = 'page'
+      assert_equal 'page', store["/caf\u00e9"]
+      assert_equal 'page', store.delete("/caf\u00e9")
+      refute store.key?("/caf\u00e9".b)
     end
   end
 

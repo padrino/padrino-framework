@@ -8,7 +8,7 @@ module Padrino
       # Filesystem-backed cache store.
       #
       # Each entry is written atomically inside +dir+ under the SHA-256 hex digest
-      # of the marshaled key, avoiding path traversal and filename length limits.
+      # of its key, avoiding path traversal and filename length limits.
       #
       class File < Base
         ENTRY_FILENAME = /\A[0-9a-f]{64}\z/.freeze
@@ -40,33 +40,11 @@ module Padrino
         end
 
         def create(key, value, options = {})
-          synchronize do
-            return false if fetch_entry_unlocked(key, {})
-
-            path = store_path(key)
-            expires_at = resolve_expires_at(options)
-            blob = dump_file_entry(key, value, expires_at)
-            FileUtils.mkpath(@dir)
-            ::File.open(path, ::File::WRONLY | ::File::CREAT | ::File::EXCL) do |f|
-              f.binmode
-              f.write(blob)
-            end
-            true
-          rescue Errno::EEXIST
-            false
-          rescue StandardError
-            unlink_quietly(path) if path
-            raise
-          end
+          file_synchronize { super }
         end
 
-        # Several processes and threads can count on one key, so the read and the write happen under a file lock.
         def increment(key, amount = 1, options = {})
-          FileUtils.mkpath(@dir)
-          ::File.open(::File.join(@dir, LOCK_FILENAME), ::File::RDWR | ::File::CREAT) do |lock|
-            lock.flock(::File::LOCK_EX)
-            super
-          end
+          file_synchronize { super }
         end
 
         def clear(_options = {})
@@ -117,10 +95,31 @@ module Padrino
 
         private
 
-        def store_unlocked(key, value, options)
-          path = store_path(key)
-          expires_at = resolve_expires_at(options)
-          write_atomic(path, dump_file_entry(key, value, expires_at))
+        # For a read followed by a write: other processes, and threads of a store that isn't threadsafe, wait.
+        # The thread lock comes first, as in each_key, whose block may count or create.
+        def file_synchronize
+          synchronize do
+            FileUtils.mkpath(@dir)
+            lock = open_lock
+            begin
+              lock.flock(::File::LOCK_EX)
+              yield
+            ensure
+              lock.close
+            end
+          end
+        end
+
+        def open_lock
+          path = ::File.join(@dir, LOCK_FILENAME)
+          ::File.open(path, ::File::RDWR | ::File::CREAT)
+        rescue Errno::EACCES
+          # Another user made the file, a cron job's say; reading it is enough to lock it.
+          ::File.open(path)
+        end
+
+        def store_unlocked(key, value, expires_at)
+          write_atomic(store_path(key), dump_file_entry(key, value, expires_at))
           value
         end
 
@@ -143,8 +142,10 @@ module Padrino
           [value, expires_at]
         end
 
+        # A string is known by its bytes: a server hands over a path or header as binary, code writes it as UTF-8.
         def store_path(key)
-          ::File.join(@dir, Digest::SHA256.hexdigest(dump_key(key)))
+          name = key.is_a?(String) ? "s#{key.b}" : "o#{Marshal.dump(key)}"
+          ::File.join(@dir, Digest::SHA256.hexdigest(name))
         end
 
         def dump_file_entry(key, value, expires_at)

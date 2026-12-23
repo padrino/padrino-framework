@@ -40,7 +40,7 @@ module Padrino
                 remove_entry_unlocked(stored_key)
                 next
               end
-              yield stored_key
+              yield original_key(stored_key)
             end
             self
           end
@@ -53,8 +53,7 @@ module Padrino
           entry ? entry[0] : nil
         end
 
-        def store_unlocked(key, value, options)
-          expires_at = resolve_expires_at(options)
+        def store_unlocked(key, value, expires_at)
           write_entry_unlocked(hash_key(key), dump_entry(value, expires_at))
           value
         end
@@ -78,6 +77,19 @@ module Padrino
             touch_entry_unlocked(stored_key, blob)
           end
           [value, expires_at]
+        end
+
+        # Any other object is known by its marshaled form, so equal copies match and a later change to it doesn't matter.
+        def hash_key(key)
+          case key
+          when String then -String.new(key)
+          when Symbol, Integer then key
+          else [Marshal.dump(key)]
+          end
+        end
+
+        def original_key(stored_key)
+          stored_key.is_a?(Array) ? load_entry(stored_key.first) : stored_key
         end
 
         def write_entry_unlocked(stored_key, blob)
