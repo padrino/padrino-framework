@@ -907,6 +907,7 @@ describe 'FormBuilder' do
         html = standard_builder.select(:active, { options: [['Yes', 1], ['No', 0]] }.merge(given))
         assert_equal %w[Yes], html.scan(/selected="selected">(\w+)/).flatten
       end
+      refute_includes standard_builder.select(:active, options: [['Yes', 1], ['No', 0]], value: nil), 'selected='
       html = standard_builder.radio_button_group(:active, options: [['Yes', 1], ['No', 0]], selected: 1)
       assert_equal %w[Yes], html.scan(%r{checked="checked" /> (\w+)}).flatten
 
