@@ -262,6 +262,12 @@ describe 'Padrino::Mailer::Message subclass isolation' do
     end
   end
 
+  it "uses an app's own subclass for its settings, and Padrino's message class for a part's" do
+    subclass = Class.new(Padrino::Mailer::Message)
+    assert_equal subclass, subclass.new.settings
+    assert_equal Padrino::Mailer::Message, Padrino::Mailer::Part.new.settings
+  end
+
   it 'keeps settings, views and locals when a message built on one thread is delivered on another' do
     Mail::TestMailer.deliveries.clear
 
