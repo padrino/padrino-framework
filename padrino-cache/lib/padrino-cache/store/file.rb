@@ -88,7 +88,7 @@ module Padrino
             begin
               lock.flock(::File::LOCK_EX)
               # Something may have deleted the lock file, or the whole folder, meanwhile; the next writer makes a new one.
-              until ::File.identical?(lock, lock.path)
+              until in_place?(lock)
                 lock.close
                 lock = open_lock
                 lock.flock(::File::LOCK_EX)
@@ -124,6 +124,15 @@ module Padrino
         rescue Errno::EACCES
           # Another user made the file, a cron job's say; reading it is enough to lock it.
           ::File.open(path)
+        end
+
+        # File.identical? compares only the paths on JRuby.
+        def in_place?(lock)
+          held = lock.stat
+          current = ::File.stat(lock.path)
+          [held.dev, held.ino] == [current.dev, current.ino]
+        rescue Errno::ENOENT
+          false
         end
 
         def write_entry_unlocked(key, blob, expires_at)

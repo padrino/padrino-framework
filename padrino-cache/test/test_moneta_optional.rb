@@ -588,6 +588,15 @@ describe 'Padrino::Cache optional moneta' do
       end
       assert writer.join(10)
       assert_equal 'value', store['key']
+
+      File.open(path, File::RDWR | File::CREAT) do |held|
+        held.flock(File::LOCK_EX)
+        writer = Thread.new { store['next'] = 'value' }
+        refute writer.join(0.05)
+        File.unlink(path)
+      end
+      assert writer.join(10)
+      assert_equal 'value', store['next']
     end
   end
 
