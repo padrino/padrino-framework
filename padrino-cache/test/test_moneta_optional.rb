@@ -244,6 +244,60 @@ describe 'Padrino::Cache optional moneta' do
     store['a'] = 'x' * 75
     store['b'] = '2'
     assert store.key?('a')
+
+    # The entries together stay below max_size too.
+    store = Padrino::Cache::Store::LRUHash.new(max_size: 200)
+    %w[a b c].each { |key| store[key] = 'x' * 75 }
+    assert_equal %w[b c], store.each_key.to_a
+    store.clear
+    %w[a b].each { |key| store[key] = 'x' * 75 }
+    assert_equal %w[a b], store.each_key.to_a
+  end
+
+  it 'follows the time limit of the store and of each call, counters included' do
+    Dir.mktmpdir do |dir|
+      build = ->(name, options) { Padrino::Cache.new(name, name == :File ? options.merge(dir: dir) : options) }
+      %i[Memory LRUHash File].each do |name|
+        now = Time.now
+        at = ->(seconds, &block) { Time.stub(:now, now + seconds, &block) }
+
+        store = build[name, { expires: 10 }]
+        at[0] do
+          store.increment('hits')
+          store.increment('kept', 1, expires: false)
+          store.increment('extended')
+          store.store('raw', 1, raw: true)
+          store['renewed'] = 1
+          store['unlimited'] = 1
+        end
+        at[5] do
+          assert_equal 2, store.increment('hits'), name
+          assert_equal 2, store.increment('extended', 1, expires: 20), name
+          store.load('renewed', expires: 20)
+          store.load('unlimited', expires: false)
+        end
+        at[12] do
+          assert_equal 1, store.increment('hits'), name
+          assert_equal 2, store.increment('kept'), name
+          assert_equal 3, store.increment('extended'), name
+          assert_nil store['raw'], name
+          assert_equal 1, store['renewed'], name
+        end
+        at[100] { assert_equal %w[kept unlimited], store.each_key.sort, name }
+        store.clear
+
+        # A limit of 0 turns caching off for the store, and keeps an entry for good on a call.
+        store = build[name, { expires: 0 }]
+        at[0] { store['off'] = 1 }
+        at[0.001] { assert_nil store['off'], name }
+        store.store('on', 1, expires: 0)
+        at[100] { assert_equal 1, store['on'], name }
+        store.clear
+
+        assert_raises(ArgumentError) { build[name, { expires: -1 }] }
+        assert_raises(ArgumentError) { build[name, { expires: 'soon' }] }
+      end
+    end
   end
 
   it 'accepts max_count and max_size on Padrino::Cache.new(:LRUHash) without moneta' do
@@ -271,6 +325,7 @@ describe 'Padrino::Cache optional moneta' do
   it 'validates :dir and isolates unsafe or long keys in Store::File' do
     assert_raises(ArgumentError) { Padrino::Cache.new(:File) }
     assert_raises(ArgumentError) { Padrino::Cache.new(:File, dir: '') }
+    assert_raises(SystemCallError) { Padrino::Cache.new(:File, dir: __FILE__) }
 
     Dir.mktmpdir do |dir|
       cache_dir = File.join(dir, 'cache')
@@ -417,32 +472,64 @@ describe 'Padrino::Cache optional moneta' do
     end
   end
 
-  it 'waits for another process before it stores, deletes, clears, or removes an expired entry' do
-    changes = {
-      store: ->(store) { store['key'] = 'new' },
-      delete: ->(store) { store.delete('key') },
-      clear: lambda(&:clear),
-      load_expired: ->(store) { store.load('old') },
-      renew: ->(store) { store.load('key', expires: 60) }
+  it 'keeps only counts and creates waiting for one in another process' do
+    calls = {
+      store: ->(store) { store['key'] = 'new' }, delete: ->(store) { store.delete('key') }, clear: lambda(&:clear),
+      load: ->(store) { store['key'] }, renew: ->(store) { store.load('key', expires: 60) },
+      list: ->(store) { store.each_key.to_a }
     }
-    changes.each do |name, change|
-      Dir.mktmpdir do |dir|
-        store = Padrino::Cache.new(:File, dir: dir, expires: true)
-        store['key'] = 'value'
-        store.store('old', 'value', expires: 0.001)
-        sleep 0.002
-        entries = -> { Dir.children(dir).sort.map { |file| [file, File.binread(File.join(dir, file))] } }
-        before = entries.call
-        File.open(File.join(dir, '.lock'), File::RDWR | File::CREAT) do |lock|
-          lock.flock(File::LOCK_EX)
-          thread = Thread.new { change.call(store) }
-          refute thread.join(0.05), "#{name} didn't wait"
-          assert_equal 'value', store['key'], 'a plain read waited'
-          assert_equal before, entries.call
-          lock.flock(File::LOCK_UN)
-          assert thread.join(10), "#{name} still waits"
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir, expires: true)
+      waiting = nil
+      File.open(File.join(dir, '.lock'), File::RDWR | File::CREAT) do |lock|
+        lock.flock(File::LOCK_EX)
+        calls.each do |name, call|
+          store['key'] = 'value'
+          assert Thread.new { call.call(store) }.join(10), "#{name} waits"
         end
-        refute_equal before, entries.call, "#{name} changed nothing"
+        waiting = [->(other) { other.increment('hits') }, ->(other) { other.create('new', 1) }].map do |call|
+          Thread.new { call.call(Padrino::Cache.new(:File, dir: dir)) }
+        end
+        waiting.each { |thread| refute thread.join(0.05) }
+      end
+      assert_equal [1, true], waiting.map(&:value)
+    end
+  end
+
+  it 'keeps what another process stores while it creates the key' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      link = File.method(:link)
+      late = lambda do |*args|
+        store['key'] = 'stored'
+        link.call(*args)
+      end
+      File.stub(:link, late) { refute store.create('key', 'created') }
+      assert_equal 'stored', store['key']
+    end
+  end
+
+  it 'creates a key once where the file system has no links' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      File.stub(:link, ->(*) { raise Errno::EPERM }) do
+        assert_equal([true, false], Array.new(2) { |i| store.create('key', i) })
+      end
+      assert_equal 0, store['key']
+    end
+  end
+
+  it 'takes a write whose folder is cleared meanwhile for cleared' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      %i[rename link].each do |method|
+        original = File.method(method)
+        cleared = lambda do |*args|
+          store.clear
+          original.call(*args)
+        end
+        File.stub(method, cleared) { assert method == :link ? store.create('key', 1) : store.store('key', 1) }
+        assert_nil store['key']
       end
     end
   end
@@ -490,6 +577,7 @@ describe 'Padrino::Cache optional moneta' do
         assert_equal ['new'], store.each_key.to_a, name
         assert_nil store.delete('old'), name
       end
+      assert_equal 1, Dir.children(dir).size
     end
   end
 
@@ -498,7 +586,8 @@ describe 'Padrino::Cache optional moneta' do
       store = Padrino::Cache.new(:File, dir: dir)
       store['key'] = 'value'
       file = Dir.glob(File.join(dir, '*')).first
-      [0, 1, 5].each do |size|
+      whole = File.size(file)
+      [0, 1, 5, whole - 9, whole - 1].each do |size|
         File.truncate(file, size)
         assert_nil store['key'], size
         assert_empty store.each_key.to_a, size
@@ -570,41 +659,11 @@ describe 'Padrino::Cache optional moneta' do
     end
   end
 
-  it 'takes the lock again when its file was deleted meanwhile' do
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, '.lock')
-      store = Padrino::Cache.new(:File, dir: dir)
-      writer = nil
-      File.open(path, File::RDWR | File::CREAT) do |old|
-        old.flock(File::LOCK_EX)
-        writer = Thread.new { store['key'] = 'value' }
-        refute writer.join(0.05)
-        File.unlink(path)
-        File.open(path, File::RDWR | File::CREAT) do |new|
-          new.flock(File::LOCK_EX)
-          old.flock(File::LOCK_UN)
-          refute writer.join(0.05), "didn't wait for the new file"
-        end
-      end
-      assert writer.join(10)
-      assert_equal 'value', store['key']
-
-      File.open(path, File::RDWR | File::CREAT) do |held|
-        held.flock(File::LOCK_EX)
-        writer = Thread.new { store['next'] = 'value' }
-        refute writer.join(0.05)
-        File.unlink(path)
-      end
-      assert writer.join(10)
-      assert_equal 'value', store['next']
-    end
-  end
-
   it 'leaves no temporary file behind a write that was interrupted' do
     Dir.mktmpdir do |dir|
       store = Padrino::Cache.new(:File, dir: dir)
       File.stub(:rename, ->(*) { throw :interrupted }) { catch(:interrupted) { store['key'] = 1 } }
-      assert_equal ['.lock'], Dir.children(dir)
+      assert_empty Dir.children(dir)
     end
   end
 

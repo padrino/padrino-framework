@@ -133,7 +133,7 @@ module Padrino
             ttl = value.to_r
             raise ArgumentError, ":expires must be a positive value, got #{ttl}" if ttl.negative?
 
-            ttl.zero? ? nil : Time.now.to_r + ttl
+            Time.now.to_r + ttl
           else
             raise ArgumentError, ":expires must be Numeric or false, got #{value.inspect}"
           end

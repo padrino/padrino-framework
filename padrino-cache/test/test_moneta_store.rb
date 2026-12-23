@@ -86,9 +86,7 @@ describe 'Padrino::Cache - thread safety' do
 
   it 'keeps an explicit threadsafe option' do
     refute write_waits_for_lock?(Padrino::Cache.new(:LRUHash, threadsafe: false))
-    Dir.mktmpdir do |dir|
-      assert write_waits_for_lock?(Padrino::Cache.new(:File, dir: dir, threadsafe: true))
-    end
+    assert write_waits_for_lock?(Padrino::Cache.new(:Memory, threadsafe: true))
   end
 
   it 'leaves other stores unlocked' do
@@ -177,7 +175,7 @@ describe 'Padrino::Cache - Moneta adapters when moneta is installed' do
       assert_equal 'v100', store['plain_key']
 
       store.clear
-      assert_equal ['.lock'], Dir.children(dir)
+      assert_empty Dir.children(dir)
     end
   end
 

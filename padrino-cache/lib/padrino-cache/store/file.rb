@@ -10,7 +10,11 @@ module Padrino
       #
       # Each entry is written atomically inside +dir+ under the SHA-256 hex digest
       # of its key, avoiding path traversal and filename length limits. The file holds the marshaled
-      # key and time limit, followed by the marshaled value.
+      # key, time limit and size of the value, followed by the marshaled value.
+      #
+      # Processes that count or create in the same folder wait for each other, so no count is lost and
+      # one caller creates a key. Nothing else waits: a key that is deleted while another process counts
+      # it can come back with its old total.
       #
       class File < Base
         ENTRY_FILENAME = /\A[0-9a-f]{64}\z/.freeze
@@ -43,26 +47,24 @@ module Padrino
           check_options(options)
           blob, = fetch_entry_unlocked(key, {})
           # Of several callers, the one that removes the file gets the value.
-          blob && unlink_quietly(store_path(key)) && load_value(blob, options)
+          removed = unlink_quietly(store_path(key))
+          blob && removed && load_value(blob, options)
         end
 
         def each_key
           return enum_for(:each_key) unless block_given?
+          return self unless ::File.directory?(@dir)
 
-          synchronize do
-            return self unless ::File.directory?(@dir)
+          ::Dir.children(@dir).each do |entry|
+            next unless ENTRY_FILENAME.match?(entry)
 
-            ::Dir.children(@dir).each do |entry|
-              next unless ENTRY_FILENAME.match?(entry)
+            path = ::File.join(@dir, entry)
+            next if ::File.directory?(path)
 
-              path = ::File.join(@dir, entry)
-              next if ::File.directory?(path)
-
-              header, = read_file(path)
-              yield header[0] unless header.nil? || expired?(header[1])
-            end
-            self
+            header, = read_file(path)
+            yield header[0] unless header.nil? || expired?(header[1])
           end
+          self
         end
 
         private
@@ -80,7 +82,15 @@ module Padrino
         end
 
         def write_entry_unlocked(key, blob, expires_at)
-          write_atomic(store_path(key), Marshal.dump([key, expires_at]) + blob)
+          write_atomic(key, blob, expires_at) { |temp_file, path| ::File.rename(temp_file, path) }
+        end
+
+        # A link, unlike a rename, doesn't replace a file that another write has put there meanwhile.
+        def create_entry_unlocked(key, blob, expires_at)
+          write_atomic(key, blob, expires_at) { |temp_file, path| ::File.link(temp_file, path) }
+          true
+        rescue SystemCallError, NotImplementedError
+          super # The entry exists, perhaps expired, or the file system has no links.
         end
 
         def fetch_entry_unlocked(key, options, **)
@@ -104,36 +114,26 @@ module Padrino
           ::File.join(@dir, Digest::SHA256.hexdigest(name))
         end
 
-        # Returns the key and time limit, and the marshaled value. A file cut short, by a crash or a full disk, is no
-        # entry: the next write replaces it.
+        # Returns the key, time limit and size of the value, and the marshaled value. A file cut short, by a crash say, is
+        # no entry: the next write replaces it.
         def read_file(path)
           io = StringIO.new(::File.binread(path))
-          [load_value(io), io.read]
+          header = load_value(io)
+          blob = io.read
+          [header, blob] if blob.bytesize == header[2]
         rescue Errno::ENOENT, EOFError, ArgumentError, TypeError
           nil
         end
 
-        def create_entry_unlocked(key, blob, expires_at)
-          write_atomic(store_path(key), Marshal.dump([key, expires_at]) + blob) { |temp_file, path| ::File.link(temp_file, path) }
-        rescue Errno::EEXIST
-          super
-        end
-
-        def write_atomic(path, blob)
+        def write_atomic(key, blob, expires_at)
           FileUtils.mkpath(@dir)
           temp_file = ::File.join(@dir, ".tmp-#{Process.pid}-#{Thread.current.object_id}-#{rand(0x1_0000_0000).to_s(16)}")
-          ::File.binwrite(temp_file, blob)
-          if block_given?
-            yield temp_file, path
-          else
-            ::File.rename(temp_file, path)
-            renamed = true
-          end
-          true
+          ::File.binwrite(temp_file, Marshal.dump([key, expires_at, blob.bytesize]) + blob)
+          yield temp_file, store_path(key)
         rescue Errno::ENOENT
           nil # Something cleared the folder meanwhile, as if right after this write.
         ensure
-          unlink_quietly(temp_file) if temp_file && !renamed
+          unlink_quietly(temp_file) if temp_file
         end
 
         def unlink_quietly(path)
