@@ -72,6 +72,10 @@ module Padrino
           orm == :activerecord
         end
 
+        def primary_key_method
+          orm == :sequel ? 'pk' : 'id'
+        end
+
         def field_type(type)
           case type_name(type)
           when :integer, *FRACTIONAL_TYPES  then :number_field

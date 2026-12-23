@@ -151,14 +151,21 @@ module Padrino
 
           orm, normalized_scope = admin_list_detect_orm(scope)
           real_cols, pk = admin_list_model_metadata(orm, normalized_scope)
-          allowed_sort = admin_list_allowlist(sort, real_cols)
+          sort_cols = orm == :mongoid && real_cols.include?('_id') ? (real_cols + ['id']).uniq : real_cols
+          allowed_sort = admin_list_allowlist(sort, sort_cols)
           allowed_search = admin_list_allowlist(search, real_cols)
 
           get = admin_list_get_params
           query = admin_list_clean_query(get['q'])
           requested_page = admin_list_parse_page(get['page'])
           scope_ordered = admin_list_scope_ordered?(orm, normalized_scope)
-          default_col = !scope_ordered && pk.size == 1 && allowed_sort.include?(pk.first) ? pk.first : nil
+          default_col = if !scope_ordered && pk.size == 1
+                          if allowed_sort.include?(pk.first)
+                            pk.first
+                          elsif orm == :mongoid && pk.first == '_id' && allowed_sort.include?('id')
+                            'id'
+                          end
+                        end
           default_sort = default_col ? "-#{default_col}" : nil
           sort_col, sort_dir, explicit_sort = admin_list_parse_sort(get['sort'], allowed_sort, default_col)
           keep_scope_order = scope_ordered && !explicit_sort
@@ -465,7 +472,10 @@ module Padrino
             exprs = pairs.map { |col, dir| dir == :desc ? Sequel.desc(col.to_sym) : Sequel.asc(col.to_sym) }
             scope.order(*exprs)
           when :mongoid
-            order_hash = pairs.each_with_object({}) { |(col, dir), h| h[col] = dir }
+            order_hash = pairs.each_with_object({}) do |(col, dir), h|
+              key = col == 'id' ? '_id' : col
+              h[key] ||= dir
+            end
             if scope.respond_to?(:reorder)
               scope.reorder(order_hash)
             elsif scope.respond_to?(:options)

@@ -63,11 +63,11 @@
           <%% @<%= @orm.name_plural %>.each do |<%= @orm.name_singular %>| %>
             <tr>
               <td class="admin-col-select">
-                <input type="checkbox" name="<%= @orm.name_singular %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.id) %>" form="bulk-delete-form" autocomplete="off" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
+                <input type="checkbox" name="<%= @orm.name_singular %>_ids[]" value="<%%= h(<%= @orm.name_singular %>.<%= @orm.primary_key_method %>) %>" form="bulk-delete-form" autocomplete="off" class="form-check-input admin-row-checkbox" aria-label="<%%= h("#{pat(:select, default: 'Select')} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>">
               </td>
               <%- columns.each do |column| -%>
               <%- if column == link_col -%>
-              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="admin-record-link"><%%= h(admin_record_label(<%= @orm.name_singular %>, :<%= column.name %>, limit: 120)) %></a></td>
+              <td><a href="<%%= url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.name_singular %>.<%= @orm.primary_key_method %>)) %>" class="admin-record-link"><%%= h(admin_record_label(<%= @orm.name_singular %>, :<%= column.name %>, limit: 120)) %></a></td>
               <%- elsif column.name.to_s == 'created_at' || column.name.to_s == 'updated_at' -%>
               <td class="text-nowrap"><%%= h(time_ago_in_words(<%= @orm.name_singular %>.<%= column.name %>)) if <%= @orm.name_singular %>.<%= column.name %> %></td>
               <%- elsif @orm.field_type(column.type) == :check_box -%>
@@ -89,11 +89,11 @@
               <%- end -%>
               <td class="admin-col-actions">
                 <div class="d-inline-flex align-items-center gap-1">
-                  <a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= @orm.name_singular %>.id)) %>" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-1 admin-action-btn" aria-label="<%%= h("#{pat(:edit)} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>" title="<%%= h(pat(:edit)) %>">
+                  <a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= @orm.name_singular %>.<%= @orm.primary_key_method %>)) %>" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-1 admin-action-btn" aria-label="<%%= h("#{pat(:edit)} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>" title="<%%= h(pat(:edit)) %>">
                     <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-pencil"></use></svg>
                     <span class="d-none d-sm-inline"><%%= h(pat(:edit)) %></span>
                   </a>
-                  <%% form_tag url(:<%= @orm.name_plural %>, :destroy, admin_list_params(id: <%= @orm.name_singular %>.id)), method: :delete, class: 'd-inline m-0', 'data-confirm' => pat(:delete_title, model: "<%= @orm.name_singular %> #{<%= row_label_expr %>}"), 'data-confirm-title' => pat(:confirm) do %>
+                  <%% form_tag url(:<%= @orm.name_plural %>, :destroy, admin_list_params(id: <%= @orm.name_singular %>.<%= @orm.primary_key_method %>)), method: :delete, class: 'd-inline m-0', 'data-confirm' => pat(:delete_title, model: "<%= @orm.name_singular %> #{<%= row_label_expr %>}"), 'data-confirm-title' => pat(:confirm) do %>
                     <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center justify-content-center gap-1 admin-action-btn" aria-label="<%%= h("#{pat(:delete)} <%= @orm.name_singular %> #{<%= row_label_expr %>}") %>" title="<%%= h(pat(:delete)) %>">
                       <svg class="bi" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><use href="#bi-trash"></use></svg>
                       <span class="d-none d-sm-inline"><%%= h(pat(:delete)) %></span>

@@ -383,7 +383,7 @@ describe 'AdminProfile' do
       assert_no_file_exists "#{project}/admin/controllers/profile.rb"
       assert_no_file_exists "#{project}/admin/views/profile/edit.erb"
       layout = File.read("#{project}/admin/views/layouts/application.erb")
-      assert_includes layout, 'url(:accounts, :edit, id: current_account.id)'
+      assert_includes layout, 'url(:accounts, :edit, id: current_account.pk)'
     end
   end
 end

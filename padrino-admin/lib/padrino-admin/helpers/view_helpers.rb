@@ -127,7 +127,10 @@ module Padrino
         #
         def admin_record_label(record, attribute = nil, limit: RECORD_LABEL_LIMIT)
           text = admin_short_text(record.public_send(attribute), limit: limit) if attribute && record.respond_to?(attribute)
-          text.to_s.empty? ? admin_short_text(record.id, limit: limit) : text
+          return text unless text.to_s.empty?
+
+          key = record.respond_to?(:pk) && (!record.respond_to?(:primary_key) || record.primary_key) ? record.pk : record.id
+          admin_short_text(key, limit: limit)
         end
 
         ##
