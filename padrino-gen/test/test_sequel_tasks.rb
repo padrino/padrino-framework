@@ -100,27 +100,20 @@ describe 'Sequel tasks' do
     assert_includes File.binread(database), 'widgets'
   end
 
-  it 'should load the model once, with its columns, for the tasks after the migration' do
-    app_with_model(<<~RUBY)
-      class Widget < Sequel::Model
-        puts 'Widget loads'
-        set_primary_key :code
-        unrestrict_primary_key
-        def before_save
-          puts 'before_save'
-          super
-        end
-      end
-    RUBY
-    File.write(File.join(@root, 'seeds.rb'), <<~RUBY)
-      widget = Widget.create(name: 'one', code: 'w1')
-      puts [widget.values, Widget.primary_key, Widget['w1'].name].inspect
-    RUBY
-    # Without the line the Gemfile prints when CI picks a Haml version.
-    lines = ->(*tasks) { rake(*tasks).lines(chomp: true).grep_v(/\A=> Using /) }
-    assert_equal ['Widget loads', '<= sq:migrate:up executed', 'before_save',
-                  [{ id: 1, name: 'one', code: 'w1' }, :code, 'one'].inspect], lines.call('sq:migrate', 'seed')
-    assert_equal ['Widget loads', 'before_save'], lines.call('seed').first(2)
+  it 'should stop before a task that would use a model without the columns of its new table' do
+    app_with_model("class Widget < Sequel::Model(:widgets); end\n")
+    File.write(File.join(@root, 'seeds.rb'), "puts Widget.create(name: 'one').values.inspect\n")
+    error = assert_raises(Minitest::Assertion) { rake 'sq:migrate', 'seed' }
+    assert_includes error.message, '<= sq:migrate:up executed'
+    assert_includes error.message, 'Models loaded before their tables were created: Widget. Run'
+    assert_includes rake('seed'), { id: 1, name: 'one', code: nil }.inspect
+    assert_includes rake('sq:migrate', 'seed'), { id: 2, name: 'one', code: nil }.inspect
+  end
+
+  it 'should leave alone a model whose table is meant to be missing' do
+    app_with_model("Sequel::Model.require_valid_table = false\nclass Widget < Sequel::Model(:later); end\n")
+    File.write(File.join(@root, 'seeds.rb'), "puts 'seeded'\n")
+    assert_includes rake('sq:migrate', 'seed'), 'seeded'
   end
 
   it 'should still stop outside the database tasks when a table is missing' do

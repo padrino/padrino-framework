@@ -9,18 +9,25 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
   end
 
   # An app's own models load with the app, and Sequel refuses to define a model without its table, which the
-  # task may be about to create. So :skeleton defines them without their columns; :environment adds the columns.
+  # task may be about to create. So :skeleton defines them without their columns, which is enough to migrate.
   models_without_columns = []
 
   task :allow_missing_tables do
     PADRINO_ROOT ||= Rake.application.original_dir
     require 'padrino-core'
-    Padrino.before_load { ::Sequel::Model.require_valid_table = false if defined?(::Sequel::Model) }
+    required = false
+    Padrino.before_load do
+      required = defined?(::Sequel::Model) && ::Sequel::Model.require_valid_table
+      ::Sequel::Model.require_valid_table = false if required
+    end
     Padrino.after_load do
+      next unless required
+
+      ::Sequel::Model.require_valid_table = true
       ObjectSpace.each_object(Class) do |model|
         next unless model < ::Sequel::Model && model.instance_variable_get(:@dataset)
 
-        model.columns
+        model.dataset.columns
       rescue ::Sequel::Error
         models_without_columns << model
       end
@@ -29,14 +36,20 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
 
   task skeleton: :allow_missing_tables
 
-  task :environment do
-    models_without_columns.each do |model|
-      primary_key = model.primary_key
-      model.set_dataset(model.dataset)
-      # Sequel takes the key from the table here, also when the model names its own.
-      model.set_primary_key(primary_key) unless primary_key == :id
-    end.clear
+  # Sequel reads the columns when a class is defined, so a model can't catch up with a table created since.
+  task :models_with_columns do
+    models_without_columns.select! do |model|
+      model.dataset.columns!
+    rescue ::Sequel::Error
+      false
+    end
+    next if models_without_columns.empty?
+
+    raise "Models loaded before their tables were created: #{models_without_columns.filter_map(&:name).uniq.sort.join(', ')}. " \
+          'Run the tasks that are left, such as `rake seed`, in a new command.'
   end
+
+  task environment: :models_with_columns
 
   namespace :sq do
     namespace :migrate do
