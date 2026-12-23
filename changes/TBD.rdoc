@@ -1,1 +1,1 @@
-- FIX #TBD Keep false values in select, datalist, radio_button_group, and check_box_group option pairs (@nesquena)
+- FIX #TBD An option whose value is `false`, such as `['No', false]`, submits `false` instead of its caption, in `select_tag`, `datalist_tag` and the radio button and check box groups: choosing "No" saved `true` in a boolean column (@nesquena)
