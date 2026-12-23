@@ -1,0 +1,1 @@
+- FIX #TBD Retry loading a mounted app's prerequisites without its models during `:skeleton` when loading models fails on a fresh database, and defer them to `:environment` (@nesquena)

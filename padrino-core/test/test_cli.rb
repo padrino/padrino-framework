@@ -204,6 +204,153 @@ describe 'Padrino::Cli' do
     assert_includes out.lines.map(&:strip), 'ENVIRONMENT "constant"'
   end
 
+  [true, false].each do |reloader_enabled|
+    mode = reloader_enabled ? 'reloader on' : 'reloader off'
+
+    it "should defer failing app models in skeleton and load them cleanly in environment (#{mode})" do
+      out, err, status = run_in_project(<<~RUBY)
+        require 'rake'
+        require 'stringio'
+        FileUtils.mkdir_p('app/models/nested')
+        FileUtils.mkdir_p('app/lib')
+        File.write('app/lib/helper_lib.rb', "class AppHelperLib; end\\n")
+        File.write('app/models/post.rb', <<~MODEL)
+          class FakeOrm
+            def self.inherited(sub)
+              raise 'no such table: posts' unless $tables_ready
+              sub.instance_variable_set(:@table_attached, true)
+            end
+          end
+          class Post < FakeOrm
+            def self.attached?; @table_attached; end
+            def greeting; 'hi'; end
+          end
+        MODEL
+        File.write('app/models/nested/article.rb', <<~MODEL)
+          module Nested
+            class Article < FakeOrm
+              def self.attached?; @table_attached; end
+            end
+          end
+        MODEL
+        require 'padrino-core'
+        log_io = StringIO.new
+        Padrino::Logger::Config[:test] = { log_level: :debug, stream: log_io }
+        Padrino::Reloader.enabled = #{reloader_enabled}
+        load 'padrino-core/cli/rake_tasks.rb'
+        $tables_ready = false
+        Rake::Task[:skeleton].invoke
+        puts "SKEL \#{[defined?(Post), defined?(Nested::Article), defined?(AppHelperLib)].inspect}"
+        puts "ERRORS \#{log_io.string.include?('ERROR')}"
+        $tables_ready = true
+        Rake::Task[:environment].invoke
+        puts "ENV \#{[defined?(Post), Post.attached?, Post.new.greeting, defined?(Nested::Article), Nested::Article.attached?].inspect}"
+      RUBY
+      assert status.success?, err
+      lines = out.lines.map(&:strip)
+      assert_includes lines, 'SKEL [nil, nil, "constant"]'
+      assert_includes lines, 'ERRORS false'
+      assert_includes lines, 'ENV ["constant", true, "hi", "constant", true]'
+    end
+  end
+
+  it 'should keep app models loaded in skeleton when tables exist and app/lib or app.rb depends on them' do
+    out, err, status = run_in_project(<<~RUBY)
+      require 'rake'
+      FileUtils.mkdir_p('app/models')
+      FileUtils.mkdir_p('app/lib')
+      File.write('app/models/post.rb', "class Post; end\\n")
+      File.write('app/lib/teaser.rb', "class Teaser < Post; end\\n")
+      File.write('app/app.rb', "class RunnerDemo < Padrino::Application; MODEL_REF = Post; end\\n")
+      load 'padrino-core/cli/rake_tasks.rb'
+      Rake::Task[:skeleton].invoke
+      puts "OK \#{[defined?(Post), defined?(Teaser), RunnerDemo::MODEL_REF == Post].inspect}"
+    RUBY
+    assert status.success?, err
+    assert_includes out.lines.map(&:strip), 'OK ["constant", "constant", true]'
+  end
+
+  it 'should raise the model error when app/lib depends on a model that failed on a fresh database' do
+    out, err, status = run_in_project(<<~RUBY)
+      require 'rake'
+      FileUtils.mkdir_p('app/models')
+      FileUtils.mkdir_p('app/lib')
+      File.write('app/models/post.rb', "class Post; raise 'no such table: posts'; end\\n")
+      File.write('app/lib/teaser.rb', "class Teaser < Post; end\\n")
+      load 'padrino-core/cli/rake_tasks.rb'
+      begin
+        Rake::Task[:skeleton].invoke
+      rescue StandardError => e
+        puts "RAISED \#{e.class}: \#{e.message}"
+      end
+    RUBY
+    assert status.success?, err
+    assert_includes out.lines.map(&:strip), 'RAISED RuntimeError: no such table: posts'
+  end
+
+  it 'should not hide a SyntaxError or NameError in an app model during skeleton' do
+    out, err, status = run_in_project(<<~RUBY)
+      require 'rake'
+      FileUtils.mkdir_p('app/models')
+      File.write('app/models/broken_syntax.rb', "class Broken < (\\n")
+      load 'padrino-core/cli/rake_tasks.rb'
+      begin
+        Rake::Task[:skeleton].invoke
+      rescue SyntaxError => e
+        puts "SYNTAX \#{e.class}"
+      end
+    RUBY
+    assert status.success?, err
+    assert_includes out.lines.map(&:strip), 'SYNTAX SyntaxError'
+
+    out2, err2, status2 = run_in_project(<<~RUBY)
+      require 'rake'
+      FileUtils.mkdir_p('app/models')
+      File.write('app/models/wrong_const.rb', "class WrongModel < MissingParentConst; end\\n")
+      load 'padrino-core/cli/rake_tasks.rb'
+      begin
+        Rake::Task[:skeleton].invoke
+      rescue NameError => e
+        puts "NAME \#{e.class}: \#{e.name}"
+      end
+    RUBY
+    assert status2.success?, err2
+    assert_includes out2.lines.map(&:strip), 'NAME NameError: MissingParentConst'
+  end
+
+  it 'should still load mounted app models for rake routes, console and boot' do
+    out, err, status = run_in_project(<<~RUBY)
+      require 'padrino-core/cli/rake'
+      PadrinoTasks.init
+      FileUtils.mkdir_p('app/models')
+      File.write('app/models/post.rb', "class Post; end\\n")
+      Rake::Task[:routes].invoke
+      puts "ROUTES \#{defined?(Post).inspect}"
+    RUBY
+    assert status.success?, err
+    assert_includes out.lines.map(&:strip), 'ROUTES "constant"'
+
+    console_out, console_err, console_status = run_in_project(<<~RUBY)
+      FileUtils.mkdir_p('app/models')
+      File.write('app/models/post.rb', "class Post; end\\n")
+      require File.expand_path('config/boot.rb')
+      require 'padrino-core/cli/console'
+      puts "CONSOLE \#{defined?(Post).inspect}"
+    RUBY
+    assert console_status.success?, console_err
+    assert_includes console_out.lines.map(&:strip), 'CONSOLE "constant"'
+
+    boot_out, boot_err, boot_status = run_in_project(<<~RUBY)
+      FileUtils.mkdir_p('app/models')
+      File.write('app/models/post.rb', "class Post; end\\n")
+      require File.expand_path('config/boot.rb')
+      Padrino.application
+      puts "BOOT \#{defined?(Post).inspect}"
+    RUBY
+    assert boot_status.success?, boot_err
+    assert_includes boot_out.lines.map(&:strip), 'BOOT "constant"'
+  end
+
   it 'should set up the mounted apps with their mount path in the rake environment task' do
     out, err, status = run_in_project(<<~RUBY)
       require 'rake'
