@@ -111,7 +111,7 @@ module Padrino
         store_component_choice(:namespace, @project_name)
         store_component_choice(:migration_format, options[:migration_format])
         store_component_choice(:api, true) if options.api?
-        store_component_choice(:adapter, resolve_valid_adapter) if SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
+        store_component_choice(:adapter, resolve_valid_adapter) if SQL_ADAPTER_ORMS.include?(@_components[:orm])
       end
 
       ##
@@ -188,7 +188,7 @@ module Padrino
         end
         # Check again, as a renderer typed at the prompt skips the check on the options.
         refuse_api_components(@_components, API_HINT) if options.api?
-        resolve_valid_adapter if SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
+        resolve_valid_adapter if SQL_ADAPTER_ORMS.include?(@_components[:orm])
       end
     end
   end

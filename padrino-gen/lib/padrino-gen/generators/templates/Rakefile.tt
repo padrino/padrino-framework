@@ -1,9 +1,8 @@
 require 'bundler/setup'
 require 'padrino-core/cli/rake'
 
-<%- orm = (@_components ? @_components[:orm] : options[:orm]).to_s -%>
-<%- if !orm.empty? && orm != 'none' -%>
+<%- if @_components[:orm].to_s != 'none' -%>
 PadrinoTasks.use(:database)
-PadrinoTasks.use(<%= orm.to_sym.inspect %>)
+PadrinoTasks.use(<%= @_components[:orm].to_sym.inspect %>)
 <%- end -%>
 PadrinoTasks.init

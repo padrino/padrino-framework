@@ -1,1 +1,1 @@
-- FIX #TBD Compare component choices as strings in project and component generators so `--tiny -t none` does not crash looking up `NONE_CONTROLLER_TEST` and `-d none` does not add `PadrinoTasks.use(:none)` to `Rakefile` (@gemini-local-padrino)
+- FIX #TBD `padrino g project --tiny -t none` finishes instead of stopping with a NameError, and `-d none` no longer adds `PadrinoTasks.use(:none)` to the project's Rakefile (@nesquena)
