@@ -1,0 +1,1 @@
+- FIX #TBD `tag_attributes` now writes a Hash passed to `value:` as escaped text (matching `text_area`) instead of expanding it into `value-*` attributes, so form fields backed by Hash columns (e.g. `f.text_field(:meta)`) render a `value` attribute (@nesquena)

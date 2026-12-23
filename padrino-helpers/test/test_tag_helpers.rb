@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'cgi'
 
 describe 'TagHelpers' do
   def app
@@ -155,6 +156,22 @@ describe 'TagHelpers' do
       assert_equal '<div id="a" />', tag(:div, class: { off: false }, id: 'a')
       assert_equal '<div />', tag(:div, class: [])
       assert_equal '<p class="on">x</p>', content_tag(:p, 'x', class: { on: true })
+    end
+
+    it 'should write a Hash given to value as escaped text rather than nested attributes' do
+      meta = { a: 1 }
+      escaped_meta = CGI.escapeHTML(meta.to_s)
+      assert_equal %(<input value="#{escaped_meta}" />), tag(:input, value: meta)
+      assert_equal %(<input value="#{escaped_meta}" />), tag(:input, 'value' => meta)
+      assert_equal '<input value="{}" />', tag(:input, value: {})
+
+      unsafe = { a: '<b>"x"&y</b>' }
+      assert_equal %(<input value="#{CGI.escapeHTML(unsafe.to_s)}" />), tag(:input, value: unsafe)
+
+      assert_equal '<div data-a="1" aria-label="x" hx-get="/x" class="on" />',
+                   tag(:div, data: { a: 1 }, aria: { label: 'x' }, hx: { get: '/x' }, class: { on: true, off: false })
+      assert_equal '<div data-value-a="1" />', tag(:div, data: { value: { a: 1 } })
+      assert_equal '<input value="a &lt;b&gt;" />', tag(:input, value: ['a', '<b>'])
     end
 
     it 'should write data attributes only for the options that ask for them' do
