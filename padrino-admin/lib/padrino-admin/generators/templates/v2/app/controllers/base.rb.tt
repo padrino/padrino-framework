@@ -1,6 +1,6 @@
 <%= @app_name %>::<%= @admin_name %>.controllers :base do
   get :index, map: '/' do
-    @title = pat(:dashboard, default: 'Dashboard')
+    @page_title = pat(:dashboard, default: 'Dashboard')
     @dashboard_cards = project_modules.map do |mod|
       model = mod.name.to_s.classify.safe_constantize
       {
