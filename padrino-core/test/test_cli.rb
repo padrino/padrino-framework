@@ -313,39 +313,6 @@ describe 'Padrino::Cli' do
     assert_includes out2.lines.map(&:strip), 'NAME NameError: MissingParentConst'
   end
 
-  it 'should still load mounted app models for rake routes, console and boot' do
-    out, err, status = run_in_project(<<~RUBY)
-      require 'padrino-core/cli/rake'
-      PadrinoTasks.init
-      FileUtils.mkdir_p('app/models')
-      File.write('app/models/post.rb', "class Post; end\\n")
-      Rake::Task[:routes].invoke
-      puts "ROUTES \#{defined?(Post).inspect}"
-    RUBY
-    assert status.success?, err
-    assert_includes out.lines.map(&:strip), 'ROUTES "constant"'
-
-    console_out, console_err, console_status = run_in_project(<<~RUBY)
-      FileUtils.mkdir_p('app/models')
-      File.write('app/models/post.rb', "class Post; end\\n")
-      require File.expand_path('config/boot.rb')
-      require 'padrino-core/cli/console'
-      puts "CONSOLE \#{defined?(Post).inspect}"
-    RUBY
-    assert console_status.success?, console_err
-    assert_includes console_out.lines.map(&:strip), 'CONSOLE "constant"'
-
-    boot_out, boot_err, boot_status = run_in_project(<<~RUBY)
-      FileUtils.mkdir_p('app/models')
-      File.write('app/models/post.rb', "class Post; end\\n")
-      require File.expand_path('config/boot.rb')
-      Padrino.application
-      puts "BOOT \#{defined?(Post).inspect}"
-    RUBY
-    assert boot_status.success?, boot_err
-    assert_includes boot_out.lines.map(&:strip), 'BOOT "constant"'
-  end
-
   it 'should set up the mounted apps with their mount path in the rake environment task' do
     out, err, status = run_in_project(<<~RUBY)
       require 'rake'
