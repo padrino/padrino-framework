@@ -1,0 +1,1 @@
+- FIX #TBD `fields_for` emits hidden primary-key inputs for persisted Sequel nested children (including custom and composite primary keys) and treats a single Sequel `one_to_one` child as non-indexed rather than a collection (@nesquena)
