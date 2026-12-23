@@ -72,7 +72,7 @@ module Padrino
         #
         def grouped_options_for_select(collection, state = {})
           collection.map do |item|
-            caption = item.shift
+            caption, *item = item
             attributes = item.last.is_a?(Hash) ? item.pop : {}
             value = item.flatten(1)
             attributes = value.pop if value.last.is_a?(Hash)

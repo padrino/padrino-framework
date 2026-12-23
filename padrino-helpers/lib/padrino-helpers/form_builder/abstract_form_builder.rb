@@ -3,7 +3,7 @@ module Padrino
     module FormBuilder
       # Base class for Padrino Form Builder
       class AbstractFormBuilder
-        # A form may write true and false as 1 and 0.
+        # What true and false may also be written as, in a form without a choice for them.
         BOOLEAN_CHOICES = { true => '1', false => '0' }.freeze
         private_constant :BOOLEAN_CHOICES
 
@@ -80,7 +80,12 @@ module Padrino
         end
 
         def select(field, options = {})
-          @template.select_tag field_name(field), default_options(field, options, value: field_choices(field))
+          value = field_value(field)
+          select_options = default_options(field, options, value: value)
+          html = @template.select_tag(field_name(field), select_options)
+          return html if options.key?(:value) || !BOOLEAN_CHOICES.key?(value) || html.include?(' selected="selected"')
+
+          @template.select_tag(field_name(field), select_options.merge(value: BOOLEAN_CHOICES[value]))
         end
 
         def check_box_group(field, options = {})
@@ -252,14 +257,14 @@ module Padrino
         # Builds a group of labels for radios or checkboxes.
         #
         def labeled_group(field, options = {})
-          options = { id: field_id(field), selected: field_choices(field) }.update(options)
+          options = { id: field_id(field) }.update(options)
           options.update(error_class(field)) { |_, *values| values.compact.join(' ') }
-          selected_values = resolve_checked_values(field, options)
-          variants_for_group(options).inject(SafeBuffer.new) do |html, (caption, value)|
+          variants = variants_for_group(options)
+          selected_values = resolve_checked_values(field, options, variants)
+          variants.inject(SafeBuffer.new) do |html, (caption, value)|
             text = TagHelpers.value_to_s(value)
             variant_id = "#{options[:id]}_#{text}"
-            checked = selected_values.any? { |selected| TagHelpers.value_to_s(selected) == text || TagHelpers.decimal_equal?(selected, value) }
-            attributes = { value: text, id: variant_id, checked: checked }
+            attributes = { value: text, id: variant_id, checked: checked_value?(value, selected_values) }
             caption = yield(attributes) << ' ' << caption
             html << @template.label_tag("#{field_name(field)}[]", for: variant_id, caption: caption)
           end
@@ -286,12 +291,9 @@ module Padrino
           texts.include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
-        ##
-        # The value of the field, or both ways to write it as a choice when it is true or false.
-        #
-        def field_choices(field)
-          value = field_value(field)
-          BOOLEAN_CHOICES.key?(value) ? [value, BOOLEAN_CHOICES[value]] : value
+        def checked_value?(value, selected_values)
+          text = TagHelpers.value_to_s(value)
+          selected_values.any? { |selected| TagHelpers.value_to_s(selected) == text || TagHelpers.decimal_equal?(selected, value) }
         end
 
         def variants_for_group(options)
@@ -304,8 +306,13 @@ module Padrino
           end
         end
 
-        def resolve_checked_values(field, options)
-          selected_values = TagHelpers.wrap_values(options[:selected].nil? ? field_choices(field) : options[:selected])
+        def resolve_checked_values(field, options, variants)
+          selected = options[:selected]
+          if selected.nil?
+            selected = field_value(field)
+            selected = BOOLEAN_CHOICES[selected] if BOOLEAN_CHOICES.key?(selected) && variants.none? { |_, value| checked_value?(value, [selected]) }
+          end
+          selected_values = TagHelpers.wrap_values(selected)
           if options[:collection]
             _, id_method = *field_methods(options)
             selected_values.map { |value| value.respond_to?(id_method) ? value.send(id_method) : value }
@@ -350,9 +357,10 @@ module Padrino
         end
 
         def default_options(field, options, defaults = {})
-          value = defaults.fetch(:value) { field_value(field) }
+          defaults = { value: defaults.fetch(:value) { field_value(field) }, id: field_id(field) }.update(defaults)
           # An attribute that is false isn't written, so the form would send an empty value back.
-          { value: value == false ? 'false' : value, id: field_id(field) }
+          defaults[:value] = 'false' if defaults[:value] == false
+          defaults
             .update(options)
             .update(error_class(field)) do |_, given, error|
               # An Array or Hash class goes to the tag's class rule as is; a String stays a String.

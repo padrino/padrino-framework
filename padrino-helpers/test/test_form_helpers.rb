@@ -828,6 +828,11 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, :option,   value: 'Palpatine', content: 'Palpatine', disabled: 'disabled')
     end
 
+    it 'should leave the grouped options it is given as they are' do
+      options = [['Friends', 'Bob', { disabled: true }], ['Enemies', %w[Palpatine]]].each(&:freeze).freeze
+      assert_equal select_tag('name', grouped_options: options), select_tag('name', grouped_options: options)
+    end
+
     it 'should display select tag with grouped options for a hash' do
       opts = {
         'Friends' => ['Yoda', ['Obiwan', 2]],

@@ -193,6 +193,11 @@ describe 'FormBuilder' do
       assert_includes actual_html, 'class="form-control wide invalid"'
     end
 
+    it 'should give a builder that calls default_options the defaults it passes' do
+      options = standard_builder.send(:default_options, :first_name, { title: 'Name' }, value: false, class: 'form-control')
+      assert_equal({ value: 'false', id: 'user_first_name', class: 'form-control', title: 'Name' }, options)
+    end
+
     it 'should not have a class of "invalid" for fields with no errors' do
       actual_html = form_for(@user, '/register') { |f| f.text_field(:first_name) }
       assert_html_has_no_tag(actual_html, :input, type: 'text', name: 'user[first_name]', id: 'user_first_name', class: 'invalid')
@@ -896,11 +901,30 @@ describe 'FormBuilder' do
       end
     end
 
+    it 'should leave 1 and 0 alone when another choice is made' do
+      @user.stubs(active: false)
+      [{ selected: 1 }, { selected_options: '1' }, { options: [['Yes', 1, { selected: true }], ['No', 0]] }, { value: 1 }].each do |given|
+        html = standard_builder.select(:active, { options: [['Yes', 1], ['No', 0]] }.merge(given))
+        assert_equal %w[Yes], html.scan(/selected="selected">(\w+)/).flatten
+      end
+      html = standard_builder.radio_button_group(:active, options: [['Yes', 1], ['No', 0]], selected: 1)
+      assert_equal %w[Yes], html.scan(%r{checked="checked" /> (\w+)}).flatten
+
+      options = [['Always', true], ['Once', 1], ['Never', false], ['None', 0]]
+      { true => 'Always', false => 'Never' }.each do |value, caption|
+        @user.stubs(active: value)
+        assert_equal [caption], standard_builder.select(:active, options: options).scan(/selected="selected">(\w+)/).flatten
+        assert_equal [caption], standard_builder.radio_button_group(:active, options: options).scan(%r{checked="checked" /> (\w+)}).flatten
+      end
+    end
+
     it 'should choose only what selected: and disabled_options: name' do
       @user.stubs(active: nil)
       refute_match(/disabled=|selected=/, standard_builder.select(:active, options: 0..1, selected: false, disabled_options: false))
       refute_includes standard_builder.radio_button_group(:active, options: [0, 1], selected: false), 'checked='
+      refute_includes standard_builder.radio_button_group(:active, options: [0, 1], selected: true), 'checked='
       @user.stubs(active: true)
+      assert_equal %w[1], standard_builder.radio_button_group(:active, options: [0, 1], selected: nil).scan(/value="(\d)"[^>]*checked/).flatten
       assert_equal %w[1], standard_builder.select(:active, options: 0..1, disabled_options: true).scan(/value="(\d)" selected="selected">/).flatten
     end
 
