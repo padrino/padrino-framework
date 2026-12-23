@@ -1,7 +1,6 @@
 require 'fileutils'
 require 'net/http'
 require 'socket'
-require 'uri'
 require 'yaml'
 
 module Smoke
@@ -184,7 +183,7 @@ module Smoke
       raise StepFailed.new('rerun', %w[git status --porcelain], path, 'project changed', changes + run('rerun', %w[git diff])) unless changes.empty?
     end
 
-    # Re-running `g admin` on a project that already has one leaves it unchanged and stops on closed input.
+    # Re-running `g admin` on a project that already has one leaves it unchanged and finishes on closed input.
     def rerun_admin!
       return unless combination.admin?
 
@@ -245,7 +244,8 @@ module Smoke
                            "#{response.body}\n--- server log\n#{server_log}")
     end
 
-    # Logs into the admin with the seeded account and CSRF token, then renders the generated admin_page list and new form.
+    # Logs into the admin with the seeded account and CSRF token, then renders the list with its row and the generated
+    # admin_page's list and new form.
     def verify_admin_login(port)
       expect_response('admin_login', port, '/admin', '302')
       cookies = {}
@@ -266,13 +266,10 @@ module Smoke
 
       merge_cookies(cookies, login)
 
-      list_req = Net::HTTP::Get.new('/admin/posts')
-      list_req['Cookie'] = cookie_header(cookies)
-      send_request('admin_login', port, list_req, '200', '/admin/posts/new')
-
-      new_req = Net::HTTP::Get.new('/admin/posts/new')
-      new_req['Cookie'] = cookie_header(cookies)
-      send_request('admin_login', port, new_req, '200', 'post[title]')
+      { '/admin/accounts' => 'smoke@example.com', '/admin/posts' => '/admin/posts/new', '/admin/posts/new' => 'post[title]' }.each do |url, body|
+        page = Net::HTTP::Get.new(url, 'Cookie' => cookie_header(cookies))
+        send_request('admin_login', port, page, '200', body)
+      end
     end
 
     def send_request(step, port, request, codes, body = nil)
@@ -283,6 +280,8 @@ module Smoke
       raise StepFailed.new(step, [request.method, request.path], path,
                            "#{response.code} (want #{expected.join('/')}#{" with #{body.inspect}" if body})",
                            "#{response.body}\n--- server log\n#{server_log}")
+    rescue SystemCallError, EOFError, Net::ReadTimeout => e
+      raise StepFailed.new(step, [request.method, request.path], path, "server did not answer (#{e.class})", server_log)
     end
 
     def extract_csrf_token(html)

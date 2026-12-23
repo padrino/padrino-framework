@@ -30,6 +30,8 @@ describe 'Smoke::Project admin verification' do
         length = headers['content-length'].to_i
         body = length.positive? ? client.read(length) : ''
         status, resp_headers, resp_body = handler.call(method, path, headers, body)
+        next client.close unless status
+
         client.write("HTTP/1.1 #{status}\r\n")
         resp_headers.each do |k, v|
           Array(v).each { |val| client.write("#{k}: #{val}\r\n") }
@@ -65,6 +67,12 @@ describe 'Smoke::Project admin verification' do
         else
           ['403 Forbidden', {}, 'Forbidden']
         end
+      when ['GET', '/admin/accounts']
+        if headers['cookie']&.include?('rack.session=s2')
+          ['200 OK', {}, '<td>smoke@example.com</td>']
+        else
+          ['302 Found', { 'Location' => '/admin/sessions/new' }, '']
+        end
       when ['GET', '/admin/posts']
         if headers['cookie']&.include?('rack.session=s2')
           ['200 OK', {}, '<a href="/admin/posts/new">New</a>']
@@ -83,6 +91,15 @@ describe 'Smoke::Project admin verification' do
     end
   end
 
+  def admin_login_failure(overrides)
+    Dir.mktmpdir do |tmp|
+      project = build_project({}, root: tmp)
+      assert_raises(Smoke::StepFailed) do
+        with_stub_http(default_admin_handler(overrides)) { |port| project.send(:verify_admin_login, port) }
+      end
+    end
+  end
+
   it 'logs into the admin with CSRF token and renders list and new form' do
     Dir.mktmpdir do |tmp|
       project = build_project({}, root: tmp)
@@ -92,22 +109,42 @@ describe 'Smoke::Project admin verification' do
     end
   end
 
-  it 'fails admin_login when CSRF token is missing or new form lacks the field' do
+  {
+    '/admin' => [['200 OK', {}, 'open to everyone'], '200 (want 302)'],
+    '/admin/sessions/new' => [['200 OK', { 'Set-Cookie' => 'rack.session=s1' }, '<form></form>'], 'missing authenticity_token'],
+    '/admin/sessions/create' => [['303 See Other', { 'Location' => '/admin/sessions/new' }, ''], 'redirected back to login'],
+    '/admin/accounts' => [['200 OK', {}, 'No records'], '200 (want 200 with "smoke@example.com")'],
+    '/admin/posts' => [['500 Internal Server Error', {}, 'boom'], '500 (want 200'],
+    '/admin/posts/new' => [['200 OK', {}, '<form></form>'], '200 (want 200 with "post[title]")']
+  }.each do |url, (answer, message)|
+    it "fails admin_login when #{url} answers #{answer.first} with the wrong page" do
+      err = admin_login_failure(url => ->(*) { answer })
+      assert_equal 'admin_login', err.step
+      assert_includes err.message, message
+    end
+  end
+
+  it 'fails admin_login without a session cookie' do
+    form = '<input name="authenticity_token" value="tok123">'
+    err = admin_login_failure('/admin/sessions/new' => ->(*) { ['200 OK', {}, form] })
+    assert_includes err.message, 'missing session cookie'
+  end
+
+  it 'fails admin_login with the server log when the server dies' do
+    err = admin_login_failure('/admin/posts' => ->(*) {})
+    assert_equal 'admin_login', err.step
+    assert_includes err.message, 'server did not answer (EOFError)'
+  end
+
+  it 'fails rerun_admin! when the project changed' do
     Dir.mktmpdir do |tmp|
       project = build_project({}, root: tmp)
-      no_csrf = default_admin_handler('/admin/sessions/new' => ->(*) { ['200 OK', { 'Set-Cookie' => 'rack.session=s1' }, '<form></form>'] })
-      err = assert_raises(Smoke::StepFailed) do
-        with_stub_http(no_csrf) { |port| project.send(:verify_admin_login, port) }
-      end
-      assert_equal 'admin_login', err.step
-      assert_includes err.message, 'missing authenticity_token'
-
-      broken_new = default_admin_handler('/admin/posts/new' => ->(*) { ['500 Internal Server Error', {}, 'boom'] })
-      err2 = assert_raises(Smoke::StepFailed) do
-        with_stub_http(broken_new) { |port| project.send(:verify_admin_login, port) }
-      end
-      assert_equal 'admin_login', err2.step
-      assert_includes err2.message, '500 (want 200'
+      runs = []
+      project.define_singleton_method(:padrino) { |*args| runs << args }
+      project.define_singleton_method(:run) { |_step, command| command.include?('status') ? ' M admin/app.rb' : '+a line' }
+      err = assert_raises(Smoke::StepFailed) { project.rerun_admin! }
+      assert_equal [['rerun_admin', %w[g admin]]], runs
+      assert_includes err.message, 'project changed'
     end
   end
 
