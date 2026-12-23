@@ -45,7 +45,7 @@ da:
       destroy_many_success: "%{model} %{ids} blev slettet."
       dashboard: "Oversigt"
       skip_to_content: "Spring til hovedindhold"
-      toggle_navigation: "Skift navigation"
+      toggle_navigation: "Vis eller skjul navigation"
       primary_navigation: "Primær navigation"
       close: "Luk"
       select: "Vælg"
