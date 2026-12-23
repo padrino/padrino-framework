@@ -22,7 +22,7 @@ Gem::Specification.new do |s|
   }
 
   s.extra_rdoc_files = Dir['*.rdoc']
-  s.files         = `git ls-files`.split("\n") | Dir.glob('{lib}/**/*')
+  s.files         = `git ls-files`.split("\n")
   s.executables   = `git ls-files -- bin/*`.split("\n").map { |f| File.basename(f) }
   s.require_paths = ['lib']
   s.rdoc_options  = ['--charset=UTF-8']

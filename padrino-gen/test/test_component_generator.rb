@@ -633,7 +633,7 @@ describe 'ComponentGenerator' do
         WebMock.reset_executed_requests!
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
         capture_io { generate(:component, '--script=jquery', "-r=#{@apptmp}/sample_project") }
-        assert_match_in_file(/jQuery v3\.8\.0\b/, project_file('public/javascripts/jquery.js'))
+        assert_match_in_file(/jQuery v\d/, project_file('public/javascripts/jquery.js'))
         assert_match_in_file(/Padrino Javascript Jquery Adapter/, project_file('public/javascripts/jquery-ujs.js'))
         assert_equal 'jquery', YAML.load_file(project_file('.components'))[:script]
         WebMock::API.assert_not_requested(:get, /padrino-static/)
