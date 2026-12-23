@@ -474,7 +474,7 @@ describe 'TagHelpers' do
 
   describe 'for #csp_nonce method' do
     def app
-      Rack::Lint.new(@app)
+      Rack::Lint.new(->(env) { @app.call(env) })
     end
 
     def nonces(html)
