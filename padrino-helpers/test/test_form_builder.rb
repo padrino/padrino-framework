@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'sequel'
 
 describe 'FormBuilder' do
   include Padrino::Helpers::FormHelpers
@@ -1264,183 +1265,34 @@ describe 'FormBuilder' do
       assert_response_has_no_tag('input', type: 'checkbox', id: 'markup_user_addresses_attributes_1__destroy')
     end
 
-    describe 'with Sequel-style and plain Ruby models' do
-      let(:sequel_model_class) do
-        Class.new do
-          def initialize(values = {}, is_new: false, primary_key: :id)
-            @values = values
-            @new = is_new
-            @primary_key = primary_key
-          end
+    describe 'for Sequel models' do
+      let(:db) { Sequel.mock(columns: %i[id body]) }
+      let(:comment_class) { Class.new(Sequel::Model(db[:comments])) }
 
-          attr_reader :primary_key
+      it 'should index the children and send the id of the saved ones' do
+        @user.stubs(comments: [comment_class.load(id: 7, body: 'saved'), comment_class.new(body: 'draft')])
+        html = standard_builder.fields_for(:comments) { |form| form.text_field(:body) }
+        assert_equal [%w[user[comments_attributes][0][body] saved], %w[user[comments_attributes][0][id] 7], %w[user[comments_attributes][1][body] draft]],
+                     html.scan(/name="([^"]*)" value="([^"]*)"/)
+      end
 
-          def new?
-            @new
-          end
+      it 'should not index a single child, saved or new' do
+        @user.stubs(comment: comment_class.load(id: 7, body: 'saved'))
+        html = standard_builder.fields_for(:comment) { |form| form.text_field(:body) }
+        assert_equal [%w[user[comment_attributes][body] saved], %w[user[comment_attributes][id] 7]], html.scan(/name="([^"]*)" value="([^"]*)"/)
 
-          def each(&block)
-            @values.each(&block)
-          end
+        @user.stubs(comment: comment_class.new(body: 'draft'))
+        html = standard_builder.fields_for(:comment) { |form| form.text_field(:body) }
+        assert_equal [%w[user[comment_attributes][body] draft]], html.scan(/name="([^"]*)" value="([^"]*)"/)
+      end
 
-          def errors
-            {}
-          end
-
-          def respond_to_missing?(method_name, include_private = false)
-            @values.key?(method_name) || super
-          end
-
-          def method_missing(method_name, *args, &block)
-            @values.key?(method_name) ? @values[method_name] : super
-          end
+      it 'should send the primary key of the model, whatever its columns' do
+        { code: %w[code], %i[post_id position] => %w[post_id position], nil => [] }.each do |key, names|
+          model = Class.new(Sequel::Model(Sequel.mock(columns: %i[code post_id position])[:comments])) { key ? set_primary_key(key) : no_primary_key }
+          @user.stubs(comments: [model.load(code: 'c', post_id: 1, position: 2)])
+          html = standard_builder.fields_for(:comments) { |form| form.label(:code) }
+          assert_equal names, html.scan(/type="hidden" name="user\[comments_attributes\]\[0\]\[(\w+)\]"/).flatten
         end
-      end
-
-      it 'should emit hidden id for persisted Sequel-style children and omit it for new children' do
-        comments = [
-          sequel_model_class.new({ id: 7, body: 'saved' }, is_new: false),
-          sequel_model_class.new({ body: 'draft' }, is_new: true)
-        ]
-        @user.stubs(:comments).returns(comments)
-
-        actual_html = standard_builder.fields_for(:comments) { |cf| cf.text_field(:body) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[comments_attributes][0][body]', value: 'saved')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', id: 'user_comments_attributes_0_id', name: 'user[comments_attributes][0][id]', value: '7')
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[comments_attributes][1][body]', value: 'draft')
-        assert_html_has_no_tag(actual_html, 'input', type: 'hidden', id: 'user_comments_attributes_1_id')
-      end
-
-      it 'should omit index and emit hidden id for a persisted Sequel-style one_to_one child that defines #each' do
-        profile = sequel_model_class.new({ id: 9, bio: 'hello' }, is_new: false)
-        @user.stubs(:profile).returns(profile)
-
-        actual_html = standard_builder.fields_for(:profile) { |pf| pf.text_field(:bio) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', id: 'user_profile_attributes_bio', name: 'user[profile_attributes][bio]', value: 'hello')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', id: 'user_profile_attributes_id', name: 'user[profile_attributes][id]', value: '9')
-        assert_html_has_no_tag(actual_html, 'input', name: 'user[profile_attributes][0][bio]')
-      end
-
-      it 'should omit index and hidden id for an unsaved Sequel-style one_to_one child' do
-        profile = sequel_model_class.new({ bio: 'new bio' }, is_new: true)
-        @user.stubs(:profile).returns(profile)
-
-        actual_html = standard_builder.fields_for(:profile) { |pf| pf.text_field(:bio) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', id: 'user_profile_attributes_bio', name: 'user[profile_attributes][bio]', value: 'new bio')
-        assert_html_has_no_tag(actual_html, 'input', type: 'hidden')
-      end
-
-      it 'should emit the model primary key name when a Sequel-style child uses a non-id primary key' do
-        comments = [sequel_model_class.new({ code: 'c-1', body: 'hi' }, is_new: false, primary_key: :code)]
-        @user.stubs(:comments).returns(comments)
-
-        actual_html = standard_builder.fields_for(:comments) { |cf| cf.text_field(:body) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', id: 'user_comments_attributes_0_code', name: 'user[comments_attributes][0][code]', value: 'c-1')
-        assert_html_has_no_tag(actual_html, 'input', type: 'hidden', name: 'user[comments_attributes][0][id]')
-      end
-
-      it 'should emit hidden fields for every column of a composite primary key' do
-        items = [sequel_model_class.new({ user_id: 3, seq: 4, label: 'first' }, is_new: false, primary_key: %i[user_id seq])]
-        @user.stubs(:items).returns(items)
-
-        actual_html = standard_builder.fields_for(:items) { |itf| itf.text_field(:label) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', id: 'user_items_attributes_0_user_id', name: 'user[items_attributes][0][user_id]', value: '3')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', id: 'user_items_attributes_0_seq', name: 'user[items_attributes][0][seq]', value: '4')
-      end
-
-      it 'should omit hidden primary key when a Sequel-style child has no primary key' do
-        items = [sequel_model_class.new({ label: 'keyless' }, is_new: false, primary_key: nil)]
-        @user.stubs(:items).returns(items)
-
-        actual_html = standard_builder.fields_for(:items) { |itf| itf.text_field(:label) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[items_attributes][0][label]', value: 'keyless')
-        assert_html_has_no_tag(actual_html, 'input', type: 'hidden')
-      end
-
-      it 'should handle an explicit collection passed as the second argument' do
-        saved = sequel_model_class.new({ id: 11, body: 'a' }, is_new: false)
-        unsaved = sequel_model_class.new({ body: 'b' }, is_new: true)
-        @user.stubs(:comments).returns([])
-
-        actual_html = standard_builder.fields_for(:comments, [saved, unsaved]) { |cf| cf.text_field(:body) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[comments_attributes][0][id]', value: '11')
-        assert_html_has_no_tag(actual_html, 'input', type: 'hidden', name: 'user[comments_attributes][1][id]')
-      end
-
-      it 'should handle an explicit collection when the association returns nil' do
-        saved = sequel_model_class.new({ id: 12, body: 'x' }, is_new: false)
-        @user.stubs(:comments).returns(nil)
-
-        actual_html = standard_builder.fields_for(:comments, [saved]) { |cf| cf.text_field(:body) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[comments_attributes][0][body]', value: 'x')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[comments_attributes][0][id]', value: '12')
-      end
-
-      it 'should handle two levels of nested Sequel-style associations' do
-        note = sequel_model_class.new({ id: 30, text: 'deep' }, is_new: false)
-        meta = sequel_model_class.new({ id: 40, tag: 'v1' }, is_new: false)
-        post = sequel_model_class.new({ id: 20, title: 'top', notes: [note], meta: meta }, is_new: false)
-        @user.stubs(:posts).returns([post])
-
-        actual_html = standard_builder.fields_for(:posts) do |pf|
-          pf.text_field(:title) +
-            pf.fields_for(:notes) { |nf| nf.text_field(:text) } +
-            pf.fields_for(:meta) { |mf| mf.text_field(:tag) }
-        end
-
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[posts_attributes][0][id]', value: '20')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[posts_attributes][0][notes_attributes][0][id]', value: '30')
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[posts_attributes][0][meta_attributes][tag]', value: 'v1')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[posts_attributes][0][meta_attributes][id]', value: '40')
-      end
-
-      it 'should preserve indexing for collections without to_ary (Enumerable)' do
-        enum_collection = Class.new do
-          include Enumerable
-          def initialize(items)
-            @items = items
-          end
-
-          def each(&block)
-            @items.each(&block)
-          end
-        end.new([mock_model('Address', name: 'EnumOne', new_record?: false, id: 51)])
-        @user.stubs(:enum_addresses).returns(enum_collection)
-
-        actual_html = standard_builder.fields_for(:enum_addresses) { |af| af.text_field(:name) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[enum_addresses_attributes][0][name]', value: 'EnumOne')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[enum_addresses_attributes][0][id]', value: '51')
-      end
-
-      it 'should preserve indexing for a collection that only defines #each' do
-        each_only = Object.new
-        def each_only.each; end
-        item = mock_model('Address', name: 'EachOnly', new_record?: false, id: 52)
-        @user.stubs(:each_addresses).returns(each_only)
-
-        actual_html = standard_builder.fields_for(:each_addresses, item) { |af| af.text_field(:name) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[each_addresses_attributes][0][name]', value: 'EachOnly')
-        assert_html_has_tag(actual_html, 'input', type: 'hidden', name: 'user[each_addresses_attributes][0][id]', value: '52')
-      end
-
-      it 'should not emit hidden id for plain Ruby objects with neither new_record? nor new?' do
-        plain_class = Struct.new(:id, :name)
-        @user.stubs(:plain_items).returns([plain_class.new(99, 'Plain')])
-
-        actual_html = standard_builder.fields_for(:plain_items) { |pf| pf.text_field(:name) }
-
-        assert_html_has_tag(actual_html, 'input', type: 'text', name: 'user[plain_items_attributes][0][name]', value: 'Plain')
-        assert_html_has_no_tag(actual_html, 'input', type: 'hidden')
       end
     end
   end

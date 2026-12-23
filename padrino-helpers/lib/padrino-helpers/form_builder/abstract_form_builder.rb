@@ -158,7 +158,8 @@ module Padrino
         def fields_for(child_association, collection = nil, options = {}, &block)
           default_collection = self.object.send(child_association)
           collection ||= default_collection
-          include_index = nested_collection?(default_collection.nil? ? collection : default_collection)
+          # A Sequel model has each too, for its columns.
+          include_index = default_collection.respond_to?(:each) && !default_collection.respond_to?(:new?)
 
           nested_options = { parent: self, association: child_association }
           Array(collection).each_with_index.inject(SafeBuffer.new) do |all, (child_instance, index)|
@@ -222,26 +223,15 @@ module Padrino
         end
 
         ##
-        # Returns the child object's primary key value if it is persisted.
-        #
-        def nested_object_id
-          keys = nested_object_keys
-          return false if keys.empty?
-
-          keys.length == 1 ? object.send(keys.first) : keys.map { |key| object.send(key) }
-        end
-
-        ##
-        # Returns the primary key field names to emit as hidden inputs for a persisted nested child.
+        # Returns the fields that tell a saved child object apart, for its hidden inputs.
         #
         def nested_object_keys
           return [] unless is_nested
 
           if object.respond_to?(:new_record?)
             !object.new_record? && object.id ? [:id] : []
-          elsif object.respond_to?(:new?) && !object.new?
-            keys = nested_primary_key_names
-            keys.all? { |key| object.respond_to?(key) && !object.send(key).nil? } ? keys : []
+          elsif object.respond_to?(:new?) && object.respond_to?(:primary_key) # Sequel
+            object.new? ? [] : Array(object.primary_key)
           else
             []
           end
@@ -279,20 +269,6 @@ module Padrino
         end
 
         private
-
-        def nested_collection?(candidate)
-          candidate.respond_to?(:each) && !candidate.respond_to?(:new?) && !candidate.respond_to?(:new_record?)
-        end
-
-        def nested_primary_key_names
-          if object.respond_to?(:primary_key)
-            Array(object.primary_key)
-          elsif object.class.respond_to?(:primary_key)
-            Array(object.class.primary_key)
-          else
-            [:id]
-          end
-        end
 
         def is_checked?(field, options)
           return false if options.key?(:checked)
