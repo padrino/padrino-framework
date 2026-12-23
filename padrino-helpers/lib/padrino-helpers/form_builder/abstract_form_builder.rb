@@ -254,7 +254,7 @@ module Padrino
           variants_for_group(options).inject(SafeBuffer.new) do |html, (caption, value)|
             text = TagHelpers.value_to_s(value)
             variant_id = "#{options[:id]}_#{text}"
-            checked = selected_values.any? { |selected| selected == text || TagHelpers.decimal_equal?(selected, value) }
+            checked = selected_values.any? { |selected| TagHelpers.value_to_s(selected) == text || TagHelpers.decimal_equal?(selected, value) }
             attributes = { value: text, id: variant_id, checked: checked }
             caption = yield(attributes) << ' ' << caption
             html << @template.label_tag("#{field_name(field)}[]", for: variant_id, caption: caption)
@@ -293,7 +293,7 @@ module Padrino
         end
 
         def resolve_checked_values(field, options)
-          selected_values = Array(options[:selected] || field_value(field))
+          selected_values = TagHelpers.wrap_values(options[:selected].nil? ? field_value(field) : options[:selected])
           if options[:collection]
             _, id_method = *field_methods(options)
             selected_values.map do |value|

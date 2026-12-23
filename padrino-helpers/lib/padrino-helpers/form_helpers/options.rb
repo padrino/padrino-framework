@@ -82,8 +82,8 @@ module Padrino
 
         def extract_option_state!(options)
           {
-            selected: Array(options.delete(:value)) | Array(options.delete(:selected)) | Array(options.delete(:selected_options)),
-            disabled: Array(options.delete(:disabled_options))
+            selected: TagHelpers.wrap_values(options.delete(:value)) | TagHelpers.wrap_values(options.delete(:selected)) | TagHelpers.wrap_values(options.delete(:selected_options)),
+            disabled: TagHelpers.wrap_values(options.delete(:disabled_options))
           }
         end
 

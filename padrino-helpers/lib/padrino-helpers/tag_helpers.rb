@@ -169,6 +169,14 @@ module Padrino
       private_class_method :decimal_from
 
       ##
+      # Kernel#Array, except that a Time stays one value: its +to_a+ lists the seconds, minutes, hours and so on.
+      #
+      # @private
+      def self.wrap_values(value)
+        value.is_a?(Time) ? [value] : Array(value)
+      end
+
+      ##
       # Creates an HTML tag with given name, content, and options.
       #
       # @overload content_tag(name, content, options = nil)
