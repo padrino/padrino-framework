@@ -6,15 +6,16 @@ module Padrino
       #
       module Options
         def extract_option_tags!(options)
-          boolean_choice = TagHelpers::BOOLEAN_CHOICES[options[:value]]
+          value = options[:value]
           state = extract_option_state!(options)
           grouped = options.delete(:grouped_options)
-          items = (grouped || extract_option_items!(options)).to_a
-          renderer = grouped ? :grouped_options_for_select : :options_for_select
-          option_tags = send(renderer, items, state)
-          if boolean_choice && option_tags.none? { |tag| tag.include?(' selected="') }
-            option_tags = send(renderer, items, state.merge(selected: [boolean_choice]))
+          items = grouped || extract_option_items!(options)
+          if TagHelpers::BOOLEAN_CHOICES.key?(value)
+            items = items.to_a
+            choices = grouped ? items.flat_map { |item| split_option_group(item)[1] } : items
+            state[:selected] += [TagHelpers::BOOLEAN_CHOICES[value]] unless option_selected_in?(choices, state[:selected])
           end
+          option_tags = grouped ? grouped_options_for_select(items, state) : options_for_select(items, state)
 
           if (prompt = options.delete(:include_blank))
             option_tags.unshift(blank_option(prompt))
@@ -48,10 +49,17 @@ module Padrino
         #   option_is_selected?('red', 'Red', ['green', 'blue']) => false
         #
         def option_is_selected?(value, caption, selected_values)
-          check_value = value || caption
+          check_value = value.nil? ? caption : value
           check_text = TagHelpers.value_to_s(check_value)
 
           Array(selected_values).any? { |selected| check_text == TagHelpers.value_to_s(selected) || TagHelpers.decimal_equal?(selected, check_value) }
+        end
+
+        def option_selected_in?(option_items, selected_values)
+          option_items.any? do |caption, value, attributes|
+            attributes ||= {}
+            attributes[:selected] || option_is_selected?(attributes.fetch(:value, value), caption, selected_values)
+          end
         end
 
         ##
@@ -74,13 +82,20 @@ module Padrino
         #
         def grouped_options_for_select(collection, state = {})
           collection.map do |item|
-            caption, *item = item
-            attributes = item.last.is_a?(Hash) ? item.pop : {}
-            value = item.flatten(1)
-            attributes = value.pop if value.last.is_a?(Hash)
-            html_attributes = { label: caption }.merge(attributes || {})
-            content_tag(:optgroup, options_for_select(value, state), html_attributes)
+            caption, option_items, attributes = split_option_group(item)
+            content_tag(:optgroup, options_for_select(option_items, state), { label: caption }.merge(attributes))
           end
+        end
+
+        ##
+        # Returns the caption, the option items and the attributes of an optgroup.
+        #
+        def split_option_group(item)
+          caption, *item = item
+          attributes = item.last.is_a?(Hash) ? item.pop : {}
+          option_items = item.flatten(1)
+          attributes = option_items.pop if option_items.last.is_a?(Hash)
+          [caption, option_items, attributes]
         end
 
         def extract_option_state!(options)

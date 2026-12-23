@@ -905,7 +905,9 @@ describe 'FormBuilder' do
       @user.stubs(active: false)
       [
         { selected: 1 }, { selected_options: '1' }, { value: 1 },
-        { options: [['Yes', 1, { selected: true }], ['No', 0]] }, { options: [['Yes', 1, { selected: 'selected' }], ['No', 0]] }
+        { options: [['Yes', 1, { selected: true }], ['No', 0]] }, { options: [['Yes', 1, { selected: 'selected' }], ['No', 0]] },
+        { options: nil, grouped_options: [['Active', [['Yes', 1, { selected: true }], ['No', 0]], { class: 'group' }]] },
+        { options: [['Yes', 1, { value: 'false' }], ['No', 0]] }
       ].each do |given|
         html = standard_builder.select(:active, { options: [['Yes', 1], ['No', 0]] }.merge(given))
         assert_equal %w[Yes], html.scan(/selected="selected">(\w+)/).flatten
@@ -934,6 +936,18 @@ describe 'FormBuilder' do
       assert_equal %w[1], html.scan(/value="(\d)" selected="selected">/).flatten
       assert_match(%r{\A<select [^>]*id="user_active".*<option value="0">0</option>\n</select><small>Shown on the site</small>\z}m, html)
       assert_equal 1, calls
+    end
+
+    it 'should leave the markup of the options to options_for_select' do
+      define_singleton_method(:options_for_select) { |items, state = {}| super(items, state).join.sub(' selected="selected"', ' selected').html_safe }
+      { true => %w[Yes true], false => %w[No false] }.each do |value, option|
+        @user.stubs(active: value)
+        html = standard_builder.select(:active, options: [%w[Yes true], %w[No false]])
+        assert_equal [option], html.scan(/value="(\w+)" selected>(\w+)/).map(&:reverse)
+      end
+      html = standard_builder.select(:active, grouped_options: { 'Active' => [['Yes', 1], ['No', 0]] }, disabled_options: 1)
+      assert_equal %w[No], html.scan(/ selected>(\w+)/).flatten
+      assert_equal %w[Yes], html.scan(/ disabled="disabled">(\w+)/).flatten
     end
 
     it 'should choose only what selected: and disabled_options: name' do

@@ -76,8 +76,7 @@ module Padrino
         end
 
         def select(field, options = {})
-          value = field_value(field)
-          @template.select_tag field_name(field), default_options(field, { value: value }.update(options), value: value)
+          @template.select_tag field_name(field), default_options(field, { value: field_value(field) }.update(options))
         end
 
         def check_box_group(field, options = {})
