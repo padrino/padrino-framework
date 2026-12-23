@@ -1,7 +1,7 @@
 name: Sinatra Head
 
-# Runs the full test suite nightly against Sinatra's main branch (both sinatra and rack-protection)
-# to catch upstream breaking changes early without ever turning pull requests or master red.
+# Runs the full test suite nightly against Sinatra's main branch (sinatra and rack-protection), to find
+# upstream changes that break Padrino before they are released. Pushes and pull requests don't run it.
 on:
   schedule:
     - cron: '37 7 * * *'
