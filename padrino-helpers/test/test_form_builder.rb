@@ -1398,7 +1398,7 @@ describe 'FormBuilder' do
         end
 
         def hidden_field(field)
-          super
+          super(field, {})
         end
       end
       assert_equal "#{expected}#{own_id}\n", builder.new(self, @user).fields_for(:role) { |form| form.text_field(:name) }
