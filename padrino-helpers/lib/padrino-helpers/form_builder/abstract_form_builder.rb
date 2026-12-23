@@ -101,7 +101,9 @@ module Padrino
 
         def radio_button(field, options = {})
           options = default_options(field, options)
-          options[:checked] = true if is_checked?(field, options)
+          # An attribute that is false isn't written, and the browser would send "on".
+          options[:value] = 'false' if options[:value] == false
+          options[:checked] = true if radio_checked?(field, options)
           options[:id] = field_id(field, options[:value])
           @template.radio_button_tag field_name(field), options
         end
@@ -266,6 +268,18 @@ module Padrino
 
           value = field_value(field)
           [TagHelpers.value_to_s(options[:value]), 'true'].include?(TagHelpers.value_to_s(value)) || TagHelpers.decimal_equal?(value, options[:value])
+        end
+
+        ##
+        # Whether the radio button stands for the value of the field; true and false may be written as 1 and 0.
+        # A browser keeps the last checked button, so only the one that matches may be checked.
+        #
+        def radio_checked?(field, options)
+          return false if options.key?(:checked)
+
+          value = field_value(field)
+          text = TagHelpers.value_to_s(value)
+          [text, { 'true' => '1', 'false' => '0' }[text]].include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
         def variants_for_group(options)

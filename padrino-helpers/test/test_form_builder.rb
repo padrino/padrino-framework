@@ -843,6 +843,28 @@ describe 'FormBuilder' do
       assert_html_has_no_tag(actual_html, 'input[type=radio]', checked: 'checked')
     end
 
+    it 'should check only the radio button that matches a true or false field' do
+      pairs = [%w[true false], %w[1 0], [1, 0], [true, false]]
+      { true => [true, false], false => [false, true], nil => [false, false] }.each do |value, expected|
+        @user.stubs(active: value)
+        pairs.each do |pair|
+          checked = pair.map { |item| standard_builder.radio_button(:active, value: item).include?('checked="checked"') }
+          assert_equal expected, checked, "field #{value.inspect}, buttons #{pair.inspect}"
+        end
+      end
+    end
+
+    it 'should check neither radio button when a true field has other values' do
+      @user.stubs(active: true)
+      %w[yes no].each { |item| assert_html_has_no_tag(standard_builder.radio_button(:active, value: item), 'input[checked]') }
+    end
+
+    it 'should submit false for a radio button whose value is false' do
+      @user.stubs(active: true)
+      actual_html = standard_builder.radio_button(:active, value: false)
+      assert_html_has_tag(actual_html, 'input[type=radio]', id: 'user_active_false', name: 'user[active]', value: 'false')
+    end
+
     it 'should display correct radio button in haml' do
       get '/haml/form_for'
       assert_response_has_tag '#demo input[type=radio]', id: 'markup_user_gender_male', name: 'markup_user[gender]', value: 'male'
