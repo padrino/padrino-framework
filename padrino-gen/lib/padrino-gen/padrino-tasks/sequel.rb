@@ -15,9 +15,8 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
   task :allow_missing_tables do
     PADRINO_ROOT ||= Rake.application.original_dir
     require 'padrino-core'
-    Padrino.before_load { ::Sequel::Model.require_valid_table = false }
+    Padrino.before_load { ::Sequel::Model.require_valid_table = false if defined?(::Sequel::Model) }
     Padrino.after_load do
-      ::Sequel::Model.require_valid_table = true
       ObjectSpace.each_object(Class) do |model|
         next unless model < ::Sequel::Model && model.instance_variable_get(:@dataset)
 
@@ -31,7 +30,12 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
   task skeleton: :allow_missing_tables
 
   task :environment do
-    models_without_columns.each { |model| model.set_dataset(model.dataset) }.clear
+    models_without_columns.each do |model|
+      primary_key = model.primary_key
+      model.set_dataset(model.dataset)
+      # Sequel takes the key from the table here, also when the model names its own.
+      model.set_primary_key(primary_key) unless primary_key == :id
+    end.clear
   end
 
   namespace :sq do

@@ -72,6 +72,62 @@ describe 'Sequel tasks' do
     assert_match(/migration filename convention/, error.message)
   end
 
+  # An app with a model of its own, which loads with the app.
+  def app_with_model(model)
+    FileUtils.mkdir_p(File.join(@root, 'app', 'models'))
+    File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
+      PADRINO_ROOT = File.expand_path('..', __dir__) unless defined?(PADRINO_ROOT)
+      require 'padrino-core'
+      require 'sequel'
+      Padrino.logger = Logger.new(File::NULL)
+      Padrino.load!
+    RUBY
+    File.write(File.join(@root, 'config', 'database.rb'), "Sequel::Model.db = Sequel.connect('sqlite://db/development.db')\n")
+    File.write(File.join(@root, 'config', 'apps.rb'), "Padrino.mount('Demo', app_file: Padrino.root('app/app.rb')).to('/')\n")
+    File.write(File.join(@root, 'app', 'app.rb'), "class Demo < Padrino::Application; end\n")
+    File.write(File.join(@root, 'app', 'models', 'widget.rb'), model)
+    File.write(File.join(@root, 'db', 'migrate', '001_create_widgets.rb'), <<~RUBY)
+      Sequel.migration do
+        change { create_table(:widgets) { primary_key :id; String :name; String :code } }
+      end
+    RUBY
+    File.write(File.join(@root, 'Rakefile'), "task(seed: :environment) { load 'seeds.rb' }\n", mode: 'a')
+  end
+
+  it "should migrate a new database when an app's own model needs its table" do
+    app_with_model("class Widget < Sequel::Model; end\n")
+    assert_includes rake('sq:migrate'), '<= sq:migrate:up executed'
+    assert_includes File.binread(database), 'widgets'
+  end
+
+  it 'should load the model once, with its columns, for the tasks after the migration' do
+    app_with_model(<<~RUBY)
+      class Widget < Sequel::Model
+        puts 'Widget loads'
+        set_primary_key :code
+        unrestrict_primary_key
+        def before_save
+          puts 'before_save'
+          super
+        end
+      end
+    RUBY
+    File.write(File.join(@root, 'seeds.rb'), <<~RUBY)
+      widget = Widget.create(name: 'one', code: 'w1')
+      puts [widget.values, Widget.primary_key, Widget['w1'].name].inspect
+    RUBY
+    out = rake('sq:migrate', 'seed')
+    assert_equal ['Widget loads', '<= sq:migrate:up executed', 'before_save',
+                  [{ id: 1, name: 'one', code: 'w1' }, :code, 'one'].inspect], out.lines(chomp: true)
+    assert_equal ['Widget loads', 'before_save'], rake('seed').lines(chomp: true).first(2)
+  end
+
+  it 'should still stop outside the database tasks when a table is missing' do
+    app_with_model("class Widget < Sequel::Model; end\n")
+    error = assert_raises(Minitest::Assertion) { rake 'routes' }
+    assert_match(/no such table: widgets/, error.message)
+  end
+
   # A Postgres config for the boot. The server connection sq:create and sq:drop open is a mock that
   # logs its options and statements; with +reachable: false+ the app database doesn't exist yet.
   def postgres_boot(reachable:)
