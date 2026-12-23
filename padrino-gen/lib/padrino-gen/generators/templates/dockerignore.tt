@@ -1,6 +1,8 @@
 .git
 .gitignore
 .github
+.bundle
+.DS_Store
 .env
 .env.*
 log/*
@@ -18,5 +20,6 @@ public/vite-test
 test
 spec
 features
+coverage
 Dockerfile
 .dockerignore

@@ -11,7 +11,10 @@
 # A SQLite database is lost with its container unless it's on a volume. Point the production entry in
 # config/database.rb at a file in storage/, and add `-v <%= docker_tag %>-storage:/app/storage` to the run commands.
 <% end -%>
-<% if migrate_command -%>
+<% if database_service_setup -%>
+# In a container, localhost is the container itself. <%= docker_database_host %>
+<% end -%>
+<% if migrate_command || database_service_setup -%>
 #
 <% end -%>
 # To log to stdout instead of log/production.log, add this to config/boot.rb

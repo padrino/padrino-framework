@@ -8,16 +8,17 @@
 
 ## Commands
 - Server: `bundle exec padrino start`
-- Console: `bundle exec padrino c`
-- Routes: `bundle exec rake routes`
+- Console: `bundle exec padrino c`<%= " (add `gem 'irb'` to the Gemfile first)" if RUBY_VERSION.to_i >= 4 %>
 <% if migrate_command -%>
-- Migrations: `<%= migrate_command %>`
+- Migrations: `<%= database_setup_command %>`
+- Migrations for the tests, which have their own database: `RACK_ENV=test <%= database_setup_command %>`
 <% end -%>
+- Routes: `bundle exec rake routes`
 <% if precompile_assets? -%>
 - Assets: `bundle exec rake assets:precompile`
 <% end -%>
 <% test_commands.each do |command| -%>
-- Tests: `<%= command %>`
+- Tests: `<%= command %>`<%= ' (the sample `features/add.feature` fails until you replace it)' if command.end_with?('cucumber') %>
 <% end -%>
 
 ## Layout

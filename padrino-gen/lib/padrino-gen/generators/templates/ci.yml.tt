@@ -20,11 +20,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      # Needs package-lock.json: run `npm install` once and commit it.
       - run: npm ci
 <% end -%>
 <% if database_service_setup -%>
-      # The tests need a database service (services: under this job, matching config/database.rb).
-      # <%= database_service_setup %>
+      # The tests need a database service: add it with `services:` under this job.
+      # <%= database_service_setup.join("\n      # ") %>
 <% elsif migrate_command -%>
       - run: <%= migrate_command %>
 <% end -%>

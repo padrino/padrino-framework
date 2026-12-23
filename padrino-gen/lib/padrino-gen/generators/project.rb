@@ -274,12 +274,24 @@ module Padrino
         { 'sequel' => 'bundle exec rake sq:migrate', 'activerecord' => 'bundle exec rake ar:migrate' }[@_components[:orm].to_s]
       end
 
-      # What the tests need from a database that isn't a file in the project, or nil.
+      # Migrates the database, and creates it first when it isn't a file.
+      def database_setup_command
+        sql_adapter == 'sqlite' ? migrate_command : migrate_command.sub(/(\w+):migrate/, '\\1:create \\1:migrate')
+      end
+
+      # What the tests need from a database that isn't a file in the project (comment lines), or nil.
       def database_service_setup
-        return 'Set MONGO_URI to point at the MongoDB service.' if @_components[:orm].to_s == 'mongoid'
+        return ['Then set MONGO_URI to point at it.'] if @_components[:orm].to_s == 'mongoid'
         return if sql_adapter.nil? || sql_adapter == 'sqlite'
 
-        "Then create and migrate the database: #{migrate_command.sub(/(\w+):migrate/, '\\1:create \\1:migrate')}"
+        ["In config/database.rb, give the test entry the service's user and password, and 127.0.0.1 as its host (no socket).",
+         "Then create and migrate the database: #{database_setup_command}"]
+      end
+
+      def docker_database_host
+        return 'Add `-e MONGO_URI=mongodb://HOST:27017/DATABASE` to the run command.' if @_components[:orm].to_s == 'mongoid'
+
+        "Before you build, give the production entry in\n# config/database.rb your database server's host, user and password (no socket)."
       end
 
       def test_commands

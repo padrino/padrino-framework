@@ -1257,6 +1257,11 @@ describe 'ProjectGenerator' do
       assert_match(/^RUN mkdir -p log tmp db storage && chown app:app \. log tmp db storage\n\nUSER app$/, dockerfile)
       assert_includes dockerfile, 'run `bundle exec rake sq:migrate` in a container'
       assert_includes dockerfile, 'A SQLite database is lost with its container'
+      assert_includes dockerfile, 'a file in storage/, and add `-v sample-project-storage:/app/storage`'
+      refute_includes dockerfile, 'localhost'
+      assert_equal 2, dockerfile.scan(/RACK_ENV=production/).size
+      steps = ['RUN bundle install', 'COPY . .', 'RUN useradd', 'COPY --from=build /usr/local/bundle /usr/local/bundle'].map { |step| dockerfile.index("\n#{step}") }
+      assert_equal steps.compact.sort, steps
       refute_includes dockerfile, 'assets:precompile'
       assert_includes dockerfile, 'CMD ["bundle", "exec", "padrino", "start", "-e", "production", "-a", "puma", "-h", "0.0.0.0", "-p", "3000"]'
       assert_includes dockerignore, '.git'
@@ -1273,10 +1278,12 @@ describe 'ProjectGenerator' do
       pg_docker = File.read("#{@apptmp}/pg_app/Dockerfile")
       assert_includes pg_docker, 'libpq-dev'
       assert_includes pg_docker, 'libpq5'
+      assert_includes pg_docker, "database server's host, user and password"
       assert_includes pg_docker, '"-a", "falcon"'
 
       capture_io { generate(:project, 'mongo_app', "--root=#{@apptmp}", '-d=mongoid', '--script=none', '--docker') }
       mongo_docker = File.read("#{@apptmp}/mongo_app/Dockerfile")
+      assert_includes mongo_docker, '`-e MONGO_URI=mongodb://HOST:27017/DATABASE`'
       refute_includes mongo_docker, 'libpq'
       refute_includes mongo_docker, 'libmariadb'
 
@@ -1396,7 +1403,7 @@ describe 'ProjectGenerator' do
       pg_raw = File.read("#{@apptmp}/pg_ci/.github/workflows/ci.yml")
       pg_yaml = YAML.safe_load(pg_raw)
       pg_steps = pg_yaml['jobs']['test']['steps']
-      assert_includes pg_raw, 'bundle exec rake ar:create ar:migrate'
+      assert_match(/^ +# In config.database\.rb, give the test entry .*127\.0\.0\.1.*\n +# Then create and migrate the database: bundle exec rake ar:create ar:migrate$/, pg_raw)
       assert_includes pg_steps.map { |s| s['run'] }, 'bundle exec rake spec'
       assert_match(/Add a database service/, pg_out)
 
@@ -1456,7 +1463,9 @@ describe 'ProjectGenerator' do
       assert_includes sq_md, 'bundle exec rake test'
       assert_includes sq_md, 'config/database.rb'
       assert_includes sq_md, '- `test/`: the tests'
-      assert_includes sq_md, '- Routes: `bundle exec rake routes`'
+      assert_match(/^- Migrations: `bundle exec rake sq:migrate`\n- Migrations for the tests.*: `RACK_ENV=test bundle exec rake sq:migrate`\n- Routes: `bundle exec rake routes`$/, sq_md)
+      assert_includes sq_md, '- Server: `bundle exec padrino start`'
+      assert_match(/^- Console: `bundle exec padrino c`#{Regexp.escape(" (add `gem 'irb'` to the Gemfile first)") if RUBY_VERSION.to_i >= 4}$/, sq_md)
       assert_includes sq_md, 'SESSION_SECRET'
 
       capture_io { generate(:project, 'api_app', "--root=#{@apptmp}", '--api', '--agents') }
@@ -1466,7 +1475,7 @@ describe 'ProjectGenerator' do
       pg_md = File.read("#{@apptmp}/pg_app/AGENTS.md")
       assert_includes pg_md, 'activerecord (postgres)'
       assert_includes pg_md, 'server: `falcon`'
-      assert_includes pg_md, 'bundle exec rake ar:migrate'
+      assert_includes pg_md, '- Migrations: `bundle exec rake ar:create ar:migrate`'
       assert_includes pg_md, 'bundle exec rake spec'
       assert_includes pg_md, 'spec/'
 
@@ -1475,7 +1484,7 @@ describe 'ProjectGenerator' do
       assert_includes mg_md, 'mongoid'
       refute_includes mg_md, 'Migrations:'
       assert_includes mg_md, 'bundle exec rake spec'
-      assert_includes mg_md, 'bundle exec cucumber'
+      assert_includes mg_md, '- Tests: `bundle exec cucumber` (the sample `features/add.feature` fails until you replace it)'
       assert_includes mg_md, '- `spec/` and `features/`: the tests'
 
       capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '-t=none', '--script=none', '--lean', '--agents') }
