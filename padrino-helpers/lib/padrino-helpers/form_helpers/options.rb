@@ -59,7 +59,15 @@ module Padrino
           return [] if option_items.none?
 
           option_items.map do |caption, value, attributes|
-            html_attributes = { value: value || caption }.merge(attributes || {})
+            option_value =
+              if value.nil?
+                caption
+              elsif value == false
+                'false'
+              else
+                value
+              end
+            html_attributes = { value: option_value }.merge(attributes || {})
             html_attributes[:selected] ||= option_is_selected?(html_attributes[:value], caption, state[:selected])
             html_attributes[:disabled] ||= option_is_selected?(html_attributes[:value], caption, state[:disabled])
             content_tag(:option, caption, html_attributes)

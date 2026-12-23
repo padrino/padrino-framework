@@ -270,7 +270,7 @@ module Padrino
 
         def variants_for_group(options)
           if (variants = options[:options])
-            variants.map { |caption, value| [TagHelpers.value_to_s(caption), value || caption] }
+            variants.map { |caption, value| [TagHelpers.value_to_s(caption), value.nil? ? caption : value] }
           elsif (collection = options[:collection])
             collection.map { |variant| field_values(variant, options) }
           else

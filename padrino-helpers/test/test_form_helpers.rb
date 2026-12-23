@@ -934,6 +934,28 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, 'select option', content: 'Two', value: '-1', selected: 'selected')
     end
 
+    it 'should keep false option pair values while falling back to caption for nil' do
+      options = [['Yes', true], ['No', false], ['None', nil]]
+      actual_html = select_tag(:active, options: options, selected: false)
+      assert_html_has_tag(actual_html, 'select option', value: 'true', content: 'Yes')
+      assert_html_has_tag(actual_html, 'select option', value: 'false', content: 'No', selected: 'selected')
+      assert_html_has_tag(actual_html, 'select option', value: 'None', content: 'None')
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+    end
+
+    it 'should keep false option values in grouped and disabled options' do
+      grouped = { 'Flags' => [['Yes', true], ['No', false], ['None', nil]] }
+      grouped_html = select_tag(:active, grouped_options: grouped, disabled_options: false)
+      assert_html_has_tag(grouped_html, 'optgroup option', value: 'false', content: 'No', disabled: 'disabled')
+      assert_html_has_tag(grouped_html, 'optgroup option', value: 'None', content: 'None')
+    end
+
+    it 'should keep false option values in hash options' do
+      hash_html = select_tag(:active, options: { 'Yes' => true, 'No' => false, 'None' => nil }, selected: 'false')
+      assert_html_has_tag(hash_html, 'select option', value: 'false', content: 'No', selected: 'selected')
+      assert_html_has_tag(hash_html, 'select option', value: 'None', content: 'None')
+    end
+
     it 'should display select tag in erb' do
       get '/erb/form_tag'
       assert_response_has_tag 'form.simple-form select', count: 1, name: 'color'
@@ -1044,6 +1066,13 @@ describe 'FormHelpers' do
       actual_html = text_field_tag(:browser, list: 'browsers') + datalist_tag(:browsers, %w[Firefox])
       assert_html_has_tag(actual_html, 'input[type=text]', name: 'browser', list: 'browsers')
       assert_html_has_tag(actual_html, 'datalist#browsers option', value: 'Firefox')
+    end
+
+    it 'should keep false option pair values while falling back to caption for nil' do
+      actual_html = datalist_tag(:flags, [['Yes', true], ['No', false], ['None', nil]])
+      assert_html_has_tag(actual_html, 'datalist#flags option', value: 'true', content: 'Yes')
+      assert_html_has_tag(actual_html, 'datalist#flags option', value: 'false', content: 'No')
+      assert_html_has_tag(actual_html, 'datalist#flags option', value: 'None', content: 'None')
     end
   end
 
