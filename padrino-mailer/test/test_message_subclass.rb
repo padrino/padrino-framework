@@ -402,4 +402,76 @@ describe 'Padrino::Mailer::Message subclass isolation' do
       refute_includes err, 'padrino-mailer'
     end
   end
+
+  it 'gives mailer templates the helpers an app adds, and lets it override Padrino helpers' do
+    Dir.mktmpdir do |dir|
+      script = <<~'RUBY'
+        require 'padrino-core'
+        require 'padrino-helpers'
+        require 'padrino-mailer'
+        require 'mail'
+        module AppHelpers
+          def mail_tag(name)
+            "<#{name}>"
+          end
+        end
+        module AbsoluteUrls
+          def asset_path(kind, source = nil)
+            "https://example.com#{super}"
+          end
+        end
+        module Trace
+          def initialize(*)
+            super
+            header['X-Trace'] = '1'
+          end
+        end
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Mailer
+          set :delivery_method, :test
+          set :mailer_defaults, to: 'a@example.com', from: 'b@example.com'
+          mailer :sample do
+            email(:single) { render :erb, '<%= mail_tag(:one) %><%= asset_path(:images, "a.png") %>' }
+            email(:multi) { html_part { render :erb, '<%= mail_tag(:two) %><%= asset_path(:images, "a.png") %>' } }
+          end
+        end
+        app.email { body 'loads the message classes' }
+        Mail::Message.include AppHelpers
+        Mail::Message.prepend Trace
+        [Padrino::Mailer::Message, Padrino::Mailer::Part].each { |mail| mail.include AbsoluteUrls }
+        single = app.deliver(:sample, :single)
+        multi = app.deliver(:sample, :multi)
+        print [single.body, multi.html_part.body, single['X-Trace']].join('|')
+      RUBY
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+      out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: dir)
+      assert status.success?, err
+      assert_match(%r{\A&lt;one&gt;https://example\.com/images/a\.png[^|]*\|&lt;two&gt;https://example\.com/images/a\.png[^|]*\|1\z}, out.lines.last)
+    end
+  end
+
+  it 'makes a Padrino part of the text given to text_part= and html_part=' do
+    message = Padrino::Mailer::Message.new
+    message.text_part = 'plain'
+    message.html_part = '<b>html</b>'
+    assert_equal [Padrino::Mailer::Part] * 2, message.parts.map(&:class)
+    assert_equal(['plain', '<b>html</b>'], message.parts.map { |part| part.body.decoded })
+  end
+
+  it 'logs a delivery with its recipients and source' do
+    log = StringIO.new
+    saved_logger = Padrino.logger
+    Padrino.logger = Logger.new(log)
+    message = Padrino::Mailer::Message.new do
+      from 'a@example.com'
+      to 'b@example.com'
+      body 'logged body'
+      delivery_method :test
+    end
+    message.deliver
+    assert_includes log.string, 'Sending email to: b@example.com'
+    assert_includes log.string, '  logged body'
+  ensure
+    Padrino.logger = saved_logger
+  end
 end

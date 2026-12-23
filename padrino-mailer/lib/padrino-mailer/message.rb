@@ -9,13 +9,6 @@ module Padrino
     # +Mail::Message+ or +Mail::Part+.
     #
     module MessageExtensions
-      # Sinatra::Templates and Padrino's rendering, included in between, define these two for an app.
-      MAIL_INITIALIZE = ::Mail::Message.instance_method(:initialize)
-      private_constant :MAIL_INITIALIZE
-
-      MAIL_CONTENT_TYPE = ::Mail::Message.instance_method(:content_type)
-      private_constant :MAIL_CONTENT_TYPE
-
       TEMPLATE_SETTINGS_LOCK = Mutex.new
       private_constant :TEMPLATE_SETTINGS_LOCK
 
@@ -25,7 +18,6 @@ module Padrino
         klass.include Padrino::Helpers::RenderHelpers if defined?(Padrino::Helpers::RenderHelpers)
         klass.include Padrino::Helpers if defined?(Padrino::Helpers)
         klass.include self
-        klass.extend ClassMethods
       end
 
       ##
@@ -50,14 +42,14 @@ module Padrino
         end
 
         ##
-        # Sets the default template view path for this message class.
+        # The views path Sinatra's rendering falls back to. Every message passes its own, see #views.
         #
         def views=(value)
           @_views = value
         end
 
         ##
-        # Returns the default template view path for this message class.
+        # Returns the path set with views=.
         #
         def views
           @_views
@@ -137,7 +129,8 @@ module Padrino
 
         initialize_template_settings!
 
-        MAIL_INITIALIZE.bind(self).call(*args, &block)
+        # Not super: Sinatra::Templates, included in between, has its own initialize.
+        ::Mail::Message.instance_method(:initialize).bind(self).call(*args, &block)
       end
 
       ##
@@ -225,7 +218,6 @@ module Padrino
         new_part = Padrino::Mailer::Part.new(params)
         new_part.instance_variable_set(:@_views, @_views)
         new_part.instance_variable_set(:@_mailer_views, false)
-        new_part.class.instance_variable_set(:@_reload_templates, reload_templates?)
         new_part.reload_templates = reload_templates?
         new_part.instance_eval(&part_block) if part_block
         yield new_part if block_given?
@@ -315,7 +307,8 @@ module Padrino
           pair = Padrino::Mailer::Mime::MIME_TYPES.find { |_k, v| v == value }
           value = pair[0] if pair
         end
-        mime = MAIL_CONTENT_TYPE.bind(self).call(value)
+        # Not super: Padrino's rendering, included in between, has its own content_type.
+        mime = ::Mail::Message.instance_method(:content_type).bind(self).call(value)
         Padrino::Mailer::Mime.mime_type(mime)
       end
 
@@ -444,6 +437,7 @@ module Padrino
         SHARED_TEMPLATE_CACHE_LOCK.synchronize { @_shared_template_cache ||= LockedTemplateCache.new }
       end
 
+      extend MessageExtensions::ClassMethods
       MessageExtensions.apply_to(self)
     end
 
