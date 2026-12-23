@@ -116,10 +116,11 @@ describe 'Sequel tasks' do
       widget = Widget.create(name: 'one', code: 'w1')
       puts [widget.values, Widget.primary_key, Widget['w1'].name].inspect
     RUBY
-    out = rake('sq:migrate', 'seed')
+    # Without the line the Gemfile prints when CI picks a Haml version.
+    lines = ->(*tasks) { rake(*tasks).lines(chomp: true).grep_v(/\A=> Using /) }
     assert_equal ['Widget loads', '<= sq:migrate:up executed', 'before_save',
-                  [{ id: 1, name: 'one', code: 'w1' }, :code, 'one'].inspect], out.lines(chomp: true)
-    assert_equal ['Widget loads', 'before_save'], rake('seed').lines(chomp: true).first(2)
+                  [{ id: 1, name: 'one', code: 'w1' }, :code, 'one'].inspect], lines.call('sq:migrate', 'seed')
+    assert_equal ['Widget loads', 'before_save'], lines.call('seed').first(2)
   end
 
   it 'should still stop outside the database tasks when a table is missing' do
