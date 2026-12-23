@@ -193,9 +193,22 @@ describe 'FormBuilder' do
       assert_includes actual_html, 'class="form-control wide invalid"'
     end
 
-    it 'should give a builder that calls default_options the defaults it passes' do
-      options = standard_builder.send(:default_options, :first_name, { title: 'Name' }, value: false, class: 'form-control')
-      assert_equal({ value: 'false', id: 'user_first_name', class: 'form-control', title: 'Name' }, options)
+    it 'should give a builder that calls default_options the value of the field and the defaults it passes' do
+      options = standard_builder.send(:default_options, :first_name, { title: 'Name' }, class: 'form-control')
+      assert_equal({ value: 'Joe', id: 'user_first_name', class: 'form-control', title: 'Name' }, options)
+      @user.stubs(:first_name).returns(false)
+      assert_equal({ value: false, id: 'user_first_name' }, standard_builder.send(:default_options, :first_name, {}))
+    end
+
+    it 'should take the value of a select from a builder that overrides default_options' do
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def default_options(field, options, defaults = {})
+          super(field, { value: '2' }.merge(options), defaults)
+        end
+      end
+      @user.stubs(:first_name).returns('1')
+      html = builder.new(self, @user).select(:first_name, options: %w[1 2])
+      assert_equal %w[2], html.scan(/<option value="(\d)" selected/).flatten
     end
 
     it 'should not have a class of "invalid" for fields with no errors' do

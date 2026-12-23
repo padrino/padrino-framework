@@ -35,48 +35,48 @@ module Padrino
         end
 
         def hidden_field(field, options = {})
-          @template.hidden_field_tag field_name(field), default_options(field, options)
+          @template.hidden_field_tag field_name(field), text_options(field, options)
         end
 
         def text_field(field, options = {})
-          @template.text_field_tag field_name(field), default_options(field, options)
+          @template.text_field_tag field_name(field), text_options(field, options)
         end
 
         def number_field(field, options = {})
-          @template.number_field_tag field_name(field), default_options(field, options)
+          @template.number_field_tag field_name(field), text_options(field, options)
         end
 
         def range_field(field, options = {})
-          @template.range_field_tag field_name(field), default_options(field, options)
+          @template.range_field_tag field_name(field), text_options(field, options)
         end
 
         def telephone_field(field, options = {})
-          @template.telephone_field_tag field_name(field), default_options(field, options)
+          @template.telephone_field_tag field_name(field), text_options(field, options)
         end
         alias phone_field telephone_field
 
         def email_field(field, options = {})
-          @template.email_field_tag field_name(field), default_options(field, options)
+          @template.email_field_tag field_name(field), text_options(field, options)
         end
 
         def search_field(field, options = {})
-          @template.search_field_tag field_name(field), default_options(field, options)
+          @template.search_field_tag field_name(field), text_options(field, options)
         end
 
         def url_field(field, options = {})
-          @template.url_field_tag field_name(field), default_options(field, options)
+          @template.url_field_tag field_name(field), text_options(field, options)
         end
 
         def text_area(field, options = {})
-          @template.text_area_tag field_name(field), default_options(field, options)
+          @template.text_area_tag field_name(field), text_options(field, options)
         end
 
         def password_field(field, options = {})
-          @template.password_field_tag field_name(field), default_options(field, options)
+          @template.password_field_tag field_name(field), text_options(field, options)
         end
 
         def select(field, options = {})
-          @template.select_tag field_name(field), default_options(field, { value: field_value(field) }.update(options))
+          @template.select_tag field_name(field), default_options(field, options)
         end
 
         def check_box_group(field, options = {})
@@ -124,31 +124,31 @@ module Padrino
         end
 
         def datetime_field(field, options = {})
-          @template.datetime_field_tag field_name(field), default_options(field, options)
+          @template.datetime_field_tag field_name(field), text_options(field, options)
         end
 
         def datetime_local_field(field, options = {})
-          @template.datetime_local_field_tag field_name(field), default_options(field, options)
+          @template.datetime_local_field_tag field_name(field), text_options(field, options)
         end
 
         def date_field(field, options = {})
-          @template.date_field_tag field_name(field), default_options(field, options)
+          @template.date_field_tag field_name(field), text_options(field, options)
         end
 
         def month_field(field, options = {})
-          @template.month_field_tag field_name(field), default_options(field, options)
+          @template.month_field_tag field_name(field), text_options(field, options)
         end
 
         def week_field(field, options = {})
-          @template.week_field_tag field_name(field), default_options(field, options)
+          @template.week_field_tag field_name(field), text_options(field, options)
         end
 
         def time_field(field, options = {})
-          @template.time_field_tag field_name(field), default_options(field, options)
+          @template.time_field_tag field_name(field), text_options(field, options)
         end
 
         def color_field(field, options = {})
-          @template.color_field_tag field_name(field), default_options(field, options)
+          @template.color_field_tag field_name(field), text_options(field, options)
         end
 
         ##
@@ -347,12 +347,19 @@ module Padrino
           error.nil? || error.empty? ? {} : { class: 'invalid' }
         end
 
-        def default_options(field, options, defaults = {})
-          value = options.fetch(:value) { defaults.fetch(:value) { field_value(field) } }
-          defaults = { value: value, id: field_id(field) }.update(defaults)
+        ##
+        # Returns the default options of an input that sends its value as text.
+        #
+        def text_options(field, options)
+          attributes = default_options(field, options)
           # An attribute that is false isn't written, so the form would send an empty value back.
-          defaults[:value] = 'false' if defaults[:value] == false
-          defaults
+          attributes[:value] = 'false' if attributes[:value] == false && !options.key?(:value)
+          attributes
+        end
+
+        def default_options(field, options, defaults = {})
+          { value: field_value(field), id: field_id(field) }
+            .update(defaults)
             .update(options)
             .update(error_class(field)) do |_, given, error|
               # An Array or Hash class goes to the tag's class rule as is; a String stays a String.
