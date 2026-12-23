@@ -69,8 +69,9 @@ module Padrino
       def fields_for(object, options = {}, &block)
         instance = builder_instance(object, options)
         fields_html = capture_html(instance, &block)
-        instance.send(:nested_object_keys).each { |key| fields_html << instance.hidden_field(key) }
-        concat_content fields_html
+        fields_html << instance.hidden_field(:id) if instance.send(:nested_object_id)
+        # First, so that a field for the key in the block wins.
+        concat_content instance.send(:sequel_key_fields) << fields_html
       end
 
       ##

@@ -1267,48 +1267,80 @@ describe 'FormBuilder' do
 
     describe 'for Sequel models' do
       let(:comment_class) { Class.new(Sequel::Model(Sequel.mock(columns: %i[id body])[:comments])) }
-
-      # The names and values of the fields for the children of a post, without "post".
-      def nested_fields(association, children, nested: association, &setter)
-        post_class = Class.new(Sequel::Model(Sequel.mock(columns: %i[id])[:posts]))
-        post_class.one_to_many(:comments, class: comment_class)
-        post_class.one_to_one(:comment, class: comment_class)
-        if setter
-          post_class.define_method("#{association}_attributes=", &setter)
-        else
-          post_class.plugin(:nested_attributes)
-          post_class.nested_attributes(nested)
+      let(:saved) { comment_class.load(id: 7, body: 'saved') }
+      let(:post_class) do
+        Class.new(Sequel::Model(Sequel.mock(columns: %i[id])[:posts])).tap do |model|
+          model.one_to_many(:comments, class: comment_class)
+          model.one_to_one(:comment, class: comment_class)
+          model.plugin(:nested_attributes)
         end
-        post = post_class.load(id: 1)
+      end
+
+      # The names, without "post", and values of the fields for the children of a post.
+      def nested_fields(association, children, *options, post: post_class.load(id: 1), &block)
         post.associations[association] = children
-        html = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(self, post, as: 'post').fields_for(association) { |form| form.text_field(:body) }
+        builder = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(self, post, as: 'post')
+        html = builder.fields_for(association, *options, &block || ->(form) { form.text_field(:body) })
         html.scan(/name="post([^"]*)"(?: value="([^"]*)")?/)
       end
 
-      it 'should index the children and send the id of the saved ones' do
-        fields = nested_fields(:comments, [comment_class.load(id: 7, body: 'saved'), comment_class.new(body: 'draft')])
-        assert_equal [%w[[comments_attributes][0][body] saved], %w[[comments_attributes][0][id] 7], %w[[comments_attributes][1][body] draft]], fields
+      it 'should index the children and send the id of the saved ones first' do
+        post_class.nested_attributes(:comments)
+        expected = [%w[[comments_attributes][0][id] 7], %w[[comments_attributes][0][body] saved], %w[[comments_attributes][1][body] draft]]
+        assert_equal expected, nested_fields(:comments, [saved, comment_class.new(body: 'draft')])
+        assert_equal expected, nested_fields(:comments, [], [saved, comment_class.new(body: 'draft')])
       end
 
       it 'should not index a single child, saved or new' do
-        assert_equal [%w[[comment_attributes][body] saved], %w[[comment_attributes][id] 7]], nested_fields(:comment, comment_class.load(id: 7, body: 'saved'))
+        post_class.nested_attributes(:comment)
+        assert_equal [%w[[comment_attributes][id] 7], %w[[comment_attributes][body] saved]], nested_fields(:comment, saved)
         assert_equal [%w[[comment_attributes][body] draft]], nested_fields(:comment, comment_class.new(body: 'draft'))
+        assert_equal [%w[[comment_attributes][body] draft]], nested_fields(:comment, nil, comment_class.new(body: 'draft'))
       end
 
-      it 'should send the primary key of the model, whatever its columns' do
-        { code: %w[code], %i[post_id position] => %w[post_id position], nil => [] }.each do |key, names|
-          model = Class.new(Sequel::Model(Sequel.mock(columns: %i[code post_id position body])[:comments])) { key ? set_primary_key(key) : no_primary_key }
-          fields = nested_fields(:comments, [model.load(code: 'c', post_id: 1, position: 2)])
-          assert_equal(%w[body] + names, fields.map { |name, _| name[/\w+(?=\]\z)/] })
+      it 'should leave the key out with include_id: false' do
+        post_class.nested_attributes(:comments)
+        [[{ include_id: false }], [[saved], { include_id: false }]].each do |options|
+          assert_equal [%w[[comments_attributes][0][body] saved]], nested_fields(:comments, [saved], *options)
+        end
+        assert_equal [%w[[comments_attributes][3][id] 7], %w[[comments_attributes][3][body] saved]], nested_fields(:comments, [saved], { index: 3 })
+      end
+
+      it 'should send the primary key of the model as the plugin compares it' do
+        values = { code: BigDecimal('12.5'), post_id: 1, position: 2, body: 'saved' }
+        { code: %w[0.125e2], %i[post_id position] => %w[1 2], nil => [] }.each do |key, expected|
+          model = Class.new(Sequel::Model(Sequel.mock(columns: values.keys)[:comments])) { key ? set_primary_key(key) : no_primary_key }
+          post_class.one_to_many(:notes, class: model, key: :post_id)
+          post_class.nested_attributes(:notes)
+          names = Array(key).map { |name| "[notes_attributes][0][#{name}]" }
+          assert_equal names.zip(expected), nested_fields(:notes, [model.load(values)]) { |form| form.label(:body) }
+          [model.load(body: 'saved'), model.new.set_fields(values, values.keys), Struct.new(:body).new('plain')].each do |child|
+            assert_empty nested_fields(:notes, [child]) { |form| form.label(:body) }
+          end
         end
       end
 
-      it 'should leave the fields alone when the plugin does not save them' do
-        saved = comment_class.load(id: 7, body: 'saved')
-        assert_equal [%w[[comments_attributes][0][body] saved]], nested_fields(:comments, [saved]) { |attributes| attributes }
-        assert_equal [%w[[comment_attributes][0][body] saved]], nested_fields(:comment, saved) { |attributes| attributes }
-        assert_equal [%w[[comment_attributes][0][body] saved]], nested_fields(:comment, saved, nested: :comments)
+      it 'should not send a key that a new parent has no record for' do
+        post_class.nested_attributes(:comments)
+        assert_equal [%w[[comments_attributes][0][body] saved]], nested_fields(:comments, [saved], post: post_class.new)
       end
+
+      it 'should leave the fields alone when the plugin does not save them' do
+        post_class.nested_attributes(:comments)
+        post_class.define_method(:comment_attributes=) { |attributes| attributes }
+        assert_equal [%w[[comment_attributes][0][body] saved]], nested_fields(:comment, saved)
+
+        post_class.one_to_one(:note, class: comment_class)
+        Class.new(post_class) { nested_attributes(:note) }
+        assert_equal [%w[[note_attributes][0][body] saved]], nested_fields(:note, saved)
+      end
+    end
+
+    it 'should leave out the id of a saved child with include_id: false' do
+      @user.stubs(role: mock_model('Role', id: 5, name: 'Admin', new_record?: false))
+      with_id, without_id = [[], [{ include_id: false }]].map { |options| standard_builder.fields_for(:role, *options) { |form| form.text_field(:name) } }
+      assert_includes with_id, 'name="user[role_attributes][id]" value="5"'
+      refute_includes without_id, '[id]'
     end
   end
 

@@ -155,12 +155,18 @@ module Padrino
         # f.fields_for :addresses, address
         # f.fields_for :addresses, @addresses
         # f.fields_for :addresses, address, index: i
+        #
+        # Each saved record's primary key is sent in a hidden field.
+        # f.fields_for :addresses, include_id: false leaves it out.
         def fields_for(child_association, collection = nil, options = {}, &block)
+          collection, options = nil, collection if nested_options?(collection)
           default_collection = self.object.send(child_association)
           collection ||= default_collection
-          include_index = default_collection.respond_to?(:each) && !sequel_child?(default_collection, object, "#{child_association}_attributes")
+          sequel = sequel_nested_reflection(child_association)
+          # A Sequel model has each too, for its columns.
+          include_index = sequel ? sequel.returns_array? : default_collection.respond_to?(:each)
 
-          nested_options = { parent: self, association: child_association }
+          nested_options = { parent: self, association: child_association, include_id: options.fetch(:include_id, true), sequel: sequel }
           Array(collection).each_with_index.inject(SafeBuffer.new) do |all, (child_instance, index)|
             nested_options[:index] = options[:index] || (include_index ? index : nil)
             all << @template.fields_for(child_instance, { nested: nested_options, builder: self.class }, &block) << "\n"
@@ -222,23 +228,26 @@ module Padrino
         end
 
         ##
-        # Returns the fields that tell a saved child object apart, for its hidden inputs.
+        # Returns the child object if it exists.
         #
-        def nested_object_keys
-          return [] unless is_nested
-
-          if sequel_child?(object, parent_form.object, attributes_name)
-            object.new? ? [] : Array(object.primary_key)
-          else
-            object.respond_to?(:new_record?) && !object.new_record? && object.id ? [:id] : []
-          end
+        def nested_object_id
+          is_nested && @options[:nested][:include_id] != false && object.respond_to?(:new_record?) && !object.new_record? && object.id
         end
 
         ##
-        # Whether the child is a Sequel model that its parent saves through the nested_attributes plugin.
+        # Returns the hidden fields that tell Sequel's nested_attributes plugin which record to update.
+        # They hold the key as the plugin compares it. The plugin can't match the records of a new parent.
         #
-        def sequel_child?(child, parent, attributes_name)
-          child.respond_to?(:primary_key) && parent.respond_to?(:set_nested_attributes) && parent.respond_to?("#{attributes_name}=")
+        def sequel_key_fields
+          fields = SafeBuffer.new
+          return fields unless is_nested && @options[:nested][:sequel] && @options[:nested][:include_id]
+          return fields if !object.respond_to?(:pk) || !object.primary_key || object.new? || parent_form.object.new?
+
+          keys = Array(object.primary_key)
+          values = keys.one? ? [object.pk].flatten : object.pk
+          return fields if values.any?(&:nil?)
+
+          keys.zip(values).inject(fields) { |all, (key, value)| all << @template.hidden_field_tag(field_name(key), value: value.to_s) }
         end
 
         ##
@@ -273,6 +282,20 @@ module Padrino
         end
 
         private
+
+        def nested_options?(collection)
+          collection.is_a?(Hash) && collection.any? && (collection.keys - %i[index include_id]).empty?
+        end
+
+        ##
+        # Returns Sequel's reflection of the association if the nested_attributes plugin saves it.
+        #
+        def sequel_nested_reflection(association)
+          return unless object.respond_to?(:set_nested_attributes) && object.respond_to?("#{association}_attributes=")
+
+          reflection = object.model.association_reflection(association.to_sym)
+          reflection if reflection&.key?(:nested_attributes)
+        end
 
         def is_checked?(field, options)
           return false if options.key?(:checked)
