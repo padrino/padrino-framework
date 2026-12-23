@@ -1,0 +1,1 @@
+- FIX #TBD Mailer `render` now preserves `locals` set via `#locals` when called with an options hash (such as `render 'tpl', layout: 'x'` or `render nil, layout: 'x'`), including multipart `provides` messages (@nesquena)

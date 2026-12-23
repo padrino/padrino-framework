@@ -257,6 +257,35 @@ describe 'Email' do
       assert_equal '[boxed]', @app.deliver(:alpha, :boxed).body.to_s.strip
     end
 
+    it 'should keep locals set with #locals when render is given an options hash' do
+      views = mailer_views('site')
+      FileUtils.mkdir_p(File.join(views, 'mailers', 'alpha', 'layouts'))
+      File.write(File.join(views, 'mailers', 'alpha', 'greet.erb'), 'hi <%= who %>')
+      File.write(File.join(views, 'mailers', 'alpha', 'greet_pair.erb'), '<%= defined?(who) ? who : :none %>/<%= defined?(other) ? other : :none %>')
+      File.write(File.join(views, 'mailers', 'alpha', 'greet_parts.plain.erb'), 'plain <%= who %>')
+      File.write(File.join(views, 'mailers', 'alpha', 'greet_parts.html.erb'), 'html <%= who %>')
+      File.write(File.join(views, 'mailers', 'alpha', 'greet_partial.erb'), 'hi <%= who %> <%= partial "sig", locals: { by: "team" } %>')
+      File.write(File.join(views, 'mailers', 'alpha', '_sig.erb'), '-<%= by %>')
+      File.write(File.join(views, 'mailers', 'alpha', 'layouts', 'wrap.erb'), '(<%= who %>)[<%= yield %>]')
+      mailer_app(views)
+      @app.mailer(:alpha) do
+        email(:with_layout)      { via :test; locals who: 'Ada'; render 'greet', layout: :wrap }
+        email(:greet)            { via :test; locals who: 'Ada'; render nil, layout: :wrap }
+        email(:multipart_layout) { via :test; provides :plain, :html; locals who: 'Ada'; render 'greet_parts', layout: :wrap }
+        email(:with_partial)     { via :test; locals who: 'Ada'; render 'greet_partial', layout: :wrap }
+        email(:explicit_opt)     { via :test; locals who: 'Ada'; render 'greet_pair', layout: false, locals: { other: 'Grace' } }
+        email(:explicit_arg)     { via :test; locals who: 'Ada'; render 'greet_pair', { layout: false }, { other: 'Grace' } }
+      end
+
+      assert_equal '(Ada)[hi Ada]', @app.deliver(:alpha, :with_layout).body.to_s.strip
+      assert_equal '(Ada)[hi Ada]', @app.deliver(:alpha, :greet).body.to_s.strip
+      assert_equal(['(Ada)[plain Ada]', '(Ada)[html Ada]'],
+                   @app.deliver(:alpha, :multipart_layout).parts.map { |part| part.body.to_s.strip })
+      assert_equal '(Ada)[hi Ada -team]', @app.deliver(:alpha, :with_partial).body.to_s.strip
+      assert_equal 'none/Grace', @app.deliver(:alpha, :explicit_opt).body.to_s.strip
+      assert_equal 'none/Grace', @app.deliver(:alpha, :explicit_arg).body.to_s.strip
+    end
+
     it 'should not add a part per partial to a message with an attachment' do
       views = mailer_views('site')
       File.write(File.join(views, 'mailers', 'alpha', 'listing.erb'), "<%= partial 'item', collection: %w[a b] %>")
