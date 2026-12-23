@@ -1,1 +1,2 @@
-- FIX #TBD Stop splitting `Time`, `Struct`, and `Hash` values via `Array(...)` in `select_tag`, `radio_button_group`, `check_box_group`, `fields_for`, `datalist_tag`, and `Padrino::SafeBuffer#%` while keeping `Range`, `Set`, `nil`, and ActiveRecord relations working (@gemini-local-padrino)
+- FIX #TBD A `Time`, `Struct` or `Hash` counts as one value in `select_tag`, `datalist_tag`, `fields_for`, `radio_button_group`, `check_box_group` and `%` on an `html_safe` string, not as the list `Array()` makes of it: `selected: Time.now` no longer selects "UTC" (@nesquena)
+- FIX #TBD `radio_button_group` and `check_box_group` check the option of a field that holds a number, a symbol, `true` or `false`, as `select_tag` does (@nesquena)
