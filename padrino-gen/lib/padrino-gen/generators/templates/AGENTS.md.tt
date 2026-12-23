@@ -1,0 +1,34 @@
+# <%= @project_name %>
+
+## Stack
+- Ruby <%= RUBY_VERSION %>, Padrino <%= Padrino.version %><%= agents_mode_note %>, server: `<%= options[:server] %>`
+<% if agents_components_line -%>
+- Components: <%= agents_components_line %>
+<% end -%>
+
+## Commands
+- Server: `bundle exec padrino start`
+- Console: `bundle exec padrino c`
+- Routes: `bundle exec padrino r`
+<% if agents_migrate_command -%>
+- Migrations: `<%= agents_migrate_command %>`
+<% end -%>
+<% if agents_assets_command -%>
+- Assets: `<%= agents_assets_command %>`
+<% end -%>
+<% agents_test_commands.each do |cmd| -%>
+- Tests: `<%= cmd %>`
+<% end -%>
+
+## Layout
+- `config/boot.rb` — Bundler and `Padrino.load!`
+- `config/apps.rb` — mounted apps and shared settings (`SESSION_SECRET` required in production)
+<% if agents_orm_label -%>
+- `config/database.rb` — database configuration (<%= agents_orm_label %>)
+<% end -%>
+<% unless options[:lean] -%>
+- `app/` — `<%= @project_name %>::<%= @app_name %>` (`app/app.rb`)
+<% end -%>
+<% if agents_test_dir -%>
+- `<%= agents_test_dir %>` — test suite (`RACK_ENV=test`, CSRF off by default)
+<% end -%>

@@ -1,0 +1,1 @@
+- NEW #TBD Add `--agents` option to `padrino g project` to generate a concise project-specific `AGENTS.md` (off by default) (@nesquena)

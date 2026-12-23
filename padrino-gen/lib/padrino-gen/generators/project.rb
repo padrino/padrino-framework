@@ -38,6 +38,7 @@ module Padrino
       class_option :server,           desc: "HTTP server to use (#{Padrino::SERVERS.join(', ')})", default: 'puma', type: :string
       class_option :docker,           desc: 'Generate a Dockerfile and .dockerignore', default: false, type: :boolean
       class_option :ci,               desc: 'Generate GitHub Actions CI workflow', default: false, type: :boolean
+      class_option :agents,           desc: 'Generate AGENTS.md for AI coding agents', default: false, type: :boolean
 
       # Definitions for the available customizable components.
       defines_component_options
@@ -162,6 +163,12 @@ module Padrino
         return unless ci_external_db_hint
 
         say 'Note: .github/workflows/ci.yml needs a database service configured before running tests.', :yellow
+      # Generates AGENTS.md when requested.
+      #
+      def setup_agents_file
+        return if options[:template] || !options[:agents]
+
+        template 'templates/AGENTS.md.tt', destination_root('AGENTS.md'), skip: true
       end
 
       ##
@@ -237,6 +244,49 @@ module Padrino
         when 'postgres'        then %w[libpq5]
         when 'mysql', 'mysql2' then %w[libmariadb3]
         when 'trilogy'         then %w[libssl3]
+      def agents_mode_note
+        modes = []
+        modes << 'api' if options.api?
+        modes << 'lean' if options[:lean]
+        modes << 'tiny' if options[:tiny]
+        modes.empty? ? '' : " (#{modes.join(', ')})"
+      end
+
+      def agents_orm_label
+        orm = @_components[:orm].to_s
+        return nil if orm == 'none'
+
+        SQL_ADAPTER_ORMS.include?(orm) ? "#{orm} (#{resolve_valid_adapter})" : orm
+      end
+
+      def agents_components_line
+        parts = []
+        parts << "orm: #{agents_orm_label}" if agents_orm_label
+        %i[renderer stylesheet script test mock].each do |comp|
+          val = @_components[comp].to_s
+          parts << "#{comp}: #{val}" unless val.empty? || val == 'none'
+        end
+        parts.empty? ? nil : parts.join(', ')
+      end
+
+      def agents_migrate_command
+        case @_components[:orm].to_s
+        when 'sequel'       then 'bundle exec rake sq:migrate'
+        when 'activerecord' then 'bundle exec rake ar:migrate'
+        end
+      end
+
+      def agents_assets_command
+        return unless @_components[:script].to_s == 'vite' || %w[tailwind sass scss].include?(@_components[:stylesheet].to_s)
+
+        'bundle exec rake assets:precompile'
+      end
+
+      def agents_test_commands
+        case @_components[:test].to_s
+        when 'minitest', 'testunit' then ['bundle exec rake test']
+        when 'rspec'                then ['bundle exec rake spec']
+        when 'cucumber'             then ['bundle exec rake spec', 'bundle exec cucumber']
         else []
         end
       end
@@ -264,6 +314,11 @@ module Padrino
         when 'rspec'    then ['bundle exec rake spec']
         when 'cucumber' then ['bundle exec rake spec', 'bundle exec cucumber']
         else ['bundle exec rake test']
+      def agents_test_dir
+        case @_components[:test].to_s
+        when 'minitest', 'testunit' then 'test/'
+        when 'rspec'                then 'spec/'
+        when 'cucumber'             then 'spec/ and features/'
         end
       end
     end

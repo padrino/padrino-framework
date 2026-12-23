@@ -1386,6 +1386,66 @@ describe 'ProjectGenerator' do
       end
       assert_match(%r{skip\s+\.github/workflows/ci\.yml}, rerun_out)
       assert_equal "# custom workflow\n", File.read("#{@apptmp}/existing_ci/.github/workflows/ci.yml")
+  describe 'the project generator with --agents' do
+    it 'should not create AGENTS.md by default' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none') }
+      assert_no_file_exists("#{@apptmp}/sample_project/AGENTS.md")
+    end
+
+    it 'should generate concise project-specific AGENTS.md across stacks' do
+      capture_io { generate(:project, 'sq_app', "--root=#{@apptmp}", '-d=sequel', '-a=sqlite', '-t=minitest', '--script=none', '--agents') }
+      sq_md = File.read("#{@apptmp}/sq_app/AGENTS.md")
+      assert_includes sq_md, '# SqApp'
+      assert_includes sq_md, 'sequel (sqlite)'
+      assert_includes sq_md, 'bundle exec rake sq:migrate'
+      assert_includes sq_md, 'bundle exec rake test'
+      assert_includes sq_md, 'config/database.rb'
+      assert_includes sq_md, 'test/'
+      assert_operator sq_md.lines.size, :<=, 30
+
+      capture_io { generate(:project, 'pg_app', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '-t=rspec', '--server=falcon', '--script=none', '--agents') }
+      pg_md = File.read("#{@apptmp}/pg_app/AGENTS.md")
+      assert_includes pg_md, 'activerecord (postgres)'
+      assert_includes pg_md, 'server: `falcon`'
+      assert_includes pg_md, 'bundle exec rake ar:migrate'
+      assert_includes pg_md, 'bundle exec rake spec'
+      assert_includes pg_md, 'spec/'
+
+      capture_io { generate(:project, 'mg_app', "--root=#{@apptmp}", '-d=mongoid', '-t=cucumber', '--script=none', '--agents') }
+      mg_md = File.read("#{@apptmp}/mg_app/AGENTS.md")
+      assert_includes mg_md, 'mongoid'
+      refute_includes mg_md, 'Migrations:'
+      assert_includes mg_md, 'bundle exec rake spec'
+      assert_includes mg_md, 'bundle exec cucumber'
+
+      capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '-t=none', '--script=none', '--lean', '--agents') }
+      none_md = File.read("#{@apptmp}/none_app/AGENTS.md")
+      assert_includes none_md, 'lean'
+      refute_includes none_md, 'config/database.rb'
+      refute_includes none_md, 'app/app.rb'
+      refute_includes none_md, 'Tests:'
+
+      capture_io { generate(:project, 'vite_app', "--root=#{@apptmp}", '-d=none', '-t=minitest', '-s=vite', '--agents') }
+      vite_md = File.read("#{@apptmp}/vite_app/AGENTS.md")
+      assert_includes vite_md, 'script: vite'
+      assert_includes vite_md, 'bundle exec rake assets:precompile'
+    end
+
+    it 'should keep existing AGENTS.md without overwriting or prompting' do
+      FileUtils.mkdir_p("#{@apptmp}/existing_agents")
+      File.write("#{@apptmp}/existing_agents/AGENTS.md", "# custom agents\n")
+
+      out, = capture_io { generate(:project, 'existing_agents', "--root=#{@apptmp}", '-d=none', '--script=none', '--agents') }
+      assert_match(/skip\s+AGENTS\.md/, out)
+      assert_equal "# custom agents\n", File.read("#{@apptmp}/existing_agents/AGENTS.md")
+
+      rerun_out, = capture_io do
+        gen = Padrino::Generators::Project.new(['existing_agents'], { root: @apptmp, orm: 'none', script: 'none', agents: true }, destination_root: "#{@apptmp}/existing_agents")
+        gen.send(:resolve_component_choices)
+        gen.setup_agents_file
+      end
+      assert_match(/skip\s+AGENTS\.md/, rerun_out)
+      assert_equal "# custom agents\n", File.read("#{@apptmp}/existing_agents/AGENTS.md")
     end
   end
 end
