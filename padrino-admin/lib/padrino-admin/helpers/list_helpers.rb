@@ -159,13 +159,8 @@ module Padrino
           query = admin_list_clean_query(get['q'])
           requested_page = admin_list_parse_page(get['page'])
           scope_ordered = admin_list_scope_ordered?(orm, normalized_scope)
-          default_col = if !scope_ordered && pk.size == 1
-                          if allowed_sort.include?(pk.first)
-                            pk.first
-                          elsif orm == :mongoid && pk.first == '_id' && allowed_sort.include?('id')
-                            'id'
-                          end
-                        end
+          default_key = orm == :mongoid && !allowed_sort.include?('_id') ? 'id' : pk.first
+          default_col = !scope_ordered && pk.size == 1 && allowed_sort.include?(default_key) ? default_key : nil
           default_sort = default_col ? "-#{default_col}" : nil
           sort_col, sort_dir, explicit_sort = admin_list_parse_sort(get['sort'], allowed_sort, default_col)
           keep_scope_order = scope_ordered && !explicit_sort
