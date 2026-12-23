@@ -1,1 +1,1 @@
-- FIX #TBD `week_field` and `week_field_tag` write the ISO week that browsers use: in most years the week was one too low, and early January could come out as week 0, which a browser drops (@nesquena)
+- FIX #TBD `week_field` and `week_field_tag` write the ISO week that browsers use: in years that start on a Tuesday, Wednesday or Thursday, such as 2025 and 2026, the week was one too low, and early January could come out as week 0, which a browser drops (@nesquena)
