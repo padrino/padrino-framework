@@ -66,6 +66,7 @@ describe 'AdminOrmKeys' do
       DB.create_table(:items) { String :code, primary_key: true; String :title }
       DB.create_table(:products) { primary_key :product_id; String :title }
       DB.create_table(:countries) { String :code, primary_key: true; String :title }
+      DB.create_table(:years) { Integer :year, primary_key: true; String :title }
       DB.create_table(:details) { foreign_key :product_id, :products, primary_key: true; String :title }
       DB.create_table(:tokens) { String :token, primary_key: true, default: 'new'; String :title }
       DB.create_table(:logs) { Integer :id; String :title }
@@ -80,7 +81,7 @@ describe 'AdminOrmKeys' do
           end
         end
       MODEL
-      File.write('models/country.rb', "class Country < Sequel::Model\n  unrestrict_primary_key\nend\n")
+      %w[Country Year].each { |name| File.write("models/#{name.downcase}.rb", "class #{name} < Sequel::Model\n  unrestrict_primary_key\nend\n") }
       File.write('models/detail.rb', "class Detail < Sequel::Model\n  many_to_one :product\nend\n")
       %w[Product Log Event Token].each { |name| File.write("models/#{name.downcase}.rb", "class #{name} < Sequel::Model; end\n") }
 
@@ -96,12 +97,12 @@ describe 'AdminOrmKeys' do
         said << name if $stdout.string.include?("the key of #{name.capitalize}: Sequel doesn't let a form set it")
         $stdout = output
       end
-      %w[item product log event token country detail].each(&generate)
+      %w[item product log event token country year detail].each(&generate)
       # What the message says to do.
       Detail.unrestrict_primary_key
       File.delete(*Dir['admin/views/details/_form.*'])
       generate.call('detail')
-      %w[item product log event country detail].each { |name| load "admin/controllers/#{name.pluralize}.rb" }
+      %w[item product log event country year detail].each { |name| load "admin/controllers/#{name.pluralize}.rb" }
 
       Account.include(Module.new { def before_save; self.surname = 'from a plugin'; super; end })
       Account.create(email: 'ada@example.com', password: 'password123', password_confirmation: 'password123', role: 'admin')
@@ -140,13 +141,16 @@ describe 'AdminOrmKeys' do
         results[name][:left] = DB[:"#{name}s"].count
       end
       # Keys that a person types or chooses.
-      results[:typed] = { 'countrie' => %w[country code nl], 'detail' => %w[detail product_id 3] }.map do |path, (name, key, value)|
+      results[:typed] = { 'countrie' => %w[country code nl], 'year' => %w[year year 1999], 'detail' => %w[detail product_id 3] }.map do |path, (name, key, value)|
         form = page.call("/admin/#{path}s/new").at_css('form[action*=create]')
         created = submit.call(form, "#{name}[#{key}]" => value, "#{name}[title]" => 'New') unless form.css("[name='#{name}[#{key}]']:not([disabled])").empty?
         form = page.call("/admin/#{path}s/edit/#{value}").at_css('form[action*=update]')
         field = form.at_css("[name='#{name}[#{key}]']")
         [created, field && !field['disabled'].nil?, submit.call(form, "#{name}[title]" => 'Changed'), DB[:"#{path}s"].map(&:values)]
       end
+      # Too many products for a menu.
+      DB[:products].multi_insert(Array.new(201) { { title: 'More' } })
+      results[:long] = %w[new edit/3].map { |path| page.call("/admin/details/#{path}").at_css("[name='detail[product_id]']").then { |field| [field.name, !field['disabled'].nil?] } }
       results[:show] = %w[items/show/beta products/show/2].map { |path| page.call("/admin/#{path}"); browser.last_response.status }
       results[:lists] = %w[logs events].map { |path| page.call("/admin/#{path}"); browser.last_response.status }
       puts "RESULTS #{JSON.generate(results)}"
@@ -166,7 +170,7 @@ describe 'AdminOrmKeys' do
       results = visit_pages(renderer)
       assert_equal 'from a plugin', results['plugin']
       assert_equal %w[item detail], results['said']
-      assert_equal [[302, true, 302, [%w[nl Changed]]], [302, true, 302, [[3, 'Changed']]]], results['typed']
+      assert_equal [[302, true, 302, [%w[nl Changed]]], [302, true, 302, [[1999, 'Changed']]], [302, true, 302, [[3, 'Changed']]]], results['typed']
       { 'item' => %w[alpha beta gamma], 'product' => [1, 2, 3] }.each do |name, keys|
         result = results[name]
         assert_equal keys.first(2).map(&:to_s), result['boxes']
@@ -177,6 +181,7 @@ describe 'AdminOrmKeys' do
         assert_equal keys.zip(%w[Changed Beta Gamma]), result['rows'].sort
         assert_equal 2, result['left']
       end
+      assert_equal [['input', false], ['input', true]], results['long']
       assert_equal [200, 200], results['show'] if renderer == 'new'
       assert_equal [200, 200], results['lists']
     end

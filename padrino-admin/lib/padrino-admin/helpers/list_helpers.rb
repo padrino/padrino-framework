@@ -151,7 +151,7 @@ module Padrino
 
           orm, normalized_scope = admin_list_detect_orm(scope)
           real_cols, pk = admin_list_model_metadata(orm, normalized_scope)
-          sort_cols = orm == :mongoid && real_cols.include?('_id') ? (real_cols + ['id']).uniq : real_cols
+          sort_cols = orm == :mongoid ? real_cols | ['id'] : real_cols
           allowed_sort = admin_list_allowlist(sort, sort_cols)
           allowed_search = admin_list_allowlist(search, real_cols)
 
