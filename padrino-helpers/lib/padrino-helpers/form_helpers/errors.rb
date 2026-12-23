@@ -39,7 +39,7 @@ module Padrino
         def error_messages_for(*objects)
           options = objects.last.is_a?(Hash) ? Utils.symbolize_keys(objects.pop) : {}
           objects = objects.map { |obj| resolve_object(obj) }.compact
-          count   = objects.inject(0) { |sum, object| sum + error_count(object.errors) }
+          count   = objects.inject(0) { |sum, object| sum + error_pairs(object).size }
           return SafeBuffer.new if count.zero?
 
           content_tag(:div, error_contents(objects, count, options), error_html_attributes(options))
@@ -96,13 +96,11 @@ module Padrino
           contents << error_list_tag(objects, options[:object_name])
         end
 
-        def error_list_tag(objects, explicit_name)
-          error_messages = SafeBuffer.new
-          objects.each do |object|
-            scope_name = explicit_name || error_object_name(object)
-            each_error(object.errors) do |field, message|
-              field_name = error_field_name(field, scope_name)
-              error_messages << content_tag(:li, field_name ? "#{field_name} #{message}" : String.new(message.to_s))
+        def error_list_tag(objects, object_name)
+          error_messages = objects.each_with_object(SafeBuffer.new) do |object, all|
+            scope_name = object_name || error_object_name(object)
+            error_pairs(object).each do |field, message|
+              all << content_tag(:li, [error_field_name(field, scope_name), message].compact.join(' '))
             end
           end
           content_tag(:ul, error_messages)
@@ -112,34 +110,18 @@ module Padrino
           Inflections.underscore(object.class).gsub('/', ' ')
         end
 
-        def error_count(errors)
-          return errors.count unless errors.instance_of?(Hash)
-
-          errors.each_value.inject(0) { |sum, messages| sum + Array(messages).size }
+        ##
+        # Returns the errors of a model as pairs of a field and one message.
+        #
+        def error_pairs(object)
+          object.errors.to_hash.flat_map { |field, messages| Array(messages).map { |message| [field, message] } }
         end
 
-        def each_error(errors)
-          if errors.respond_to?(:attribute_names)
-            errors.each do |error|
-              if error.respond_to?(:attribute) && error.respond_to?(:message)
-                yield error.attribute, error.message
-              else
-                field, messages = error
-                Array(messages).each { |message| yield field, message }
-              end
-            end
-          else
-            errors.each do |field, messages|
-              Array(messages).each { |message| yield field, message }
-            end
-          end
-        end
+        def error_field_name(field, object_name)
+          return if field.to_s == 'base'
 
-        def error_field_name(field, scope_name)
-          return if field == :base || field == 'base'
-
-          Array(field).map do |attr|
-            I18n.t(attr, default: Inflections.humanize(attr), scope: [:models, scope_name, :attributes])
+          Array(field).map do |name|
+            I18n.t(name, default: Inflections.humanize(name), scope: [:models, object_name, :attributes])
           end.join(' and ')
         end
 
