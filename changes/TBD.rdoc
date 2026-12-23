@@ -1,1 +1,1 @@
-- FIX #TBD Restore `SCRIPT_NAME` and `PATH_INFO` in `Padrino::Router#call` when a mounted app returns or raises, matching `Rack::URLMap` (@nesquena)
+- FIX #TBD When no mounted app answers a request, what runs after `Padrino.application`, such as the next app of a `Rack::Cascade`, gets the request's own `SCRIPT_NAME` and `PATH_INFO`, not those of the last mounted app that was tried (@nesquena)
