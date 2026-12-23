@@ -238,7 +238,7 @@ module Padrino
         # Whether the child is a Sequel model that its parent saves through the nested_attributes plugin.
         #
         def sequel_child?(child, parent, attributes_name)
-          child.respond_to?(:new?) && child.respond_to?(:primary_key) && parent.respond_to?("#{attributes_name}=")
+          child.respond_to?(:primary_key) && parent.respond_to?(:set_nested_attributes) && parent.respond_to?("#{attributes_name}=")
         end
 
         ##
