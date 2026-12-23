@@ -32,7 +32,7 @@ class Minitest::Spec
   end
 
   def app
-    Rack::Lint.new(@app)
+    Rack::Lint.new(->(env) { @app.call(env) })
   end
 
   # Hides String#constantize and String#underscore (from padrino-gen or

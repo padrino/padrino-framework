@@ -38,7 +38,7 @@ class Minitest::Spec
   end
 
   def app
-    Rack::Lint.new(@app)
+    Rack::Lint.new(->(env) { @app.call(env) })
   end
 
   # generate(:admin_app, "-r=#{@apptmp}/sample_project")

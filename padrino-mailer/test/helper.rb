@@ -29,7 +29,7 @@ class Minitest::Spec
   end
 
   def app
-    Rack::Lint.new(@app)
+    Rack::Lint.new(->(env) { @app.call(env) })
   end
 
   def pop_last_delivery
