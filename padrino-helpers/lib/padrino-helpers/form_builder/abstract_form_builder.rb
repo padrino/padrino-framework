@@ -68,7 +68,7 @@ module Padrino
         end
 
         def text_area(field, options = {})
-          @template.text_area_tag field_name(field), text_input_options(field, options)
+          @template.text_area_tag field_name(field), default_options(field, options)
         end
 
         def password_field(field, options = {})

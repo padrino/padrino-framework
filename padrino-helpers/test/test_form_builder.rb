@@ -217,6 +217,13 @@ describe 'FormBuilder' do
       assert_equal [%w[1], ['2" checked="checked']], html.scan(%r{value="(.*?)"? />})
     end
 
+    it 'should not choose 1 or 0 in a group for a field when selected: is given' do
+      @user.stubs(:first_name).returns(true)
+      group = ->(options) { standard_builder.radio_button_group(:first_name, { options: %w[1 0] }.merge(options)) }
+      assert_match(/value="1"[^>]* checked/, group.call({}))
+      refute_includes group.call({ selected: 'other' }), 'checked'
+    end
+
     it 'should give a builder that overrides resolve_checked_values the value of the field' do
       builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
         def resolve_checked_values(_field, options)
