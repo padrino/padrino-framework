@@ -1320,12 +1320,16 @@ describe 'FormBuilder' do
         end
       end
 
-      it 'should not send a key that the form has a field for' do
+      it 'should not send a key that the form has a field for, unless it is disabled' do
         post_class.nested_attributes(:comments)
         [[:hidden_field, '7'], [:number_field, '7'], [:hidden_field, 'x7', { value: 'x7' }]].each do |input, value, options|
           expected = [['[comments_attributes][0][id]', value], %w[[comments_attributes][0][body] saved]]
           assert_equal expected, nested_fields(:comments, [saved]) { |form| form.send(input, :id, options || {}) + form.text_field(:body) }
         end
+        own = %(<select class='disabled' name='post[comments_attributes][0][id]'><option>7</option></select>).html_safe
+        assert_empty nested_fields(:comments, [saved]) { |_| own }
+        disabled = nested_fields(:comments, [saved]) { |form| form.text_field(:id, value: 'No. 7', disabled: true) }
+        assert_equal [['[comments_attributes][0][id]', 'No. 7'], %w[[comments_attributes][0][id] 7]], disabled
       end
 
       it 'should not send the keys of records that the parent can not have' do
@@ -1347,7 +1351,7 @@ describe 'FormBuilder' do
       it 'should keep what the block returns' do
         post_class.nested_attributes(:comments)
         builder = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(self, post_class.load(id: 1), as: 'post')
-        assert_equal %(<input type="hidden" name="post[comments_attributes][0][id]" value="7" />\n), builder.fields_for(:comments, [saved]) { |_| nil }
+        assert_equal %(<input type="hidden" name="post[comments_attributes][0][id]" value="7" id="post_comments_attributes_0_id" />\n), builder.fields_for(:comments, [saved]) { |_| nil }
         assert_equal '<b>plain</b>', fields_for(@user) { |_| '<b>plain</b>' }
         assert_nil(fields_for(@user) { |_| nil })
       end
@@ -1367,12 +1371,17 @@ describe 'FormBuilder' do
       end
     end
 
-    it 'should leave out the id of a saved child with include_id: false' do
+    it 'should send the id of a saved child once, or not at all with include_id: false' do
       @user.stubs(role: mock_model('Role', id: 5, name: 'Admin', new_record?: false))
       expected = '<input type="text" name="user[role_attributes][name]" value="Admin" id="user_role_attributes_name" />'
+      own_id = '<input type="hidden" name="user[role_attributes][id]" value="5" id="user_role_attributes_id" />'
+      assert_equal "#{own_id}\n", standard_builder.fields_for(:role) { |form| form.hidden_field(:id) }
       with_id, without_id = [[], [{ include_id: false }]].map { |options| standard_builder.fields_for(:role, *options) { |form| form.text_field(:name) } }
-      assert_equal %(#{expected}<input type="hidden" name="user[role_attributes][id]" value="5" id="user_role_attributes_id" />\n), with_id
+      assert_equal "#{expected}#{own_id}\n", with_id
       assert_equal "#{expected}\n", without_id
+
+      nested = { parent: standard_builder, association: :role }
+      assert_equal "#{expected}#{own_id}", fields_for(@user.role, nested: nested) { |form| form.text_field(:name) }
     end
   end
 

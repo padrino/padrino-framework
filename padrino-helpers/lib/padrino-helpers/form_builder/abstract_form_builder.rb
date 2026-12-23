@@ -156,7 +156,7 @@ module Padrino
         # f.fields_for :addresses, @addresses
         # f.fields_for :addresses, address, index: i
         #
-        # A hidden field sends the primary key of each saved record, for ORMs that need it to update the record.
+        # The key of a saved record goes in a hidden field after the block's, unless the block has a field for it.
         # f.fields_for :addresses, include_id: false leaves it out, also for the records nested in these.
         def fields_for(child_association, collection = nil, options = {}, &block)
           collection, options = nil, collection if nested_options?(collection)
@@ -165,9 +165,8 @@ module Padrino
           sequel = sequel_nested_reflection(child_association)
           # A Sequel model has each too, for its columns.
           include_index = sequel ? sequel.returns_array? : default_collection.respond_to?(:each)
-
-          include_id = options.fetch(:include_id) { !is_nested || @options[:nested][:include_id] } != false
-          # Sequel's plugin can't match the children of a new record.
+          include_id = options.fetch(:include_id) { !is_nested || include_nested_id? }
+          # Sequel's plugin finds no record for the children of a new one.
           include_id &&= !object.new? if sequel
 
           nested_options = { parent: self, association: child_association, include_id: include_id, sequel: sequel }
@@ -235,26 +234,36 @@ module Padrino
         # Returns the child object if it exists.
         #
         def nested_object_id
-          is_nested && @options[:nested][:include_id] != false && object.respond_to?(:new_record?) && !object.new_record? && object.id
+          is_nested && object.respond_to?(:new_record?) && !object.new_record? && object.id
         end
 
         ##
-        # Returns the hidden fields that tell Sequel's nested_attributes plugin which record to update,
-        # without those the form has itself. They hold the key as the plugin compares it.
+        # Returns the hidden fields for the key of a saved nested record, without those that +html+ sends.
         #
-        def sequel_key_fields(html)
-          fields = SafeBuffer.new
-          return fields unless is_nested && @options[:nested][:sequel] && @options[:nested][:include_id]
-          return fields if !object.respond_to?(:pk) || !object.primary_key || object.new?
-
-          keys = Array(object.primary_key)
-          values = keys.one? ? [object.pk].flatten : object.pk
-          return fields if values.any?(&:nil?)
-
-          keys.zip(values).inject(fields) do |all, (key, value)|
-            name = field_name(key)
-            html.include?(%(name="#{name}")) ? all : all << @template.hidden_field_tag(name, value: value.to_s)
+        def nested_key_fields(html)
+          nested_key.inject(SafeBuffer.new) do |all, (field, value)|
+            sends_field?(html, field_name(field)) ? all : all << hidden_field(field, value: value)
           end
+        end
+
+        ##
+        # Returns the key that the ORM finds a saved nested record by, such as { id: 1 }.
+        #
+        def nested_key
+          return {} unless is_nested && include_nested_id?
+          return sequel_nested_key if @options[:nested][:sequel]
+
+          nested_object_id ? { id: object.id } : {}
+        end
+
+        ##
+        # The key as Sequel's nested_attributes plugin compares it.
+        #
+        def sequel_nested_key
+          return {} if !object.respond_to?(:pk) || !object.primary_key || object.new?
+
+          key = Array(object.primary_key).zip(Array(object.pk)).to_h
+          key.value?(nil) ? {} : key.transform_values(&:to_s)
         end
 
         ##
@@ -292,6 +301,20 @@ module Padrino
 
         def nested_options?(collection)
           collection.is_a?(Hash) && collection.any? && (collection.keys - %i[index include_id]).empty?
+        end
+
+        def include_nested_id?
+          @options[:nested].fetch(:include_id, true)
+        end
+
+        ##
+        # Whether +html+ has a field of this name that a browser submits.
+        #
+        def sends_field?(html, name)
+          html.b.scan(/<(?:input|select|textarea)\s[^>]*>/i).any? do |tag|
+            tag = tag.tr("'", '"')
+            tag.include?(%( name="#{name}").b) && !tag.gsub(/"[^"]*"/, '').match?(/\sdisabled\b/i)
+          end
         end
 
         ##

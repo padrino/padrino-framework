@@ -69,8 +69,7 @@ module Padrino
       def fields_for(object, options = {}, &block)
         instance = builder_instance(object, options)
         fields_html = capture_html(instance, &block)
-        fields_html << instance.hidden_field(:id) if instance.send(:nested_object_id)
-        key_fields = instance.send(:sequel_key_fields, fields_html.to_s)
+        key_fields = instance.send(:nested_key_fields, fields_html.to_s)
         fields_html = (fields_html || SafeBuffer.new) + key_fields unless key_fields.empty?
         concat_content fields_html
       end
