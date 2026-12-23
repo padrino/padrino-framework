@@ -282,6 +282,88 @@ describe 'FormHelpers' do
       assert_response_has_tag 'form.advanced-form .field-errors ul li', content: 'Second must be present'
       assert_response_has_tag 'form.advanced-form .field-errors ul li', content: 'Third must be a number'
     end
+
+    it 'should render one list item per message for ActiveModel::Errors and stand-alone :base messages' do
+      load_path = I18n.load_path.dup
+      begin
+        require 'active_model'
+      rescue LoadError
+        skip 'ActiveModel not installed'
+      ensure
+        I18n.load_path = load_path
+      end
+
+      model_class = Class.new do
+        include ActiveModel::Validations
+        attr_accessor :email
+
+        def self.name; 'Account'; end
+        def self.to_s; 'Account'; end
+      end
+      record = model_class.new
+      record.errors.add(:email, "can't be blank")
+      record.errors.add(:email, 'is invalid')
+      record.errors.add(:base, 'account is locked')
+
+      html = error_messages_for(record)
+      assert_includes html, '<h2>3 errors prohibited this Account from being saved</h2>'
+      assert_includes html, '<ul><li>Email can&#39;t be blank</li><li>Email is invalid</li><li>account is locked</li></ul>'
+    end
+
+    it 'should render Sequel.mock model errors with per-message items, :base, and multi-column keys' do
+      require 'sequel'
+      db = Sequel.mock
+      db.columns = %i[id title body]
+      model_class = Class.new(Sequel::Model(db[:posts])) do
+        def self.name; 'Post'; end
+        def self.to_s; 'Post'; end
+      end
+      record = model_class.new
+      record.errors.add(:title, 'is not present')
+      record.errors.add(:title, 'is too short')
+      record.errors.add(%i[title body], 'is already taken')
+      record.errors.add(:base, 'cannot publish')
+
+      html = error_messages_for(record)
+      assert_includes html, '<h2>4 errors prohibited this Post from being saved</h2>'
+      assert_includes html, '<ul><li>Title is not present</li><li>Title is too short</li><li>Title and Body is already taken</li><li>cannot publish</li></ul>'
+    end
+
+    it 'should preserve errors from multiple objects sharing a field name and translate under each model' do
+      I18n.backend.store_translations(
+        :en,
+        models: {
+          user: { attributes: { name: 'Full Name' } },
+          profile: { attributes: { name: 'Display Name' } },
+          post: { attributes: { title: 'Headline', body: 'Content' } }
+        }
+      )
+      user = mock_model('User', errors: { name: ["can't be blank"] })
+      profile = mock_model('Profile', errors: { name: ['is taken'] })
+      post = mock_model('Post', errors: { %i[title body] => ['must be unique'] })
+
+      html = error_messages_for(user, profile)
+      assert_includes html, '<h2>2 errors prohibited this User from being saved</h2>'
+      assert_includes html, '<ul><li>Full Name can&#39;t be blank</li><li>Display Name is taken</li></ul>'
+
+      override_html = error_messages_for(user, profile, object_name: 'user')
+      assert_includes override_html, '<ul><li>Full Name can&#39;t be blank</li><li>Full Name is taken</li></ul>'
+
+      combo_html = error_messages_for(post)
+      assert_includes combo_html, '<ul><li>Headline and Content must be unique</li></ul>'
+    ensure
+      I18n.backend.reload!
+    end
+
+    it 'should support plain Hash errors with Array values, empty Arrays, and escape html_safe messages' do
+      user = mock_model('User', errors: { a: %w[one two], base: ['<b>bad</b>'.html_safe] })
+      html = error_messages_for(user)
+      assert_includes html, '<h2>3 errors prohibited this User from being saved</h2>'
+      assert_includes html, '<ul><li>A one</li><li>A two</li><li>&lt;b&gt;bad&lt;/b&gt;</li></ul>'
+
+      empty_user = mock_model('User', errors: { a: [] })
+      assert_empty error_messages_for(empty_user)
+    end
   end
 
   describe 'for #error_message_on method' do
@@ -307,6 +389,19 @@ describe 'FormHelpers' do
       @user = mock_model('User', errors: { a: [], b: '2' })
       actual_html = error_message_on(:user, :a, prepend: 'foo', append: 'bar')
       assert_empty actual_html
+    end
+
+    it 'should find Sequel.mock errors when field name is a String' do
+      require 'sequel'
+      db = Sequel.mock
+      db.columns = %i[id email]
+      model_class = Class.new(Sequel::Model(db[:accounts]))
+      record = model_class.new
+      record.errors.add(:email, 'is not present')
+
+      assert_includes error_message_on(record, 'email'), '<span class="error">is not present</span>'
+      assert_includes error_message_on(record, :email), '<span class="error">is not present</span>'
+      assert_empty error_message_on(record, 'other')
     end
   end
 

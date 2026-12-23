@@ -197,6 +197,23 @@ describe 'FormBuilder' do
       actual_html = form_for(@user, '/register') { |f| f.text_field(:first_name) }
       assert_html_has_no_tag(actual_html, :input, type: 'text', name: 'user[first_name]', id: 'user_first_name', class: 'invalid')
     end
+
+    it 'should add "invalid" class on Sequel.mock models when field name is a String' do
+      require 'sequel'
+      db = Sequel.mock
+      db.columns = %i[id email name]
+      model_class = Class.new(Sequel::Model(db[:accounts])) do
+        def self.name; 'Account'; end
+      end
+      record = model_class.new
+      record.errors.add(:email, 'is not present')
+
+      html_str = form_for(record, '/accounts') { |f| f.text_field('email') }
+      assert_includes html_str, 'class="invalid"'
+
+      html_clean = form_for(record, '/accounts') { |f| f.text_field('name') }
+      refute_includes html_clean, 'class="invalid"'
+    end
   end
 
   describe 'for #fields_for method' do

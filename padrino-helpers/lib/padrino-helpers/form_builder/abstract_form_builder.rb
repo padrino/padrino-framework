@@ -322,7 +322,11 @@ module Padrino
         end
 
         def error_class(field)
-          error = @object.errors[field] if @object.respond_to?(:errors)
+          return {} unless @object.respond_to?(:errors)
+
+          errors = @object.errors
+          error = errors[field]
+          error = errors[field.to_sym] if (error.nil? || error.empty?) && field.is_a?(String)
           error.nil? || error.empty? ? {} : { class: 'invalid' }
         end
 
