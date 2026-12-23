@@ -1284,16 +1284,16 @@ describe 'FormBuilder' do
         html.scan(/name="post([^"]*)"(?: value="([^"]*)")?/)
       end
 
-      it 'should index the children and send the id of the saved ones first' do
+      it 'should index the children and send the id of the saved ones' do
         post_class.nested_attributes(:comments)
-        expected = [%w[[comments_attributes][0][id] 7], %w[[comments_attributes][0][body] saved], %w[[comments_attributes][1][body] draft]]
+        expected = [%w[[comments_attributes][0][body] saved], %w[[comments_attributes][0][id] 7], %w[[comments_attributes][1][body] draft]]
         assert_equal expected, nested_fields(:comments, [saved, comment_class.new(body: 'draft')])
         assert_equal expected, nested_fields(:comments, [], [saved, comment_class.new(body: 'draft')])
       end
 
       it 'should not index a single child, saved or new' do
         post_class.nested_attributes(:comment)
-        assert_equal [%w[[comment_attributes][id] 7], %w[[comment_attributes][body] saved]], nested_fields(:comment, saved)
+        assert_equal [%w[[comment_attributes][body] saved], %w[[comment_attributes][id] 7]], nested_fields(:comment, saved)
         assert_equal [%w[[comment_attributes][body] draft]], nested_fields(:comment, comment_class.new(body: 'draft'))
         assert_equal [%w[[comment_attributes][body] draft]], nested_fields(:comment, nil, comment_class.new(body: 'draft'))
       end
@@ -1303,7 +1303,7 @@ describe 'FormBuilder' do
         [[{ include_id: false }], [[saved], { include_id: false }]].each do |options|
           assert_equal [%w[[comments_attributes][0][body] saved]], nested_fields(:comments, [saved], *options)
         end
-        assert_equal [%w[[comments_attributes][3][id] 7], %w[[comments_attributes][3][body] saved]], nested_fields(:comments, [saved], { index: 3 })
+        assert_equal [%w[[comments_attributes][3][body] saved], %w[[comments_attributes][3][id] 7]], nested_fields(:comments, [saved], { index: 3 })
       end
 
       it 'should send the primary key of the model as the plugin compares it' do
@@ -1320,9 +1320,36 @@ describe 'FormBuilder' do
         end
       end
 
-      it 'should not send a key that a new parent has no record for' do
+      it 'should not send a key that the form has a field for' do
         post_class.nested_attributes(:comments)
-        assert_equal [%w[[comments_attributes][0][body] saved]], nested_fields(:comments, [saved], post: post_class.new)
+        [[:hidden_field, '7'], [:number_field, '7'], [:hidden_field, 'x7', { value: 'x7' }]].each do |input, value, options|
+          expected = [['[comments_attributes][0][id]', value], %w[[comments_attributes][0][body] saved]]
+          assert_equal expected, nested_fields(:comments, [saved]) { |form| form.send(input, :id, options || {}) + form.text_field(:body) }
+        end
+      end
+
+      it 'should not send the keys of records that the parent can not have' do
+        reply_class = Class.new(Sequel::Model(Sequel.mock(columns: %i[id body])[:replies]))
+        comment_class.one_to_many(:replies, class: reply_class)
+        comment_class.plugin(:nested_attributes)
+        comment_class.nested_attributes(:replies)
+        post_class.nested_attributes(:comments)
+        saved.associations[:replies] = [reply_class.load(id: 9, body: 'reply')]
+        keys = lambda do |*options, post: post_class.load(id: 1)|
+          nested_fields(:comments, [saved], *options, post: post) { |form| form.fields_for(:replies) { |reply| reply.text_field(:body) } }.map(&:last)
+        end
+
+        assert_equal %w[reply 9 7], keys.call
+        assert_equal %w[reply], keys.call(post: post_class.new)
+        assert_equal %w[reply], keys.call({ include_id: false })
+      end
+
+      it 'should keep what the block returns' do
+        post_class.nested_attributes(:comments)
+        builder = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(self, post_class.load(id: 1), as: 'post')
+        assert_equal %(<input type="hidden" name="post[comments_attributes][0][id]" value="7" />\n), builder.fields_for(:comments, [saved]) { |_| nil }
+        assert_equal '<b>plain</b>', fields_for(@user) { |_| '<b>plain</b>' }
+        assert_nil(fields_for(@user) { |_| nil })
       end
 
       it 'should leave the fields alone when the plugin does not save them' do
@@ -1333,14 +1360,19 @@ describe 'FormBuilder' do
         post_class.one_to_one(:note, class: comment_class)
         Class.new(post_class) { nested_attributes(:note) }
         assert_equal [%w[[note_attributes][0][body] saved]], nested_fields(:note, saved)
+
+        presenter = SimpleDelegator.new(post_class.load(id: 1))
+        presenter.define_singleton_method(:model) { __getobj__ }
+        assert_equal [%w[[comments_attributes][0][body] saved]], nested_fields(:comments, [saved], post: presenter)
       end
     end
 
     it 'should leave out the id of a saved child with include_id: false' do
       @user.stubs(role: mock_model('Role', id: 5, name: 'Admin', new_record?: false))
+      expected = '<input type="text" name="user[role_attributes][name]" value="Admin" id="user_role_attributes_name" />'
       with_id, without_id = [[], [{ include_id: false }]].map { |options| standard_builder.fields_for(:role, *options) { |form| form.text_field(:name) } }
-      assert_includes with_id, 'name="user[role_attributes][id]" value="5"'
-      refute_includes without_id, '[id]'
+      assert_equal %(#{expected}<input type="hidden" name="user[role_attributes][id]" value="5" id="user_role_attributes_id" />\n), with_id
+      assert_equal "#{expected}\n", without_id
     end
   end
 

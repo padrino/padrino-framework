@@ -70,8 +70,9 @@ module Padrino
         instance = builder_instance(object, options)
         fields_html = capture_html(instance, &block)
         fields_html << instance.hidden_field(:id) if instance.send(:nested_object_id)
-        # First, so that a field for the key in the block wins.
-        concat_content instance.send(:sequel_key_fields) << fields_html
+        key_fields = instance.send(:sequel_key_fields, fields_html.to_s)
+        fields_html = (fields_html || SafeBuffer.new) + key_fields unless key_fields.empty?
+        concat_content fields_html
       end
 
       ##
