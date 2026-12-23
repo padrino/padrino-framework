@@ -12,7 +12,8 @@ module Padrino
       #
       class File < Base
         ENTRY_FILENAME = /\A[0-9a-f]{64}\z/.freeze
-        private_constant :ENTRY_FILENAME
+        LOCK_FILENAME = '.lock'.freeze
+        private_constant :ENTRY_FILENAME, :LOCK_FILENAME
 
         attr_reader :dir
 
@@ -56,6 +57,15 @@ module Padrino
           rescue StandardError
             unlink_quietly(path) if path
             raise
+          end
+        end
+
+        # Several processes and threads can count on one key, so the read and the write happen under a file lock.
+        def increment(key, amount = 1, options = {})
+          FileUtils.mkpath(@dir)
+          ::File.open(::File.join(@dir, LOCK_FILENAME), ::File::RDWR | ::File::CREAT) do |lock|
+            lock.flock(::File::LOCK_EX)
+            super
           end
         end
 

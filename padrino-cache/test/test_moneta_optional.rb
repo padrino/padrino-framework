@@ -359,6 +359,21 @@ describe 'Padrino::Cache optional moneta' do
     end
   end
 
+  it 'counts every increment of a file store shared by several stores' do
+    Dir.mktmpdir do |dir|
+      Padrino::Cache.new(:File, dir: dir).increment('hits')
+      threads = Array.new(4) do
+        # A store of its own per thread, as each process of a clustered server has.
+        store = Padrino::Cache.new(:File, dir: dir)
+        Thread.new { 100.times { store.increment('hits') } }
+      end
+      threads.each(&:join)
+      store = Padrino::Cache.new(:File, dir: dir)
+      assert_equal 401, store['hits']
+      assert_equal ['hits'], store.each_key.to_a
+    end
+  end
+
   it 'shares a built-in file store across two processes without corrupting reads or writes' do
     Dir.mktmpdir do |dir|
       shared_dir = File.join(dir, 'shared_file_store')
