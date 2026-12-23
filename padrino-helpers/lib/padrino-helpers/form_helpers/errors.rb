@@ -6,6 +6,15 @@ module Padrino
       #
       module Errors
         ##
+        # Returns the messages on a field, whose name may be a string where the errors have symbols, as in Sequel.
+        #
+        # @api private
+        def self.messages_on(errors, field)
+          messages = Array(errors[field])
+          messages.empty? && field.is_a?(String) ? Array(errors[field.to_sym]) : messages
+        end
+
+        ##
         # Constructs list HTML for the errors for a given symbol.
         #
         # @overload error_messages_for(*objects, options = {})
@@ -77,7 +86,7 @@ module Padrino
         #
         # @api public
         def error_message_on(object, field, options = {})
-          error = Array(field_errors(resolve_object(object).errors, field)).first
+          error = Errors.messages_on(resolve_object(object).errors, field).first
           return SafeBuffer.new unless error
           options = { tag: :span, class: :error }.update(options)
           tag   = options.delete(:tag)
@@ -123,12 +132,6 @@ module Padrino
           Array(field).map do |name|
             I18n.t(name, default: Inflections.humanize(name), scope: [:models, object_name, :attributes])
           end.join(' and ')
-        end
-
-        def field_errors(errors, field)
-          error = errors[field]
-          error = errors[field.to_sym] if (error.nil? || error.empty?) && field.is_a?(String)
-          error
         end
 
         def error_header_tag(options, object_name, count)

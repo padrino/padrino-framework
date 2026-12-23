@@ -356,7 +356,7 @@ describe 'FormHelpers' do
     end
 
     it 'should support plain Hash errors with Array values, empty Arrays, and escape html_safe messages' do
-      user = mock_model('User', errors: { a: %w[one two], base: ['<b>bad</b>'.html_safe] })
+      user = mock_model('User', errors: { a: %w[one two], 'base' => ['<b>bad</b>'.html_safe] })
       html = error_messages_for(user)
       assert_includes html, '<h2>3 errors prohibited this User from being saved</h2>'
       assert_includes html, '<ul><li>A one</li><li>A two</li><li>&lt;b&gt;bad&lt;/b&gt;</li></ul>'
@@ -389,6 +389,19 @@ describe 'FormHelpers' do
       @user = mock_model('User', errors: { a: [], b: '2' })
       actual_html = error_message_on(:user, :a, prepend: 'foo', append: 'bar')
       assert_empty actual_html
+    end
+
+    it 'should display a message that is not a string, and look for a symbol only after the string' do
+      user = mock_model('User', errors: { 'day' => 'as string', day: ArgumentError.new('invalid date'), name: 42, city: [] })
+      assert_includes error_message_on(user, :day), 'invalid date'
+      assert_includes error_message_on(user, 'day'), 'as string'
+      assert_includes error_message_on(user, 'name'), '42'
+      assert_empty error_message_on(user, 'city')
+
+      scrivener = Hash.new { |hash, key| hash[key] = [] }.update(email: ['is taken'])
+      assert_includes error_message_on(mock_model('User', errors: scrivener), 'email'), 'is taken'
+      form = form_for(mock_model('User', errors: scrivener), '/') { |f| f.text_field('email') + f.text_field(:name) }
+      assert_equal 1, form.scan('class="invalid"').size
     end
 
     it 'should find Sequel.mock errors when field name is a String' do
