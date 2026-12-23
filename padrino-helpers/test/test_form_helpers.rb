@@ -32,7 +32,6 @@ describe 'FormHelpers' do
         { 'ACTION' => 'javascript:alert(1)' },
         Sinatra::IndifferentHash['action' => 'javascript:alert(1)']
       ].each do |opts|
-        @dom = nil
         actual_html = form_tag('/safe', opts) { 'Demo' }
         assert_html_has_tag(actual_html, :form, action: '#')
         refute_match(/javascript:/i, actual_html)
@@ -44,7 +43,6 @@ describe 'FormHelpers' do
       assert_includes custom_html, 'action="/custom"'
       assert_equal 1, custom_html.scan(/\baction=/i).size
 
-      @dom = nil
       button_html = button_to('Go', '/safe', 'action' => 'javascript:alert(1)')
       assert_html_has_tag(button_html, :form, action: '#')
       refute_match(/javascript:/i, button_html)
@@ -57,14 +55,12 @@ describe 'FormHelpers' do
         { 'METHOD' => 'get' },
         Sinatra::IndifferentHash['method' => 'get']
       ].each do |opts|
-        @dom = nil
         get_html = form_tag('/search', opts) { 'Demo' }
         assert_html_has_tag(get_html, :form, method: 'get')
         assert_equal 1, get_html.scan(/\bmethod=/i).size
         assert_html_has_no_tag(get_html, :input, name: 'authenticity_token')
       end
 
-      @dom = nil
       put_html = form_tag('/update', 'method' => 'put') { 'Demo' }
       assert_html_has_tag(put_html, :form, method: 'post')
       assert_equal 1, put_html.scan(/\bmethod=/i).size
@@ -77,7 +73,6 @@ describe 'FormHelpers' do
         { 'MULTIPART' => true },
         Sinatra::IndifferentHash['multipart' => true]
       ].each do |opts|
-        @dom = nil
         mp_html = form_tag('/upload', opts) { 'Demo' }
         assert_html_has_tag(mp_html, :form, enctype: 'multipart/form-data')
         refute_match(/\bmultipart=/i, mp_html)

@@ -42,11 +42,11 @@ module Padrino
     private
 
     def html_matched_tags(html, selector, attributes)
-      @dom ||= Nokogiri::HTML(html)
+      dom = Nokogiri::HTML(html)
       content_requirement = attributes.delete(:content)
 
       attributes.each { |name, value| selector += %([#{name}="#{value}"]) }
-      tags = @dom.css(selector.to_s.gsub(/\[([^"']*?)=([^'"]*?)\]/, '[\1="\2"]'))
+      tags = dom.css(selector.to_s.gsub(/\[([^"']*?)=([^'"]*?)\]/, '[\1="\2"]'))
       tags = tags.select { |tag| (tag['content'] || tag.text).index(content_requirement) } if content_requirement
       tags.count
     end
