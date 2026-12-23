@@ -1278,7 +1278,7 @@ describe 'FormBuilder' do
 
       # The names, without "post", and values of the fields for the children of a post.
       def nested_fields(association, children, arguments = [], post = post_class.load(id: 1), &block)
-        post.associations[association] = children
+        post.associations[association.to_sym] = children
         builder = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(self, post, as: 'post')
         html = builder.fields_for(association, *arguments, &block || ->(form) { form.text_field(:body) })
         html.scan(/name="post([^"]*)"(?: value="([^"]*)")?/)
@@ -1293,6 +1293,7 @@ describe 'FormBuilder' do
 
       it 'should not index a single child, saved or new' do
         post_class.nested_attributes(:comment)
+        assert_equal [%w[[comment_attributes][body] saved], %w[[comment_attributes][id] 7]], nested_fields('comment', saved)
         assert_equal [%w[[comment_attributes][body] saved], %w[[comment_attributes][id] 7]], nested_fields(:comment, saved)
         assert_equal [%w[[comment_attributes][body] draft]], nested_fields(:comment, comment_class.new(body: 'draft'))
         assert_equal [%w[[comment_attributes][body] draft]], nested_fields(:comment, nil, [comment_class.new(body: 'draft')])
@@ -1388,6 +1389,19 @@ describe 'FormBuilder' do
       with_id, without_id = [[], [{ include_id: false }]].map { |options| standard_builder.fields_for(:role, *options) { |form| form.text_field(:name) } }
       assert_equal "#{expected}#{own_id}\n", with_id
       assert_equal "#{expected}\n", without_id
+
+      # Builders from an app, with their own @options and a hidden_field that takes no options.
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def initialize(*)
+          super
+          @options = {}
+        end
+
+        def hidden_field(field)
+          super
+        end
+      end
+      assert_equal "#{expected}#{own_id}\n", builder.new(self, @user).fields_for(:role) { |form| form.text_field(:name) }
 
       nested = { parent: standard_builder, association: :role }
       assert_equal "#{expected}#{own_id}", fields_for(@user.role, nested: nested) { |form| form.text_field(:name) }

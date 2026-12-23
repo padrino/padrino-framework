@@ -18,6 +18,8 @@ module Padrino
           if (@is_nested = nested && (nested_parent = nested[:parent]) && nested_parent.respond_to?(:object))
             @parent_form = nested_parent
             @nested_index = nested[:index]
+            @include_nested_id = nested.fetch(:include_id, true)
+            @sequel_nested = nested[:sequel]
             @attributes_name = "#{nested[:association]}_attributes"
           end
         end
@@ -165,7 +167,7 @@ module Padrino
           sequel = sequel_nested_reflection(child_association)
           # A Sequel model has each too, for its columns.
           include_index = sequel ? sequel.returns_array? : default_collection.respond_to?(:each)
-          include_id = options.fetch(:include_id) { !is_nested || include_nested_id? }
+          include_id = options.fetch(:include_id) { !is_nested || @include_nested_id }
           # Sequel's plugin finds no record for the children of a new one.
           include_id &&= !object.new? if sequel
 
@@ -241,7 +243,7 @@ module Padrino
         # Returns the hidden fields for the key of a saved nested record, without those that the block made.
         #
         def nested_key_fields
-          key = is_nested && include_nested_id? ? nested_key : {}
+          key = is_nested && @include_nested_id ? nested_key : {}
           key.inject(SafeBuffer.new) do |all, (field, options)|
             submitted_names.include?(field_name(field)) ? all : all << hidden_field(field, **options)
           end
@@ -251,7 +253,7 @@ module Padrino
         # Returns the fields of the key that the ORM finds a saved nested record by, with their options.
         #
         def nested_key
-          return sequel_nested_key if @options[:nested][:sequel] && object.respond_to?(:pk_hash)
+          return sequel_nested_key if @sequel_nested && object.respond_to?(:pk_hash)
 
           nested_object_id ? { id: {} } : {}
         end
@@ -302,10 +304,6 @@ module Padrino
         #
         def submitted_names
           @submitted_names ||= []
-        end
-
-        def include_nested_id?
-          @options[:nested].fetch(:include_id, true)
         end
 
         ##
