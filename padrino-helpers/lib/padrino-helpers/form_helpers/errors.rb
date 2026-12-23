@@ -10,8 +10,9 @@ module Padrino
         #
         # @api private
         def self.messages_on(errors, field)
-          messages = Array(errors[field])
-          messages.empty? && field.is_a?(String) ? Array(errors[field.to_sym]) : messages
+          messages = errors[field]
+          messages = errors[field.to_sym] if field.is_a?(String) && Array(messages).empty?
+          messages == '' ? [] : Array(messages)
         end
 
         ##

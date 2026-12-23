@@ -402,6 +402,10 @@ describe 'FormHelpers' do
       assert_includes error_message_on(mock_model('User', errors: scrivener), 'email'), 'is taken'
       form = form_for(mock_model('User', errors: scrivener), '/') { |f| f.text_field('email') + f.text_field(:name) }
       assert_equal 1, form.scan('class="invalid"').size
+
+      blank = Hash.new('').update(email: [''], name: [nil], city: '', zip: [])
+      form = form_for(mock_model('User', errors: blank), '/') { |f| %i[email name city zip other].map { |field| f.text_field(field) }.join.html_safe }
+      assert_equal(%w[email name], form.scan(/<input[^>]*>/).grep(/invalid/).map { |tag| tag[/name="user\[(\w+)/, 1] })
     end
 
     it 'should find Sequel.mock errors when field name is a String' do

@@ -324,8 +324,7 @@ module Padrino
         def error_class(field)
           return {} unless @object.respond_to?(:errors)
 
-          messages = FormHelpers::Errors.messages_on(@object.errors, field)
-          messages.all? { |message| message.to_s.empty? } ? {} : { class: 'invalid' }
+          FormHelpers::Errors.messages_on(@object.errors, field).empty? ? {} : { class: 'invalid' }
         end
 
         def default_options(field, options, defaults = {})
