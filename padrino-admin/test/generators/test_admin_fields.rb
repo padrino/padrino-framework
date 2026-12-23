@@ -652,6 +652,19 @@ describe 'AdminFields' do
     end
   end
 
+  describe 'the key a link points by' do
+    it 'gives a menu to an integer, a UUID or an ObjectId only' do
+      column = Padrino::Admin::Generators::Orm::Column.new(:author_id, :string)
+      types = { integer: :association_select, uuid: :association_select, 'BSON::ObjectId' => :association_select,
+                string: :text_field, datetime: :text_field, nil => :text_field }
+      types.each do |key_type, expected|
+        orm = Padrino::Admin::Generators::Orm.new('account', :activerecord, [column])
+        orm.stubs(:belongs_to_association).returns({ key_type: key_type, target_class_name: 'Author', optional: true, fallback_type: :text_field })
+        assert_equal expected, orm.v2_column_fields.first[:field_type], key_type.inspect
+      end
+    end
+  end
+
   describe 'Mongoid field generation' do
     it 'maps email and _id belongs_to with text_field fallback and skips non-_id, polymorphic, and missing targets' do
       mongoid_mod = Module.new
@@ -702,8 +715,8 @@ describe 'AdminFields' do
           {
             '_id' => field_struct.new('_id', bson_id_type),
             'contact_email' => field_struct.new('contact_email', String),
-            'author_id' => field_struct.new('author_id', bson_id_type),
-            'editor_id' => field_struct.new('editor_id', bson_id_type),
+            'author_id' => field_struct.new('author_id', Object),
+            'editor_id' => field_struct.new('editor_id', Object),
             'country_id' => field_struct.new('country_id', Object),
             'keyless_id' => field_struct.new('keyless_id', Object),
             'author_slug' => field_struct.new('author_slug', String),
