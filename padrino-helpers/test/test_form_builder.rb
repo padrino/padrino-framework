@@ -1326,10 +1326,15 @@ describe 'FormBuilder' do
           expected = [['[comments_attributes][0][id]', value], %w[[comments_attributes][0][body] saved]]
           assert_equal expected, nested_fields(:comments, [saved]) { |form| form.send(input, :id, options || {}) + form.text_field(:body) }
         end
-        own = %(<select class='disabled' name='post[comments_attributes][0][id]'><option>7</option></select>).html_safe
-        assert_empty nested_fields(:comments, [saved]) { |_| own }
-        disabled = nested_fields(:comments, [saved]) { |form| form.text_field(:id, value: 'No. 7', disabled: true) }
+        disabled = nested_fields(:comments, [saved]) { |form| form.text_field(:id, value: 'No. 7', title: "Can't change", disabled: true) }
         assert_equal [['[comments_attributes][0][id]', 'No. 7'], %w[[comments_attributes][0][id] 7]], disabled
+      end
+
+      it 'should send the id of a child that is not a Sequel model' do
+        post_class.nested_attributes(:comments)
+        child = Struct.new(:id, :body) { def new_record?; id.nil?; end }
+        expected = [%w[[comments_attributes][0][body] a], %w[[comments_attributes][0][id] 5], %w[[comments_attributes][1][body] b]]
+        assert_equal expected, nested_fields(:comments, [child.new(5, 'a'), child.new(nil, 'b')])
       end
 
       it 'should not send the keys of records that the parent can not have' do

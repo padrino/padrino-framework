@@ -156,10 +156,10 @@ module Padrino
         # f.fields_for :addresses, @addresses
         # f.fields_for :addresses, address, index: i
         #
-        # The key of a saved record goes in a hidden field after the block's, unless the block has a field for it.
+        # The key of a saved record goes in a hidden field after the block's, unless the block makes a field for it.
         # f.fields_for :addresses, include_id: false leaves it out, also for the records nested in these.
         def fields_for(child_association, collection = nil, options = {}, &block)
-          collection, options = nil, collection if nested_options?(collection)
+          collection, options = nil, collection if collection.is_a?(Hash)
           default_collection = self.object.send(child_association)
           collection ||= default_collection
           sequel = sequel_nested_reflection(child_association)
@@ -238,32 +238,30 @@ module Padrino
         end
 
         ##
-        # Returns the hidden fields for the key of a saved nested record, without those that +html+ sends.
+        # Returns the hidden fields for the key of a saved nested record, without those that the block made.
         #
-        def nested_key_fields(html)
-          nested_key.inject(SafeBuffer.new) do |all, (field, value)|
-            sends_field?(html, field_name(field)) ? all : all << hidden_field(field, value: value)
+        def nested_key_fields
+          key = is_nested && include_nested_id? ? nested_key : {}
+          key.inject(SafeBuffer.new) do |all, (field, options)|
+            submitted_fields.include?(field.to_s) ? all : all << hidden_field(field, options)
           end
         end
 
         ##
-        # Returns the key that the ORM finds a saved nested record by, such as { id: 1 }.
+        # Returns the fields of the key that the ORM finds a saved nested record by, with their options.
         #
         def nested_key
-          return {} unless is_nested && include_nested_id?
-          return sequel_nested_key if @options[:nested][:sequel]
+          return sequel_nested_key if @options[:nested][:sequel] && object.respond_to?(:pk_hash)
 
-          nested_object_id ? { id: object.id } : {}
+          nested_object_id ? { id: {} } : {}
         end
 
         ##
         # The key as Sequel's nested_attributes plugin compares it.
         #
         def sequel_nested_key
-          return {} if !object.respond_to?(:pk) || !object.primary_key || object.new?
-
-          key = Array(object.primary_key).zip(Array(object.pk)).to_h
-          key.value?(nil) ? {} : key.transform_values(&:to_s)
+          key = object.new? || !object.primary_key ? {} : object.pk_hash
+          key.value?(nil) ? {} : key.transform_values { |value| { value: value.to_s } }
         end
 
         ##
@@ -299,22 +297,15 @@ module Padrino
 
         private
 
-        def nested_options?(collection)
-          collection.is_a?(Hash) && collection.any? && (collection.keys - %i[index include_id]).empty?
+        ##
+        # The names of the fields made so far that a browser submits.
+        #
+        def submitted_fields
+          @submitted_fields ||= []
         end
 
         def include_nested_id?
           @options[:nested].fetch(:include_id, true)
-        end
-
-        ##
-        # Whether +html+ has a field of this name that a browser submits.
-        #
-        def sends_field?(html, name)
-          html.b.scan(/<(?:input|select|textarea)\s[^>]*>/i).any? do |tag|
-            tag = tag.tr("'", '"')
-            tag.include?(%( name="#{name}").b) && !tag.gsub(/"[^"]*"/, '').match?(/\sdisabled\b/i)
-          end
         end
 
         ##
@@ -394,6 +385,7 @@ module Padrino
         end
 
         def default_options(field, options, defaults = {})
+          submitted_fields << field.to_s unless options[:disabled]
           { value: field_value(field), id: field_id(field) }
             .update(defaults)
             .update(options)
