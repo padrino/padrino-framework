@@ -370,6 +370,8 @@ describe 'AdminUiV2' do
                 token = extract_token.call(browser.last_response.body, 'form[action*="/titles/update"]')
                 browser.put("/admin/titles/update/#{title.id}", authenticity_token: token, title: { name: 'Chief editor' })
                 title_model += [browser.last_response.status, title.reload.name]
+                browser.get("/admin/titles/show/#{title.id}")
+                title_model += [browser.last_response.status, Nokogiri::HTML(browser.last_response.body).at_css('h1')&.text&.strip]
                 namespaced_bulk_ok = (cb_name == 'note_ids[]') && !after_notes_doc.at_css('.alert-danger').nil? && (Blog::Note.pluck(:title) == ['locked'])
                 browser.get('/admin/posts')
               end
@@ -476,7 +478,7 @@ describe 'AdminUiV2' do
         if orm == 'activerecord'
           assert r['refused_flash_error'], 'expected error flash and record preserved when before_destroy aborts'
           assert r['namespaced_bulk_ok'], 'expected namespaced blog/note to post note_ids[] and report error when a record refuses delete'
-          assert_equal [200, 'Editing title Editor', 'Editor', 302, 'Chief editor'], r['title_model']
+          assert_equal [200, 'Editing title Editor', 'Editor', 302, 'Chief editor', 200, 'Title: Chief editor'], r['title_model']
         end
         assert_equal 404, r['status_404']
         assert_equal 1, r['h1_404']
