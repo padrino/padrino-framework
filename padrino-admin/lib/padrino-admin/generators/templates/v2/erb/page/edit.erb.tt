@@ -7,7 +7,7 @@
 </div>
 
 <div class="admin-card admin-form-card p-4">
-  <%% form_for :<%= @orm.name_singular %>, url(:<%= @orm.name_plural %>, :update, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.primary_key_method %>)), method: :put do |f| %>
+  <%% form_for :<%= @orm.name_singular %>, url(:<%= @orm.name_plural %>, :update, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.key_name %>)), method: :put do |f| %>
     <%%= partial '<%= @orm.name_plural %>/form', locals: { f: f } %>
   <%% end %>
 </div>

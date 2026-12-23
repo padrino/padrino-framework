@@ -72,8 +72,18 @@ module Padrino
           orm == :activerecord
         end
 
-        def primary_key_method
-          orm == :sequel ? 'pk' : 'id'
+        # The method that returns a record's key. The id of a Sequel model is nil when its key has another name.
+        def key_name
+          key = klass.primary_key if orm == :sequel && klass.respond_to?(:primary_key)
+          key.is_a?(Symbol) ? key.to_s : 'id'
+        end
+
+        # Whether the model has to set the key of a new record: a form can't, as Sequel refuses it.
+        def key_set_by_model?
+          return false if key_name == 'id'
+
+          schema = klass.db_schema.fetch(key_name.to_sym, {})
+          !schema[:auto_increment] && schema[:default].nil?
         end
 
         def field_type(type)
@@ -129,7 +139,7 @@ module Padrino
         end
 
         def column_fields
-          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : 'id')
+          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : key_name)
           column_fields    = columns.dup
           column_fields.reject! { |column| excluded_columns.include?(column.name.to_s) }
           @column_fields ||= column_fields.map do |column|
@@ -144,7 +154,7 @@ module Padrino
         def v2_column_fields(admin_model: nil)
           return @column_fields if @column_fields
 
-          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : 'id')
+          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : key_name)
           is_admin_model = !admin_model.nil? && name_singular == admin_model.to_s
           fields = []
           columns.each do |column|

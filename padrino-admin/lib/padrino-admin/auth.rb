@@ -249,7 +249,7 @@ module Padrino
       #     set_current_account(Account.authenticate(params[:email], params[:password])
       #
       def set_current_account(account = nil)
-        account_id = account.respond_to?(:pk) && (!account.respond_to?(:primary_key) || account.primary_key) ? account.pk : account&.id
+        account_id = account&.id
         # Compared as strings, so an id that the session coder stored as a string still matches.
         if session[settings.session_id].to_s != account_id.to_s
           if account_id.nil?

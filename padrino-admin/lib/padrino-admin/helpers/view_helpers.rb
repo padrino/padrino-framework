@@ -129,7 +129,9 @@ module Padrino
           text = admin_short_text(record.public_send(attribute), limit: limit) if attribute && record.respond_to?(attribute)
           return text unless text.to_s.empty?
 
-          key = record.respond_to?(:pk) && (!record.respond_to?(:primary_key) || record.primary_key) ? record.pk : record.id
+          key = record.id
+          # The id of a Sequel model is nil when its key has another name.
+          key = record.pk if key.nil? && record.respond_to?(:pk_hash) && record.primary_key
           admin_short_text(key, limit: limit)
         end
 

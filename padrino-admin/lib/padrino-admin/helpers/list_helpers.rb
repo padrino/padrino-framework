@@ -467,10 +467,7 @@ module Padrino
             exprs = pairs.map { |col, dir| dir == :desc ? Sequel.desc(col.to_sym) : Sequel.asc(col.to_sym) }
             scope.order(*exprs)
           when :mongoid
-            order_hash = pairs.each_with_object({}) do |(col, dir), h|
-              key = col == 'id' ? '_id' : col
-              h[key] ||= dir
-            end
+            order_hash = pairs.each_with_object({}) { |(col, dir), h| h[col == 'id' ? '_id' : col] = dir }
             if scope.respond_to?(:reorder)
               scope.reorder(order_hash)
             elsif scope.respond_to?(:options)
