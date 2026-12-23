@@ -9,7 +9,7 @@
 ## Commands
 - Server: `bundle exec padrino start`
 - Console: `bundle exec padrino c`
-- Routes: `bundle exec padrino r`
+- Routes: `bundle exec rake routes`
 <% if migrate_command -%>
 - Migrations: `<%= migrate_command %>`
 <% end -%>

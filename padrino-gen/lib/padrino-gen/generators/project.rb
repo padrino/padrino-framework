@@ -71,7 +71,10 @@ module Padrino
         refuse_api_components(options, API_HINT) if options.api?
         resolve_component_choices unless options[:template]
         raise Thor::Error, "--docker builds an app's own server; it can't be used with --gem." if options.docker? && options.gem?
-        if options.ci? && !options[:template] && @_components[:test].to_s == 'none'
+        if options[:template] && (options.docker? || options.ci? || options.agents?)
+          raise Thor::Error, "--docker, --ci and --agents can't be used with --template; pass them to `project` in the template instead."
+        end
+        if options.ci? && @_components[:test].to_s == 'none'
           raise Thor::Error, '--ci requires a test framework; pass -t minitest, -t rspec, -t testunit or -t cucumber.'
         end
         self.destination_root = File.join(options[:root], name)
@@ -249,9 +252,18 @@ module Padrino
         case sql_adapter
         when 'postgres'        then %w[libpq5]
         when 'mysql', 'mysql2' then %w[libmariadb3]
-        when 'trilogy'         then %w[libssl3]
         else []
         end
+      end
+
+      def docker_writable_folders
+        sql_adapter == 'sqlite' ? 'log tmp db storage' : 'log tmp'
+      end
+
+      # The project's name in the form Docker takes: lowercase letters and digits, joined by dashes.
+      def docker_tag
+        tag = name.downcase.scan(/[a-z0-9]+/).join('-')
+        tag.empty? ? 'app' : tag
       end
 
       def precompile_assets?

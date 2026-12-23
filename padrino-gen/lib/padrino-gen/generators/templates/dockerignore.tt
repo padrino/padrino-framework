@@ -7,8 +7,14 @@ log/*
 !log/.keep
 tmp/*
 !tmp/.keep
-db/*.db
+db/*.db*
+db/*.sqlite*
 node_modules
+storage
+vendor/bundle
+public/vite-dev
+public/vite-test
+*.local
 test
 spec
 features

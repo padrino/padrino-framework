@@ -1,9 +1,19 @@
 # Run `bundle install` first so Gemfile.lock exists. On macOS or Windows, also add the
 # image's platform to it: bundle lock --add-platform x86_64-linux aarch64-linux
 #
-# Build: docker build -t <%= name %> .
-# Run:   docker run -p 3000:3000 -e SESSION_SECRET="$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" <%= name %>
+# Build: docker build -t <%= docker_tag %> .
+# Run:   docker run -p 3000:3000<%= %q( -e SESSION_SECRET="$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')") unless options.api? %> <%= docker_tag %>
 #
+<% if migrate_command -%>
+# Migrations don't run by themselves: run `<%= migrate_command %>` in a container with the same settings.
+<% end -%>
+<% if sql_adapter == 'sqlite' -%>
+# A SQLite database is lost with its container unless it's on a volume. Point the production entry in
+# config/database.rb at a file in storage/, and add `-v <%= docker_tag %>-storage:/app/storage` to the run commands.
+<% end -%>
+<% if migrate_command -%>
+#
+<% end -%>
 # To log to stdout instead of log/production.log, add this to config/boot.rb
 # before Padrino.load! (see the Deployment guide):
 #   Padrino::Logger::Config[:production][:stream] = :stdout
@@ -54,6 +64,8 @@ RUN useradd --create-home --shell /bin/sh app
 
 COPY --from=build /usr/local/bundle /usr/local/bundle
 COPY --from=build --chown=app:app /app /app
+# Git doesn't keep empty folders, so a fresh clone may lack the ones the app writes to.
+RUN mkdir -p <%= docker_writable_folders %> && chown app:app . <%= docker_writable_folders %>
 
 USER app
 EXPOSE 3000

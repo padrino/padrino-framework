@@ -1251,10 +1251,20 @@ describe 'ProjectGenerator' do
       assert_includes dockerfile, 'bundle lock --add-platform'
       assert_includes dockerfile, 'SESSION_SECRET'
       assert_includes dockerfile, 'Padrino::Logger::Config[:production][:stream] = :stdout'
-      refute_match(/^ENV .*SESSION_SECRET/i, dockerfile)
+      assert_equal 1, dockerfile.scan('SESSION_SECRET').size
+      assert_match(/^# Run:   docker run .*SESSION_SECRET/, dockerfile)
+      assert_match(%r{^COPY --from=build --chown=app:app /app /app$}, dockerfile)
+      assert_match(/^RUN mkdir -p log tmp db storage && chown app:app \. log tmp db storage\n\nUSER app$/, dockerfile)
+      assert_includes dockerfile, 'run `bundle exec rake sq:migrate` in a container'
+      assert_includes dockerfile, 'A SQLite database is lost with its container'
+      refute_includes dockerfile, 'assets:precompile'
       assert_includes dockerfile, 'CMD ["bundle", "exec", "padrino", "start", "-e", "production", "-a", "puma", "-h", "0.0.0.0", "-p", "3000"]'
       assert_includes dockerignore, '.git'
       assert_includes dockerignore, '.env'
+      %w[.db .db-wal .db-shm .sqlite3].each do |extension|
+        file = "db/sample_project_development#{extension}"
+        assert(dockerignore.split.any? { |pattern| File.fnmatch(pattern, file, File::FNM_PATHNAME) }, "#{file} would be copied into the image")
+      end
       assert_includes dockerignore, 'Dockerfile'
     end
 
@@ -1279,6 +1289,43 @@ describe 'ProjectGenerator' do
       assert_includes vite_docker, 'COPY --from=node:'
       assert_includes vite_docker, 'npm ci'
       assert_includes vite_docker, 'bundle exec rake assets:precompile'
+    end
+
+    it 'should install the client library of each SQL adapter in both stages' do
+      { 'mysql2' => %w[default-libmysqlclient-dev libmariadb3], 'postgres' => %w[libpq-dev libpq5] }.each do |adapter, (build, runtime)|
+        capture_io { generate(:project, "#{adapter}_app", "--root=#{@apptmp}", '-d=sequel', "-a=#{adapter}", '--script=none', '--docker') }
+        first, last = File.read("#{@apptmp}/#{adapter}_app/Dockerfile").split(/^FROM .*-slim$/)[-2..]
+        assert_match(/ #{build} /, first)
+        assert_match(/ #{runtime} /, last)
+        assert_match(/^RUN mkdir -p log tmp && chown app:app \. log tmp$/, last)
+      end
+
+      capture_io { generate(:project, 'trilogy_app', "--root=#{@apptmp}", '-d=sequel', '-a=trilogy', '--script=none', '--docker') }
+      assert_match(/ libssl-dev zlib1g-dev /, File.read("#{@apptmp}/trilogy_app/Dockerfile"))
+    end
+
+    it 'should build the assets of the tailwind, sass and scss stylesheets' do
+      %w[tailwind sass scss].each do |stylesheet|
+        capture_io { generate(:project, "#{stylesheet}_app", "--root=#{@apptmp}", "-c=#{stylesheet}", '--script=none', '--docker') }
+        assert_match(/^RUN bundle exec rake assets:precompile$/, File.read("#{@apptmp}/#{stylesheet}_app/Dockerfile"))
+      end
+    end
+
+    it 'should name the image in the form Docker takes, and leave the session secret out for an API project' do
+      capture_io { generate(:project, 'My App', "--root=#{@apptmp}", '--api', '--docker') }
+      comments = File.read("#{@apptmp}/My App/Dockerfile").lines.first(6).join
+      assert_match(/^# Build: docker build -t my-app \.$/, comments)
+      assert_match(/^# Run:   docker run -p 3000:3000 my-app$/, comments)
+    end
+
+    it 'should refuse --docker, --ci and --agents with --template before writing anything' do
+      %w[--docker --ci --agents].each do |option|
+        _, err = capture_io do
+          assert_raises(SystemExit) { generate(:project, 'from_template', "--root=#{@apptmp}", '--template=missing.rb', option) }
+        end
+        assert_match(/can't be used with --template/, err)
+      end
+      refute Dir.exist?("#{@apptmp}/from_template")
     end
 
     it 'should refuse --docker with --gem before writing anything' do
@@ -1340,6 +1387,7 @@ describe 'ProjectGenerator' do
       sq_steps = sq_yaml['jobs']['test']['steps']
       assert_equal 'actions/checkout@v7', sq_steps[0]['uses']
       assert_equal 'ruby/setup-ruby@v1', sq_steps[1]['uses']
+      assert_equal({ 'RACK_ENV' => 'test' }, sq_yaml['jobs']['test']['env'])
       assert_includes sq_steps.map { |s| s['run'] }, 'bundle exec rake sq:migrate'
       assert_includes sq_steps.map { |s| s['run'] }, 'bundle exec rake test'
       refute_match(/Add a database service/, sq_out)
@@ -1407,7 +1455,8 @@ describe 'ProjectGenerator' do
       assert_includes sq_md, 'bundle exec rake sq:migrate'
       assert_includes sq_md, 'bundle exec rake test'
       assert_includes sq_md, 'config/database.rb'
-      assert_includes sq_md, 'test/'
+      assert_includes sq_md, '- `test/`: the tests'
+      assert_includes sq_md, '- Routes: `bundle exec rake routes`'
       assert_includes sq_md, 'SESSION_SECRET'
 
       capture_io { generate(:project, 'api_app', "--root=#{@apptmp}", '--api', '--agents') }
@@ -1427,6 +1476,7 @@ describe 'ProjectGenerator' do
       refute_includes mg_md, 'Migrations:'
       assert_includes mg_md, 'bundle exec rake spec'
       assert_includes mg_md, 'bundle exec cucumber'
+      assert_includes mg_md, '- `spec/` and `features/`: the tests'
 
       capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '-t=none', '--script=none', '--lean', '--agents') }
       none_md = File.read("#{@apptmp}/none_app/AGENTS.md")
