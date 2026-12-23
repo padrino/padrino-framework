@@ -53,6 +53,38 @@ describe 'AdminShowPage' do
     end
   end
 
+  describe 'a column that links to another record' do
+    it "is never the record's name, and a link that can't be described doesn't stop the generator" do
+      column = ->(name, type = :string) { Padrino::Admin::Generators::Orm::Column.new(name, type) }
+      columns = [column.call(:owner_code), column.call(:region_code), column.call(:item_type), column.call(:body, :text)]
+      broken = Object.new
+      def broken.foreign_key; raise ArgumentError; end
+      links = {
+        activerecord: [broken, stub(foreign_key: %w[owner_code region_code], polymorphic?: false), stub(foreign_key: 'item_id', foreign_type: 'item_type', polymorphic?: true)],
+        mongoid: [broken, stub(foreign_key: %w[owner_code region_code], polymorphic?: false), stub(foreign_key: 'item_id', inverse_type: 'item_type', polymorphic?: true)]
+      }
+      links[:mongoid].each { |link| link.stubs(:class).returns(stub(name: 'Mongoid::Association::Referenced::BelongsTo')) }
+
+      links.each do |orm_name, list|
+        orm = Padrino::Admin::Generators::Orm.new('not_loaded_note', orm_name, columns)
+        model = orm_name == :mongoid ? stub(relations: list.each_with_index.to_h { |link, i| [i.to_s, link] }) : stub(reflect_on_all_associations: list)
+        orm.instance_variable_set(:@klass, model)
+        orm.stubs(:enum?).returns(false)
+        assert_equal :body, orm.display_column.name, orm_name.to_s
+        assert_equal :body, orm.link_column.name, orm_name.to_s
+      end
+    end
+
+    it 'gives way to the id, then to a column with a value to read' do
+      column = ->(name, type) { Padrino::Admin::Generators::Orm::Column.new(name, type) }
+      link = ->(*columns) { Padrino::Admin::Generators::Orm.new('not_loaded_note', :activerecord, columns).link_column.name }
+
+      assert_equal :id, link.call(column.call(:count, :integer), column.call(:id, :integer))
+      assert_equal :count, link.call(column.call(:photo, :binary), column.call(:active, :boolean), column.call(:price, :decimal), column.call(:count, :integer))
+      assert_equal :active, link.call(column.call(:photo, :binary), column.call(:active, :boolean))
+    end
+  end
+
   describe 'Active Record real generated v2 project' do
     it 'serves show page, list links, enums, belongs_to with <=1 query, escaping, list params, 404, and non-shadowing routes' do
       saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)

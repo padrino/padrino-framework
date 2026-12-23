@@ -394,17 +394,26 @@ module Padrino
           end
         end
 
-        # Whether the column links to another record, also through an association no menu can offer.
+        # Whether the column links to another record, also through an association no menu can offer, or holds the
+        # type of a polymorphic one. An association that can't be described counts as no link.
         def foreign_key?(name)
-          keys = case orm
-                 when :activerecord
-                   @klass.respond_to?(:reflect_on_all_associations) ? @klass.reflect_on_all_associations(:belongs_to).map(&:foreign_key) : []
-                 when :sequel
-                   @klass.respond_to?(:association_reflections) ? @klass.association_reflections.values.select { |ref| ref[:type] == :many_to_one }.map { |ref| ref[:key] } : []
-                 when :mongoid
-                   @klass.respond_to?(:relations) ? @klass.relations.values.select { |rel| rel.class.name.to_s.end_with?('BelongsTo') }.map(&:foreign_key) : []
-                 end
-          keys.flatten.map(&:to_s).include?(name)
+          links = case orm
+                  when :activerecord
+                    @klass.respond_to?(:reflect_on_all_associations) ? @klass.reflect_on_all_associations(:belongs_to) : []
+                  when :sequel
+                    @klass.respond_to?(:association_reflections) ? @klass.association_reflections.values.select { |ref| ref[:type] == :many_to_one } : []
+                  when :mongoid
+                    @klass.respond_to?(:relations) ? @klass.relations.values.select { |rel| rel.class.name.to_s.end_with?('BelongsTo') } : []
+                  else
+                    []
+                  end
+          links.any? do |link|
+            keys = orm == :sequel ? [link[:key]] : [link.foreign_key]
+            keys << (orm == :mongoid ? link.inverse_type : link.foreign_type) if link.respond_to?(:polymorphic?) && link.polymorphic?
+            keys.flatten.compact.map(&:to_s).include?(name)
+          rescue StandardError
+            false
+          end
         end
 
         def belongs_to_association(column)
