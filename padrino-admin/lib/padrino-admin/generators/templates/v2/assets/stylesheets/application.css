@@ -328,6 +328,8 @@ body {
   right: 0;
   z-index: 2;
   background-color: var(--admin-surface-bg);
+  /* Wide tables scroll under this column. */
+  box-shadow: inset 1px 0 0 var(--admin-border);
 }
 
 .admin-action-btn {
@@ -341,10 +343,6 @@ body {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .admin-table .admin-col-actions {
-    box-shadow: inset 1px 0 0 var(--admin-border);
   }
 }
 
