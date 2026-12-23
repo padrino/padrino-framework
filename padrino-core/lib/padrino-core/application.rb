@@ -32,12 +32,14 @@ module Padrino
     class << self
       ##
       # Returns the logger for this application. Extensions call it on the class
-      # they are registered on, so it is public here.
+      # they are registered on, so it is public here while still falling through
+      # to a logger set on a superclass or registered module, and otherwise to
+      # Kernel#logger (Padrino.logger).
       #
       # @return [Padrino::Logger] Logger associated with this app.
       #
       def logger
-        Padrino.logger
+        defined?(super) ? super : Padrino.logger
       end
 
       def inherited(base)
