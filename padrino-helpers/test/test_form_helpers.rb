@@ -405,6 +405,9 @@ describe 'FormHelpers' do
 
       blank = Hash.new('').update(email: [''], name: [nil], city: '', zip: [])
       form = form_for(mock_model('User', errors: blank), '/') { |f| %i[email name city zip other].map { |field| f.text_field(field) }.join.html_safe }
+      assert_equal '', error_message_on(mock_model('User', errors: blank), %i[city zip])
+      blank = Hash.new('').update(email: 'is bad')
+      assert_equal '<span class="error">is bad</span>', error_message_on(mock_model('User', errors: blank), 'email')
       assert_equal(%w[email name], form.scan(/<input[^>]*>/).grep(/invalid/).map { |tag| tag[/name="user\[(\w+)/, 1] })
     end
 
