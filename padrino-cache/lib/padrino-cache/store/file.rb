@@ -29,31 +29,21 @@ module Padrino
           raise ArgumentError, "#{@dir} is not a directory" unless ::File.directory?(@dir)
         end
 
-        def key?(key, options = {})
-          !read_entry(key, options).nil?
-        end
-
-        def load(key, options = {})
-          blob, = read_entry(key, options)
-          blob && load_value(blob, options)
+        # Empties the folder in place and keeps the lock file.
+        def clear(_options = {})
+          (::Dir.children(@dir) - [LOCK_FILENAME]).each do |entry|
+            FileUtils.rm_r(::File.join(@dir, entry))
+          rescue Errno::ENOENT
+            nil
+          end
+          self
         end
 
         def delete(key, options = {})
           check_options(options)
-          blob, = synchronize_write do
-            entry = fetch_entry_unlocked(key, {})
-            FileUtils.rm_f(store_path(key))
-            entry
-          end
-          blob && load_value(blob, options)
-        end
-
-        # Empties the folder in place and keeps the lock file, so writers waiting for it keep waiting for the same one.
-        def clear(_options = {})
-          synchronize_write do
-            (::Dir.children(@dir) - [LOCK_FILENAME]).each { |entry| FileUtils.rm_r(::File.join(@dir, entry)) }
-            self
-          end
+          blob, = fetch_entry_unlocked(key, {})
+          # Of several callers, the one that removes the file gets the value.
+          blob && unlink_quietly(store_path(key)) && load_value(blob, options)
         end
 
         def each_key
@@ -77,78 +67,28 @@ module Padrino
 
         private
 
-        # Whatever changes the folder runs in here, one change at a time across threads and processes. Reads don't
-        # wait: a file is only ever replaced whole. The thread lock comes first, as in each_key, whose block may write.
-        # A signal handler can write in the middle of a write; waiting for its own thread, it would never return.
-        def synchronize_write
-          return yield if @writer == Thread.current
-
+        # Only what reads an entry before writing it waits: a count or a create, also one in another process. Every other
+        # write replaces a file whole, and the last one wins.
+        def synchronize_update(&block)
           synchronize do
-            lock = open_lock
-            begin
+            FileUtils.mkpath(@dir)
+            ::File.open(::File.join(@dir, LOCK_FILENAME), ::File::RDWR | ::File::CREAT) do |lock|
               lock.flock(::File::LOCK_EX)
-              # Something may have deleted the lock file, or the whole folder, meanwhile; the next writer makes a new one.
-              until in_place?(lock)
-                lock.close
-                lock = open_lock
-                lock.flock(::File::LOCK_EX)
-              end
-              @writer = Thread.current
-              yield
-            ensure
-              @writer = nil if @writer == Thread.current
-              lock.flock(::File::LOCK_UN) # A process forked meanwhile holds the same lock; closing wouldn't release it.
-              lock.close
+              block.call
             end
           end
-        end
-
-        # A read that must also remove or renew the entry reads it again under the lock.
-        def read_entry(key, options)
-          check_options(options)
-          synchronize do
-            header, blob = read_file(store_path(key))
-            next unless header
-
-            expires_at = header[1]
-            next [blob, expires_at] unless expired?(expires_at) || resolve_updated_expires(options).first == :update
-
-            synchronize_write { fetch_entry_unlocked(key, options) }
-          end
-        end
-
-        def open_lock
-          FileUtils.mkpath(@dir)
-          path = ::File.join(@dir, LOCK_FILENAME)
-          ::File.open(path, ::File::RDWR | ::File::CREAT)
-        rescue Errno::EACCES
-          # Another user made the file, a cron job's say; reading it is enough to lock it.
-          ::File.open(path)
-        end
-
-        # File.identical? compares only the paths on JRuby.
-        def in_place?(lock)
-          held = lock.stat
-          current = ::File.stat(lock.path)
-          [held.dev, held.ino] == [current.dev, current.ino]
-        rescue Errno::ENOENT
-          false
         end
 
         def write_entry_unlocked(key, blob, expires_at)
           write_atomic(store_path(key), Marshal.dump([key, expires_at]) + blob)
         end
 
-        def fetch_entry_unlocked(key, options)
-          path = store_path(key)
-          header, blob = read_file(path)
+        def fetch_entry_unlocked(key, options, **)
+          header, blob = read_file(store_path(key))
           return nil unless header
 
           expires_at = header[1]
-          if expired?(expires_at)
-            unlink_quietly(path)
-            return nil
-          end
+          return nil if expired?(expires_at) # The next write replaces the file; removing it could remove that write.
 
           action, new_expires = resolve_updated_expires(options)
           if action == :update
@@ -173,12 +113,25 @@ module Padrino
           nil
         end
 
+        def create_entry_unlocked(key, blob, expires_at)
+          write_atomic(store_path(key), Marshal.dump([key, expires_at]) + blob) { |temp_file, path| ::File.link(temp_file, path) }
+        rescue Errno::EEXIST
+          super
+        end
+
         def write_atomic(path, blob)
           FileUtils.mkpath(@dir)
           temp_file = ::File.join(@dir, ".tmp-#{Process.pid}-#{Thread.current.object_id}-#{rand(0x1_0000_0000).to_s(16)}")
           ::File.binwrite(temp_file, blob)
-          ::File.rename(temp_file, path)
-          renamed = true
+          if block_given?
+            yield temp_file, path
+          else
+            ::File.rename(temp_file, path)
+            renamed = true
+          end
+          true
+        rescue Errno::ENOENT
+          nil # Something cleared the folder meanwhile, as if right after this write.
         ensure
           unlink_quietly(temp_file) if temp_file && !renamed
         end

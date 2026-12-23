@@ -40,19 +40,14 @@ module Padrino
         def store(key, value, options = {})
           expires_at = resolve_expires_at(options)
           blob = dump_value(value, options)
-          synchronize_write { write_entry_unlocked(key, blob, expires_at) }
+          synchronize { write_entry_unlocked(key, blob, expires_at) }
           value
         end
 
         def create(key, value, options = {})
           expires_at = resolve_expires_at(options)
           blob = dump_value(value, options)
-          synchronize_write do
-            return false if fetch_entry_unlocked(key, {})
-
-            write_entry_unlocked(key, blob, expires_at)
-            true
-          end
+          synchronize_update { create_entry_unlocked(key, blob, expires_at) }
         end
 
         def fetch(key, default = nil, options = nil)
@@ -70,7 +65,7 @@ module Padrino
         # A counter keeps the time limit it was stored with unless +:expires+ is given.
         def increment(key, amount = 1, options = {})
           check_options(options)
-          synchronize_write do
+          synchronize_update do
             blob, expires_at = fetch_entry_unlocked(key, {})
             current = load_value(blob) if blob
             expires_at = resolve_expires_at(options) if current.nil? || !options[:expires].nil?
@@ -90,6 +85,13 @@ module Padrino
 
         private
 
+        def create_entry_unlocked(key, blob, expires_at)
+          return false if fetch_entry_unlocked(key, {})
+
+          write_entry_unlocked(key, blob, expires_at)
+          true
+        end
+
         def synchronize(&block)
           if @monitor
             @monitor.synchronize(&block)
@@ -98,7 +100,7 @@ module Padrino
           end
         end
 
-        def synchronize_write(&block)
+        def synchronize_update(&block)
           synchronize(&block)
         end
 
@@ -112,7 +114,7 @@ module Padrino
             value = expires.to_r
             raise ArgumentError, ":expires must be a positive value, got #{value}" if value.negative?
 
-            [true, value.zero? ? nil : value]
+            [true, value]
           else
             raise ArgumentError, ":expires must be Numeric or boolean, got #{expires.inspect}"
           end
