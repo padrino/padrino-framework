@@ -197,7 +197,7 @@ module Padrino
 
         next unless fatal || !loaded
         exception = fatal || error
-        logger.exception exception, :short if options.fetch(:log, true)
+        logger.exception exception, :short
         raise exception
       end
     end

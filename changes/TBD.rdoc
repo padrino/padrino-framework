@@ -1,1 +1,1 @@
-- FIX #TBD Retry loading a mounted app's prerequisites without its models during `:skeleton` when loading models fails on a fresh database, and defer them to `:environment` (@nesquena)
+- FIX #TBD `rake sq:migrate`, `ar:migrate` and the other database tasks run on a fresh database when a mounted app has models of its own (`app/models`): if they can't load yet, the task runs without them and a later task in the same run loads them (@nesquena)

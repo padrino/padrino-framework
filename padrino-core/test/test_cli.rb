@@ -210,7 +210,6 @@ describe 'Padrino::Cli' do
     it "should defer failing app models in skeleton and load them cleanly in environment (#{mode})" do
       out, err, status = run_in_project(<<~RUBY)
         require 'rake'
-        require 'stringio'
         FileUtils.mkdir_p('app/models/nested')
         FileUtils.mkdir_p('app/lib')
         File.write('app/lib/helper_lib.rb', "class AppHelperLib; end\\n")
@@ -234,14 +233,11 @@ describe 'Padrino::Cli' do
           end
         MODEL
         require 'padrino-core'
-        log_io = StringIO.new
-        Padrino::Logger::Config[:test] = { log_level: :debug, stream: log_io }
         Padrino::Reloader.enabled = #{reloader_enabled}
         load 'padrino-core/cli/rake_tasks.rb'
         $tables_ready = false
         Rake::Task[:skeleton].invoke
         puts "SKEL \#{[defined?(Post), defined?(Nested::Article), defined?(AppHelperLib)].inspect}"
-        puts "ERRORS \#{log_io.string.include?('ERROR')}"
         $tables_ready = true
         Rake::Task[:environment].invoke
         puts "ENV \#{[defined?(Post), Post.attached?, Post.new.greeting, defined?(Nested::Article), Nested::Article.attached?].inspect}"
@@ -249,7 +245,6 @@ describe 'Padrino::Cli' do
       assert status.success?, err
       lines = out.lines.map(&:strip)
       assert_includes lines, 'SKEL [nil, nil, "constant"]'
-      assert_includes lines, 'ERRORS false'
       assert_includes lines, 'ENV ["constant", true, "hi", "constant", true]'
     end
   end

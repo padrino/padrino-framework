@@ -3,6 +3,7 @@
 # ceiling: they load after config/apps.rb and the after_load hooks, so a hook that walks the models
 # doesn't see them in that case; loading them before the hooks would mean re-running Padrino.load!.
 skipped_model_paths = []
+# The same for a mounted app's models, left out only when they failed to load.
 skipped_app_model_paths = []
 
 # Loads the Padrino applications mounted within the project.
@@ -11,10 +12,9 @@ task :environment do
   require File.expand_path('config/boot.rb', Rake.application.original_dir)
   unless skipped_model_paths.empty? && skipped_app_model_paths.empty?
     Padrino.dependency_paths.concat(skipped_model_paths)
-    deferred = skipped_model_paths + skipped_app_model_paths
+    Padrino.require_dependencies(*skipped_model_paths, *skipped_app_model_paths)
     skipped_model_paths.clear
     skipped_app_model_paths.clear
-    Padrino.require_dependencies(*deferred)
   end
 
   Padrino.mounted_apps.each(&:setup_application!)
@@ -23,20 +23,12 @@ end
 task :skeleton do
   PADRINO_ROOT ||= Rake.application.original_dir
   require 'padrino-core'
-  root_prefix = Padrino.root.end_with?('/') ? Padrino.root : "#{Padrino.root}/"
-  project_models, remaining = Padrino.dependency_paths.partition do |path|
-    rel = path.to_s.delete_prefix(root_prefix)
-    rel.start_with?('models/') || rel.include?('/models/')
-  end
-  skipped_model_paths.concat(project_models)
-  Padrino.dependency_paths.replace(remaining)
-  previous = Thread.current.thread_variable_get(:padrino_skeleton_models)
-  Thread.current.thread_variable_set(:padrino_skeleton_models, skipped_app_model_paths)
-  begin
-    require File.expand_path('config/boot.rb', Rake.application.original_dir)
-  ensure
-    Thread.current.thread_variable_set(:padrino_skeleton_models, previous)
-  end
+  skipped_model_paths.concat(Padrino.dependency_paths.select { |path| path.delete_prefix(Padrino.root).include?('/models/') })
+  Padrino.dependency_paths.reject! { |path| path.delete_prefix(Padrino.root).include?('/models/') }
+  Padrino::ApplicationSetup.skipped_models = skipped_app_model_paths
+  require File.expand_path('config/boot.rb', Rake.application.original_dir)
+ensure
+  Padrino::ApplicationSetup.skipped_models = nil if defined?(Padrino::ApplicationSetup)
 end
 
 desc 'Generate a secret key'
