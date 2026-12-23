@@ -284,7 +284,7 @@ module Padrino
             _, id_method = *field_methods(options)
             selected_values.map do |value|
               id = value.respond_to?(id_method) ? value.send(id_method) : value
-              TagHelpers.decimal?(id) ? id : TagHelpers.value_to_s(id)
+              TagHelpers.decimal?(id) ? id : id.to_s
             end
           else
             selected_values

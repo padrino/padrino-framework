@@ -907,6 +907,13 @@ describe 'FormHelpers' do
       assert_html_has_no_tag(actual_html, 'select option[selected]', value: 'UTC')
     end
 
+    it 'should treat a Time subclass as a single value for selected_options' do
+      time = Class.new(Time).utc(2026, 1, 2, 3, 4, 5)
+      actual_html = select_tag(:when, options: [time, 'UTC', '2026'], selected_options: time)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: time.to_s)
+    end
+
     it 'should treat Time as a single value for disabled_options' do
       time = Time.utc(2026, 1, 2, 3, 4, 5)
       actual_html = select_tag(:when, options: [[time.to_s, time], %w[UTC UTC], %w[5 5]], disabled_options: time)

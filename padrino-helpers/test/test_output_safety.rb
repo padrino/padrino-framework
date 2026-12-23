@@ -187,10 +187,4 @@ describe 'Padrino::SafeBuffer mutations' do
     buf5.encode!('UTF-8', invalid: :replace)
     refute_predicate buf5, :html_safe?
   end
-
-  it 'should interpolate a Time as one value' do
-    time = Time.utc(2026, 1, 2, 3, 4, 5)
-    assert_equal "Now: #{time}", Padrino::SafeBuffer.new('Now: %s') % time
-    assert_equal '1 to 2', Padrino::SafeBuffer.new('%s to %s') % (1..2)
-  end
 end

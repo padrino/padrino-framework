@@ -49,7 +49,7 @@ module Padrino
           check_value = value || caption
           check_text = TagHelpers.value_to_s(check_value)
 
-          TagHelpers.wrap_values(selected_values).any? { |selected| check_text == TagHelpers.value_to_s(selected) || TagHelpers.decimal_equal?(selected, check_value) }
+          Array(selected_values).any? { |selected| check_text == TagHelpers.value_to_s(selected) || TagHelpers.decimal_equal?(selected, check_value) }
         end
 
         ##

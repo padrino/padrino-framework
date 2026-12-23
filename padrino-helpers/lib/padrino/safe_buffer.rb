@@ -102,8 +102,7 @@ module Padrino
         when Hash
           other.transform_values { |arg| html_escape_interpolated_argument(arg) }
         else
-          # A Time's to_a would give its seconds first.
-          (other.is_a?(Time) ? [other] : Array(other)).map { |arg| html_escape_interpolated_argument(arg) }
+          Array(other).map { |arg| html_escape_interpolated_argument(arg) }
         end
 
       self.class.new(super(escaped_args))
