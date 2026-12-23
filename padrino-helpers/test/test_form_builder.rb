@@ -896,6 +896,20 @@ describe 'FormBuilder' do
       end
     end
 
+    it 'should choose only what selected: and disabled_options: name' do
+      @user.stubs(active: nil)
+      refute_match(/disabled=|selected=/, standard_builder.select(:active, options: 0..1, selected: false, disabled_options: false))
+      refute_includes standard_builder.radio_button_group(:active, options: [0, 1], selected: false), 'checked='
+      @user.stubs(active: true)
+      assert_equal %w[1], standard_builder.select(:active, options: 0..1, disabled_options: true).scan(/value="(\d)" selected="selected">/).flatten
+    end
+
+    it 'should choose the record of a collection by its id' do
+      records = [mock_model('Role', id: 1, name: 'One'), mock_model('Role', id: 2, name: 'Two')]
+      @user.stubs(active: records.last)
+      assert_equal %w[2], standard_builder.radio_button_group(:active, collection: records).scan(/value="(\d)"[^>]*checked/).flatten
+    end
+
     it 'should not choose 1 or 0 for a field holding text, or nothing' do
       ['true', 'false', 'yes', '', nil].each do |value|
         @user.stubs(active: value)
