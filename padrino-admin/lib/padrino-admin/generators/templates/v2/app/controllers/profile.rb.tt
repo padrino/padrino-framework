@@ -1,12 +1,12 @@
 <%= @app_name %>::<%= @admin_name %>.controllers :profile do
   get :edit, map: '/profile' do
-    @title = pat(:profile)
+    @page_title = pat(:profile)
     @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
     render 'profile/edit'
   end
 
   put :update, map: '/profile' do
-    @title = pat(:profile)
+    @page_title = pat(:profile)
     @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
     raw = params[:<%= @model_singular %>]
     permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation').select { |_, value| value.is_a?(String) } : {}

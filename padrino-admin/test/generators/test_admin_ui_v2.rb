@@ -149,9 +149,11 @@ describe 'AdminUiV2' do
             class CreateNotes < ActiveRecord::Migration[6.0]
               def change
                 create_table(:notes) { |t| t.string :title }
+                create_table(:titles) { |t| t.string :name }
               end
             end
           RUBY
+          File.write("#{project}/models/title.rb", "class Title < ActiveRecord::Base\nend\n")
           FileUtils.mkdir_p("#{project}/models/blog")
           File.write("#{project}/models/blog/note.rb", <<~'RUBY')
             module Blog
@@ -220,6 +222,9 @@ describe 'AdminUiV2' do
                 Padrino::Generators::AdminPage.start(%w[blog/note -r .])
                 load 'admin/controllers/notes.rb'
                 SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :notes, '/notes' }
+                Padrino::Generators::AdminPage.start(%w[title -r .])
+                load 'admin/controllers/titles.rb'
+                SampleProject::Admin.access_control.roles_for(:admin) { |role| role.project_module :titles, '/titles' }
               end
 
               Account.create(name: 'Ada', surname: 'Lovelace', email: 'ada@example.com', role: 'admin',
@@ -337,6 +342,7 @@ describe 'AdminUiV2' do
               # 6b. Refusing record & namespaced model (blog/note) via array note_ids[] on Active Record
               refused_flash_error = nil
               namespaced_bulk_ok = nil
+              title_model = nil
               if ENV['ORM'] == 'activerecord'
                 locked = Post.create!(title: 'locked', body: 'keep')
                 token = extract_token.call(browser.last_response.body, '#bulk-delete-form')
@@ -356,6 +362,14 @@ describe 'AdminUiV2' do
                 browser.delete('/admin/notes/destroy_many', authenticity_token: token, note_ids: [n1.id.to_s, n2.id.to_s])
                 browser.follow_redirect!
                 after_notes_doc = Nokogiri::HTML(browser.last_response.body)
+                # A model named Title keeps its record apart from the page's title
+                title = Title.create!(name: 'Editor')
+                browser.get("/admin/titles/edit/#{title.id}")
+                title_doc = Nokogiri::HTML(browser.last_response.body)
+                title_model = [browser.last_response.status, title_doc.at_css('h1')&.text&.strip, title_doc.at_css('input[name="title[name]"]')&.[]('value')]
+                token = extract_token.call(browser.last_response.body, 'form[action*="/titles/update"]')
+                browser.put("/admin/titles/update/#{title.id}", authenticity_token: token, title: { name: 'Chief editor' })
+                title_model += [browser.last_response.status, title.reload.name]
                 namespaced_bulk_ok = (cb_name == 'note_ids[]') && !after_notes_doc.at_css('.alert-danger').nil? && (Blog::Note.pluck(:title) == ['locked'])
                 browser.get('/admin/posts')
               end
@@ -416,6 +430,7 @@ describe 'AdminUiV2' do
                 mixed_missing_bulk_ok: mixed_missing_bulk_ok, self_single_blocked: self_single_blocked,
                 self_bulk_blocked: self_bulk_blocked,
                 refused_flash_error: refused_flash_error, namespaced_bulk_ok: namespaced_bulk_ok,
+                title_model: title_model,
                 status_404: status_404, h1_404: h1_404, status_403: status_403, h1_403: h1_403,
                 status_500: status_500, h1_500: h1_500, guest_denied_status: guest_denied_status,
                 dash_lang_pt_br: dash_lang_pt_br, err_lang_pt_br: err_lang_pt_br, login_lang_pt_br: login_lang_pt_br
@@ -437,7 +452,7 @@ describe 'AdminUiV2' do
         assert_equal 200, r['wrong_pw_status']
         assert_equal 'a"b@example.com', r['wrong_pw_email_val']
         assert_equal 1, r['dash_h1']
-        expected_counts = orm == 'activerecord' ? { 'Accounts' => '2', 'Posts' => '0', 'Notes' => nil } : { 'Accounts' => '2', 'Posts' => '0' }
+        expected_counts = orm == 'activerecord' ? { 'Accounts' => '2', 'Posts' => '0', 'Notes' => nil, 'Titles' => '0' } : { 'Accounts' => '2', 'Posts' => '0' }
         assert_equal expected_counts, r['dash_counts']
         assert_equal %w[Title Body Published], r['form_labels']
         assert r['invalid_has_feedback']
@@ -461,6 +476,7 @@ describe 'AdminUiV2' do
         if orm == 'activerecord'
           assert r['refused_flash_error'], 'expected error flash and record preserved when before_destroy aborts'
           assert r['namespaced_bulk_ok'], 'expected namespaced blog/note to post note_ids[] and report error when a record refuses delete'
+          assert_equal [200, 'Editing title Editor', 'Editor', 302, 'Chief editor'], r['title_model']
         end
         assert_equal 404, r['status_404']
         assert_equal 1, r['h1_404']

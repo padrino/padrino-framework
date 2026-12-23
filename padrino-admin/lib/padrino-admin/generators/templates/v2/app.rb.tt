@@ -41,8 +41,8 @@ module <%= @app_name %>
     end
 
     # Custom error management
-    error(403) { @title = pat('custom_errors.403.title'); render('errors/403', layout: :error) }
-    error(404) { @title = pat('custom_errors.404.title'); render('errors/404', layout: :error) }
-    error(500) { @title = pat('custom_errors.500.title'); render('errors/500', layout: :error) }
+    error(403) { @page_title = pat('custom_errors.403.title'); render('errors/403', layout: :error) }
+    error(404) { @page_title = pat('custom_errors.404.title'); render('errors/404', layout: :error) }
+    error(500) { @page_title = pat('custom_errors.500.title'); render('errors/500', layout: :error) }
   end
 end
