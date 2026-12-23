@@ -97,6 +97,7 @@ module PerformanceRegressionHelpers
 end
 
 describe 'Padrino Performance Regressions' do
+  # 2 to 18 objects more than Sinatra when this was written; the ceiling leaves room for small changes.
   describe 'per-request allocation overhead' do
     it 'stays within ceiling above bare Sinatra for static, param, and 404 requests' do
       PerformanceRegressionHelpers.require_pinned_ruby!(self)
@@ -119,9 +120,9 @@ describe 'Padrino Performance Regressions' do
         overhead = padrino_allocs - sinatra_allocs
 
         assert_operator(
-          overhead, :<=, 60.0,
+          overhead, :<=, 40.0,
           format(
-            'Expected Padrino overhead on %s to be <= 60 objects/req (got %.1f: padrino=%.1f, sinatra=%.1f)',
+            'Expected Padrino overhead on %s to be <= 40 objects/req (got %.1f: padrino=%.1f, sinatra=%.1f)',
             path, overhead, padrino_allocs, sinatra_allocs
           )
         )
@@ -181,7 +182,7 @@ describe 'Padrino Performance Regressions' do
   end
 
   describe 'router prefix-index scaling' do
-    it 'tries O(1) route patterns for 1000 distinct-prefix routes compared to 50' do
+    it 'tries about as many route patterns for 1000 distinct-prefix routes compared to 50' do
       PerformanceRegressionHelpers.require_mri!(self)
 
       small_app, small_paths = PerformanceRegressionHelpers.build_route_app(50)
