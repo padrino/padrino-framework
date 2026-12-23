@@ -3,18 +3,22 @@
 # ceiling: they load after config/apps.rb and the after_load hooks, so a hook that walks the models
 # doesn't see them in that case; loading them before the hooks would mean re-running Padrino.load!.
 skipped_model_paths = []
-# The same for a mounted app's models, left out only when they failed to load.
-skipped_app_model_paths = []
+# The mounted apps whose own models :skeleton couldn't load, say because the database has no tables yet.
+apps_without_models = []
 
 # Loads the Padrino applications mounted within the project.
 # Setting up the required environment for Padrino.
 task :environment do
   require File.expand_path('config/boot.rb', Rake.application.original_dir)
-  unless skipped_model_paths.empty? && skipped_app_model_paths.empty?
+  # A class whose body failed halfway can't be loaded again here: its first half would run twice and double its callbacks.
+  unless apps_without_models.empty?
+    raise "The models of #{apps_without_models.join(', ')} couldn't load when this command started, before their " \
+          'tables existed. Run the remaining tasks in a new command.'
+  end
+  unless skipped_model_paths.empty?
     Padrino.dependency_paths.concat(skipped_model_paths)
-    Padrino.require_dependencies(*skipped_model_paths, *skipped_app_model_paths)
+    Padrino.require_dependencies(*skipped_model_paths)
     skipped_model_paths.clear
-    skipped_app_model_paths.clear
   end
 
   Padrino.mounted_apps.each(&:setup_application!)
@@ -23,12 +27,12 @@ end
 task :skeleton do
   PADRINO_ROOT ||= Rake.application.original_dir
   require 'padrino-core'
-  skipped_model_paths.concat(Padrino.dependency_paths.select { |path| path.delete_prefix(Padrino.root).include?('/models/') })
-  Padrino.dependency_paths.reject! { |path| path.delete_prefix(Padrino.root).include?('/models/') }
-  Padrino::ApplicationSetup.skipped_models = skipped_app_model_paths
+  skipped_model_paths.concat(Padrino.dependency_paths.select { |path| path.include?('/models/') })
+  Padrino.dependency_paths.reject! { |path| path.include?('/models/') }
+  Padrino::ApplicationSetup.apps_without_models = apps_without_models
   require File.expand_path('config/boot.rb', Rake.application.original_dir)
 ensure
-  Padrino::ApplicationSetup.skipped_models = nil if defined?(Padrino::ApplicationSetup)
+  Padrino::ApplicationSetup.apps_without_models = nil if defined?(Padrino::ApplicationSetup)
 end
 
 desc 'Generate a secret key'

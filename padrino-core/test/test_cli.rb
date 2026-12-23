@@ -204,49 +204,41 @@ describe 'Padrino::Cli' do
     assert_includes out.lines.map(&:strip), 'ENVIRONMENT "constant"'
   end
 
-  [true, false].each do |reloader_enabled|
-    mode = reloader_enabled ? 'reloader on' : 'reloader off'
-
-    it "should defer failing app models in skeleton and load them cleanly in environment (#{mode})" do
-      out, err, status = run_in_project(<<~RUBY)
-        require 'rake'
-        FileUtils.mkdir_p('app/models/nested')
-        FileUtils.mkdir_p('app/lib')
-        File.write('app/lib/helper_lib.rb', "class AppHelperLib; end\\n")
-        File.write('app/models/post.rb', <<~MODEL)
-          class FakeOrm
-            def self.inherited(sub)
-              raise 'no such table: posts' unless $tables_ready
-              sub.instance_variable_set(:@table_attached, true)
-            end
-          end
-          class Post < FakeOrm
-            def self.attached?; @table_attached; end
-            def greeting; 'hi'; end
-          end
-        MODEL
-        File.write('app/models/nested/article.rb', <<~MODEL)
-          module Nested
-            class Article < FakeOrm
-              def self.attached?; @table_attached; end
-            end
-          end
-        MODEL
-        require 'padrino-core'
-        Padrino::Reloader.enabled = #{reloader_enabled}
-        load 'padrino-core/cli/rake_tasks.rb'
-        $tables_ready = false
-        Rake::Task[:skeleton].invoke
-        puts "SKEL \#{[defined?(Post), defined?(Nested::Article), defined?(AppHelperLib)].inspect}"
-        $tables_ready = true
+  it 'should run skeleton without the models of an app that need a table, and refuse to load them later' do
+    out, err, status = run_in_project(<<~RUBY)
+      require 'rake'
+      FileUtils.mkdir_p('app/models')
+      FileUtils.mkdir_p('app/lib')
+      File.write('app/lib/helper_lib.rb', "class AppHelperLib; end\\n")
+      File.write('app/models/post.rb', "$bodies = $bodies.to_i + 1; class Post; raise 'no such table: posts'; end\\n")
+      load 'padrino-core/cli/rake_tasks.rb'
+      Rake::Task[:skeleton].invoke
+      puts "SKELETON \#{defined?(AppHelperLib)} \#{$bodies}"
+      begin
         Rake::Task[:environment].invoke
-        puts "ENV \#{[defined?(Post), Post.attached?, Post.new.greeting, defined?(Nested::Article), Nested::Article.attached?].inspect}"
-      RUBY
-      assert status.success?, err
-      lines = out.lines.map(&:strip)
-      assert_includes lines, 'SKEL [nil, nil, "constant"]'
-      assert_includes lines, 'ENV ["constant", true, "hi", "constant", true]'
-    end
+      rescue RuntimeError => e
+        puts "ENVIRONMENT \#{e.message} \#{$bodies}"
+      end
+    RUBY
+    assert status.success?, err
+    assert_includes out, 'SKELETON constant 1'
+    assert_match(/ENVIRONMENT The models of RunnerDemo couldn't load .* in a new command\. 1$/, out)
+  end
+
+  it 'should stop at a model that fails to load in environment' do
+    out, err, status = run_in_project(<<~RUBY)
+      require 'rake'
+      FileUtils.mkdir_p('app/models')
+      File.write('app/models/post.rb', "class Post; raise 'no such table: posts'; end\\n")
+      load 'padrino-core/cli/rake_tasks.rb'
+      begin
+        Rake::Task[:environment].invoke
+      rescue RuntimeError => e
+        puts "RAISED \#{e.message}"
+      end
+    RUBY
+    assert status.success?, err
+    assert_includes out.lines.map(&:strip), 'RAISED no such table: posts'
   end
 
   it 'should keep app models loaded in skeleton when tables exist and app/lib or app.rb depends on them' do

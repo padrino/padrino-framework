@@ -8,10 +8,10 @@ module Padrino
     end
 
     class << self
-      # Set by the rake task :skeleton, whose tasks may be about to create the tables: collects the paths of the
-      # models that apps were set up without.
+      # Set by the rake task :skeleton, whose tasks may be about to create the tables: collects the apps that were set
+      # up without their models.
       # @private
-      attr_accessor :skipped_models
+      attr_accessor :apps_without_models
     end
 
     module ClassMethods
@@ -98,22 +98,24 @@ module Padrino
 
       def setup_prerequisites
         prerequisites.concat(default_prerequisites).uniq!
-        return Padrino.require_dependencies(prerequisites) unless ApplicationSetup.skipped_models
+        Padrino.require_dependencies(prerequisites)
+      rescue NameError
+        raise
+      rescue StandardError => e
+        raise unless ApplicationSetup.apps_without_models
 
+        setup_without_models(e)
+      end
+
+      def setup_without_models(error)
+        others = prerequisites.reject { |path| path.delete_prefix(settings.root).start_with?('/models') }
         begin
-          Padrino.require_dependencies(prerequisites, app: true)
-        rescue NameError
-          raise
-        rescue StandardError => e
-          models, others = prerequisites.partition { |path| path.delete_prefix(settings.root).start_with?('/models') }
-          begin
-            Padrino.require_dependencies(others, app: true)
-          rescue StandardError, ScriptError
-            raise e
-          end
-          logger.warn "Loaded #{self} without its models, which may need a table that this task creates"
-          ApplicationSetup.skipped_models.concat(models)
+          Padrino.require_dependencies(others)
+        rescue StandardError, ScriptError
+          raise error
         end
+        logger.warn "Set up #{self} without its models: they may need a table that this task creates"
+        ApplicationSetup.apps_without_models << self
       end
 
       ##

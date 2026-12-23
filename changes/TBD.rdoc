@@ -1,1 +1,1 @@
-- FIX #TBD `rake sq:migrate`, `ar:migrate` and the other database tasks run on a fresh database when a mounted app has models of its own (`app/models`): if they can't load yet, the task runs without them and a later task in the same run loads them (@nesquena)
+- FIX #TBD `rake sq:migrate`, `ar:migrate` and the other database tasks run on a fresh database when a mounted app has models of its own (`app/models`) that need a table to load. A task that needs those models in the same run, such as `seed`, stops and asks for a new command (@nesquena)
