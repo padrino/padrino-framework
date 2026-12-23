@@ -29,7 +29,9 @@ module PerformanceRegressionHelpers
 
   def count_regexp_calls(&block)
     calls = 0
-    trace = TracePoint.new(:c_call) { |tp| calls += 1 if tp.defined_class == Regexp }
+    trace = TracePoint.new(:c_call) do |tp|
+      calls += 1 if tp.defined_class == Regexp || (tp.defined_class == String && %i[match match? =~].include?(tp.method_id))
+    end
     trace.enable(&block)
     calls
   end
@@ -202,7 +204,7 @@ describe 'Padrino Performance Regressions' do
       end
 
       assert_operator(
-        large_hit_calls, :<=, small_hit_calls * 2,
+        large_hit_calls, :<=, small_hit_calls + 5,
         "Expected O(1) regexp calls for last route (50 routes: #{small_hit_calls}, 1000 routes: #{large_hit_calls})"
       )
 
@@ -214,7 +216,7 @@ describe 'Padrino Performance Regressions' do
       end
 
       assert_operator(
-        large_miss_calls, :<=, small_miss_calls * 2,
+        large_miss_calls, :<=, small_miss_calls + 5,
         "Expected O(1) regexp calls for 404 path (50 routes: #{small_miss_calls}, 1000 routes: #{large_miss_calls})"
       )
     end
