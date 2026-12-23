@@ -368,4 +368,157 @@ describe 'Router' do
     assert_equal 'id', body.join
     assert_nil env['sinatra.error.params']
   end
+
+  describe 'restoring SCRIPT_NAME and PATH_INFO' do
+    it 'should restore SCRIPT_NAME and PATH_INFO so Rack::CommonLogger logs the original mount-root path' do
+      app = ->(_env) { [200, { 'content-type' => 'text/plain', 'content-length' => '2' }, ['ok']] }
+      router = Padrino::Router.new(path: '/admin', to: app)
+      log = StringIO.new
+      stack = Rack::CommonLogger.new(router, log)
+
+      env = Rack::MockRequest.env_for('/admin')
+      status, _headers, body = stack.call(env)
+      body.each {}
+      body.close if body.respond_to?(:close)
+
+      assert_equal 200, status
+      assert_equal '', env['SCRIPT_NAME']
+      assert_equal '/admin', env['PATH_INFO']
+      assert_includes log.string, '"GET /admin HTTP/1.1" 200'
+    end
+
+    it 'should restore SCRIPT_NAME and PATH_INFO on 404 when wrapped in Rack::Cascade' do
+      not_found = ->(_env) { [404, { 'content-type' => 'text/plain', 'x-cascade' => 'pass' }, ['miss']] }
+      fallback_env = nil
+      fallback = lambda do |env|
+        fallback_env = [env['SCRIPT_NAME'], env['PATH_INFO']]
+        [200, { 'content-type' => 'text/plain' }, [env['PATH_INFO']]]
+      end
+
+      cascade = Rack::Cascade.new([Padrino::Router.new(path: '/admin', to: not_found), fallback])
+      res = Rack::MockRequest.new(cascade).get('/admin/missing')
+
+      assert_equal 200, res.status
+      assert_equal ['', '/admin/missing'], fallback_env
+      assert_equal '/admin/missing', res.body
+    end
+
+    it 'should restore SCRIPT_NAME and PATH_INFO when a mounted app raises' do
+      boom = ->(_env) { raise 'boom' }
+      router = Padrino::Router.new(path: '/admin', to: boom)
+
+      env = Rack::MockRequest.env_for('/admin/boom', 'SCRIPT_NAME' => '/base')
+      assert_raises(RuntimeError) { router.call(env) }
+
+      assert_equal '/base', env['SCRIPT_NAME']
+      assert_equal '/admin/boom', env['PATH_INFO']
+    end
+
+    it 'should restore SCRIPT_NAME, PATH_INFO, and router host for host-based mounts' do
+      seen = nil
+      app = lambda do |env|
+        seen = [env['SCRIPT_NAME'], env['PATH_INFO'], env['padrino.router.host']]
+        [200, { 'content-type' => 'text/plain' }, ['ok']]
+      end
+      router = Padrino::Router.new(path: '/admin', host: 'admin.example.org', to: app)
+
+      env = Rack::MockRequest.env_for('/admin/users', 'HTTP_HOST' => 'admin.example.org', 'SCRIPT_NAME' => '/base')
+      status, = router.call(env)
+
+      assert_equal 200, status
+      assert_equal ['/base/admin', '/users', '^admin\.example\.org$'], seen
+      assert_equal '/base', env['SCRIPT_NAME']
+      assert_equal '/admin/users', env['PATH_INFO']
+      assert_nil env['padrino.router.host']
+    end
+
+    it 'should restore SCRIPT_NAME and PATH_INFO after cascading over several mounted apps' do
+      seen = []
+      first = lambda do |env|
+        seen << [:first, env['SCRIPT_NAME'], env['PATH_INFO']]
+        [404, { 'content-type' => 'text/plain' }, ['']]
+      end
+      second = lambda do |env|
+        seen << [:second, env['SCRIPT_NAME'], env['PATH_INFO']]
+        [404, { 'content-type' => 'text/plain' }, ['']]
+      end
+      third = lambda do |env|
+        seen << [:third, env['SCRIPT_NAME'], env['PATH_INFO']]
+        [200, { 'content-type' => 'text/plain' }, ['found']]
+      end
+      router = Padrino::Router.new(
+        { path: '/admin/items', to: first },
+        { path: '/admin', to: second },
+        { path: '/admin', to: third }
+      )
+
+      env = Rack::MockRequest.env_for('/admin/items')
+      status, _headers, body = router.call(env)
+
+      assert_equal 200, status
+      assert_equal ['found'], body
+      assert_equal [
+        [:first, '/admin/items', '/'],
+        [:second, '/admin', '/items'],
+        [:third, '/admin', '/items']
+      ], seen
+      assert_equal '', env['SCRIPT_NAME']
+      assert_equal '/admin/items', env['PATH_INFO']
+    end
+
+    it 'should restore SCRIPT_NAME and PATH_INFO before a streaming or hijacked body reads env later' do
+      in_call = nil
+      in_stream = nil
+      in_hijack = nil
+      app = lambda do |env|
+        in_call = [env['SCRIPT_NAME'], env['PATH_INFO']]
+        hijack = ->(_io) { in_hijack = [env['SCRIPT_NAME'], env['PATH_INFO']] }
+        body = Enumerator.new do |yielder|
+          in_stream = [env['SCRIPT_NAME'], env['PATH_INFO']]
+          yielder << 'chunk'
+        end
+        [200, { 'content-type' => 'text/plain', 'rack.hijack' => hijack }, body]
+      end
+      router = Padrino::Router.new(path: '/admin', to: app)
+
+      env = Rack::MockRequest.env_for('/admin/stream')
+      status, headers, body = router.call(env)
+      chunks = []
+      body.each { |c| chunks << c }
+      headers['rack.hijack'].call(nil)
+
+      assert_equal 200, status
+      assert_equal ['chunk'], chunks
+      assert_equal ['/admin', '/stream'], in_call
+      assert_equal ['', '/admin/stream'], in_stream
+      assert_equal ['', '/admin/stream'], in_hijack
+      assert_equal '', env['SCRIPT_NAME']
+      assert_equal '/admin/stream', env['PATH_INFO']
+    end
+
+    it 'should restore SCRIPT_NAME and PATH_INFO at each level for sub-mounted routers' do
+      in_app = nil
+      after_inner = nil
+      app = lambda do |env|
+        in_app = [env['SCRIPT_NAME'], env['PATH_INFO']]
+        [200, { 'content-type' => 'text/plain' }, ['ok']]
+      end
+      inner = Padrino::Router.new(path: '/admin', to: app)
+      middle = lambda do |env|
+        res = inner.call(env)
+        after_inner = [env['SCRIPT_NAME'], env['PATH_INFO']]
+        res
+      end
+      outer = Padrino::Router.new(path: '/v1', to: middle)
+
+      env = Rack::MockRequest.env_for('/v1/admin/posts')
+      status, = outer.call(env)
+
+      assert_equal 200, status
+      assert_equal ['/v1/admin', '/posts'], in_app
+      assert_equal ['/v1', '/admin/posts'], after_inner
+      assert_equal '', env['SCRIPT_NAME']
+      assert_equal '/v1/admin/posts', env['PATH_INFO']
+    end
+  end
 end

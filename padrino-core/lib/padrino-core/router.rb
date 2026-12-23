@@ -71,7 +71,8 @@ module Padrino
     # The call handler setup to route a request given the mappings specified.
     def call(env)
       began_at = Time.now
-      path_info = env['PATH_INFO'].to_s
+      orig_path_info = env['PATH_INFO']
+      path_info = orig_path_info.to_s
       script_name = env['SCRIPT_NAME']
       http_host = env['HTTP_HOST']
       outer_host = env['padrino.router.host']
@@ -99,12 +100,12 @@ module Padrino
         break unless cascade_setting && cascade_statuses.include?(last_result[0])
       end
       last_result || begin
-        env['SCRIPT_NAME'] = script_name
-        env['PATH_INFO'] = path_info
         Padrino::Logger::Rack.new(nil, '/').send(:log, env, 404, {}, began_at) if logger.debug?
         [404, { 'content-type' => 'text/plain', 'x-cascade' => 'pass' }, ["Not Found: #{path_info}"]]
       end
     ensure
+      env['SCRIPT_NAME'] = script_name
+      env['PATH_INFO'] = orig_path_info
       outer_host ? env['padrino.router.host'] = outer_host : env.delete('padrino.router.host')
     end
   end
