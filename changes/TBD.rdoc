@@ -1,1 +1,1 @@
-- FIX #TBD `week_field_tag` and `week_field` format `value`, `min`, and `max` with ISO 8601 week-numbering year and week (`%G-W%V`) instead of `%Y-W%W`, avoiding invalid `W00` values and off-by-one week shifts (@nesquena)
+- FIX #TBD `week_field` and `week_field_tag` write the ISO week that browsers use: in most years the week was one too low, and early January could come out as week 0, which a browser drops (@nesquena)
