@@ -66,7 +66,7 @@ da:
       current_password_invalid: "Nuværende adgangskode er ikke korrekt."
       dashboard: "Oversigt"
       skip_to_content: "Spring til hovedindhold"
-      toggle_navigation: "Skift navigation"
+      toggle_navigation: "Vis eller skjul navigation"
       primary_navigation: "Primær navigation"
       close: "Luk"
       select: "Vælg"

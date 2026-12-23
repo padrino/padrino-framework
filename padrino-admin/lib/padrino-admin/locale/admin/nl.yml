@@ -50,7 +50,7 @@ nl:
       search_placeholder: "Zoeken..."
       clear: "Wissen"
       clear_search: "Zoekopdracht wissen"
-      no_search_results: "Geen resultaten gevonden voor uw zoekopdracht."
+      no_search_results: "Geen resultaten gevonden voor je zoekopdracht."
       search_failed: "De zoekopdracht kon niet worden uitgevoerd."
       showing: "%{from}–%{to} van %{total} weergegeven"
       page_of: "Pagina %{page} / %{total}"
