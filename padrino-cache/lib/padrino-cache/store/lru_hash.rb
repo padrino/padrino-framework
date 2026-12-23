@@ -24,27 +24,23 @@ module Padrino
 
         private
 
-        def write_entry_unlocked(stored_key, blob)
-          if @max_size && blob.bytesize > @max_size
-            remove_entry_unlocked(stored_key)
-            return
-          end
+        def write_entry_unlocked(key, blob, expires_at)
+          remove_entry_unlocked(hash_key(key))
+          return if @max_size && blob.bytesize > @max_size
 
-          remove_entry_unlocked(stored_key)
-          @entries[stored_key] = blob
+          super
           @size += blob.bytesize
           evict_unlocked
         end
 
         def remove_entry_unlocked(stored_key)
-          blob = super
-          @size -= blob.bytesize if blob
-          blob
+          entry = super
+          @size -= entry[0].bytesize if entry
+          entry
         end
 
-        def touch_entry_unlocked(stored_key, blob)
-          @entries.delete(stored_key)
-          @entries[stored_key] = blob
+        def touch_entry_unlocked(stored_key)
+          @entries[stored_key] = @entries.delete(stored_key)
         end
 
         def evict_unlocked

@@ -1,5 +1,6 @@
 require_relative 'helper'
 require 'open3'
+require 'timeout'
 require 'tmpdir'
 
 describe 'Padrino::Cache optional moneta' do
@@ -454,6 +455,129 @@ describe 'Padrino::Cache optional moneta' do
         Array.new(4) { Thread.new { store.delete("token#{i}") } }.map(&:value).compact.size
       end
       assert_equal [1], claims.uniq
+    end
+  end
+
+  it 'finds, renews, lists and removes an entry whose value cannot be loaded' do
+    Dir.mktmpdir do |dir|
+      [[:Memory, {}], [:LRUHash, {}], [:File, { dir: dir }]].each do |name, options|
+        store = Padrino::Cache.new(name, options)
+        Object.const_set(:CacheGoneClass, Class.new)
+        begin
+          store['gone'] = CacheGoneClass.new
+        ensure
+          Object.send(:remove_const, :CacheGoneClass)
+        end
+        store['kept'] = 1
+        assert_equal %w[gone kept], store.each_key.sort, name
+        assert store.key?('gone', expires: 60), name
+        refute store.create('gone', 2), name
+        assert_raises(ArgumentError) { store['gone'] }
+        assert_raises(ArgumentError) { store.delete('gone') }
+        assert_equal ['kept'], store.each_key.to_a, name
+        assert_nil store['gone'], name
+      end
+    end
+  end
+
+  it 'leaves expired entries out of each_key' do
+    Dir.mktmpdir do |dir|
+      [[:Memory, {}], [:LRUHash, {}], [:File, { dir: dir }]].each do |name, options|
+        store = Padrino::Cache.new(name, options)
+        store.store('old', 1, expires: 0.001)
+        store['new'] = 1
+        sleep 0.002
+        assert_equal ['new'], store.each_key.to_a, name
+        assert_nil store.delete('old'), name
+      end
+    end
+  end
+
+  it 'takes a file that was cut short for no entry' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      store['key'] = 'value'
+      file = Dir.glob(File.join(dir, '*')).first
+      [0, 1, 5].each do |size|
+        File.truncate(file, size)
+        assert_nil store['key'], size
+        assert_empty store.each_key.to_a, size
+        assert store.create('key', 'again'), size
+        assert_equal 'again', store['key'], size
+      end
+    end
+  end
+
+  it 'refuses :prefix and :raw on a call, which only Moneta stores can keep apart' do
+    Dir.mktmpdir do |dir|
+      [[:Memory, {}], [:LRUHash, {}], [:File, { dir: dir }]].each do |name, options|
+        store = Padrino::Cache.new(name, options)
+        calls = {
+          store: ->(option) { store.store('key', 1, option) },
+          create: ->(option) { store.create('key', 1, option) },
+          increment: ->(option) { store.increment('key', 1, option) },
+          load: ->(option) { store.load('key', option) },
+          fetch: ->(option) { store.fetch('key', 1, option) },
+          key?: ->(option) { store.key?('key', option) },
+          delete: ->(option) { store.delete('key', option) }
+        }
+        [false, true].each do |existing|
+          store['key'] = 1 if existing
+          calls.each do |call, run|
+            [{ prefix: 'a:' }, { raw: true }].each do |option|
+              error = assert_raises(ArgumentError, "#{name} #{call} #{option}") { run.call(option) }
+              assert_includes error.message, option.keys.first.inspect
+            end
+          end
+        end
+        assert_equal 1, store['key']
+      end
+    end
+  end
+
+  it 'writes inside a write of the same thread, as a signal handler does' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      rename = File.method(:rename)
+      wrote = false
+      nested = lambda do |*args|
+        rename.call(*args)
+        next if wrote
+
+        wrote = true
+        store['inner'] = 1
+      end
+      Timeout.timeout(5) { File.stub(:rename, nested) { store['outer'] = 1 } }
+      assert_equal %w[inner outer], store.each_key.sort
+    end
+  end
+
+  it 'takes the lock again when its file was deleted meanwhile' do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, '.lock')
+      store = Padrino::Cache.new(:File, dir: dir)
+      writer = nil
+      File.open(path, File::RDWR | File::CREAT) do |old|
+        old.flock(File::LOCK_EX)
+        writer = Thread.new { store['key'] = 'value' }
+        refute writer.join(0.05)
+        File.unlink(path)
+        File.open(path, File::RDWR | File::CREAT) do |new|
+          new.flock(File::LOCK_EX)
+          old.flock(File::LOCK_UN)
+          refute writer.join(0.05), "didn't wait for the new file"
+        end
+      end
+      assert writer.join(10)
+      assert_equal 'value', store['key']
+    end
+  end
+
+  it 'leaves no temporary file behind a write that was interrupted' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      File.stub(:rename, ->(*) { throw :interrupted }) { catch(:interrupted) { store['key'] = 1 } }
+      assert_equal ['.lock'], Dir.children(dir)
     end
   end
 

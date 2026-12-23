@@ -220,8 +220,8 @@ Note that any other action will reference the same content if it uses the same k
     end
   end
 
-The <tt>opts</tt> argument is actually passed to the underlying store. The stores support the <tt>:expires</tt> option out of the box or
-are enhanced by Moneta to support it.
+The <tt>opts</tt> argument is actually passed to the underlying store. The built-in stores support the
+<tt>:expires</tt> option; Moneta stores support it when made with <tt>expires: true</tt>, as <tt>Padrino::Cache.new</tt> does.
 
 Finally, to DRY up things a bit, we might do:
 

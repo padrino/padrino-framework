@@ -9,6 +9,9 @@ module Padrino
       # Provides expiration handling, optional re-entrant thread locking,
       # and the standard key/value store interface without requiring Moneta.
       #
+      # A subclass keeps an entry as its marshaled value and its time limit, side by side, so only what returns
+      # a value loads it: an entry whose class is gone can still be found, renewed, listed and removed.
+      #
       class Base
         def initialize(options = {})
           @expires_enabled, @default_expires = parse_store_expires(options[:expires])
@@ -24,22 +27,30 @@ module Padrino
         end
 
         def key?(key, options = {})
+          check_options(options)
           synchronize { !fetch_entry_unlocked(key, options).nil? }
         end
 
         def load(key, options = {})
-          synchronize { load_unlocked(key, options) }
+          check_options(options)
+          entry = synchronize { fetch_entry_unlocked(key, options, touch: true) }
+          entry && load_value(entry[0])
         end
 
         def store(key, value, options = {})
-          synchronize { store_unlocked(key, value, resolve_expires_at(options)) }
+          expires_at = resolve_expires_at(options)
+          blob = Marshal.dump(value)
+          synchronize_write { write_entry_unlocked(key, blob, expires_at) }
+          value
         end
 
         def create(key, value, options = {})
-          synchronize do
+          expires_at = resolve_expires_at(options)
+          blob = Marshal.dump(value)
+          synchronize_write do
             return false if fetch_entry_unlocked(key, {})
 
-            store_unlocked(key, value, resolve_expires_at(options))
+            write_entry_unlocked(key, blob, expires_at)
             true
           end
         end
@@ -58,11 +69,13 @@ module Padrino
 
         # A counter keeps the time limit it was stored with unless +:expires+ is given.
         def increment(key, amount = 1, options = {})
-          synchronize do
-            current, expires_at = fetch_entry_unlocked(key, {})
+          check_options(options)
+          synchronize_write do
+            blob, expires_at = fetch_entry_unlocked(key, {})
+            current = load_value(blob) if blob
             expires_at = resolve_expires_at(options) if current.nil? || !options[:expires].nil?
             new_value = current.nil? ? amount : Integer(current) + amount
-            store_unlocked(key, new_value, expires_at)
+            write_entry_unlocked(key, Marshal.dump(new_value), expires_at)
             new_value
           end
         end
@@ -77,17 +90,16 @@ module Padrino
 
         private
 
-        def load_unlocked(key, options)
-          entry = fetch_entry_unlocked(key, options)
-          entry ? entry[0] : nil
-        end
-
         def synchronize(&block)
           if @monitor
             @monitor.synchronize(&block)
           else
             yield
           end
+        end
+
+        def synchronize_write(&block)
+          synchronize(&block)
         end
 
         def parse_store_expires(expires)
@@ -107,6 +119,7 @@ module Padrino
         end
 
         def resolve_expires_at(options, default = @default_expires)
+          check_options(options)
           return nil unless @expires_enabled
 
           case value = options[:expires]
@@ -130,15 +143,20 @@ module Padrino
           [:update, resolve_expires_at(options, nil)]
         end
 
+        # Moneta takes these on a single call. Ignored, they would mix up entries that it keeps apart.
+        def check_options(options)
+          unsupported = options.keys & %i[prefix raw]
+          return if unsupported.empty?
+
+          raise ArgumentError, "Padrino's built-in cache stores don't take #{unsupported.map(&:inspect).join(' or ')}. " \
+                               'Set a Moneta store instead: https://padrinorb.com/guides/features/padrino-cache/'
+        end
+
         def expired?(expires_at)
           !expires_at.nil? && Time.now.to_r > expires_at
         end
 
-        def dump_entry(value, expires_at)
-          Marshal.dump([value, expires_at])
-        end
-
-        def load_entry(blob)
+        def load_value(blob)
           Marshal.load(blob) # rubocop:disable Security/MarshalLoad
         end
       end
