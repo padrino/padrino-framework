@@ -4326,6 +4326,24 @@ describe 'Routing' do
   end
 
   describe 'frozen params in dispatch!' do
+    it 'copies a frozen hash and array that already are what the request uses' do
+      frozen = Sinatra::IndifferentHash['tags' => ['a'.freeze].freeze].freeze
+      middleware = Struct.new(:app) do
+        define_method(:call) do |env|
+          env['rack.request.query_string'] = env['QUERY_STRING']
+          env['rack.request.query_hash'] = { 'filter' => frozen }
+          app.call(env)
+        end
+      end
+      mock_app do
+        use middleware
+        get('/') { (params[:filter][:tags] << 'b').join(',') }
+      end
+      get '/'
+      assert_equal 'a,b', body
+      assert_equal ['a'], frozen['tags']
+    end
+
     it 'copies a frozen param value from middleware instead of raising FrozenError' do
       frozen_val = "caf\xC3\xA9".b.freeze
 

@@ -1,3 +1,3 @@
-- WARN #TBD A content type set by a route that then calls `pass`, by its controller's `before` filters or by its `provides:` or other conditions no longer carries over to the next route, the 404 page or the block given to `pass`, unless an app-level `before` filter set a content type for that request. If a later route relied on it, set `content_type` there (@nesquena)
+- WARN #TBD A content type set by a route that then calls `pass`, by its controller's `before` or `after` filters or by its `provides:` or other conditions no longer carries over to the next route, the 404 or 405 page or the block given to `pass`, unless an app-level `before` filter set a content type for that request. If a later route relied on it, set `content_type` there (@nesquena)
 - FIX #TBD `set :static_headers`, Sinatra 4.2's headers for static files, works in Padrino apps (@nesquena)
-- FIX #TBD A frozen string in the request parameters, which Rack middleware can pass on, no longer raises `FrozenError` (@nesquena)
+- FIX #TBD A frozen string, array or hash in the request parameters, which Rack middleware can pass on, no longer raises `FrozenError` (@nesquena)

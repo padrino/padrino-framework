@@ -1264,11 +1264,13 @@ module Padrino
         when String
           params.frozen? ? params.dup : params
         when Hash
+          params = params.dup if params.frozen?
           params.each do |key, value|
             copy = copy_frozen_strings(value)
             params[key] = copy unless copy.equal?(value)
           end
         when Array
+          params = params.dup if params.frozen?
           params.map! { |value| copy_frozen_strings(value) }
         else
           params
