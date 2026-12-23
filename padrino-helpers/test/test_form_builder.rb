@@ -826,6 +826,11 @@ describe 'FormBuilder' do
       %i[hidden_field text_field].each { |input| assert_includes standard_builder.send(input, :active), 'name="user[active]" value="false" id="user_active"' }
     end
 
+    it 'should leave the value out for a field holding nil' do
+      @user.stubs(active: nil)
+      %i[hidden_field text_field radio_button].each { |input| refute_includes standard_builder.send(input, :active), 'value=' }
+    end
+
     it 'should leave the value out when it is given as false' do
       @user.stubs(active: true)
       assert_html_has_no_tag(standard_builder.hidden_field(:active, value: false), 'input[value]')
