@@ -243,7 +243,7 @@ module Padrino
         def nested_key_fields
           key = is_nested && include_nested_id? ? nested_key : {}
           key.inject(SafeBuffer.new) do |all, (field, options)|
-            submitted_fields.include?(field.to_s) ? all : all << hidden_field(field, options)
+            submitted_names.include?(field_name(field)) ? all : all << hidden_field(field, **options)
           end
         end
 
@@ -298,10 +298,10 @@ module Padrino
         private
 
         ##
-        # The names of the fields made so far that a browser submits.
+        # The names of the inputs made so far that a browser submits.
         #
-        def submitted_fields
-          @submitted_fields ||= []
+        def submitted_names
+          @submitted_names ||= []
         end
 
         def include_nested_id?
@@ -385,7 +385,7 @@ module Padrino
         end
 
         def default_options(field, options, defaults = {})
-          submitted_fields << field.to_s unless options[:disabled]
+          submitted_names << (options[:name] || field_name(field)).to_s unless options[:disabled]
           { value: field_value(field), id: field_id(field) }
             .update(defaults)
             .update(options)
