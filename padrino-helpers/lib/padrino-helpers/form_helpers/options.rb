@@ -10,8 +10,9 @@ module Padrino
           state = extract_option_state!(options)
           grouped = options.delete(:grouped_options)
           items = grouped || extract_option_items!(options)
-          if TagHelpers::BOOLEAN_CHOICES.key?(value)
-            items = items.to_a
+          # An app's own options_for_select can take finished markup.
+          if TagHelpers::BOOLEAN_CHOICES.key?(value) && items.is_a?(Enumerable)
+            items = items.to_a unless items.is_a?(Hash)
             choices = grouped ? items.flat_map { |item| split_option_group(item)[1] } : items
             state[:selected] += [TagHelpers::BOOLEAN_CHOICES[value]] unless option_selected_in?(choices, state[:selected])
           end
@@ -57,9 +58,14 @@ module Padrino
 
         def option_selected_in?(option_items, selected_values)
           option_items.any? do |caption, value, attributes|
-            attributes ||= {}
-            attributes[:selected] || option_is_selected?(attributes.fetch(:value, value), caption, selected_values)
+            attributes = option_attributes(caption, value, attributes)
+            attributes[:selected] || option_is_selected?(attributes[:value], caption, selected_values)
           end
+        end
+
+        def option_attributes(caption, value, attributes)
+          # An attribute that is false isn't written, and the browser would send the caption.
+          { value: value == false ? 'false' : value || caption }.merge(attributes || {})
         end
 
         ##
@@ -69,8 +75,7 @@ module Padrino
           return [] if option_items.none?
 
           option_items.map do |caption, value, attributes|
-            # An attribute that is false isn't written, and the browser would send the caption.
-            html_attributes = { value: value == false ? 'false' : value || caption }.merge(attributes || {})
+            html_attributes = option_attributes(caption, value, attributes)
             html_attributes[:selected] ||= option_is_selected?(html_attributes[:value], caption, state[:selected])
             html_attributes[:disabled] ||= option_is_selected?(html_attributes[:value], caption, state[:disabled])
             content_tag(:option, caption, html_attributes)

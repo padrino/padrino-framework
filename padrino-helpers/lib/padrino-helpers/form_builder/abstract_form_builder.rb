@@ -348,7 +348,8 @@ module Padrino
         end
 
         def default_options(field, options, defaults = {})
-          defaults = { value: defaults.fetch(:value) { field_value(field) }, id: field_id(field) }.update(defaults)
+          value = options.fetch(:value) { defaults.fetch(:value) { field_value(field) } }
+          defaults = { value: value, id: field_id(field) }.update(defaults)
           # An attribute that is false isn't written, so the form would send an empty value back.
           defaults[:value] = 'false' if defaults[:value] == false
           defaults

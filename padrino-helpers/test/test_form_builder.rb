@@ -950,6 +950,24 @@ describe 'FormBuilder' do
       assert_equal %w[Yes], html.scan(/ disabled="disabled">(\w+)/).flatten
     end
 
+    it 'should give options_for_select its options as they are' do
+      given = []
+      define_singleton_method(:options_for_select) { |items, _state = {}| given << items; ''.html_safe }
+      define_singleton_method(:grouped_options_for_select) { |items, _state = {}| given << items; ''.html_safe }
+      markup = '<option value="true" selected>Yes</option>'.html_safe
+      groups = { 'Active' => [%w[Yes true]] }
+      @user.stubs(active: true)
+      standard_builder.select(:active, options: markup)
+      standard_builder.select(:active, options: { 'Yes' => 'true' })
+      standard_builder.select(:active, grouped_options: groups)
+      assert_equal [markup, { 'Yes' => 'true' }, groups], given
+    end
+
+    it 'should read the field once for a select' do
+      @user.expects(:active).once.returns(false)
+      assert_includes standard_builder.select(:active, options: [['No', 0]]), 'selected="selected"'
+    end
+
     it 'should choose only what selected: and disabled_options: name' do
       @user.stubs(active: nil)
       refute_match(/disabled=|selected=/, standard_builder.select(:active, options: 0..1, selected: false, disabled_options: false))
