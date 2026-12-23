@@ -22,12 +22,15 @@ jobs:
           node-version: '22'
       - run: npm ci
 <% end -%>
-<% if ci_db_migrate_command -%>
-      - run: <%= ci_db_migrate_command %>
-<% elsif ci_external_db_hint -%>
-      # Add a database service container (and match config/database.rb) before running tests:
-      # <%= ci_external_db_hint %>
+<% if database_service_setup -%>
+      # The tests need a database service (services: under this job, matching config/database.rb).
+      # <%= database_service_setup %>
+<% elsif migrate_command -%>
+      - run: <%= migrate_command %>
 <% end -%>
-<% ci_test_commands.each do |cmd| -%>
-      - run: <%= cmd %>
+<% test_commands.each do |command| -%>
+<% if command.end_with?('cucumber') -%>
+      # The sample features/add.feature fails until you replace it with features of your own.
+<% end -%>
+      - run: <%= command %>
 <% end -%>

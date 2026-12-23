@@ -1,1 +1,3 @@
 - NEW #TBD `padrino g project --docker` adds a `Dockerfile` and `.dockerignore` for running the app in production. It follows the project's choices: database client libraries, asset build and server (@nesquena)
+- NEW #TBD `padrino g project --ci` adds a GitHub Actions workflow, `.github/workflows/ci.yml`, that runs the project's tests. A project on PostgreSQL, MySQL or MongoDB needs a database service added to it; a comment in the file says where (@nesquena)
+- NEW #TBD `padrino g project --agents` adds an `AGENTS.md` with the project's stack, commands and layout for AI coding agents (@nesquena)

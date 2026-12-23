@@ -1,1 +1,0 @@
-- NEW #TBD Add `--ci` option to `padrino g project` to generate a GitHub Actions workflow `.github/workflows/ci.yml` (off by default) (@nesquena)

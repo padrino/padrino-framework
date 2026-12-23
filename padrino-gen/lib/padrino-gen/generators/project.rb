@@ -37,8 +37,8 @@ module Padrino
       class_option :adapter,          desc: 'SQL adapter for ORM (sqlite, mysql, mysql2, trilogy, postgres)', aliases: '-a', default: 'sqlite', type: :string
       class_option :server,           desc: "HTTP server to use (#{Padrino::SERVERS.join(', ')})", default: 'puma', type: :string
       class_option :docker,           desc: 'Generate a Dockerfile and .dockerignore', default: false, type: :boolean
-      class_option :ci,               desc: 'Generate GitHub Actions CI workflow', default: false, type: :boolean
-      class_option :agents,           desc: 'Generate AGENTS.md for AI coding agents', default: false, type: :boolean
+      class_option :ci,               desc: 'Generate a GitHub Actions workflow', default: false, type: :boolean
+      class_option :agents,           desc: 'Generate an AGENTS.md for AI coding agents', default: false, type: :boolean
 
       # Definitions for the available customizable components.
       defines_component_options
@@ -71,7 +71,7 @@ module Padrino
         refuse_api_components(options, API_HINT) if options.api?
         resolve_component_choices unless options[:template]
         raise Thor::Error, "--docker builds an app's own server; it can't be used with --gem." if options.docker? && options.gem?
-        if options[:ci] && !options[:template] && @_components[:test].to_s == 'none'
+        if options.ci? && !options[:template] && @_components[:test].to_s == 'none'
           raise Thor::Error, '--ci requires a test framework; pass -t minitest, -t rspec, -t testunit or -t cucumber.'
         end
         self.destination_root = File.join(options[:root], name)
@@ -154,19 +154,25 @@ module Padrino
 
         template 'templates/Dockerfile.tt', destination_root('Dockerfile'), skip: true
         template 'templates/dockerignore.tt', destination_root('.dockerignore'), skip: true
-      # Generates GitHub Actions CI workflow when requested.
+      end
+
+      ##
+      # Generates a GitHub Actions workflow when requested.
       #
       def setup_ci_files
-        return if options[:template] || !options[:ci]
+        return if options[:template] || !options.ci?
 
         template 'templates/ci.yml.tt', destination_root('.github/workflows/ci.yml'), skip: true
-        return unless ci_external_db_hint
+        return unless database_service_setup
 
-        say 'Note: .github/workflows/ci.yml needs a database service configured before running tests.', :yellow
+        say 'Add a database service to .github/workflows/ci.yml before running it; a comment there says what the tests need.', :yellow
+      end
+
+      ##
       # Generates AGENTS.md when requested.
       #
       def setup_agents_file
-        return if options[:template] || !options[:agents]
+        return if options[:template] || !options.agents?
 
         template 'templates/AGENTS.md.tt', destination_root('AGENTS.md'), skip: true
       end
@@ -223,15 +229,15 @@ module Padrino
         resolve_valid_adapter if SQL_ADAPTER_ORMS.include?(@_components[:orm])
       end
 
-      def docker_sql_adapter
-        return unless SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
+      # The helpers below fill in the Dockerfile, ci.yml and AGENTS.md templates.
 
-        resolve_valid_adapter.to_s
+      def sql_adapter
+        resolve_valid_adapter.to_s if SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
       end
 
       def docker_build_packages
         packages = %w[build-essential libyaml-dev pkg-config]
-        case docker_sql_adapter
+        case sql_adapter
         when 'postgres'        then packages << 'libpq-dev'
         when 'mysql', 'mysql2' then packages << 'default-libmysqlclient-dev'
         when 'trilogy'         then packages.concat(%w[libssl-dev zlib1g-dev])
@@ -240,86 +246,51 @@ module Padrino
       end
 
       def docker_runtime_packages
-        case docker_sql_adapter
+        case sql_adapter
         when 'postgres'        then %w[libpq5]
         when 'mysql', 'mysql2' then %w[libmariadb3]
         when 'trilogy'         then %w[libssl3]
-      def agents_mode_note
-        modes = []
-        modes << 'api' if options.api?
-        modes << 'lean' if options[:lean]
-        modes << 'tiny' if options[:tiny]
-        modes.empty? ? '' : " (#{modes.join(', ')})"
-      end
-
-      def agents_orm_label
-        orm = @_components[:orm].to_s
-        return nil if orm == 'none'
-
-        SQL_ADAPTER_ORMS.include?(orm) ? "#{orm} (#{resolve_valid_adapter})" : orm
-      end
-
-      def agents_components_line
-        parts = []
-        parts << "orm: #{agents_orm_label}" if agents_orm_label
-        %i[renderer stylesheet script test mock].each do |comp|
-          val = @_components[comp].to_s
-          parts << "#{comp}: #{val}" unless val.empty? || val == 'none'
-        end
-        parts.empty? ? nil : parts.join(', ')
-      end
-
-      def agents_migrate_command
-        case @_components[:orm].to_s
-        when 'sequel'       then 'bundle exec rake sq:migrate'
-        when 'activerecord' then 'bundle exec rake ar:migrate'
-        end
-      end
-
-      def agents_assets_command
-        return unless @_components[:script].to_s == 'vite' || %w[tailwind sass scss].include?(@_components[:stylesheet].to_s)
-
-        'bundle exec rake assets:precompile'
-      end
-
-      def agents_test_commands
-        case @_components[:test].to_s
-        when 'minitest', 'testunit' then ['bundle exec rake test']
-        when 'rspec'                then ['bundle exec rake spec']
-        when 'cucumber'             then ['bundle exec rake spec', 'bundle exec cucumber']
         else []
         end
       end
 
-      def docker_precompile_assets?
+      def precompile_assets?
         @_components[:script].to_s == 'vite' || %w[tailwind sass scss].include?(@_components[:stylesheet].to_s)
       end
-      def ci_db_migrate_command
-        orm = @_components[:orm].to_s
-        return unless SQL_ADAPTER_ORMS.include?(orm) && resolve_valid_adapter.to_s == 'sqlite'
 
-        orm == 'sequel' ? 'bundle exec rake sq:migrate' : 'bundle exec rake ar:migrate'
+      def migrate_command
+        { 'sequel' => 'bundle exec rake sq:migrate', 'activerecord' => 'bundle exec rake ar:migrate' }[@_components[:orm].to_s]
       end
 
-      def ci_external_db_hint
-        orm = @_components[:orm].to_s
-        return 'Set MONGO_URI to point at your MongoDB service container.' if orm == 'mongoid'
-        return unless SQL_ADAPTER_ORMS.include?(orm) && resolve_valid_adapter.to_s != 'sqlite'
+      # What the tests need from a database that isn't a file in the project, or nil.
+      def database_service_setup
+        return 'Set MONGO_URI to point at the MongoDB service.' if @_components[:orm].to_s == 'mongoid'
+        return if sql_adapter.nil? || sql_adapter == 'sqlite'
 
-        orm == 'sequel' ? 'bundle exec rake sq:create sq:migrate' : 'bundle exec rake ar:create ar:migrate'
+        "Then create and migrate the database: #{migrate_command.sub(/(\w+):migrate/, '\\1:create \\1:migrate')}"
       end
 
-      def ci_test_commands
+      def test_commands
         case @_components[:test].to_s
+        when 'none'     then []
         when 'rspec'    then ['bundle exec rake spec']
         when 'cucumber' then ['bundle exec rake spec', 'bundle exec cucumber']
         else ['bundle exec rake test']
-      def agents_test_dir
-        case @_components[:test].to_s
-        when 'minitest', 'testunit' then 'test/'
-        when 'rspec'                then 'spec/'
-        when 'cucumber'             then 'spec/ and features/'
         end
+      end
+
+      def test_folders
+        { 'rspec' => '`spec/`', 'cucumber' => '`spec/` and `features/`' }.fetch(@_components[:test].to_s, '`test/`')
+      end
+
+      def component_summary
+        orm = @_components[:orm].to_s
+        summary = orm == 'none' ? [] : ["orm: #{[orm, sql_adapter && "(#{sql_adapter})"].compact.join(' ')}"]
+        %i[renderer stylesheet script test mock].each do |type|
+          choice = @_components[type].to_s
+          summary << "#{type}: #{choice}" unless choice.empty? || choice == 'none'
+        end
+        summary.join(', ')
       end
     end
   end

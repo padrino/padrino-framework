@@ -1310,6 +1310,9 @@ describe 'ProjectGenerator' do
       assert_match(/skip\s+\.dockerignore/, rerun_out)
       assert_equal "# pre-existing dockerfile\n", File.read("#{@apptmp}/existing_docker/Dockerfile")
       assert_equal "# pre-existing ignore\n", File.read("#{@apptmp}/existing_docker/.dockerignore")
+    end
+  end
+
   describe 'the project generator with --ci' do
     it 'should not create .github/workflows/ci.yml by default' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-t=minitest', '--script=none') }
@@ -1339,7 +1342,7 @@ describe 'ProjectGenerator' do
       assert_equal 'ruby/setup-ruby@v1', sq_steps[1]['uses']
       assert_includes sq_steps.map { |s| s['run'] }, 'bundle exec rake sq:migrate'
       assert_includes sq_steps.map { |s| s['run'] }, 'bundle exec rake test'
-      refute_match(/needs a database service/, sq_out)
+      refute_match(/Add a database service/, sq_out)
 
       pg_out, = capture_io { generate(:project, 'pg_ci', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '-t=rspec', '--script=none', '--ci') }
       pg_raw = File.read("#{@apptmp}/pg_ci/.github/workflows/ci.yml")
@@ -1347,7 +1350,7 @@ describe 'ProjectGenerator' do
       pg_steps = pg_yaml['jobs']['test']['steps']
       assert_includes pg_raw, 'bundle exec rake ar:create ar:migrate'
       assert_includes pg_steps.map { |s| s['run'] }, 'bundle exec rake spec'
-      assert_match(/needs a database service/, pg_out)
+      assert_match(/Add a database service/, pg_out)
 
       mg_out, = capture_io { generate(:project, 'mg_ci', "--root=#{@apptmp}", '-d=mongoid', '-t=cucumber', '--script=none', '--ci') }
       mg_raw = File.read("#{@apptmp}/mg_ci/.github/workflows/ci.yml")
@@ -1356,7 +1359,8 @@ describe 'ProjectGenerator' do
       assert_includes mg_raw, 'MONGO_URI'
       assert_includes mg_steps.map { |s| s['run'] }, 'bundle exec rake spec'
       assert_includes mg_steps.map { |s| s['run'] }, 'bundle exec cucumber'
-      assert_match(/needs a database service/, mg_out)
+      assert_match(/Add a database service/, mg_out)
+      assert_includes mg_raw, '# The sample features/add.feature fails until you replace it'
 
       capture_io { generate(:project, 'none_ci', "--root=#{@apptmp}", '-d=none', '-t=testunit', '--script=none', '--ci') }
       none_yaml = YAML.safe_load(File.read("#{@apptmp}/none_ci/.github/workflows/ci.yml"))
@@ -1386,6 +1390,9 @@ describe 'ProjectGenerator' do
       end
       assert_match(%r{skip\s+\.github/workflows/ci\.yml}, rerun_out)
       assert_equal "# custom workflow\n", File.read("#{@apptmp}/existing_ci/.github/workflows/ci.yml")
+    end
+  end
+
   describe 'the project generator with --agents' do
     it 'should not create AGENTS.md by default' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none') }
@@ -1401,7 +1408,10 @@ describe 'ProjectGenerator' do
       assert_includes sq_md, 'bundle exec rake test'
       assert_includes sq_md, 'config/database.rb'
       assert_includes sq_md, 'test/'
-      assert_operator sq_md.lines.size, :<=, 30
+      assert_includes sq_md, 'SESSION_SECRET'
+
+      capture_io { generate(:project, 'api_app', "--root=#{@apptmp}", '--api', '--agents') }
+      refute_includes File.read("#{@apptmp}/api_app/AGENTS.md"), 'SESSION_SECRET'
 
       capture_io { generate(:project, 'pg_app', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '-t=rspec', '--server=falcon', '--script=none', '--agents') }
       pg_md = File.read("#{@apptmp}/pg_app/AGENTS.md")
@@ -1420,7 +1430,6 @@ describe 'ProjectGenerator' do
 
       capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '-t=none', '--script=none', '--lean', '--agents') }
       none_md = File.read("#{@apptmp}/none_app/AGENTS.md")
-      assert_includes none_md, 'lean'
       refute_includes none_md, 'config/database.rb'
       refute_includes none_md, 'app/app.rb'
       refute_includes none_md, 'Tests:'

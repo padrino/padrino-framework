@@ -32,7 +32,7 @@ RUN npm ci
 
 <% end -%>
 COPY . .
-<% if docker_precompile_assets? -%>
+<% if precompile_assets? -%>
 RUN bundle exec rake assets:precompile<% if @_components[:script].to_s == 'vite' %> && rm -rf node_modules<% end %>
 <% end -%>
 
