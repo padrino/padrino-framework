@@ -53,7 +53,7 @@ hu:
       no_search_results: "Nincs a keresésnek megfelelő találat."
       search_failed: "A keresést nem sikerült végrehajtani."
       showing: "%{from}–%{to} megjelenítése (összesen %{total})"
-      page_of: "%{page} / %{total}. oldal"
+      page_of: "%{page}. oldal / %{total}"
       page_num: "%{page}. oldal"
       dashboard: "Vezérlőpult"
       skip_to_content: "Ugrás a fő tartalomra"
