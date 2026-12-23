@@ -188,6 +188,8 @@ describe 'Padrino::Cache - Moneta adapters when moneta is installed' do
       legacy.store('expiring', 'bye', expires: 60)
       legacy.increment('raw_counter')
       legacy['arr3'] = [1, 2, 'not_a_time']
+      # Moneta keeps a key of 64 hex digits as the file's name.
+      legacy['a' * 64] = true
 
       store = Padrino::Cache.new(:File, dir: dir)
       assert_kind_of Padrino::Cache::Store::File, store

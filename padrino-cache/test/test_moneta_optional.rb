@@ -286,6 +286,12 @@ describe 'Padrino::Cache optional moneta' do
         at[100] { assert_equal %w[kept unlimited], store.each_key.sort, name }
         store.clear
 
+        # `expires: false` on the store turns limits off, also the ones of a call.
+        store = build[name, { expires: false }]
+        at[0] { store.store('key', 1, expires: 5) }
+        at[100] { assert_equal 1, store['key'], name }
+        store.clear
+
         # A limit of 0 turns caching off for the store, and keeps an entry for good on a call.
         store = build[name, { expires: 0 }]
         at[0] { store['off'] = 1 }
@@ -519,6 +525,60 @@ describe 'Padrino::Cache optional moneta' do
     end
   end
 
+  it 'keeps working when its folder is deleted' do
+    calls = {
+      clear: [lambda(&:clear), Padrino::Cache::Store::File], each_key: [->(store) { store.each_key.to_a }, Array],
+      load: [->(store) { store['key'] }, NilClass], delete: [->(store) { store.delete('key') }, NilClass],
+      store: [->(store) { store.store('key', 2) }, Integer], increment: [->(store) { store.increment('hits') }, Integer],
+      create: [->(store) { store.create('key', 1) }, TrueClass]
+    }
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: File.join(dir, 'cache'))
+      calls.each do |name, (call, result)|
+        store['key'] = 1
+        FileUtils.rm_r(File.join(dir, 'cache'))
+        assert_kind_of result, call.call(store), name
+      end
+    end
+  end
+
+  it 'releases its lock while a process forked meanwhile still runs' do
+    skip 'needs fork' unless Process.respond_to?(:fork)
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      rename = File.method(:rename)
+      child = nil
+      forking = lambda do |*args|
+        child ||= fork { sleep }
+        rename.call(*args)
+      end
+      begin
+        File.stub(:rename, forking) { store.increment('hits') }
+        counting = Thread.new { Padrino::Cache.new(:File, dir: dir).increment('hits') }
+        assert counting.join(10), 'the lock is still held'
+        assert_equal 2, counting.value
+      ensure
+        counting&.kill
+        Process.kill(:KILL, child)
+        Process.wait(child)
+      end
+    end
+  end
+
+  it 'counts in a folder whose lock file another user made' do
+    Dir.mktmpdir do |dir|
+      open_file = File.method(:open)
+      readable_only = lambda do |path, *args, &block|
+        raise Errno::EACCES, path if path.end_with?('.lock') && args.any?
+
+        open_file.call(path, *args, &block)
+      end
+      File.write(File.join(dir, '.lock'), '')
+      store = Padrino::Cache.new(:File, dir: dir)
+      File.stub(:open, readable_only) { assert_equal 1, store.increment('hits') }
+    end
+  end
+
   it 'takes a write whose folder is cleared meanwhile for cleared' do
     Dir.mktmpdir do |dir|
       store = Padrino::Cache.new(:File, dir: dir)
@@ -574,8 +634,11 @@ describe 'Padrino::Cache optional moneta' do
         store.store('old', 1, expires: 0.001)
         store['new'] = 1
         sleep 0.002
-        assert_equal ['new'], store.each_key.to_a, name
         assert_nil store.delete('old'), name
+        store.store('old', 1, expires: 0.001)
+        sleep 0.002
+        assert_equal ['new'], store.each_key.to_a, name
+        store.delete('old')
       end
       assert_equal 1, Dir.children(dir).size
     end

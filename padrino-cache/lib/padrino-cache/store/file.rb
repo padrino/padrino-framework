@@ -35,7 +35,8 @@ module Padrino
 
         # Empties the folder in place and keeps the lock file.
         def clear(_options = {})
-          (::Dir.children(@dir) - [LOCK_FILENAME]).each do |entry|
+          entries = ::File.directory?(@dir) ? ::Dir.children(@dir) - [LOCK_FILENAME] : []
+          entries.each do |entry|
             FileUtils.rm_r(::File.join(@dir, entry))
           rescue Errno::ENOENT
             nil
@@ -74,11 +75,25 @@ module Padrino
         def synchronize_update(&block)
           synchronize do
             FileUtils.mkpath(@dir)
-            ::File.open(::File.join(@dir, LOCK_FILENAME), ::File::RDWR | ::File::CREAT) do |lock|
+            open_lock_file do |lock|
               lock.flock(::File::LOCK_EX)
               block.call
+            ensure
+              lock.flock(::File::LOCK_UN) # Closing isn't enough: a process forked meanwhile has the file open too.
             end
           end
+        end
+
+        def open_lock_file(&block)
+          path = ::File.join(@dir, LOCK_FILENAME)
+          lock = begin
+            ::File.open(path, ::File::RDWR | ::File::CREAT)
+          rescue Errno::EACCES
+            ::File.open(path) # Another user's: reading is enough to lock it.
+          end
+          lock.then(&block)
+        ensure
+          lock&.close
         end
 
         def write_entry_unlocked(key, blob, expires_at)
@@ -120,7 +135,7 @@ module Padrino
           io = StringIO.new(::File.binread(path))
           header = load_value(io)
           blob = io.read
-          [header, blob] if blob.bytesize == header[2]
+          [header, blob] if header.is_a?(Array) && blob.bytesize == header[2]
         rescue Errno::ENOENT, EOFError, ArgumentError, TypeError
           nil
         end
