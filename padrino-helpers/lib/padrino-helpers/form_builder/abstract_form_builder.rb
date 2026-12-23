@@ -158,10 +158,10 @@ module Padrino
         def fields_for(child_association, collection = nil, options = {}, &block)
           default_collection = self.object.send(child_association)
           collection ||= default_collection
-          include_index = default_collection.respond_to?(:each)
+          include_index = default_collection.respond_to?(:each) && !default_collection.is_a?(Hash) && !default_collection.is_a?(Struct)
 
           nested_options = { parent: self, association: child_association }
-          Array(collection).each_with_index.inject(SafeBuffer.new) do |all, (child_instance, index)|
+          TagHelpers.wrap_values(collection).each_with_index.inject(SafeBuffer.new) do |all, (child_instance, index)|
             nested_options[:index] = options[:index] || (include_index ? index : nil)
             all << @template.fields_for(child_instance, { nested: nested_options, builder: self.class }, &block) << "\n"
           end
@@ -252,7 +252,7 @@ module Padrino
           variants_for_group(options).inject(SafeBuffer.new) do |html, (caption, value)|
             text = TagHelpers.value_to_s(value)
             variant_id = "#{options[:id]}_#{text}"
-            checked = selected_values.any? { |selected| selected == text || TagHelpers.decimal_equal?(selected, value) }
+            checked = selected_values.any? { |selected| TagHelpers.value_to_s(selected) == text || TagHelpers.decimal_equal?(selected, value) }
             attributes = { value: text, id: variant_id, checked: checked }
             caption = yield(attributes) << ' ' << caption
             html << @template.label_tag("#{field_name(field)}[]", for: variant_id, caption: caption)
@@ -279,12 +279,12 @@ module Padrino
         end
 
         def resolve_checked_values(field, options)
-          selected_values = Array(options[:selected] || field_value(field))
+          selected_values = TagHelpers.wrap_values(options[:selected] || field_value(field))
           if options[:collection]
             _, id_method = *field_methods(options)
             selected_values.map do |value|
               id = value.respond_to?(id_method) ? value.send(id_method) : value
-              TagHelpers.decimal?(id) ? id : id.to_s
+              TagHelpers.decimal?(id) ? id : TagHelpers.value_to_s(id)
             end
           else
             selected_values

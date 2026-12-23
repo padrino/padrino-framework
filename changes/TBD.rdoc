@@ -1,0 +1,1 @@
+- FIX #TBD Stop splitting `Time`, `Struct`, and `Hash` values via `Array(...)` in `select_tag`, `radio_button_group`, `check_box_group`, `fields_for`, `datalist_tag`, and `Padrino::SafeBuffer#%` while keeping `Range`, `Set`, `nil`, and ActiveRecord relations working (@gemini-local-padrino)

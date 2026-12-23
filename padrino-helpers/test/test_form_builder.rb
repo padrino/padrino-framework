@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'set'
 
 describe 'FormBuilder' do
   include Padrino::Helpers::FormHelpers
@@ -817,6 +818,81 @@ describe 'FormBuilder' do
       radios = standard_builder.radio_button_group(:role, collection: @user.role_types)
       assert_html_has_tag(radios, 'input[type=radio][value="1"][checked]')
       assert_html_has_no_tag(radios, 'input[type=radio][value="2"][checked]')
+    end
+
+    it 'should select a Time without splitting it in radio_button_group' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      opts = [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]]
+      radios = standard_builder.radio_button_group(:when, options: opts, selected: time)
+      assert_html_has_tag(radios, 'input[type=radio][checked]', count: 1)
+      assert_html_has_tag(radios, 'input[type=radio][checked]', value: time.to_s)
+      assert_html_has_no_tag(radios, 'input[type=radio][checked]', value: 'UTC')
+    end
+
+    it 'should select a Time without splitting it in check_box_group' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      opts = [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]]
+      boxes = standard_builder.check_box_group(:when, options: opts, selected: time)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 1)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', value: time.to_s)
+    end
+
+    it 'should select a Struct without splitting it in radio_button_group' do
+      role_struct = Struct.new(:name, :id)
+      r1 = role_struct.new('2', 1)
+      r2 = role_struct.new('Other', 2)
+      radios = standard_builder.radio_button_group(:role, collection: [r1, r2], selected: r1)
+      assert_html_has_tag(radios, 'input[type=radio][checked]', count: 1)
+      assert_html_has_tag(radios, 'input[type=radio][value="1"][checked]')
+      assert_html_has_no_tag(radios, 'input[type=radio][value="2"][checked]')
+    end
+
+    it 'should select a Hash without splitting it in check_box_group' do
+      hash = { a: 1 }
+      boxes = standard_builder.check_box_group(:meta, options: [['Meta', hash.to_s], ['Pair', '[:a, 1]']], selected: hash)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 1)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', value: hash.to_s)
+    end
+
+    it 'should keep Range working in check_box_group' do
+      boxes = standard_builder.check_box_group(:n, options: %w[1 2 3], selected: 1..2)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 2)
+      assert_html_has_tag(boxes, 'input[type=checkbox][value="1"][checked]')
+      assert_html_has_tag(boxes, 'input[type=checkbox][value="2"][checked]')
+    end
+
+    it 'should keep Set working in check_box_group' do
+      boxes = standard_builder.check_box_group(:role, options: %w[red yellow blue], selected: Set['red', 'blue'])
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 2)
+      assert_html_has_tag(boxes, 'input[type=checkbox][value="red"][checked]')
+      assert_html_has_tag(boxes, 'input[type=checkbox][value="blue"][checked]')
+    end
+
+    it 'should keep nil working in check_box_group' do
+      @user.stubs(empty_field: nil)
+      boxes = standard_builder.check_box_group(:empty_field, options: %w[red yellow], selected: nil)
+      assert_html_has_no_tag(boxes, 'input[type=checkbox][checked]')
+    end
+
+    it 'should keep ActiveRecord-style relations working in check_box_group' do
+      relation_class = Class.new do
+        include Enumerable
+        def initialize(records); @records = records; end
+        def each(&block); @records.each(&block); end
+        def to_ary; @records; end
+      end
+      rel = relation_class.new(@user.role_types.first(2))
+      boxes = standard_builder.check_box_group(:roles, collection: @user.role_types, selected: rel)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 2)
+      assert_html_has_tag(boxes, 'input[type=checkbox][value="1"][checked]')
+      assert_html_has_tag(boxes, 'input[type=checkbox][value="2"][checked]')
+    end
+
+    it 'should treat a Struct association as a single child in fields_for' do
+      phone = Struct.new(:number).new('555-0100')
+      @user.stubs(phone_struct: phone)
+      actual_html = standard_builder.fields_for(:phone_struct) { |child| child.text_field(:number) }
+      assert_html_has_tag(actual_html, 'input[type=text][name="user[phone_struct_attributes][number]"][value="555-0100"]')
     end
   end
 

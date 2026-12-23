@@ -98,11 +98,12 @@ module Padrino
 
     def %(other)
       escaped_args =
-        case other
-        when Hash
+        if other.is_a?(Hash)
           other.transform_values { |arg| html_escape_interpolated_argument(arg) }
+        elsif other.respond_to?(:to_ary) && (array = other.to_ary)
+          array.map { |arg| html_escape_interpolated_argument(arg) }
         else
-          Array(other).map { |arg| html_escape_interpolated_argument(arg) }
+          html_escape_interpolated_argument(other)
         end
 
       self.class.new(super(escaped_args))

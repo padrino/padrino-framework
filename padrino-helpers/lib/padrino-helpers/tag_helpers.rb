@@ -169,6 +169,26 @@ module Padrino
       private_class_method :decimal_from
 
       ##
+      # Turns a single value or a collection (Array, Set, Range, ActiveRecord::Relation,
+      # Sequel::Dataset) into an Array without calling +to_a+ on scalar or record values
+      # such as Time, Struct or Hash.
+      #
+      # @api private
+      def self.wrap_values(value)
+        return [] if value.nil?
+        return value if value.is_a?(Array)
+        return [value] if value.is_a?(Hash) || value.is_a?(Struct)
+
+        if value.respond_to?(:to_ary)
+          value.to_ary || [value]
+        elsif value.is_a?(Enumerable)
+          value.to_a
+        else
+          [value]
+        end
+      end
+
+      ##
       # Creates an HTML tag with given name, content, and options.
       #
       # @overload content_tag(name, content, options = nil)

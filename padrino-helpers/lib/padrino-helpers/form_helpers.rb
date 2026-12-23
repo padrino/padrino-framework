@@ -522,7 +522,8 @@ module Padrino
       #   #    </datalist>
       #
       def datalist_tag(id, values, options = {})
-        content_tag(:datalist, options_for_select(Array(values).compact), { id: id }.update(options))
+        items = values.is_a?(Hash) ? values.to_a : TagHelpers.wrap_values(values)
+        content_tag(:datalist, options_for_select(items.compact), { id: id }.update(options))
       end
 
       ##

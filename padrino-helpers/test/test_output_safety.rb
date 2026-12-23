@@ -1,5 +1,6 @@
 require_relative 'helper'
 require 'open3'
+require 'set'
 require 'tmpdir'
 
 describe 'SafeBuffer' do
@@ -186,5 +187,21 @@ describe 'Padrino::SafeBuffer mutations' do
     buf5 = Padrino::SafeBuffer.new('<a>')
     buf5.encode!('UTF-8', invalid: :replace)
     refute_predicate buf5, :html_safe?
+  end
+
+  it 'should interpolate Time, Struct, Range, Set and nil as single arguments in SafeBuffer#%' do
+    time = Time.utc(2026, 1, 2, 3, 4, 5)
+    assert_equal "Now: #{time}", Padrino::SafeBuffer.new('Now: %s') % time
+
+    item = Struct.new(:a, :b).new('<b>', 'c')
+    assert_equal "Item: #{CGI.escapeHTML(item.to_s)}", Padrino::SafeBuffer.new('Item: %s') % item
+
+    assert_equal 'Range: 1..3', Padrino::SafeBuffer.new('Range: %s') % (1..3)
+    assert_equal "Set: #{CGI.escapeHTML(Set['<b>'].to_s)}", Padrino::SafeBuffer.new('Set: %s') % Set['<b>']
+    assert_equal 'Nil: ', Padrino::SafeBuffer.new('Nil: %s') % nil
+    # rubocop:disable Style/FormatString
+    assert_equal 'Pair: &lt;b&gt; &amp;', Padrino::SafeBuffer.new('Pair: %s %s') % ['<b>', '&']
+    assert_equal 'Named: &lt;b&gt;', Padrino::SafeBuffer.new('Named: %{x}') % { x: '<b>' }
+    # rubocop:enable Style/FormatString
   end
 end

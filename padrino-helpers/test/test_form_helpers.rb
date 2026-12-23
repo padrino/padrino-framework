@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'set'
 
 describe 'FormHelpers' do
   include Padrino::Helpers::FormHelpers
@@ -899,6 +900,68 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, 'select option', content: 'one', selected: 'selected')
     end
 
+    it 'should treat Time as a single value for selected' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      actual_html = select_tag(:when, options: [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]], selected: time)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: time.to_s)
+      assert_html_has_no_tag(actual_html, 'select option[selected]', value: 'UTC')
+    end
+
+    it 'should treat Time as a single value for disabled_options' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      actual_html = select_tag(:when, options: [[time.to_s, time], %w[UTC UTC], %w[5 5]], disabled_options: time)
+      assert_html_has_tag(actual_html, 'select option[disabled]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[disabled]', value: time.to_s)
+    end
+
+    it 'should treat Struct as a single value for selected' do
+      item = Struct.new(:label, :code).new('Alpha', 'a1')
+      actual_html = select_tag(:item, options: [['Item', item], %w[Alpha Alpha], %w[a1 a1]], selected: item)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[selected]', content: 'Item')
+      assert_html_has_no_tag(actual_html, 'select option[selected]', value: 'Alpha')
+    end
+
+    it 'should treat Hash as a single value for selected' do
+      hash = { a: 1 }
+      actual_html = select_tag(:meta, options: [['Meta', hash.to_s], ['Pair', '[:a, 1]']], selected: hash)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: hash.to_s)
+    end
+
+    it 'should keep Range working for selected' do
+      actual_html = select_tag(:n, options: %w[1 2 3 4], selected: 1..2)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 2)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: '1')
+      assert_html_has_tag(actual_html, 'select option[selected]', value: '2')
+    end
+
+    it 'should keep Set working for selected' do
+      actual_html = select_tag(:color, options: %w[red green blue], selected: Set['red', 'blue'])
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 2)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: 'red')
+      assert_html_has_tag(actual_html, 'select option[selected]', value: 'blue')
+    end
+
+    it 'should keep nil working for selected' do
+      actual_html = select_tag(:color, options: %w[red green], selected: nil)
+      assert_html_has_no_tag(actual_html, 'select option[selected]')
+    end
+
+    it 'should keep ActiveRecord-style relations working for selected' do
+      relation_class = Class.new do
+        include Enumerable
+        def initialize(records); @records = records; end
+        def each(&block); @records.each(&block); end
+        def to_ary; @records; end
+      end
+      actual_html = select_tag(:color, options: %w[red green blue], selected: relation_class.new(%w[green blue]))
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 2)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: 'green')
+      assert_html_has_tag(actual_html, 'select option[selected]', value: 'blue')
+    end
+
     it 'should display options with values and accept disabled options' do
       options = [['Green', 'green1', { disabled: true }], %w[Blue blue1], %w[Black black1]]
       actual_html = select_tag(:favorite_color, options: options)
@@ -1044,6 +1107,36 @@ describe 'FormHelpers' do
       actual_html = text_field_tag(:browser, list: 'browsers') + datalist_tag(:browsers, %w[Firefox])
       assert_html_has_tag(actual_html, 'input[type=text]', name: 'browser', list: 'browsers')
       assert_html_has_tag(actual_html, 'datalist#browsers option', value: 'Firefox')
+    end
+
+    it 'should treat Time as a single option' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      actual_html = datalist_tag(:when, time)
+      assert_html_has_tag(actual_html, 'datalist#when option', count: 1)
+      assert_html_has_tag(actual_html, 'datalist option', value: time.to_s)
+    end
+
+    it 'should treat Struct as a single option' do
+      item = Struct.new(:a, :b).new('one', 'two')
+      actual_html = datalist_tag(:items, item)
+      assert_html_has_tag(actual_html, 'datalist#items option', count: 1)
+      assert_includes actual_html, CGI.escapeHTML(item.to_s)
+    end
+
+    it 'should keep Hash label-value pairs working' do
+      actual_html = datalist_tag(:sizes, { 'Small' => 's', 'Large' => 'l' })
+      assert_html_has_tag(actual_html, 'datalist#sizes option', count: 2)
+      assert_html_has_tag(actual_html, 'datalist option', value: 's', content: 'Small')
+    end
+
+    it 'should keep Range working' do
+      actual_html = datalist_tag(:nums, 1..3)
+      assert_html_has_tag(actual_html, 'datalist#nums option', count: 3)
+    end
+
+    it 'should keep Set working' do
+      actual_html = datalist_tag(:tags, Set['alpha', 'beta'])
+      assert_html_has_tag(actual_html, 'datalist#tags option', count: 2)
     end
   end
 
