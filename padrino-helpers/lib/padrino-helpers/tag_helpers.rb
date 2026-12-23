@@ -159,6 +159,18 @@ module Padrino
       end
 
       ##
+      # Whether a choice of a form stands for the value of its field. They match when they are
+      # written the same, and the choices '1' and '0' also stand for true and false.
+      #
+      # @api private
+      def self.same_choice?(value, choice)
+        text = value_to_s(choice)
+        return true if text == value_to_s(value) || (true.equal?(value) && text == '1') || (false.equal?(value) && text == '0')
+
+        decimal_equal?(value, choice)
+      end
+
+      ##
       # Reads the text as a BigDecimal, or returns nil when it is not a number.
       #
       def self.decimal_from(text)

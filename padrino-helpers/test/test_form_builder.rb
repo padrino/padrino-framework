@@ -851,8 +851,9 @@ describe 'FormBuilder' do
     it 'should check the option of a field that holds a number, a symbol, true or a range' do
       { 1 => %w[1], :red => %w[red], true => %w[true], 1..2 => %w[1 2], nil => [] }.each do |value, checked|
         @user.stubs(choice: value)
+        choices = value == true ? %w[true false] : ['1', '2', 'red', '']
         %i[radio_button_group check_box_group].each do |group|
-          html = standard_builder.public_send(group, :choice, options: ['1', '2', 'red', 'true', 'false', ''])
+          html = standard_builder.public_send(group, :choice, options: choices)
           assert_equal checked, html.scan(/value="([^"]*)"[^>]*checked/).flatten, "#{group} #{value.inspect}"
         end
       end
@@ -878,6 +879,29 @@ describe 'FormBuilder' do
       boxes = standard_builder.check_box_group(:when, options: opts, selected: time)
       assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 1)
       assert_html_has_tag(boxes, 'input[type=checkbox][checked]', value: time.to_s)
+    end
+  end
+
+  describe 'for a field holding true or false' do
+    choices = [[%w[Yes 1], %w[No 0]], [['Yes', 1], ['No', 0]], [['Yes', true], ['No', false]], [%w[Yes true], %w[No false]]]
+
+    it 'should choose the option that stands for it' do
+      { true => 'Yes', false => 'No' }.each do |value, caption|
+        @user.stubs(active: value)
+        (choices + choices.map(&:reverse)).each do |options|
+          assert_equal [caption], standard_builder.select(:active, options: options).scan(/selected="selected">(\w+)/).flatten
+          assert_equal [caption], standard_builder.select(:active, grouped_options: [['Answer', options]]).scan(/selected="selected">(\w+)/).flatten
+          assert_equal [caption], standard_builder.radio_button_group(:active, options: options).scan(%r{checked="checked" /> (\w+)}).flatten
+        end
+      end
+    end
+
+    it 'should not choose 1 or 0 for a field holding text, or nothing' do
+      ['true', 'false', 'yes', '', nil].each do |value|
+        @user.stubs(active: value)
+        refute_includes standard_builder.select(:active, options: [%w[Yes 1], %w[No 0]]), 'selected='
+        refute_includes standard_builder.radio_button_group(:active, options: [%w[Yes 1], %w[No 0]]), 'checked='
+      end
     end
   end
 

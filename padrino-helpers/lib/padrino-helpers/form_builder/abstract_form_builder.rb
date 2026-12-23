@@ -76,7 +76,7 @@ module Padrino
         end
 
         def select(field, options = {})
-          @template.select_tag field_name(field), default_options(field, options)
+          @template.select_tag field_name(field), default_options(field, options, value: field_value(field))
         end
 
         def check_box_group(field, options = {})
@@ -103,7 +103,7 @@ module Padrino
           options = default_options(field, options)
           # An attribute that is false isn't written, and the browser would send "on".
           options[:value] = 'false' if options[:value] == false
-          options[:checked] = true if radio_checked?(field, options)
+          options[:checked] = true if !options.key?(:checked) && TagHelpers.same_choice?(field_value(field), options[:value])
           options[:id] = field_id(field, options[:value])
           @template.radio_button_tag field_name(field), options
         end
@@ -254,7 +254,7 @@ module Padrino
           variants_for_group(options).inject(SafeBuffer.new) do |html, (caption, value)|
             text = TagHelpers.value_to_s(value)
             variant_id = "#{options[:id]}_#{text}"
-            checked = selected_values.any? { |selected| TagHelpers.value_to_s(selected) == text || TagHelpers.decimal_equal?(selected, value) }
+            checked = selected_values.any? { |selected| TagHelpers.same_choice?(selected, value) }
             attributes = { value: text, id: variant_id, checked: checked }
             caption = yield(attributes) << ' ' << caption
             html << @template.label_tag("#{field_name(field)}[]", for: variant_id, caption: caption)
@@ -268,18 +268,6 @@ module Padrino
 
           value = field_value(field)
           [TagHelpers.value_to_s(options[:value]), 'true'].include?(TagHelpers.value_to_s(value)) || TagHelpers.decimal_equal?(value, options[:value])
-        end
-
-        ##
-        # Whether the radio button stands for the value of the field; true and false may be written as 1 and 0.
-        # A browser keeps the last checked button, so only the one that matches may be checked.
-        #
-        def radio_checked?(field, options)
-          return false if options.key?(:checked)
-
-          value = field_value(field)
-          texts = [TagHelpers.value_to_s(value), { true => '1', false => '0' }[value]]
-          texts.include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
         def variants_for_group(options)
@@ -296,10 +284,7 @@ module Padrino
           selected_values = TagHelpers.wrap_values(options[:selected].nil? ? field_value(field) : options[:selected])
           if options[:collection]
             _, id_method = *field_methods(options)
-            selected_values.map do |value|
-              id = value.respond_to?(id_method) ? value.send(id_method) : value
-              TagHelpers.decimal?(id) ? id : id.to_s
-            end
+            selected_values.map { |value| value.respond_to?(id_method) ? value.send(id_method) : value }
           else
             selected_values
           end
