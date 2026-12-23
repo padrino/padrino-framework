@@ -264,6 +264,8 @@ describe 'Email' do
       File.write(File.join(views, 'mailers', 'alpha', 'greet_pair.erb'), '<%= defined?(who) ? who : :none %>/<%= defined?(other) ? other : :none %>')
       File.write(File.join(views, 'mailers', 'alpha', 'greet_parts.plain.erb'), 'plain <%= who %>')
       File.write(File.join(views, 'mailers', 'alpha', 'greet_parts.html.erb'), 'html <%= who %>')
+      File.write(File.join(views, 'mailers', 'alpha', 'static_parts.plain.erb'), 'plain')
+      File.write(File.join(views, 'mailers', 'alpha', 'static_parts.html.erb'), 'html')
       File.write(File.join(views, 'mailers', 'alpha', 'greet_partial.erb'), 'hi <%= who %> <%= partial "sig", locals: { by: "team" } %>')
       File.write(File.join(views, 'mailers', 'alpha', '_sig.erb'), '-<%= by %>')
       File.write(File.join(views, 'mailers', 'alpha', 'layouts', 'wrap.erb'), '(<%= who %>)[<%= yield %>]')
@@ -273,6 +275,7 @@ describe 'Email' do
         email(:greet)            { via :test; locals who: 'Ada'; render nil, layout: :wrap }
         email(:multipart_layout) { via :test; provides :plain, :html; locals who: 'Ada'; render 'greet_parts', layout: :wrap }
         email(:with_partial)     { via :test; locals who: 'Ada'; render 'greet_partial', layout: :wrap }
+        email(:without_locals)   { via :test; provides :plain, :html; render 'static_parts', layout: false }
         email(:explicit_opt)     { via :test; locals who: 'Ada'; render 'greet_pair', layout: false, locals: { other: 'Grace' } }
         email(:explicit_arg)     { via :test; locals who: 'Ada'; render 'greet_pair', { layout: false }, { other: 'Grace' } }
       end
@@ -282,6 +285,7 @@ describe 'Email' do
       assert_equal(['(Ada)[plain Ada]', '(Ada)[html Ada]'],
                    @app.deliver(:alpha, :multipart_layout).parts.map { |part| part.body.to_s.strip })
       assert_equal '(Ada)[hi Ada -team]', @app.deliver(:alpha, :with_partial).body.to_s.strip
+      assert_equal(%w[plain html], @app.deliver(:alpha, :without_locals).parts.map { |part| part.body.to_s.strip })
       assert_equal 'none/Grace', @app.deliver(:alpha, :explicit_opt).body.to_s.strip
       assert_equal 'none/Grace', @app.deliver(:alpha, :explicit_arg).body.to_s.strip
     end
