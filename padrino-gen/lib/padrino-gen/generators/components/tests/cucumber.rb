@@ -14,20 +14,6 @@ CUCUMBER_SETUP = <<~TEST unless defined?(CUCUMBER_SETUP)
   Capybara.app = CLASS_NAME.tap { |app|  }
 TEST
 
-CUCUMBER_LEAN_SETUP = <<~TEST unless defined?(CUCUMBER_LEAN_SETUP)
-  RACK_ENV = 'test' unless defined?(RACK_ENV)
-  require_relative '../../config/boot'
-  Padrino.mounted_apps.each { |app| Padrino.require_dependencies(File.join(app.app_root, '{helpers.rb,helpers/**/*.rb}')) }
-
-  require 'capybara/cucumber'
-  require 'rspec/expectations'
-
-  ##
-  # You can handle a single padrino application using instead:
-  #   MyProject::MyApp.tap { |app|  }
-  Capybara.app = Padrino.application
-TEST
-
 CUCUMBER_YML = <<~TEST unless defined?(CUCUMBER_YML)
   # Cucumber 12 always fails on undefined and pending steps; older versions need --strict for that.
   <% strict = Gem::Version.new(Cucumber::VERSION) < Gem::Version.new('12') ? '--strict ' : '' %>
@@ -91,7 +77,9 @@ def setup_test
   require_dependencies 'rack-test', require: 'rack/test', group: 'test'
   require_dependencies 'cucumber', version: '>= 3.0', group: 'test'
   require_dependencies 'capybara', group: 'test'
-  insert_test_suite_setup(options[:lean] ? CUCUMBER_LEAN_SETUP : CUCUMBER_SETUP, path: 'features/support/env.rb')
+  # A --lean project has no app to name yet.
+  env = options[:lean] ? CUCUMBER_SETUP.sub(/^##.*/m, "Capybara.app = Padrino.application\n") : CUCUMBER_SETUP
+  insert_test_suite_setup env, path: 'features/support/env.rb'
   reapplying = reapplying_component?(:test)
   create_file destination_root('features/support/url.rb'), CUCUMBER_URL, skip: reapplying
   unless reapplying

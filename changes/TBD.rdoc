@@ -1,1 +1,1 @@
-- FIX #TBD Set `Capybara.app = Padrino.application` in `features/support/env.rb` for `--lean -t cucumber` projects so Cucumber starts without a default `App` class (@gemini-local-padrino)
+- FIX #TBD Cucumber starts in a project generated with `--lean -t cucumber`: `features/support/env.rb` tests `Padrino.application` instead of an app that doesn't exist (@nesquena)
