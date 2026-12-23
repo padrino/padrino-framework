@@ -1,0 +1,1 @@
+- NEW #TBD `padrino g project --docker` adds a `Dockerfile` and `.dockerignore` for running the app in production. It follows the project's choices: database client libraries, asset build and server (@nesquena)

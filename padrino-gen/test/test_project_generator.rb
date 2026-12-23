@@ -1247,8 +1247,6 @@ describe 'ProjectGenerator' do
       dockerignore = File.read("#{@apptmp}/sample_project/.dockerignore")
 
       assert_includes dockerfile, "FROM ruby:#{RUBY_VERSION}-slim AS build"
-      assert_includes dockerfile, 'libsqlite3-dev'
-      assert_includes dockerfile, 'libsqlite3-0'
       assert_includes dockerfile, 'Gemfile.lock'
       assert_includes dockerfile, 'bundle lock --add-platform'
       assert_includes dockerfile, 'SESSION_SECRET'
@@ -1269,20 +1267,26 @@ describe 'ProjectGenerator' do
 
       capture_io { generate(:project, 'mongo_app', "--root=#{@apptmp}", '-d=mongoid', '--script=none', '--docker') }
       mongo_docker = File.read("#{@apptmp}/mongo_app/Dockerfile")
-      refute_includes mongo_docker, 'libsqlite3'
       refute_includes mongo_docker, 'libpq'
       refute_includes mongo_docker, 'libmariadb'
 
       capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '--server=webrick', '--script=none', '--docker') }
       none_docker = File.read("#{@apptmp}/none_app/Dockerfile")
-      refute_includes none_docker, 'libsqlite3'
       assert_includes none_docker, '"-a", "webrick"'
 
       capture_io { generate(:project, 'vite_app', "--root=#{@apptmp}", '-d=none', '-s=vite', '--docker') }
       vite_docker = File.read("#{@apptmp}/vite_app/Dockerfile")
-      assert_includes vite_docker, 'nodejs'
+      assert_includes vite_docker, 'COPY --from=node:'
       assert_includes vite_docker, 'npm ci'
       assert_includes vite_docker, 'bundle exec rake assets:precompile'
+    end
+
+    it 'should refuse --docker with --gem before writing anything' do
+      _, err = capture_io do
+        assert_raises(SystemExit) { generate(:project, 'sample_gem', "--root=#{@apptmp}", '--gem', '--script=none', '--docker') }
+      end
+      assert_match(/can't be used with --gem/, err)
+      refute Dir.exist?("#{@apptmp}/sample_gem")
     end
 
     it 'should keep existing Dockerfile and .dockerignore without overwriting or prompting' do

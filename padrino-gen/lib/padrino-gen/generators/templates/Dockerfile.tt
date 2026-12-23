@@ -1,5 +1,5 @@
-# Run `bundle install` first so Gemfile.lock exists (on macOS, also include your
-# Linux target platform, e.g. `bundle lock --add-platform x86_64-linux`).
+# Run `bundle install` first so Gemfile.lock exists. On macOS or Windows, also add the
+# image's platform to it: bundle lock --add-platform x86_64-linux aarch64-linux
 #
 # Build: docker build -t <%= name %> .
 # Run:   docker run -p 3000:3000 -e SESSION_SECRET="$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" <%= name %>
@@ -20,16 +20,13 @@ RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y <%= docker_build_packages.join(' ') %> && \
     rm -rf /var/lib/apt/lists/*
 
-<% if options.gem? -%>
-COPY Gemfile Gemfile.lock <%= name %>.gemspec ./
-COPY lib/<%= name %>/version.rb lib/<%= name %>/version.rb
-<% else -%>
 COPY Gemfile Gemfile.lock ./
-<% end -%>
 RUN bundle install && rm -rf /usr/local/bundle/ruby/*/cache
 
 <% if @_components[:script].to_s == 'vite' -%>
-# Run `npm install` once locally and commit package-lock.json before building.
+# Vite needs a newer Node than Debian packages. Run `npm install` once locally and commit package-lock.json before building.
+COPY --from=node:22-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=node:22-slim /usr/local/bin /usr/local/bin
 COPY package.json package-lock.json ./
 RUN npm ci
 

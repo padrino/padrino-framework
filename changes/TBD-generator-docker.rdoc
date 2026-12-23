@@ -1,1 +1,0 @@
-- NEW #TBD Add `--docker` option to `padrino g project` to generate a multi-stage `Dockerfile` and `.dockerignore` (off by default) (@nesquena)
