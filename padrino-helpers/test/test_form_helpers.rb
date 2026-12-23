@@ -951,11 +951,10 @@ describe 'FormHelpers' do
     end
 
     it 'should keep the value of the blank option, false included' do
-      { false => 'false', '' => '', 'any' => 'any' }.each do |value, expected|
+      { false => ' value="false"', '' => ' value=""', 'any' => ' value="any"', nil => '' }.each do |value, attribute|
         actual_html = select_tag(:active, options: [['Yes', true]], include_blank: ['No', value])
-        assert_html_has_tag(actual_html, %(select option[value="#{expected}"]), content: 'No')
+        assert_includes actual_html, "<option#{attribute}>No</option>"
       end
-      assert_includes select_tag(:active, options: [['Yes', true]], include_blank: ['No', nil]), '<option>No</option>'
     end
 
     it 'should keep false option values in hash options' do
