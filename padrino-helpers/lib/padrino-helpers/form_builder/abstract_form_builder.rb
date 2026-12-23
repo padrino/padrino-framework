@@ -278,8 +278,8 @@ module Padrino
           return false if options.key?(:checked)
 
           value = field_value(field)
-          text = TagHelpers.value_to_s(value)
-          [text, { 'true' => '1', 'false' => '0' }[text]].include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
+          texts = [TagHelpers.value_to_s(value), { true => '1', false => '0' }[value]]
+          texts.include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
         def variants_for_group(options)
@@ -341,7 +341,9 @@ module Padrino
         end
 
         def default_options(field, options, defaults = {})
-          { value: field_value(field), id: field_id(field) }
+          value = field_value(field)
+          # An attribute that is false isn't written, so the form would send an empty value back.
+          { value: value == false ? 'false' : value, id: field_id(field) }
             .update(defaults)
             .update(options)
             .update(error_class(field)) do |_, given, error|

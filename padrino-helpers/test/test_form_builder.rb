@@ -820,6 +820,18 @@ describe 'FormBuilder' do
     end
   end
 
+  describe 'for a field holding false' do
+    it 'should send false back from a hidden or text field' do
+      @user.stubs(active: false)
+      %i[hidden_field text_field].each { |input| assert_includes standard_builder.send(input, :active), 'name="user[active]" value="false" id="user_active"' }
+    end
+
+    it 'should leave the value out when it is given as false' do
+      @user.stubs(active: true)
+      assert_html_has_no_tag(standard_builder.hidden_field(:active, value: false), 'input[value]')
+    end
+  end
+
   describe 'for #radio_button method' do
     it 'should display correct radio button html' do
       actual_html = standard_builder.radio_button(:gender, value: 'male', class: 'large')
@@ -854,9 +866,23 @@ describe 'FormBuilder' do
       end
     end
 
+    it 'should not take the text false or true for 0 or 1' do
+      %w[false true].each do |text|
+        @user.stubs(active: text)
+        checked = %w[true 1 false 0].select { |item| standard_builder.radio_button(:active, value: item).include?('checked="checked"') }
+        assert_equal [text], checked
+      end
+    end
+
+    it 'should leave the choice to the checked option' do
+      @user.stubs(active: true)
+      refute_includes standard_builder.radio_button(:active, value: '1', checked: false), 'checked'
+      assert_includes standard_builder.radio_button(:active, value: '0', checked: true), 'checked="checked"'
+    end
+
     it 'should check neither radio button when a true field has other values' do
       @user.stubs(active: true)
-      %w[yes no].each { |item| assert_html_has_no_tag(standard_builder.radio_button(:active, value: item), 'input[checked]') }
+      %w[yes no].each { |item| refute_includes standard_builder.radio_button(:active, value: item), 'checked' }
     end
 
     it 'should submit false for a radio button whose value is false' do
