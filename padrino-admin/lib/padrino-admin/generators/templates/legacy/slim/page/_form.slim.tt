@@ -3,7 +3,7 @@
 fieldset class='control-group#{error ? ' has-error' : ''}'
   = f.label :<%= column[:name] %>, class: 'control-label'
   div class='controls'
-    = f.<%= column[:field_type] %> :<%= column[:name] %>, class: 'form-control input-large input-with-feedback'<%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if (index == 0) -%>, autofocus: true<%- end -%>
+    = f.<%= column[:field_type] %> :<%= column[:name] %>, class: 'form-control input-large input-with-feedback'<%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:key] -%>, disabled: !f.object.new?<%- end -%><%- if (index == 0) -%>, autofocus: true<%- end -%>
 
     span class='help-inline' = f.error_message_on(:<%= column[:name] %>, class: 'text-error')
 <%- end -%>

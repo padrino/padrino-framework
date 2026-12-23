@@ -93,9 +93,9 @@ module Padrino
       end
 
       def report_uneditable_columns
-        if @orm.key_set_by_model?
-          say "The forms have no field for the key of #{@orm.klass_name}, #{@orm.key_name}, because Sequel doesn't let a form set it. " \
-              "Set it in the model's before_create if the database doesn't.", :yellow
+        if @orm.key_source == :model
+          say "The forms have no field for #{@orm.key_name}, the key of #{@orm.klass_name}: Sequel doesn't let a form set it. Set it in the " \
+              "model's before_create, or call unrestrict_primary_key in the model and generate the page again.", :yellow
         end
 
         names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name] }

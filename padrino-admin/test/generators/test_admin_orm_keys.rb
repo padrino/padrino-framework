@@ -25,6 +25,8 @@ describe 'AdminOrmKeys' do
     model.no_primary_key
     assert_equal '', helper.admin_record_label(model.load(code: 'sku-1', title: ''), :title)
     assert_equal '5', helper.admin_record_label(Struct.new(:id, :pk).new(5, 'other'))
+    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id code])[:items])) { set_primary_key :code }
+    assert_equal 'sku-1', helper.admin_record_label(model.load(id: 5, code: 'sku-1'))
   end
 
   # Generates pages for models with different keys in a real project, then uses them the way a browser does.
@@ -63,6 +65,9 @@ describe 'AdminOrmKeys' do
       end
       DB.create_table(:items) { String :code, primary_key: true; String :title }
       DB.create_table(:products) { primary_key :product_id; String :title }
+      DB.create_table(:countries) { String :code, primary_key: true; String :title }
+      DB.create_table(:details) { foreign_key :product_id, :products, primary_key: true; String :title }
+      DB.create_table(:tokens) { String :token, primary_key: true, default: 'new'; String :title }
       DB.create_table(:logs) { Integer :id; String :title }
       DB.create_table(:events) { Integer :id; Integer :year; String :title; primary_key %i[id year] }
 
@@ -75,21 +80,28 @@ describe 'AdminOrmKeys' do
           end
         end
       MODEL
-      %w[Product Log Event].each { |name| File.write("models/#{name.downcase}.rb", "class #{name} < Sequel::Model; end\n") }
+      File.write('models/country.rb', "class Country < Sequel::Model\n  unrestrict_primary_key\nend\n")
+      File.write('models/detail.rb', "class Detail < Sequel::Model\n  many_to_one :product\nend\n")
+      %w[Product Log Event Token].each { |name| File.write("models/#{name.downcase}.rb", "class #{name} < Sequel::Model; end\n") }
 
       require './config/boot'
       require 'thor/group'
       require 'padrino-gen'
       Padrino::Generators.load_components!
-      said = {}
-      %w[item product log event].each do |name|
+      said = []
+      generate = lambda do |name|
         output = $stdout
         $stdout = StringIO.new
         Padrino::Generators::AdminPage.start([name, '-r=.'])
-        said[name] = $stdout.string.include?('no field for the key')
+        said << name if $stdout.string.include?("the key of #{name.capitalize}: Sequel doesn't let a form set it")
         $stdout = output
-        load "admin/controllers/#{name}s.rb"
       end
+      %w[item product log event token country detail].each(&generate)
+      # What the message says to do.
+      Detail.unrestrict_primary_key
+      File.delete(*Dir['admin/views/details/_form.*'])
+      generate.call('detail')
+      %w[item product log event country detail].each { |name| load "admin/controllers/#{name.pluralize}.rb" }
 
       Account.include(Module.new { def before_save; self.surname = 'from a plugin'; super; end })
       Account.create(email: 'ada@example.com', password: 'password123', password_confirmation: 'password123', role: 'admin')
@@ -105,7 +117,7 @@ describe 'AdminOrmKeys' do
         Nokogiri::HTML(browser.last_response.body)
       end
       submit = lambda do |form, changes|
-        fields = form.css('input[name]').reject { |input| input['type'] == 'checkbox' }.to_h { |input| [input['name'], input['value'].to_s] }
+        fields = form.css('input[name]:not([disabled])').reject { |input| input['type'] == 'checkbox' }.to_h { |input| [input['name'], input['value'].to_s] }
         browser.post(form['action'], fields.merge(changes))
         browser.last_response.status
       end
@@ -127,6 +139,14 @@ describe 'AdminOrmKeys' do
         browser.delete("/admin/#{name}s/destroy/#{key}", 'authenticity_token' => token)
         results[name][:left] = DB[:"#{name}s"].count
       end
+      # Keys that a person types or chooses.
+      results[:typed] = { 'countrie' => %w[country code nl], 'detail' => %w[detail product_id 3] }.map do |path, (name, key, value)|
+        form = page.call("/admin/#{path}s/new").at_css('form[action*=create]')
+        created = submit.call(form, "#{name}[#{key}]" => value, "#{name}[title]" => 'New') unless form.css("[name='#{name}[#{key}]']:not([disabled])").empty?
+        form = page.call("/admin/#{path}s/edit/#{value}").at_css('form[action*=update]')
+        field = form.at_css("[name='#{name}[#{key}]']")
+        [created, field && !field['disabled'].nil?, submit.call(form, "#{name}[title]" => 'Changed'), DB[:"#{path}s"].map(&:values)]
+      end
       results[:show] = %w[items/show/beta products/show/2].map { |path| page.call("/admin/#{path}"); browser.last_response.status }
       results[:lists] = %w[logs events].map { |path| page.call("/admin/#{path}"); browser.last_response.status }
       puts "RESULTS #{JSON.generate(results)}"
@@ -145,7 +165,8 @@ describe 'AdminOrmKeys' do
 
       results = visit_pages(renderer)
       assert_equal 'from a plugin', results['plugin']
-      assert_equal({ 'item' => true, 'product' => false, 'log' => false, 'event' => false }, results['said'])
+      assert_equal %w[item detail], results['said']
+      assert_equal [[302, true, 302, [%w[nl Changed]]], [302, true, 302, [[3, 'Changed']]]], results['typed']
       { 'item' => %w[alpha beta gamma], 'product' => [1, 2, 3] }.each do |name, keys|
         result = results[name]
         assert_equal keys.first(2).map(&:to_s), result['boxes']

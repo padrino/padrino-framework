@@ -78,12 +78,14 @@ module Padrino
           key.is_a?(Symbol) ? key.to_s : 'id'
         end
 
-        # Whether the model has to set the key of a new record: a form can't, as Sequel refuses it.
-        def key_set_by_model?
-          return false if key_name == 'id'
+        # What gives a new record its key: the :database, the :form, or the :model when Sequel would refuse the form's.
+        def key_source
+          return :database if key_name == 'id'
 
           schema = klass.db_schema.fetch(key_name.to_sym, {})
-          !schema[:auto_increment] && schema[:default].nil?
+          return :database if (schema[:auto_increment] || schema[:default]) && !foreign_key?(key_name)
+
+          klass.restrict_primary_key? ? :model : :form
         end
 
         def field_type(type)
@@ -139,22 +141,20 @@ module Padrino
         end
 
         def column_fields
-          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : key_name)
-          column_fields    = columns.dup
+          column_fields = columns.dup
           column_fields.reject! { |column| excluded_columns.include?(column.name.to_s) }
           @column_fields ||= column_fields.map do |column|
             # An enum reads back as its name, which a number input can't hold.
             input = enum?(column.name) ? :text_field : field_type(column.type)
             # A number input takes only whole numbers unless its step allows fractions.
             step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
-            { name: column.name, field_type: input, step: step }
+            { name: column.name, field_type: input, step: step, key: column.name.to_s == key_name }
           end
         end
 
         def v2_column_fields(admin_model: nil)
           return @column_fields if @column_fields
 
-          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : key_name)
           is_admin_model = !admin_model.nil? && name_singular == admin_model.to_s
           fields = []
           columns.each do |column|
@@ -193,7 +193,7 @@ module Padrino
             inputmode = 'email' if is_admin_model && col_name == 'email'
             fields << { name: column.name, field_type: input, step: step, inputmode: inputmode }
           end
-          fields
+          fields.each { |field| field[:key] = field[:name].to_s == key_name }
         end
 
         def all
@@ -336,6 +336,11 @@ module Padrino
         end
 
         private
+
+        def excluded_columns
+          names = ['created_at', 'updated_at', orm == :mongoid ? '_id' : 'id']
+          key_source == :form ? names : names << key_name
+        end
 
         def uneditable_type?(type)
           UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)

@@ -38,7 +38,7 @@
 <% elsif column[:field_type] == :association_select -%>
 <div class="mb-3">
   <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
-  <%%= admin_field_association(f, :<%= column[:name] %>, ::<%= column[:target_class_name] %>, include_blank: <%= column[:include_blank] ? 'true' : 'false' %>, fallback: :<%= column[:fallback_type] %>, error: error<%- if index == 0 -%>, autofocus: true<%- end -%>) %>
+  <%%= admin_field_association(f, :<%= column[:name] %>, ::<%= column[:target_class_name] %>, include_blank: <%= column[:include_blank] ? 'true' : 'false' %>, fallback: :<%= column[:fallback_type] %>, error: error<%- if column[:key] -%>, disabled: !f.object.new?<%- end -%><%- if index == 0 -%>, autofocus: true<%- end -%>) %>
   <%% if error %>
     <div class="invalid-feedback d-block"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
   <%% end %>
@@ -46,7 +46,7 @@
 <% else -%>
 <div class="mb-3">
   <%%= f.label :<%= column[:name] %>, caption: mat(:<%= @orm.name_singular %>, :<%= column[:name] %>), class: 'form-label' %>
-  <%%= f.<%= column[:field_type] %> :<%= column[:name] %>, class: "form-control#{error ? ' is-invalid' : ''}"<%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if index == 0 -%>, autofocus: true<%- end -%> %>
+  <%%= f.<%= column[:field_type] %> :<%= column[:name] %>, class: "form-control#{error ? ' is-invalid' : ''}"<%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if column[:key] -%>, disabled: !f.object.new?<%- end -%><%- if index == 0 -%>, autofocus: true<%- end -%> %>
   <%% if error %>
     <div class="invalid-feedback"><%%= f.error_message_on(:<%= column[:name] %>) %></div>
   <%% end %>

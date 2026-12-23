@@ -74,9 +74,10 @@ module Padrino
         # @param [Symbol] fallback
         # @param [Boolean] error
         # @param [Boolean] autofocus
+        # @param [Boolean] disabled
         # @return [Padrino::SafeBuffer]
         #
-        def admin_field_association(form, column, target_klass, include_blank: false, fallback: :number_field, error: false, autofocus: false)
+        def admin_field_association(form, column, target_klass, include_blank: false, fallback: :number_field, error: false, autofocus: false, disabled: false)
           primary_key = admin_field_primary_key(target_klass)
           rows = admin_field_fetch_rows(target_klass, primary_key, ASSOCIATION_LIMIT + 1)
           current = form.object.public_send(column) if form.object.respond_to?(column)
@@ -88,12 +89,14 @@ module Padrino
             # Without a blank, a browser would save the first record for a link that isn't set.
             select_opts[:include_blank] = true if include_blank || current.to_s.empty?
             select_opts[:autofocus] = true if autofocus
+            select_opts[:disabled] = true if disabled
             form.select(column, select_opts)
           else
             linked = admin_field_find_record(target_klass, primary_key, current) unless current.to_s.empty?
             hint_id = "#{form.model_name}_#{column}_hint"
             input_opts = { class: "form-control#{error ? ' is-invalid' : ''}", 'aria-describedby' => hint_id }
             input_opts[:autofocus] = true if autofocus
+            input_opts[:disabled] = true if disabled
             input = form.public_send(fallback == :number_field ? :number_field : :text_field, column, input_opts)
 
             hint_parts = []
