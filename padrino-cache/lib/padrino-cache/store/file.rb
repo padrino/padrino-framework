@@ -35,7 +35,7 @@ module Padrino
 
         def load(key, options = {})
           blob, = read_entry(key, options)
-          blob && load_value(blob)
+          blob && load_value(blob, options)
         end
 
         def delete(key, options = {})
@@ -45,7 +45,7 @@ module Padrino
             FileUtils.rm_f(store_path(key))
             entry
           end
-          blob && load_value(blob)
+          blob && load_value(blob, options)
         end
 
         # Empties the folder in place and keeps the lock file, so writers waiting for it keep waiting for the same one.

@@ -34,19 +34,19 @@ module Padrino
         def load(key, options = {})
           check_options(options)
           entry = synchronize { fetch_entry_unlocked(key, options, touch: true) }
-          entry && load_value(entry[0])
+          entry && load_value(entry[0], options)
         end
 
         def store(key, value, options = {})
           expires_at = resolve_expires_at(options)
-          blob = Marshal.dump(value)
+          blob = dump_value(value, options)
           synchronize_write { write_entry_unlocked(key, blob, expires_at) }
           value
         end
 
         def create(key, value, options = {})
           expires_at = resolve_expires_at(options)
-          blob = Marshal.dump(value)
+          blob = dump_value(value, options)
           synchronize_write do
             return false if fetch_entry_unlocked(key, {})
 
@@ -143,12 +143,11 @@ module Padrino
           [:update, resolve_expires_at(options, nil)]
         end
 
-        # Moneta takes these on a single call. Ignored, they would mix up entries that it keeps apart.
+        # Moneta takes a prefix on a single call. Ignored, it would mix up entries that Moneta keeps apart.
         def check_options(options)
-          unsupported = options.keys & %i[prefix raw]
-          return if unsupported.empty?
+          return unless options[:prefix]
 
-          raise ArgumentError, "Padrino's built-in cache stores don't take #{unsupported.map(&:inspect).join(' or ')}. " \
+          raise ArgumentError, "Padrino's built-in cache stores don't take :prefix on a call. " \
                                'Set a Moneta store instead: https://padrinorb.com/guides/features/padrino-cache/'
         end
 
@@ -156,8 +155,14 @@ module Padrino
           !expires_at.nil? && Time.now.to_r > expires_at
         end
 
-        def load_value(blob)
-          Marshal.load(blob) # rubocop:disable Security/MarshalLoad
+        def dump_value(value, options)
+          Marshal.dump(options[:raw] ? value.to_s : value)
+        end
+
+        # With +raw: true+, the value is a string, as Moneta needs it for reading a counter.
+        def load_value(blob, options = {})
+          value = Marshal.load(blob) # rubocop:disable Security/MarshalLoad
+          options[:raw] ? value.to_s : value
         end
       end
     end

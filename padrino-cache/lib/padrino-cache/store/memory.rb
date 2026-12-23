@@ -13,7 +13,7 @@ module Padrino
         def delete(key, options = {})
           check_options(options)
           blob, expires_at = synchronize { remove_entry_unlocked(hash_key(key)) }
-          blob && !expired?(expires_at) ? load_value(blob) : nil
+          blob && !expired?(expires_at) ? load_value(blob, options) : nil
         end
 
         def clear(_options = {})

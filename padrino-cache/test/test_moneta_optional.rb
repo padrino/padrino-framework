@@ -508,7 +508,7 @@ describe 'Padrino::Cache optional moneta' do
     end
   end
 
-  it 'refuses :prefix and :raw on a call, which only Moneta stores can keep apart' do
+  it 'refuses :prefix on a call, which only Moneta stores can keep apart' do
     Dir.mktmpdir do |dir|
       [[:Memory, {}], [:LRUHash, {}], [:File, { dir: dir }]].each do |name, options|
         store = Padrino::Cache.new(name, options)
@@ -524,13 +524,31 @@ describe 'Padrino::Cache optional moneta' do
         [false, true].each do |existing|
           store['key'] = 1 if existing
           calls.each do |call, run|
-            [{ prefix: 'a:' }, { raw: true }].each do |option|
-              error = assert_raises(ArgumentError, "#{name} #{call} #{option}") { run.call(option) }
-              assert_includes error.message, option.keys.first.inspect
-            end
+            error = assert_raises(ArgumentError, "#{name} #{call}") { run.call(prefix: 'a:') }
+            assert_includes error.message, ':prefix'
           end
         end
         assert_equal 1, store['key']
+      end
+    end
+  end
+
+  it 'reads counters and strings with raw: true, as Moneta stores need it' do
+    Dir.mktmpdir do |dir|
+      [[:Memory, {}], [:LRUHash, {}], [:File, { dir: dir }]].each do |name, options|
+        store = Padrino::Cache.new(name, options)
+        assert_equal 5, store.increment('hits', 5), name
+        assert_equal '5', store.load('hits', raw: true), name
+        assert_equal '5', store.fetch('hits', '0', raw: true), name
+        store.store('number', 7, raw: true)
+        assert_equal '7', store['number'], name
+        assert_equal 8, store.increment('number', 1, raw: true), name
+        assert store.create('new', 1, raw: true), name
+        assert_equal '1', store['new'], name
+        assert_equal '1', store.delete('new', raw: true), name
+        assert_equal '5', store.delete('hits', raw: true), name
+        assert_nil store.load('hits', raw: true), name
+        assert_equal '0', store.fetch('hits', '0', raw: true), name
       end
     end
   end
