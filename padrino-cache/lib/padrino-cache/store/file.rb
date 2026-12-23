@@ -35,12 +35,13 @@ module Padrino
 
         # Empties the folder in place and keeps the lock file.
         def clear(_options = {})
-          entries = ::File.directory?(@dir) ? ::Dir.children(@dir) - [LOCK_FILENAME] : []
-          entries.each do |entry|
+          (::Dir.children(@dir) - [LOCK_FILENAME]).each do |entry|
             FileUtils.rm_r(::File.join(@dir, entry))
           rescue Errno::ENOENT
             nil
           end
+          self
+        rescue Errno::ENOENT
           self
         end
 
@@ -91,6 +92,7 @@ module Padrino
           rescue Errno::EACCES
             ::File.open(path) # Another user's: reading is enough to lock it.
           end
+          lock.chmod(0o644) if lock.stat.owned? && !lock.stat.world_readable? # Made under a strict umask, for one.
           lock.then(&block)
         ensure
           lock&.close

@@ -579,6 +579,38 @@ describe 'Padrino::Cache optional moneta' do
     end
   end
 
+  it 'makes a lock file that other users can lock, whatever the umask' do
+    Dir.mktmpdir do |dir|
+      umask = File.umask(0o077)
+      begin
+        Padrino::Cache.new(:File, dir: dir).increment('hits')
+      ensure
+        File.umask(umask)
+      end
+      assert File.world_readable?(File.join(dir, '.lock'))
+    end
+  end
+
+  it 'clears a folder that another process clears or deletes at the same time' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      store['key'] = 1
+      Dir.stub(:children, ['gone', *Dir.children(dir)]) { assert_same store, store.clear }
+      assert_nil store['key']
+    end
+  end
+
+  it "doesn't list files that aren't its entries" do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      store['key'] = 1
+      FileUtils.cp(Dir.glob("#{dir}/*").first, "#{dir}/.tmp-1-2-3")
+      File.binwrite("#{dir}/#{'a' * 64}", "\0" * 40)
+      Dir.mkdir("#{dir}/#{'b' * 64}")
+      assert_equal ['key'], store.each_key.to_a
+    end
+  end
+
   it 'takes a write whose folder is cleared meanwhile for cleared' do
     Dir.mktmpdir do |dir|
       store = Padrino::Cache.new(:File, dir: dir)
