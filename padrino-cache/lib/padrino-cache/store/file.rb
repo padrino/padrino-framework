@@ -47,10 +47,15 @@ module Padrino
 
         def delete(key, options = {})
           check_options(options)
-          blob, = fetch_entry_unlocked(key, {})
-          # Of several callers, the one that removes the file gets the value.
-          removed = unlink_quietly(store_path(key))
-          blob && removed && load_value(blob, options)
+          # Of several callers, the one that renames the file gets the value: on macOS several can remove it.
+          claimed = temp_path
+          ::File.rename(store_path(key), claimed)
+          header, blob = read_file(claimed)
+          load_value(blob, options) if header && !expired?(header[1])
+        rescue Errno::ENOENT
+          nil
+        ensure
+          unlink_quietly(claimed) if claimed
         end
 
         def each_key
@@ -144,13 +149,17 @@ module Padrino
 
         def write_atomic(key, blob, expires_at)
           FileUtils.mkpath(@dir)
-          temp_file = ::File.join(@dir, ".tmp-#{Process.pid}-#{Thread.current.object_id}-#{rand(0x1_0000_0000).to_s(16)}")
+          temp_file = temp_path
           ::File.binwrite(temp_file, Marshal.dump([key, expires_at, blob.bytesize]) + blob)
           yield temp_file, store_path(key)
         rescue Errno::ENOENT
           nil # Something cleared the folder meanwhile, as if right after this write.
         ensure
           unlink_quietly(temp_file) if temp_file
+        end
+
+        def temp_path
+          ::File.join(@dir, ".tmp-#{Process.pid}-#{Thread.current.object_id}-#{rand(0x1_0000_0000).to_s(16)}")
         end
 
         def unlink_quietly(path)
