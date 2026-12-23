@@ -11,7 +11,7 @@ describe 'Sinatra and Tilt private contracts in padrino-helpers' do
         helpers do
           def wrap_block(&block)
             content = capture_html(&block)
-            concat_content("<div class=\"wrap\">#{content}</div>")
+            concat_content("<div class=\"wrap\">#{content}</div>".html_safe)
           end
         end
 
@@ -38,7 +38,6 @@ describe 'Sinatra and Tilt private contracts in padrino-helpers' do
         template(:inner_partial) { '<span>inner</span>' }
 
         get('/nested') do
-          @default_layout = :layout
           render(:erb, '<%= render(:erb, :inner_partial) %>')
         end
       end

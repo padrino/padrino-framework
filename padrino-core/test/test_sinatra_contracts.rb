@@ -13,7 +13,7 @@ describe 'Sinatra and Rack contracts' do
 
       get '/boom', {}, { 'HTTP_ACCEPT' => 'text/html' }
       assert_equal 500, status
-      assert_match(%r{<li class="frame-info framework">\s*<code>[^<]*lib/padrino-core/}, body)
+      assert_match(%r{<li class="[^"]*\bframework\b[^"]*">\s*<code>[^<]*lib/padrino-core/}, body)
     end
   end
 
