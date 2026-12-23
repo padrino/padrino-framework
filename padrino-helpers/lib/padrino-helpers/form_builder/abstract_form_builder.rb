@@ -158,10 +158,10 @@ module Padrino
         def fields_for(child_association, collection = nil, options = {}, &block)
           default_collection = self.object.send(child_association)
           collection ||= default_collection
-          include_index = default_collection.respond_to?(:each) && !default_collection.is_a?(Hash) && !default_collection.is_a?(Struct)
+          include_index = default_collection.respond_to?(:each)
 
           nested_options = { parent: self, association: child_association }
-          TagHelpers.wrap_values(collection).each_with_index.inject(SafeBuffer.new) do |all, (child_instance, index)|
+          Array(collection).each_with_index.inject(SafeBuffer.new) do |all, (child_instance, index)|
             nested_options[:index] = options[:index] || (include_index ? index : nil)
             all << @template.fields_for(child_instance, { nested: nested_options, builder: self.class }, &block) << "\n"
           end
@@ -279,7 +279,7 @@ module Padrino
         end
 
         def resolve_checked_values(field, options)
-          selected_values = TagHelpers.wrap_values(options[:selected] || field_value(field))
+          selected_values = TagHelpers.wrap_values(options[:selected].nil? ? field_value(field) : options[:selected])
           if options[:collection]
             _, id_method = *field_methods(options)
             selected_values.map do |value|

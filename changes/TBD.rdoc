@@ -1,2 +1,2 @@
-- FIX #TBD A `Time`, `Struct` or `Hash` counts as one value in `select_tag`, `datalist_tag`, `fields_for`, `radio_button_group`, `check_box_group` and `%` on an `html_safe` string, not as the list `Array()` makes of it: `selected: Time.now` no longer selects "UTC" (@nesquena)
-- FIX #TBD `radio_button_group` and `check_box_group` check the option of a field that holds a number, a symbol, `true` or `false`, as `select_tag` does (@nesquena)
+- FIX #TBD A `Time` stays one value in `selected:` and `disabled_options:` of `select_tag`, in `datalist_tag`, in the radio button and check box groups and in `%` on an `html_safe` string: `selected: Time.now` no longer selects the options "UTC" or "2026" (@nesquena)
+- FIX #TBD `radio_button_group` and `check_box_group` check the option of a field that holds a number, a symbol or `true`, as `select_tag` does, and take `selected: false` instead of falling back to the field (@nesquena)
