@@ -9,6 +9,7 @@ module Padrino
     # +Mail::Message+ or +Mail::Part+.
     #
     module MessageExtensions
+      # Sinatra::Templates and Padrino's rendering, included in between, define these two for an app.
       MAIL_INITIALIZE = ::Mail::Message.instance_method(:initialize)
       private_constant :MAIL_INITIALIZE
 
