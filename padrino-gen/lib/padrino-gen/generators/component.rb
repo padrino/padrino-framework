@@ -50,14 +50,14 @@ module Padrino
           refuse_api_components(@_components, NOT_API_HINT, @_stored_components) if recorded_api_project?
           # A mock is set up for the project's test component.
           exit_unless_test_component_available! if chosen.include?(:mock) && !chosen.include?(:test) && @_components[:mock].to_s != 'none'
-          if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm])
+          if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
             removed = removed_adapter_message(options[:adapter] || stored_adapter)
             raise Thor::Error, removed if removed
           end
           chosen.select! do |comp|
             choice = @_components[comp]
             existing = fetch_component_choice(comp)
-            ask = existing != 'none' && existing != choice
+            ask = existing.to_s != 'none' && existing.to_s != choice.to_s
             accepted = !ask || yes?("Switch #{comp} to '#{choice}' from '#{existing}' ?[yes/no]:")
             @_components[comp] = '' unless accepted
             # Check again as soon as the test switch is declined, before asking to switch the mock.
@@ -71,13 +71,13 @@ module Padrino
             say 'Please, change app name.'
             exit 1
           end
-          resolve_valid_adapter if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm])
+          resolve_valid_adapter if chosen.include?(:orm) && SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
 
           chosen.each do |comp|
             choice = @_components[comp]
             execute_component_setup(comp, choice)
             store_component_choice(comp, choice)
-            store_component_choice(:adapter, resolve_valid_adapter) if comp.to_s == 'orm' && SQL_ADAPTER_ORMS.include?(choice) && !adapter_unknown?
+            store_component_choice(:adapter, resolve_valid_adapter) if comp.to_s == 'orm' && SQL_ADAPTER_ORMS.include?(choice.to_s) && !adapter_unknown?
             if comp.to_s == 'orm' && choice.to_s != 'none'
               inject_into_file destination_root('Rakefile'), "PadrinoTasks.use(:database)\n", before: 'PadrinoTasks.init'
               inject_into_file destination_root('Rakefile'), "PadrinoTasks.use(#{choice.to_sym.inspect})\n", before: 'PadrinoTasks.init'
