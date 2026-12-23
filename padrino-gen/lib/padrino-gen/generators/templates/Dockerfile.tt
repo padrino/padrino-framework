@@ -1,0 +1,63 @@
+# Run `bundle install` first so Gemfile.lock exists (on macOS, also include your
+# Linux target platform, e.g. `bundle lock --add-platform x86_64-linux`).
+#
+# Build: docker build -t <%= name %> .
+# Run:   docker run -p 3000:3000 -e SESSION_SECRET="$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" <%= name %>
+#
+# To log to stdout instead of log/production.log, add this to config/boot.rb
+# before Padrino.load! (see the Deployment guide):
+#   Padrino::Logger::Config[:production][:stream] = :stdout
+
+FROM ruby:<%= RUBY_VERSION %>-slim AS build
+
+WORKDIR /app
+ENV RACK_ENV=production \
+    BUNDLE_DEPLOYMENT=1 \
+    BUNDLE_PATH=/usr/local/bundle \
+    BUNDLE_WITHOUT="development:test"
+
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y <%= docker_build_packages.join(' ') %> && \
+    rm -rf /var/lib/apt/lists/*
+
+<% if options.gem? -%>
+COPY Gemfile Gemfile.lock <%= name %>.gemspec ./
+COPY lib/<%= name %>/version.rb lib/<%= name %>/version.rb
+<% else -%>
+COPY Gemfile Gemfile.lock ./
+<% end -%>
+RUN bundle install && rm -rf /usr/local/bundle/ruby/*/cache
+
+<% if @_components[:script].to_s == 'vite' -%>
+# Run `npm install` once locally and commit package-lock.json before building.
+COPY package.json package-lock.json ./
+RUN npm ci
+
+<% end -%>
+COPY . .
+<% if docker_precompile_assets? -%>
+RUN bundle exec rake assets:precompile<% if @_components[:script].to_s == 'vite' %> && rm -rf node_modules<% end %>
+<% end -%>
+
+FROM ruby:<%= RUBY_VERSION %>-slim
+
+WORKDIR /app
+ENV RACK_ENV=production \
+    BUNDLE_DEPLOYMENT=1 \
+    BUNDLE_PATH=/usr/local/bundle \
+    BUNDLE_WITHOUT="development:test"
+<% unless docker_runtime_packages.empty? -%>
+
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y <%= docker_runtime_packages.join(' ') %> && \
+    rm -rf /var/lib/apt/lists/*
+<% end -%>
+
+RUN useradd --create-home --shell /bin/sh app
+
+COPY --from=build /usr/local/bundle /usr/local/bundle
+COPY --from=build --chown=app:app /app /app
+
+USER app
+EXPOSE 3000
+CMD ["bundle", "exec", "padrino", "start", "-e", "production", "-a", "<%= options[:server] %>", "-h", "0.0.0.0", "-p", "3000"]

@@ -1233,4 +1233,79 @@ describe 'ProjectGenerator' do
       assert_file_exists("#{@apptmp}/sample_valid/app/controllers/posts.rb")
     end
   end
+
+  describe 'the project generator with --docker' do
+    it 'should not create Dockerfile or .dockerignore by default' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none') }
+      assert_no_file_exists("#{@apptmp}/sample_project/Dockerfile")
+      assert_no_file_exists("#{@apptmp}/sample_project/.dockerignore")
+    end
+
+    it 'should generate Dockerfile and .dockerignore for sequel with sqlite' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-a=sqlite', '--script=none', '--docker') }
+      dockerfile = File.read("#{@apptmp}/sample_project/Dockerfile")
+      dockerignore = File.read("#{@apptmp}/sample_project/.dockerignore")
+
+      assert_includes dockerfile, "FROM ruby:#{RUBY_VERSION}-slim AS build"
+      assert_includes dockerfile, 'libsqlite3-dev'
+      assert_includes dockerfile, 'libsqlite3-0'
+      assert_includes dockerfile, 'Gemfile.lock'
+      assert_includes dockerfile, 'bundle lock --add-platform'
+      assert_includes dockerfile, 'SESSION_SECRET'
+      assert_includes dockerfile, 'Padrino::Logger::Config[:production][:stream] = :stdout'
+      refute_match(/^ENV .*SESSION_SECRET/i, dockerfile)
+      assert_includes dockerfile, 'CMD ["bundle", "exec", "padrino", "start", "-e", "production", "-a", "puma", "-h", "0.0.0.0", "-p", "3000"]'
+      assert_includes dockerignore, '.git'
+      assert_includes dockerignore, '.env'
+      assert_includes dockerignore, 'Dockerfile'
+    end
+
+    it 'should tailor Dockerfile packages and server for activerecord postgres, mongoid, none, and vite' do
+      capture_io { generate(:project, 'pg_app', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '--server=falcon', '--script=none', '--docker') }
+      pg_docker = File.read("#{@apptmp}/pg_app/Dockerfile")
+      assert_includes pg_docker, 'libpq-dev'
+      assert_includes pg_docker, 'libpq5'
+      assert_includes pg_docker, '"-a", "falcon"'
+
+      capture_io { generate(:project, 'mongo_app', "--root=#{@apptmp}", '-d=mongoid', '--script=none', '--docker') }
+      mongo_docker = File.read("#{@apptmp}/mongo_app/Dockerfile")
+      refute_includes mongo_docker, 'libsqlite3'
+      refute_includes mongo_docker, 'libpq'
+      refute_includes mongo_docker, 'libmariadb'
+
+      capture_io { generate(:project, 'none_app', "--root=#{@apptmp}", '-d=none', '--server=webrick', '--script=none', '--docker') }
+      none_docker = File.read("#{@apptmp}/none_app/Dockerfile")
+      refute_includes none_docker, 'libsqlite3'
+      assert_includes none_docker, '"-a", "webrick"'
+
+      capture_io { generate(:project, 'vite_app', "--root=#{@apptmp}", '-d=none', '-s=vite', '--docker') }
+      vite_docker = File.read("#{@apptmp}/vite_app/Dockerfile")
+      assert_includes vite_docker, 'nodejs'
+      assert_includes vite_docker, 'npm ci'
+      assert_includes vite_docker, 'bundle exec rake assets:precompile'
+    end
+
+    it 'should keep existing Dockerfile and .dockerignore without overwriting or prompting' do
+      FileUtils.mkdir_p("#{@apptmp}/existing_docker")
+      File.write("#{@apptmp}/existing_docker/Dockerfile", "# pre-existing dockerfile\n")
+      File.write("#{@apptmp}/existing_docker/.dockerignore", "# pre-existing ignore\n")
+
+      out, = capture_io { generate(:project, 'existing_docker', "--root=#{@apptmp}", '-d=none', '--script=none', '--docker') }
+      assert_match(/skip\s+Dockerfile/, out)
+      assert_match(/skip\s+\.dockerignore/, out)
+      assert_equal "# pre-existing dockerfile\n", File.read("#{@apptmp}/existing_docker/Dockerfile")
+      assert_equal "# pre-existing ignore\n", File.read("#{@apptmp}/existing_docker/.dockerignore")
+
+      # Re-running the docker setup step on the already-generated project also skips without prompting
+      rerun_out, = capture_io do
+        gen = Padrino::Generators::Project.new(['existing_docker'], { root: @apptmp, orm: 'none', script: 'none', docker: true }, destination_root: "#{@apptmp}/existing_docker")
+        gen.send(:resolve_component_choices)
+        gen.setup_docker_files
+      end
+      assert_match(/skip\s+Dockerfile/, rerun_out)
+      assert_match(/skip\s+\.dockerignore/, rerun_out)
+      assert_equal "# pre-existing dockerfile\n", File.read("#{@apptmp}/existing_docker/Dockerfile")
+      assert_equal "# pre-existing ignore\n", File.read("#{@apptmp}/existing_docker/.dockerignore")
+    end
+  end
 end

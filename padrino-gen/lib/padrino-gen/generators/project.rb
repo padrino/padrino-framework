@@ -36,6 +36,7 @@ module Padrino
       class_option :migration_format, desc: 'Filename format for migrations (number, timestamp)',                              default: 'number',    type: :string
       class_option :adapter,          desc: 'SQL adapter for ORM (sqlite, mysql, mysql2, trilogy, postgres)', aliases: '-a', default: 'sqlite', type: :string
       class_option :server,           desc: "HTTP server to use (#{Padrino::SERVERS.join(', ')})", default: 'puma', type: :string
+      class_option :docker,           desc: 'Generate Dockerfile and .dockerignore', default: false, type: :boolean
 
       # Definitions for the available customizable components.
       defines_component_options
@@ -140,6 +141,16 @@ module Padrino
       end
 
       ##
+      # Generates Dockerfile and .dockerignore when requested.
+      #
+      def setup_docker_files
+        return if options[:template] || !options[:docker]
+
+        template 'templates/Dockerfile.tt', destination_root('Dockerfile'), skip: true
+        template 'templates/dockerignore.tt', destination_root('.dockerignore'), skip: true
+      end
+
+      ##
       # Bundle all required components using bundler and Gemfile.
       #
       def bundle_dependencies
@@ -189,6 +200,38 @@ module Padrino
         # Check again, as a renderer typed at the prompt skips the check on the options.
         refuse_api_components(@_components, API_HINT) if options.api?
         resolve_valid_adapter if SQL_ADAPTER_ORMS.include?(@_components[:orm])
+      end
+
+      def docker_sql_adapter
+        return unless SQL_ADAPTER_ORMS.include?(@_components[:orm].to_s)
+
+        resolve_valid_adapter.to_s
+      end
+
+      def docker_build_packages
+        packages = %w[build-essential libyaml-dev pkg-config]
+        case docker_sql_adapter
+        when 'sqlite'          then packages << 'libsqlite3-dev'
+        when 'postgres'        then packages << 'libpq-dev'
+        when 'mysql', 'mysql2' then packages << 'default-libmysqlclient-dev'
+        when 'trilogy'         then packages.concat(%w[libssl-dev zlib1g-dev])
+        end
+        packages.concat(%w[nodejs npm]) if @_components[:script].to_s == 'vite'
+        packages
+      end
+
+      def docker_runtime_packages
+        case docker_sql_adapter
+        when 'sqlite'          then %w[libsqlite3-0]
+        when 'postgres'        then %w[libpq5]
+        when 'mysql', 'mysql2' then %w[libmariadb3]
+        when 'trilogy'         then %w[libssl3]
+        else []
+        end
+      end
+
+      def docker_precompile_assets?
+        @_components[:script].to_s == 'vite' || %w[tailwind sass scss].include?(@_components[:stylesheet].to_s)
       end
     end
   end

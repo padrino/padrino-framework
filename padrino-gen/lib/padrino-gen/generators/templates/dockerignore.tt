@@ -1,0 +1,16 @@
+.git
+.gitignore
+.github
+.env
+.env.*
+log/*
+!log/.keep
+tmp/*
+!tmp/.keep
+db/*.db
+node_modules
+test
+spec
+features
+Dockerfile
+.dockerignore
