@@ -12,7 +12,7 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
   # task may be about to create. So :skeleton defines them without their columns, which is enough to migrate.
   models_without_columns = []
 
-  task :allow_missing_tables do
+  task 'sq:allow_missing_tables' do
     PADRINO_ROOT ||= Rake.application.original_dir
     require 'padrino-core'
     required = false
@@ -34,10 +34,10 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
     end
   end
 
-  task skeleton: :allow_missing_tables
+  task skeleton: 'sq:allow_missing_tables'
 
   # Sequel reads the columns when a class is defined, so a model can't catch up with a table created since.
-  task :models_with_columns do
+  task 'sq:models_with_columns' do
     models_without_columns.select! do |model|
       model.dataset.columns!
     rescue ::Sequel::Error
@@ -45,11 +45,13 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
     end
     next if models_without_columns.empty?
 
-    raise "Models loaded before their tables were created: #{models_without_columns.filter_map(&:name).uniq.sort.join(', ')}. " \
+    # Without the parent that Sequel::Model(:posts) creates for a model.
+    names = models_without_columns.filter_map(&:name).grep_v(/\ASequel::/).uniq.sort
+    raise "Models loaded before their tables were created: #{names.join(', ')}. " \
           'Run the tasks that are left, such as `rake seed`, in a new command.'
   end
 
-  task environment: :models_with_columns
+  task environment: 'sq:models_with_columns'
 
   namespace :sq do
     namespace :migrate do
