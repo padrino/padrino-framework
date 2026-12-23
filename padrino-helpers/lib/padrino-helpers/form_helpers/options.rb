@@ -32,7 +32,7 @@ module Padrino
           when String
             content_tag(:option, prompt, value: '')
           when Array
-            content_tag(:option, prompt.first, value: prompt.last)
+            content_tag(:option, prompt.first, value: prompt.last == false ? 'false' : prompt.last)
           else
             content_tag(:option, '', value: '')
           end
@@ -59,15 +59,8 @@ module Padrino
           return [] if option_items.none?
 
           option_items.map do |caption, value, attributes|
-            option_value =
-              if value.nil?
-                caption
-              elsif value == false
-                'false'
-              else
-                value
-              end
-            html_attributes = { value: option_value }.merge(attributes || {})
+            # An attribute that is false isn't written, and the browser would send the caption.
+            html_attributes = { value: value == false ? 'false' : value || caption }.merge(attributes || {})
             html_attributes[:selected] ||= option_is_selected?(html_attributes[:value], caption, state[:selected])
             html_attributes[:disabled] ||= option_is_selected?(html_attributes[:value], caption, state[:disabled])
             content_tag(:option, caption, html_attributes)

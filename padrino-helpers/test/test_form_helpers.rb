@@ -950,6 +950,11 @@ describe 'FormHelpers' do
       assert_html_has_tag(grouped_html, 'optgroup option', value: 'None', content: 'None')
     end
 
+    it 'should keep a false value of the blank option' do
+      actual_html = select_tag(:active, options: [['Yes', true]], include_blank: ['No', false])
+      assert_html_has_tag(actual_html, 'select option', value: 'false', content: 'No')
+    end
+
     it 'should keep false option values in hash options' do
       hash_html = select_tag(:active, options: { 'Yes' => true, 'No' => false, 'None' => nil }, selected: 'false')
       assert_html_has_tag(hash_html, 'select option', value: 'false', content: 'No', selected: 'selected')
