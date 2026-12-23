@@ -27,15 +27,24 @@ module Padrino
           raise ArgumentError, "#{@dir} is not a directory" unless ::File.directory?(@dir)
         end
 
-        def delete(key, _options = {})
-          synchronize do
-            path = store_path(key)
-            blob = read_file(path)
-            unlink_quietly(path)
-            return nil unless blob
+        def key?(key, options = {})
+          !read_entry(key, options).nil?
+        end
 
-            _, value, expires_at = load_file_entry(blob)
-            expired?(expires_at) ? nil : value
+        def load(key, options = {})
+          entry = read_entry(key, options)
+          entry && entry[0]
+        end
+
+        def store(key, value, options = {})
+          file_synchronize { super }
+        end
+
+        def delete(key, _options = {})
+          file_synchronize do
+            entry = fetch_entry_unlocked(key, {})
+            FileUtils.rm_f(store_path(key))
+            entry && entry[0]
           end
         end
 
@@ -47,22 +56,10 @@ module Padrino
           file_synchronize { super }
         end
 
+        # Empties the folder in place and keeps the lock file, so writers waiting for it keep waiting for the same one.
         def clear(_options = {})
-          synchronize do
-            return self unless ::File.directory?(@dir)
-
-            temp_dir = "#{@dir}-#{Process.pid}-#{Thread.current.object_id}-#{rand(0x1_0000_0000).to_s(16)}"
-            begin
-              ::File.rename(@dir, temp_dir)
-              FileUtils.mkpath(@dir)
-            rescue Errno::ENOENT
-              return self
-            rescue Errno::EACCES, Errno::EXDEV, Errno::EBUSY
-              temp_dir = nil
-              ::Dir.children(@dir).each { |entry| FileUtils.rm_rf(::File.join(@dir, entry)) }
-            ensure
-              FileUtils.rm_rf(temp_dir) if temp_dir && ::File.exist?(temp_dir)
-            end
+          file_synchronize do
+            (::Dir.children(@dir) - [LOCK_FILENAME]).each { |entry| FileUtils.rm_r(::File.join(@dir, entry)) }
             self
           end
         end
@@ -83,11 +80,7 @@ module Padrino
               next unless blob
 
               stored_key, _, expires_at = load_file_entry(blob)
-              if expired?(expires_at)
-                unlink_quietly(path)
-                next
-              end
-              yield stored_key
+              yield stored_key unless expired?(expires_at)
             end
             self
           end
@@ -95,8 +88,8 @@ module Padrino
 
         private
 
-        # For a read followed by a write: other processes, and threads of a store that isn't threadsafe, wait.
-        # The thread lock comes first, as in each_key, whose block may count or create.
+        # Whatever changes the folder runs in here, one change at a time across threads and processes. Reads don't
+        # wait: a file is only ever replaced whole. The thread lock comes first, as in each_key, whose block may write.
         def file_synchronize
           synchronize do
             FileUtils.mkpath(@dir)
@@ -105,8 +98,22 @@ module Padrino
               lock.flock(::File::LOCK_EX)
               yield
             ensure
+              lock.flock(::File::LOCK_UN) # A process forked meanwhile holds the same lock; closing wouldn't release it.
               lock.close
             end
+          end
+        end
+
+        # A read that must also remove or renew the entry reads it again under the lock.
+        def read_entry(key, options)
+          synchronize do
+            blob = read_file(store_path(key))
+            next unless blob
+
+            _, value, expires_at = load_file_entry(blob)
+            next [value, expires_at] unless expired?(expires_at) || resolve_updated_expires(options).first == :update
+
+            file_synchronize { fetch_entry_unlocked(key, options) }
           end
         end
 

@@ -177,7 +177,7 @@ describe 'Padrino::Cache - Moneta adapters when moneta is installed' do
       assert_equal 'v100', store['plain_key']
 
       store.clear
-      assert_empty Dir.children(dir)
+      assert_equal ['.lock'], Dir.children(dir)
     end
   end
 

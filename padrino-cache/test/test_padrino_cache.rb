@@ -1264,7 +1264,7 @@ describe 'PadrinoCache' do
       ].flat_map { |p| ['-I', p] }
 
       2.times { assert system(RbConfig.ruby, *load_flags, script, store_dir, out: File::NULL, err: File::NULL) }
-      assert_equal 1, Dir.children(store_dir).size
+      assert_equal 1, (Dir.children(store_dir) - ['.lock']).size
     end
   end
 
@@ -1295,7 +1295,7 @@ describe 'PadrinoCache' do
       ].flat_map { |p| ['-I', p] }
 
       2.times { assert system(RbConfig.ruby, *load_flags, script, store_dir, out: File::NULL, err: File::NULL) }
-      assert_equal 1, Dir.children(store_dir).size
+      assert_equal 1, (Dir.children(store_dir) - ['.lock']).size
     end
   end
 

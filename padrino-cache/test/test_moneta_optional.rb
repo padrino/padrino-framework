@@ -280,7 +280,7 @@ describe 'Padrino::Cache optional moneta' do
         assert_equal "v#{i}", store[key]
       end
 
-      assert_equal weird_keys.size, Dir.children(cache_dir).size
+      assert_equal weird_keys.size, (Dir.children(cache_dir) - ['.lock']).size
       refute File.exist?(File.join(dir, 'escape'))
     end
   end
@@ -406,10 +406,64 @@ describe 'Padrino::Cache optional moneta' do
         lock.flock(File::LOCK_EX)
         creating = Thread.new { Padrino::Cache.new(:File, dir: dir).create('key', 'second') }
         Thread.pass until creating.stop?
-        store['key'] = 'first'
+        Dir.mktmpdir do |other|
+          Padrino::Cache.new(:File, dir: other)['key'] = 'first'
+          FileUtils.cp(Dir.glob(File.join(other, '*')), dir)
+        end
       end
       refute creating.value
       assert_equal 'first', store['key']
+    end
+  end
+
+  it 'waits for another process before it stores, deletes, clears, or removes an expired entry' do
+    changes = {
+      store: ->(store) { store['key'] = 'new' },
+      delete: ->(store) { store.delete('key') },
+      clear: lambda(&:clear),
+      load_expired: ->(store) { store.load('old') },
+      renew: ->(store) { store.load('key', expires: 60) }
+    }
+    changes.each do |name, change|
+      Dir.mktmpdir do |dir|
+        store = Padrino::Cache.new(:File, dir: dir, expires: true)
+        store['key'] = 'value'
+        store.store('old', 'value', expires: 0.001)
+        sleep 0.002
+        entries = -> { Dir.children(dir).sort.map { |file| [file, File.binread(File.join(dir, file))] } }
+        before = entries.call
+        File.open(File.join(dir, '.lock'), File::RDWR | File::CREAT) do |lock|
+          lock.flock(File::LOCK_EX)
+          thread = Thread.new { change.call(store) }
+          refute thread.join(0.05), "#{name} didn't wait"
+          assert_equal 'value', store['key'], 'a plain read waited'
+          assert_equal before, entries.call
+          lock.flock(File::LOCK_UN)
+          assert thread.join(10), "#{name} still waits"
+        end
+        refute_equal before, entries.call, "#{name} changed nothing"
+      end
+    end
+  end
+
+  it 'gives a deleted value to one caller only' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      claims = Array.new(50) do |i|
+        store["token#{i}"] = 'unused'
+        Array.new(4) { Thread.new { store.delete("token#{i}") } }.map(&:value).compact.size
+      end
+      assert_equal [1], claims.uniq
+    end
+  end
+
+  it 'raises when clear cannot remove an entry' do
+    Dir.mktmpdir do |dir|
+      store = Padrino::Cache.new(:File, dir: dir)
+      # No file system can look this name up, so removing it fails, for root too.
+      Dir.stub(:children, ['a' * 5000]) do
+        assert_raises(Errno::ENAMETOOLONG) { store.clear }
+      end
     end
   end
 
