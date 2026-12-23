@@ -10,7 +10,7 @@
         document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
       })();
     </script>
-    <title><%%= h(!@title.to_s.empty? ? "#{@title} | Padrino Admin" : 'Padrino Admin') %></title>
+    <title><%%= h(!@page_title.to_s.empty? ? "#{@page_title} | Padrino Admin" : 'Padrino Admin') %></title>
     <%%= favicon_tag 'favicon.ico' %>
     <%%= stylesheet_link_tag 'bootstrap.min', 'application' %>
   </head>

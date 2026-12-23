@@ -4,14 +4,14 @@
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
   get :index do
-    @title = '<%= @orm.name_plural.capitalize %>'
+    @page_title = '<%= @orm.name_plural.capitalize %>'
     @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %>)
     @<%= @orm.name_plural %> = @list.records
     render '<%= @orm.name_plural %>/index'
   end
 
   get :new do
-    @title = pat(:new_title, model: '<%= @orm.name_singular %>')
+    @page_title = pat(:new_title, model: '<%= @orm.name_singular %>')
     @<%= @orm.name_singular %> = <%= @orm.build %>
     render '<%= @orm.name_plural %>/new'
   end
@@ -19,11 +19,11 @@
   post :create do
     @<%= @orm.name_singular %> = <%= @orm.build("params[:#{@orm.name_param}] || {}") %>
     if <%= @orm.save %>
-      @title = pat(:create_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
+      @page_title = pat(:create_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
       flash[:success] = pat(:create_success, model: "<%= @orm.klass_name %> #{<%= display_expr %>}")
       params[:save_and_continue] ? redirect(url(:<%= @orm.name_plural %>, :edit, id: @<%= @orm.name_singular %>.id)) : redirect(url(:<%= @orm.name_plural %>, :index))
     else
-      @title = pat(:new_title, model: '<%= @orm.name_singular %>')
+      @page_title = pat(:new_title, model: '<%= @orm.name_singular %>')
       flash.now[:error] = pat(:create_error, model: '<%= @orm.name_singular %>')
       render '<%= @orm.name_plural %>/new'
     end
@@ -32,7 +32,7 @@
   get :edit, with: :id do
     @<%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
     if @<%= @orm.name_singular %>
-      @title = pat(:edit_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
+      @page_title = pat(:edit_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
       render '<%= @orm.name_plural %>/edit'
     else
       halt 404
@@ -42,7 +42,7 @@
   put :update, with: :id do
     @<%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
     if @<%= @orm.name_singular %>
-      @title = pat(:update_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
+      @page_title = pat(:update_title, model: "<%= @orm.name_singular %> #{<%= display_expr %>}")
       if <%= @orm.update_attributes("params[:#{@orm.name_param}] || {}") %>
         flash[:success] = pat(:update_success, model: '<%= @orm.name_singular.capitalize %>', id: params[:id])
         params[:save_and_continue] ?
@@ -58,7 +58,7 @@
   end
 
   delete :destroy, with: :id do
-    @title = '<%= @orm.name_plural.capitalize %>'
+    @page_title = '<%= @orm.name_plural.capitalize %>'
     <%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
     if <%= @orm.name_singular %>
 <% if @orm.name_singular == @admin_model -%>
@@ -77,7 +77,7 @@
   end
 
   delete :destroy_many do
-    @title = '<%= @orm.name_plural.capitalize %>'
+    @page_title = '<%= @orm.name_plural.capitalize %>'
     raw_ids = params[:<%= @orm.name_singular %>_ids]
     ids = case raw_ids
           when Array then raw_ids.map { |id| id.to_s.scrub.strip }.reject(&:empty?)
