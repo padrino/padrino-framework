@@ -1189,9 +1189,9 @@ module Padrino
 
       def dispatch!
         @_ran_filters = {}.compare_by_identity
-        @params = Sinatra::IndifferentHash[@request.params]
-        # force_encoding changes strings in place, so a frozen one (middleware can pass some) is copied first.
-        force_encoding(copy_frozen_strings(@params))
+        # force_encoding changes strings in place, and middleware can pass frozen ones or keep the containers.
+        @params = copy_params(Sinatra::IndifferentHash[@request.params])
+        force_encoding(@params)
         invoke do
           static! if settings.static? && (request.get? || request.head?)
           route!
@@ -1258,20 +1258,15 @@ module Padrino
         @_content_type = nil
       end
 
-      # Sinatra::IndifferentHash[] copied the request's hashes and arrays, not its strings.
-      def copy_frozen_strings(params)
+      # Copies the hashes, arrays and frozen strings in the request's params.
+      def copy_params(params)
         case params
         when String
           params.frozen? ? params.dup : params
         when Hash
-          params = params.dup if params.frozen?
-          params.each do |key, value|
-            copy = copy_frozen_strings(value)
-            params[key] = copy unless copy.equal?(value)
-          end
+          params.each_with_object(params.dup) { |(key, value), copy| copy[key] = copy_params(value) }
         when Array
-          params = params.dup if params.frozen?
-          params.map! { |value| copy_frozen_strings(value) }
+          params.map { |value| copy_params(value) }
         else
           params
         end

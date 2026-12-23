@@ -4296,6 +4296,18 @@ describe 'Routing' do
       assert_equal 'ct=:xml', body
     end
 
+    it 'keeps the type an app filter sets for a later route when that route passes' do
+      mock_app do
+        before(:two) { content_type :json }
+        get(:one, map: '/x') { pass }
+        get(:two, map: '/x') { content_type(:csv) && pass }
+        get(:three, map: '/x') { 'three' }
+      end
+      get '/x'
+      assert_equal 'three', body
+      assert_includes response['Content-Type'], 'text/csv'
+    end
+
     it 'keeps the content-type a before filter set when the filter itself passes' do
       mock_app do
         before(%r{\A/api/}) { content_type :json; pass { halt 401, '{}' } }
@@ -4326,13 +4338,12 @@ describe 'Routing' do
   end
 
   describe 'frozen params in dispatch!' do
-    it 'copies a frozen hash and array that already are what the request uses' do
-      frozen = Sinatra::IndifferentHash['tags' => ['a'.freeze]]
-      frozen.each_value(&:freeze).freeze
+    it 'copies a hash and array that already are what the request uses' do
+      kept = Sinatra::IndifferentHash['tags' => ['a'.freeze]]
       middleware = Struct.new(:app) do
         define_method(:call) do |env|
           env['rack.request.query_string'] = env['QUERY_STRING']
-          env['rack.request.query_hash'] = { 'filter' => frozen }
+          env['rack.request.query_hash'] = { 'filter' => kept }
           app.call(env)
         end
       end
@@ -4340,9 +4351,12 @@ describe 'Routing' do
         use middleware
         get('/') { (params[:filter][:tags] << 'b').join(',') }
       end
-      get '/'
-      assert_equal 'a,b', body
-      assert_equal ['a'], frozen['tags']
+      2.times do
+        get '/'
+        assert_equal 'a,b', body
+        assert_equal ['a'], kept['tags']
+        kept.each_value(&:freeze).freeze
+      end
     end
 
     it 'copies a frozen param value from middleware instead of raising FrozenError' do
