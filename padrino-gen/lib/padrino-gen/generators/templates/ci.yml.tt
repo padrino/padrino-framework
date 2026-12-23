@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      RACK_ENV: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '<%= RUBY_VERSION %>'
+          bundler-cache: true
+<% if @_components[:script].to_s == 'vite' -%>
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+<% end -%>
+<% if ci_db_migrate_command -%>
+      - run: <%= ci_db_migrate_command %>
+<% elsif ci_external_db_hint -%>
+      # Add a database service container (and match config/database.rb) before running tests:
+      # <%= ci_external_db_hint %>
+<% end -%>
+<% ci_test_commands.each do |cmd| -%>
+      - run: <%= cmd %>
+<% end -%>

@@ -1310,6 +1310,82 @@ describe 'ProjectGenerator' do
       assert_match(/skip\s+\.dockerignore/, rerun_out)
       assert_equal "# pre-existing dockerfile\n", File.read("#{@apptmp}/existing_docker/Dockerfile")
       assert_equal "# pre-existing ignore\n", File.read("#{@apptmp}/existing_docker/.dockerignore")
+  describe 'the project generator with --ci' do
+    it 'should not create .github/workflows/ci.yml by default' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-t=minitest', '--script=none') }
+      assert_no_file_exists("#{@apptmp}/sample_project/.github/workflows/ci.yml")
+    end
+
+    it 'should refuse --ci when no test framework is selected without writing any files' do
+      exit_error = nil
+      out, err = capture_io do
+        exit_error = assert_raises(SystemExit) do
+          generate(:project, 'no_test_ci', "--root=#{@apptmp}", '-t=none', '--script=none', '--ci')
+        end
+      end
+      assert_equal 1, exit_error.status
+      assert_match(/--ci requires a test framework/, out + err)
+      refute Dir.exist?("#{@apptmp}/no_test_ci"), 'target directory should not be created when --ci is refused'
+    end
+
+    it 'should generate valid workflow YAML for sequel sqlite, activerecord postgres, mongoid, none, and vite' do
+      require 'yaml'
+
+      sq_out, = capture_io { generate(:project, 'sq_ci', "--root=#{@apptmp}", '-d=sequel', '-a=sqlite', '-t=minitest', '--script=none', '--ci') }
+      sq_raw = File.read("#{@apptmp}/sq_ci/.github/workflows/ci.yml")
+      sq_yaml = YAML.safe_load(sq_raw)
+      sq_steps = sq_yaml['jobs']['test']['steps']
+      assert_equal 'actions/checkout@v7', sq_steps[0]['uses']
+      assert_equal 'ruby/setup-ruby@v1', sq_steps[1]['uses']
+      assert_includes sq_steps.map { |s| s['run'] }, 'bundle exec rake sq:migrate'
+      assert_includes sq_steps.map { |s| s['run'] }, 'bundle exec rake test'
+      refute_match(/needs a database service/, sq_out)
+
+      pg_out, = capture_io { generate(:project, 'pg_ci', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '-t=rspec', '--script=none', '--ci') }
+      pg_raw = File.read("#{@apptmp}/pg_ci/.github/workflows/ci.yml")
+      pg_yaml = YAML.safe_load(pg_raw)
+      pg_steps = pg_yaml['jobs']['test']['steps']
+      assert_includes pg_raw, 'bundle exec rake ar:create ar:migrate'
+      assert_includes pg_steps.map { |s| s['run'] }, 'bundle exec rake spec'
+      assert_match(/needs a database service/, pg_out)
+
+      mg_out, = capture_io { generate(:project, 'mg_ci', "--root=#{@apptmp}", '-d=mongoid', '-t=cucumber', '--script=none', '--ci') }
+      mg_raw = File.read("#{@apptmp}/mg_ci/.github/workflows/ci.yml")
+      mg_yaml = YAML.safe_load(mg_raw)
+      mg_steps = mg_yaml['jobs']['test']['steps']
+      assert_includes mg_raw, 'MONGO_URI'
+      assert_includes mg_steps.map { |s| s['run'] }, 'bundle exec rake spec'
+      assert_includes mg_steps.map { |s| s['run'] }, 'bundle exec cucumber'
+      assert_match(/needs a database service/, mg_out)
+
+      capture_io { generate(:project, 'none_ci', "--root=#{@apptmp}", '-d=none', '-t=testunit', '--script=none', '--ci') }
+      none_yaml = YAML.safe_load(File.read("#{@apptmp}/none_ci/.github/workflows/ci.yml"))
+      none_runs = none_yaml['jobs']['test']['steps'].filter_map { |s| s['run'] }
+      assert_equal ['bundle exec rake test'], none_runs
+
+      capture_io { generate(:project, 'vite_ci', "--root=#{@apptmp}", '-d=none', '-t=minitest', '-s=vite', '--ci') }
+      vite_yaml = YAML.safe_load(File.read("#{@apptmp}/vite_ci/.github/workflows/ci.yml"))
+      vite_steps = vite_yaml['jobs']['test']['steps']
+      assert_includes vite_steps.map { |s| s['uses'] }, 'actions/setup-node@v7'
+      assert_includes vite_steps.map { |s| s['run'] }, 'npm ci'
+      assert_includes vite_steps.map { |s| s['run'] }, 'bundle exec rake test'
+    end
+
+    it 'should keep existing .github/workflows/ci.yml without overwriting or prompting' do
+      FileUtils.mkdir_p("#{@apptmp}/existing_ci/.github/workflows")
+      File.write("#{@apptmp}/existing_ci/.github/workflows/ci.yml", "# custom workflow\n")
+
+      out, = capture_io { generate(:project, 'existing_ci', "--root=#{@apptmp}", '-d=none', '-t=minitest', '--script=none', '--ci') }
+      assert_match(%r{skip\s+\.github/workflows/ci\.yml}, out)
+      assert_equal "# custom workflow\n", File.read("#{@apptmp}/existing_ci/.github/workflows/ci.yml")
+
+      rerun_out, = capture_io do
+        gen = Padrino::Generators::Project.new(['existing_ci'], { root: @apptmp, orm: 'none', test: 'minitest', script: 'none', ci: true }, destination_root: "#{@apptmp}/existing_ci")
+        gen.send(:resolve_component_choices)
+        gen.setup_ci_files
+      end
+      assert_match(%r{skip\s+\.github/workflows/ci\.yml}, rerun_out)
+      assert_equal "# custom workflow\n", File.read("#{@apptmp}/existing_ci/.github/workflows/ci.yml")
     end
   end
 end

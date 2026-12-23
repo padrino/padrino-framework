@@ -37,6 +37,7 @@ module Padrino
       class_option :adapter,          desc: 'SQL adapter for ORM (sqlite, mysql, mysql2, trilogy, postgres)', aliases: '-a', default: 'sqlite', type: :string
       class_option :server,           desc: "HTTP server to use (#{Padrino::SERVERS.join(', ')})", default: 'puma', type: :string
       class_option :docker,           desc: 'Generate a Dockerfile and .dockerignore', default: false, type: :boolean
+      class_option :ci,               desc: 'Generate GitHub Actions CI workflow', default: false, type: :boolean
 
       # Definitions for the available customizable components.
       defines_component_options
@@ -69,6 +70,9 @@ module Padrino
         refuse_api_components(options, API_HINT) if options.api?
         resolve_component_choices unless options[:template]
         raise Thor::Error, "--docker builds an app's own server; it can't be used with --gem." if options.docker? && options.gem?
+        if options[:ci] && !options[:template] && @_components[:test].to_s == 'none'
+          raise Thor::Error, '--ci requires a test framework; pass -t minitest, -t rspec, -t testunit or -t cucumber.'
+        end
         self.destination_root = File.join(options[:root], name)
         if options[:template]
           execute_runner(:template, options[:template])
@@ -149,6 +153,15 @@ module Padrino
 
         template 'templates/Dockerfile.tt', destination_root('Dockerfile'), skip: true
         template 'templates/dockerignore.tt', destination_root('.dockerignore'), skip: true
+      # Generates GitHub Actions CI workflow when requested.
+      #
+      def setup_ci_files
+        return if options[:template] || !options[:ci]
+
+        template 'templates/ci.yml.tt', destination_root('.github/workflows/ci.yml'), skip: true
+        return unless ci_external_db_hint
+
+        say 'Note: .github/workflows/ci.yml needs a database service configured before running tests.', :yellow
       end
 
       ##
@@ -230,6 +243,28 @@ module Padrino
 
       def docker_precompile_assets?
         @_components[:script].to_s == 'vite' || %w[tailwind sass scss].include?(@_components[:stylesheet].to_s)
+      end
+      def ci_db_migrate_command
+        orm = @_components[:orm].to_s
+        return unless SQL_ADAPTER_ORMS.include?(orm) && resolve_valid_adapter.to_s == 'sqlite'
+
+        orm == 'sequel' ? 'bundle exec rake sq:migrate' : 'bundle exec rake ar:migrate'
+      end
+
+      def ci_external_db_hint
+        orm = @_components[:orm].to_s
+        return 'Set MONGO_URI to point at your MongoDB service container.' if orm == 'mongoid'
+        return unless SQL_ADAPTER_ORMS.include?(orm) && resolve_valid_adapter.to_s != 'sqlite'
+
+        orm == 'sequel' ? 'bundle exec rake sq:create sq:migrate' : 'bundle exec rake ar:create ar:migrate'
+      end
+
+      def ci_test_commands
+        case @_components[:test].to_s
+        when 'rspec'    then ['bundle exec rake spec']
+        when 'cucumber' then ['bundle exec rake spec', 'bundle exec cucumber']
+        else ['bundle exec rake test']
+        end
       end
     end
   end
