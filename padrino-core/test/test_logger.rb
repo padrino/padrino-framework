@@ -583,6 +583,41 @@ describe 'Kernel#logger visibility' do
     assert_same Padrino.logger, @app.new!.settings.logger
   end
 
+  it 'should pick up a logger set on Sinatra::Base, a parent app, or a module registered on Padrino::Application' do
+    custom = Padrino::Logger.new(stream: StringIO.new)
+
+    begin
+      Sinatra::Base.set :logger, custom
+      app = Class.new(Padrino::Application)
+      assert_same custom, app.logger
+      assert_same custom, app.new!.settings.logger
+      assert_same Padrino.logger, app.new!.logger
+    ensure
+      %i[logger logger= logger?].each do |method_name|
+        Sinatra::Base.singleton_class.send(:remove_method, method_name) if Sinatra::Base.singleton_class.method_defined?(method_name, false)
+      end
+    end
+
+    parent = Class.new(Padrino::Application) { set :logger, custom }
+    child = Class.new(parent)
+    assert_same custom, child.logger
+    assert_same custom, child.new!.settings.logger
+    assert_same Padrino.logger, child.new!.logger
+
+    mod = Module.new { define_method(:logger) { custom } }
+    begin
+      Padrino::Application.register mod
+      app = Class.new(Padrino::Application)
+      assert_same custom, app.logger
+      assert_same custom, app.new!.settings.logger
+      assert_same Padrino.logger, app.new!.logger
+    ensure
+      # The module stays in the ancestors, so take its method away.
+      mod.send(:remove_method, :logger)
+      Padrino::Application.instance_variable_get(:@extensions).delete(mod)
+    end
+  end
+
   it 'should let obj.logger reach method_missing on objects that define it' do
     cfg = Padrino::Configuration::Config.new
     refute_respond_to cfg, :logger
