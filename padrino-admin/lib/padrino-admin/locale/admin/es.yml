@@ -56,7 +56,7 @@ es:
       page_of: "Página %{page} / %{total}"
       page_num: "Página %{page}"
       association_current: "Actual: %{label}"
-      association_id_hint: "Introduzca un ID válido (más de %{limit} registros)."
+      association_id_hint: "Introduce un ID válido (más de %{limit} registros)."
       profile_updated: "Tu perfil se actualizó correctamente."
       profile_update_error: "No se pudo actualizar tu perfil."
       change_password: "Cambiar contraseña"
