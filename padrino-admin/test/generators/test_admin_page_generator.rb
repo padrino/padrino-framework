@@ -722,6 +722,13 @@ describe 'AdminPageGenerator' do
         assert_equal(%i[title area], subject.form_columns.map { |column| column[:name] })
       end
 
+      it 'should leave out a Mongoid field that can hold anything, but keep the key of a link' do
+        subject = orm(:mongoid, title: String, meta: Object)
+        key = Struct.new(:name, :type) { def foreign_key?; true; end }
+        subject.columns.push(key.new('author_id', Object), key.new('tag_ids', Array))
+        assert_equal([:title, 'author_id'], subject.form_columns.map { |column| column[:name] })
+      end
+
       it 'should not look at the model when the columns are given' do
         model = Class.new { def self.type_for_attribute(*); raise 'no table yet'; end }
         columns = [Padrino::Admin::Generators::Orm::Column.new(:email, :string)]
