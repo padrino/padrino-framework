@@ -903,7 +903,10 @@ describe 'FormBuilder' do
 
     it 'should leave 1 and 0 alone when another choice is made' do
       @user.stubs(active: false)
-      [{ selected: 1 }, { selected_options: '1' }, { options: [['Yes', 1, { selected: true }], ['No', 0]] }, { value: 1 }].each do |given|
+      [
+        { selected: 1 }, { selected_options: '1' }, { value: 1 },
+        { options: [['Yes', 1, { selected: true }], ['No', 0]] }, { options: [['Yes', 1, { selected: 'selected' }], ['No', 0]] }
+      ].each do |given|
         html = standard_builder.select(:active, { options: [['Yes', 1], ['No', 0]] }.merge(given))
         assert_equal %w[Yes], html.scan(/selected="selected">(\w+)/).flatten
       end
@@ -917,6 +920,20 @@ describe 'FormBuilder' do
         assert_equal [caption], standard_builder.select(:active, options: options).scan(/selected="selected">(\w+)/).flatten
         assert_equal [caption], standard_builder.radio_button_group(:active, options: options).scan(%r{checked="checked" /> (\w+)}).flatten
       end
+    end
+
+    it 'should render the menu once' do
+      @user.stubs(active: true)
+      calls = 0
+      define_singleton_method(:select_tag) do |name, options = {}|
+        calls += 1
+        hint = options.delete(:hint)
+        super(name, options) << content_tag(:small, hint)
+      end
+      html = standard_builder.select(:active, options: StringIO.new("1\n0\n").each_line(chomp: true), hint: 'Shown on the site')
+      assert_equal %w[1], html.scan(/value="(\d)" selected="selected">/).flatten
+      assert_match(%r{\A<select [^>]*id="user_active".*<option value="0">0</option>\n</select><small>Shown on the site</small>\z}m, html)
+      assert_equal 1, calls
     end
 
     it 'should choose only what selected: and disabled_options: name' do

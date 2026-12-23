@@ -6,13 +6,15 @@ module Padrino
       #
       module Options
         def extract_option_tags!(options)
+          boolean_choice = TagHelpers::BOOLEAN_CHOICES[options[:value]]
           state = extract_option_state!(options)
-          option_tags =
-            if options[:grouped_options]
-              grouped_options_for_select(options.delete(:grouped_options), state)
-            else
-              options_for_select(extract_option_items!(options), state)
-            end
+          grouped = options.delete(:grouped_options)
+          items = (grouped || extract_option_items!(options)).to_a
+          renderer = grouped ? :grouped_options_for_select : :options_for_select
+          option_tags = send(renderer, items, state)
+          if boolean_choice && option_tags.none? { |tag| tag.include?(' selected="') }
+            option_tags = send(renderer, items, state.merge(selected: [boolean_choice]))
+          end
 
           if (prompt = options.delete(:include_blank))
             option_tags.unshift(blank_option(prompt))

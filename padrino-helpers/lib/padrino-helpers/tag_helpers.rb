@@ -36,6 +36,12 @@ module Padrino
       ).freeze
       private_constant :INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, :INVALID_ATTRIBUTE_NAME_CHARACTER
 
+      ##
+      # What true and false may also be written as, in a form without a choice for them.
+      #
+      # @api private
+      BOOLEAN_CHOICES = { true => '1', false => '0' }.freeze
+
       BOOLEAN_ATTRIBUTES = %i[
         autoplay
         autofocus

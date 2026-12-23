@@ -3,10 +3,6 @@ module Padrino
     module FormBuilder
       # Base class for Padrino Form Builder
       class AbstractFormBuilder
-        # What true and false may also be written as, in a form without a choice for them.
-        BOOLEAN_CHOICES = { true => '1', false => '0' }.freeze
-        private_constant :BOOLEAN_CHOICES
-
         attr_accessor :template, :object, :multipart
         attr_reader :namespace, :is_nested, :parent_form, :nested_index, :attributes_name, :model_name
 
@@ -81,11 +77,7 @@ module Padrino
 
         def select(field, options = {})
           value = field_value(field)
-          select_options = default_options(field, options, value: value)
-          html = @template.select_tag(field_name(field), select_options)
-          return html if options.key?(:value) || !BOOLEAN_CHOICES.key?(value) || html.include?(' selected="selected"')
-
-          @template.select_tag(field_name(field), select_options.merge(value: BOOLEAN_CHOICES[value]))
+          @template.select_tag field_name(field), default_options(field, { value: value }.update(options), value: value)
         end
 
         def check_box_group(field, options = {})
@@ -287,7 +279,7 @@ module Padrino
           return false if options.key?(:checked)
 
           value = field_value(field)
-          texts = [TagHelpers.value_to_s(value), BOOLEAN_CHOICES[value]]
+          texts = [TagHelpers.value_to_s(value), TagHelpers::BOOLEAN_CHOICES[value]]
           texts.include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
@@ -310,7 +302,7 @@ module Padrino
           selected = options[:selected]
           if selected.nil?
             selected = field_value(field)
-            selected = BOOLEAN_CHOICES[selected] if BOOLEAN_CHOICES.key?(selected) && variants.none? { |_, value| checked_value?(value, [selected]) }
+            selected = TagHelpers::BOOLEAN_CHOICES[selected] if TagHelpers::BOOLEAN_CHOICES.key?(selected) && variants.none? { |_, value| checked_value?(value, [selected]) }
           end
           selected_values = TagHelpers.wrap_values(selected)
           if options[:collection]
