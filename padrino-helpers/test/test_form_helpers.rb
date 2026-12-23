@@ -1454,6 +1454,25 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, 'input[type="week"]', value: '1993-W08')
     end
 
+    it 'should format value, min, and max using ISO 8601 week-numbering year and week' do
+      actual_html = week_field_tag('week',
+                                   min: Date.new(2021, 1, 1),
+                                   max: Date.new(2025, 12, 29),
+                                   value: Date.new(2026, 1, 1))
+      assert_html_has_tag(actual_html, 'input[type="week"]',
+                          min: '2020-W53',
+                          max: '2026-W01',
+                          value: '2026-W01')
+    end
+
+    it 'should round-trip ISO 8601 week strings in value, min, and max' do
+      actual_html = week_field_tag('week', min: '2020-W53', max: '2026-W02', value: '2026-W01')
+      assert_html_has_tag(actual_html, 'input[type="week"]',
+                          min: '2020-W53',
+                          max: '2026-W02',
+                          value: '2026-W01')
+    end
+
     it 'should display correct week_field_tag in erb' do
       get '/erb/form_tag'
       assert_response_has_tag 'input', @expected

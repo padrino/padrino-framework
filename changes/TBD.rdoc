@@ -1,0 +1,1 @@
+- FIX #TBD `week_field_tag` and `week_field` format `value`, `min`, and `max` with ISO 8601 week-numbering year and week (`%G-W%V`) instead of `%Y-W%W`, avoiding invalid `W00` values and off-by-one week shifts (@nesquena)

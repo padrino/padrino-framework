@@ -1659,6 +1659,16 @@ describe 'FormBuilder' do
       assert_html_has_tag(actual_html, 'input[type=week]', expected)
     end
 
+    it 'should format ISO 8601 week values across year boundaries for value, min, and max' do
+      @user.stubs(:week).returns('2026-W01')
+      actual_html = standard_builder.week_field(:week, min: Date.new(2021, 1, 1), max: '2026-W02')
+      assert_html_has_tag(actual_html, 'input[type=week]',
+                          id: 'user_week',
+                          min: '2020-W53',
+                          max: '2026-W02',
+                          value: '2026-W01')
+    end
+
     it 'should display correct week field in haml' do
       get '/haml/form_for'
       assert_response_has_tag '#demo input[type=week]', id: 'markup_user_week'
