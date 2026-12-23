@@ -2,3 +2,4 @@
 - FIX #TBD `hidden_field`, `text_field` and the form builder's other text inputs keep the value of a field holding `false`, which came back empty (@nesquena)
 - FIX #TBD A `Time` stays one value in `selected:` and `disabled_options:` of `select_tag`, in `datalist_tag` and in the radio button and check box groups: `selected: Time.now` no longer selects the options "UTC" or "2026" (@nesquena)
 - FIX #TBD `radio_button_group` and `check_box_group` check the option of a field that holds a number, a symbol, `true` or another value that isn't a string, as `select_tag` does, and take `selected: false` instead of falling back to the field (@nesquena)
+- FIX #TBD An option whose value is `false`, such as `['No', false]`, submits `false` instead of its caption, in `select_tag`, `datalist_tag` and the radio button and check box groups: choosing "No" saved `true` in an Active Record boolean column. Where the caption is what you store or compare, write `['No', 'No']` (@nesquena)

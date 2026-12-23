@@ -819,6 +819,26 @@ describe 'FormBuilder' do
       assert_html_has_no_tag(radios, 'input[type=radio][value="2"][checked]')
     end
 
+    it 'should keep false option pair values in radio_button_group while keeping nil fallback' do
+      radios = standard_builder.radio_button_group(
+        :role, options: [['Yes', true], ['No', false], ['None', nil]], selected: 'false'
+      )
+      assert_html_has_tag(radios, 'label[for=user_role_true] input[type=radio][value="true"]')
+      assert_html_has_tag(radios, 'label[for=user_role_false] input[type=radio][value="false"][checked]')
+      assert_html_has_tag(radios, 'label[for=user_role_None] input[type=radio][value="None"]')
+      assert_html_has_no_tag(radios, 'input[type=radio][value="No"]')
+    end
+
+    it 'should keep false option pair values in check_box_group while keeping nil fallback' do
+      checkboxes = standard_builder.check_box_group(
+        :role, options: [['Yes', true], ['No', false], ['None', nil]], selected: 'false'
+      )
+      assert_html_has_tag(checkboxes, 'label[for=user_role_true] input[type=checkbox][value="true"]')
+      assert_html_has_tag(checkboxes, 'label[for=user_role_false] input[type=checkbox][value="false"][checked]')
+      assert_html_has_tag(checkboxes, 'label[for=user_role_None] input[type=checkbox][value="None"]')
+      assert_html_has_no_tag(checkboxes, 'input[type=checkbox][value="No"]')
+    end
+
     it 'should select a Time without splitting it in radio_button_group' do
       time = Time.utc(2026, 1, 2, 3, 4, 5)
       opts = [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]]
@@ -1093,6 +1113,15 @@ describe 'FormBuilder' do
       assert_html_has_tag(actual_html, 'select option', count: 4)
       assert_html_has_tag(actual_html, 'select option:first-child', content: '')
       assert_html_has_tag(actual_html, 'select option:first-child', value: '')
+    end
+
+    it 'should select a false option pair when the object field is false' do
+      @user.stubs(active: false)
+      actual_html = standard_builder.select(:active, options: [['Yes', true], ['No', false], ['None', nil]])
+      assert_html_has_tag(actual_html, 'select option', value: 'true', content: 'Yes')
+      assert_html_has_tag(actual_html, 'select option', value: 'false', content: 'No', selected: 'selected')
+      assert_html_has_tag(actual_html, 'select option', value: 'None', content: 'None')
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
     end
 
     it 'should display correct select html with include_blank string' do
