@@ -1,0 +1,1 @@
+- NEW #TBD A warning when the callbacks and validations of a model, or what another gem's macros set in a class, are set twice, because the class names one that loads later and its file runs again. It names the file and how to avoid it (@nesquena)

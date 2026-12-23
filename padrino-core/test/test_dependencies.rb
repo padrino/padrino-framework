@@ -137,6 +137,53 @@ describe 'Dependencies' do
     end
   end
 
+  describe 'when a class with methods from a gem fails partway' do
+    before do
+      @enabled = Padrino::Reloader.instance_variable_get(:@enabled)
+      @dir = Dir.mktmpdir('partway', Padrino.root)
+      @gem_dir = Dir.mktmpdir('partway-gem')
+      File.write("#{@gem_dir}/macro.rb", "module PartwayMacro\n  def callback(name)\n    define_method(name) { name }\n  end\nend\n")
+      require "#{@gem_dir}/macro.rb"
+      # They load in this order, so a.rb and b.rb fail once. PartwayPlain has a method of its own, so it starts over.
+      File.write("#{@dir}/a.rb", "class PartwayModel\n  extend PartwayMacro\n  callback :log\n  LATER = PartwayLater\nend\n")
+      File.write("#{@dir}/b.rb", "class PartwayPlain\n  def log; end\n  LATER = PartwayLater\nend\n")
+      File.write("#{@dir}/c.rb", "class PartwayLater; end\n")
+    end
+
+    after do
+      Padrino::Reloader.enabled = @enabled
+      %w[a b c].map { |name| "#{@dir}/#{name}.rb" }.each do |file|
+        Padrino::Reloader::Storage.remove(file)
+        Padrino::Reloader::MTIMES.delete(file)
+        Padrino::Reloader.send(:untracked_files).delete(file)
+        $LOADED_FEATURES.delete(file)
+      end
+      $LOADED_FEATURES.delete_if { |file| file.end_with?("#{File.basename(@gem_dir)}/macro.rb") }
+      %i[PartwayMacro PartwayModel PartwayPlain PartwayLater].each do |name|
+        Object.send(:remove_const, name) if Object.const_defined?(name, false)
+      end
+      FileUtils.rm_rf([@dir, @gem_dir])
+    end
+
+    { 'with the reloader' => [true, {}], 'without the reloader' => [false, {}],
+      'without the reloader, in an app' => [false, { app: true }] }.each do |mode, (enabled, options)|
+      it "should warn once that its body runs again on top of the first run #{mode}" do
+        Padrino::Reloader.enabled = enabled
+        warnings = []
+        Padrino.logger.stub(:warn, ->(message) { warnings << message }) do
+          capture_io { Padrino.require_dependencies("#{@dir}/*.rb", **options) }
+        end
+
+        assert_equal PartwayLater, PartwayModel::LATER
+        assert_equal PartwayLater, PartwayPlain::LATER
+        assert_equal 1, warnings.size, warnings.inspect
+        assert_includes warnings.first, "#{@dir}/a.rb runs again"
+        assert_match(/uninitialized constant .*PartwayLater/, warnings.first)
+        assert_includes warnings.first, 'that PartwayModel had set'
+      end
+    end
+  end
+
   describe 'when reloading is disabled' do
     before do
       @enabled = Padrino::Reloader.instance_variable_get(:@enabled)

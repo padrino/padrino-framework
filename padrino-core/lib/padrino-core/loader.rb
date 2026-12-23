@@ -180,6 +180,7 @@ module Padrino
       options = { cyclic: true }.update(paths.last.is_a?(Hash) ? paths.pop : {})
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
+      failed = Set.new
 
       until files.empty?
         error = fatal = loaded = nil
@@ -191,6 +192,7 @@ module Padrino
         rescue NameError, LoadError => error
           raise if Reloader.send(:path_excluded?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
+          warn_half_loaded(file, error) if failed.add?(file)
         rescue Exception => fatal
           break
         end
@@ -217,6 +219,22 @@ module Padrino
     end
 
     private
+
+    # A failed file's classes are removed before it runs again, except those that only have methods from gems (a model
+    # with callbacks, say): files loaded meanwhile may build on them.
+    def warn_half_loaded(file, error)
+      path = File.expand_path(file)
+      kept = Object.constants.select do |name|
+        next if Object.autoload?(name) || Object.const_source_location(name)&.first != path
+
+        Object.const_get(name).is_a?(Class)
+      end
+      return if kept.empty?
+
+      logger.warn "#{path} runs again because it failed at first (#{error.message.lines.first.chomp}). Callbacks, " \
+                  "validations and the like that #{kept.join(', ')} had set by then are set twice. Require the file that " \
+                  'defines the constant at the top, or use the constant inside a method or a block.'
+    end
 
     def modules_dependency_paths
       modules.map(&:dependency_paths).flatten
