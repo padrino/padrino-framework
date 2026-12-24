@@ -237,7 +237,7 @@ describe 'The first page' do
     assert_equal([2, 2, 1, 1], %w[buyers pages diaries drafts].map { |table| queries(table).size })
     assert_equal({ 'Buyers' => ['7', '/admin/buyers/new', []], 'Pages' => ['3', '/admin/pages/new', []], 'Drafts' => ['1', '/admin/drafts/new', []],
                    'Letters' => ['0', '/admin/letters/new', []], 'Diaries' => ['1', nil, []] }, cards(visit('/admin/', 'clerk')))
-    assert_equal ['Recently added', 'Totals'], shown('clerk').css('main h2').map(&:text)
+    assert_equal ['Totals', 'Recently added'], shown('clerk').css('main h2').map(&:text), 'the first is above on a phone'
 
     # A record that can't be read, and a page of something that isn't there, take nothing else with them.
     logged = []

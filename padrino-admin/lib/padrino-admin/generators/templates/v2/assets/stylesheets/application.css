@@ -12,6 +12,7 @@
 
 :root {
   scroll-behavior: auto; /* jump, don't glide */
+  scroll-padding-top: 6rem; /* clear of what stays at the top */
 
   --bs-body-font-size: 0.875rem;
   --bs-body-line-height: 1.45;
@@ -116,7 +117,7 @@
   }
 }
 
-body { background: var(--admin-canvas); font-variant-numeric: tabular-nums; }
+body { background: var(--admin-canvas); font-variant-numeric: tabular-nums; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 a, a:hover { color: var(--bs-link-color); text-underline-offset: 2px; }
 a:hover { color: var(--bs-link-hover-color); }
 
@@ -198,7 +199,7 @@ th[aria-sort="none"] > a::after { content: "\a0\2195"; content: "\a0\2195" / "";
 th[aria-sort="none"] > a:is(:hover, :focus-visible)::after { opacity: 1; }
 .table > tbody > tr:last-child > * { border-bottom: 0; }
 .table td a, .table th a { text-decoration: none; } /* a link on its own in a cell; those in a sentence keep their line */
-.table td a:hover, .table th a:hover { text-decoration: underline; }
+.table :is(td, th) a:is(:hover, :focus-visible) { text-decoration: underline; }
 
 /* ---- 3. Admin parts ---- */
 
@@ -234,16 +235,40 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 
 /* List: search, filters, chips, table. */
 .admin-tools { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
-.admin-tools .input-group { width: auto; flex: 1 1 14rem; max-width: 24rem; }
+.admin-tools .input-group { width: auto; min-width: 0; flex: 1 1 14rem; max-width: 24rem; }
 .admin-tools .form-control:placeholder-shown { text-overflow: ellipsis; }
 .admin-filters > .admin-panel { inset-inline: 0; top: 100%; margin-top: 0.25rem; max-width: 44rem; }
+@media (min-width: 1200px) { /* stays in view, above the header row, with what to do with the selected rows */
+  .admin-tools { position: sticky; top: 0; z-index: 4; flex-wrap: nowrap; padding-block: 0.5rem; margin-block: -0.5rem 0.25rem; background: var(--admin-canvas); }
+}
 /* What to do with the selected rows shows once one is ticked; a browser without :has() shows it always. */
-@supports selector(:has(*)) { body:not(:has(.admin-table td :checked)) .admin-bulk { display: none !important; } }
 .admin-bulk .btn { white-space: nowrap; }
 .admin-bulk .btn-outline-danger { margin-inline-start: 0.5rem; } /* changing and deleting stay apart */
-@media (max-width: 575.98px) { .admin-bulk { flex-wrap: wrap; width: 100%; } .admin-bulk > [role="status"] { flex: 1 0 100%; } }
-.admin-change > .admin-panel { inset-inline: 0; top: 100%; margin-top: 0.25rem; max-height: min(70vh, 26rem); overflow-y: auto; }
-@media (min-width: 576px) { .admin-change > .admin-panel { inset-inline-start: auto; width: 16rem; } }
+.admin-change { position: relative; }
+.admin-change > .admin-panel { inset-inline: 0 auto; top: 100%; width: 16rem; margin-block: 0.25rem; max-height: min(70vh, 26rem); overflow-y: auto; }
+@media (min-width: 1200px) { .admin-change > .admin-panel { inset-inline: auto 0; } }
+@media (max-width: 575.98px) { /* two equal buttons under the count */
+  .admin-bulk { flex-wrap: wrap; align-items: stretch !important; }
+  .admin-bulk > * { flex: 1 1 0; }
+  .admin-bulk > [role="status"] { flex-basis: 100%; }
+  .admin-bulk .btn { width: 100%; padding-inline: 0.5rem; white-space: normal; }
+}
+@supports selector(:has(*)) {
+  body:not(:has(.admin-table td :checked)) .admin-bulk { display: none !important; }
+  @media (max-width: 1199.98px) { /* at the bottom of the screen, with room under the page for it */
+    .admin-bulk {
+      position: fixed; inset: auto 0 0; z-index: 1010; background: var(--bs-body-bg); border-top: 1px solid var(--bs-border-color); box-shadow: 0 -0.25rem 1rem rgb(0 0 0 / 0.07);
+      padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    }
+    .admin-change > .admin-panel { top: auto; bottom: 100%; }
+    :root:has(.admin-table td :checked) { scroll-padding-bottom: 7rem; }
+    :root:has(.admin-table td :checked) .admin-main { padding-bottom: 7rem; }
+  }
+  @media (min-width: 992px) and (max-width: 1199.98px) { .admin-bulk { inset-inline-start: 15.5rem; padding-inline: 2rem; } } /* beside the menu */
+}
+/* From a ticked box to the first thing to do with it, for the keyboard. */
+.admin-check :not(:checked) + .btn { display: none; }
+.admin-check .btn:focus { position: absolute; z-index: 3; margin: -0.3rem 0.5rem; text-decoration: none; }
 .admin-change .dropdown-item { white-space: normal; overflow-wrap: anywhere; }
 .admin-change .input-group { padding: 0.25rem 1rem; }
 /* The states of the records, one click each: Bootstrap's .nav-underline, which scrolls sideways when it doesn't fit. */
@@ -259,7 +284,8 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .admin-table :is(th, td) { max-width: 16rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .admin-table thead th { white-space: normal; }
 .admin-table tbody th { min-width: 5rem; font-weight: 600; }
-.admin-table tbody th a { color: var(--bs-body-color); }
+.admin-table tbody th a { color: var(--bs-body-color); text-decoration: underline 1px var(--bs-primary-border-subtle); text-underline-offset: 3px; }
+.admin-table tbody th a:is(:hover, :focus-visible) { color: var(--admin-accent); text-decoration-color: currentColor; }
 /* Names and texts give way when a table is short of room: one line, with an ellipsis. Numbers and dates never do. */
 .admin-table tbody :is(th, td) > [dir="auto"]:not(.badge) {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all;
@@ -281,16 +307,24 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
   .table-responsive, .table-responsive-xl { scroll-padding-inline-start: 16rem; }
   .admin-table :is(.admin-check + th, th:first-child) { position: sticky; inset-inline-start: 0; z-index: 1; }
 }
-@media (min-width: 1200px) { /* the page scrolls and the header row stays in view */
-  .admin-table thead > tr > * { position: sticky; top: 0; z-index: 2; }
-  .admin-table thead :is(.admin-check + th, th:first-child) { z-index: 3; }
+@media (min-width: 1200px) { /* the page scrolls and the header row stays in view, under the tools */
+  .table-responsive-xl thead > tr > * { position: sticky; top: 3rem; z-index: 2; }
+  .table-responsive-xl thead :is(.admin-check + th, th:first-child) { z-index: 3; }
 }
-@media (max-width: 575.98px) { /* phones: the name may take two lines */
+@media (max-width: 575.98px) { /* phones: the name may take two lines, and the values without a column are under it, across the row */
+  .table-responsive, .table-responsive-xl { container-type: inline-size; }
+  .admin-table tbody > tr > * { vertical-align: baseline; }
+  .admin-table tbody th { overflow: visible; }
   .admin-table tbody th > [dir="auto"]:not(.badge) { -webkit-line-clamp: 2; word-break: normal; overflow-wrap: anywhere; }
+  .admin-more {
+    --admin-width: calc(100cqi - 4.25rem); width: var(--admin-width); margin-inline-end: calc(-1 * var(--admin-width)); /* no part of the column's width */
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; margin-top: 0.25rem;
+    font-size: 0.8125rem; font-weight: 400; color: var(--bs-secondary-color);
+  }
+  .admin-more bdi { white-space: nowrap; }
 }
-@media (max-width: 359.98px) { /* the narrowest phones: the name and one more column */
-  .admin-table > * > tr > :nth-child(4) { display: none; }
-}
+@media (max-width: 359.98px) { .admin-third { display: none; } } /* the narrowest phones have two columns */
+@media (min-width: 360px) { .admin-more > span { display: none; } } /* its value */
 
 .admin-record th { width: 32%; font-weight: 400; color: var(--bs-secondary-color); }
 .admin-record td { overflow-wrap: anywhere; }
@@ -308,9 +342,9 @@ body:has(> .admin-narrow) { background-image: radial-gradient(42rem 26rem at 50%
 .admin-feed .badge { flex-shrink: 0; }
 .admin-feed time { font-variant-numeric: tabular-nums; }
 .admin-standing { display: flex; flex-wrap: wrap; gap: 0.375rem 0.875rem; font-size: 0.8125rem; }
-.admin-standing a { color: var(--bs-secondary-color); text-decoration: none; }
-.admin-standing a:hover { color: var(--bs-body-color); text-decoration: underline; }
-.admin-standing b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--bs-body-color); }
+.admin-standing a { text-decoration: none; }
+.admin-standing a:hover { text-decoration: underline; }
+.admin-standing b { font-weight: 600; }
 section.card { transition: border-color 0.15s, box-shadow 0.15s; } /* cards made of links answer the pointer */
 section.card:has(a):is(:hover, :focus-within) { border-color: var(--bs-primary-border-subtle); box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.07); }
 
@@ -323,6 +357,7 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .admin-dialog[open], .admin-pop[open] > .admin-panel, .admin-main > .alert, .admin-narrow > * { animation: admin-arrive 0.18s ease-out; }
 @keyframes admin-arrive { from { opacity: 0; transform: translateY(0.375rem); } }
 
+@media (pointer: coarse) and (min-width: 1200px) { .table-responsive-xl thead > tr > * { top: 3.75rem; } } /* the tools are higher */
 @media (pointer: coarse) { /* fingers: 44px targets, and 16px text so iOS doesn't zoom */
   .btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item { min-height: 2.75rem; }
   .btn, .page-link, .admin-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
@@ -334,6 +369,7 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .form-check .form-check-input { margin-left: -1.75rem; }
   .admin-table tbody th { padding-block: 0; }
   .admin-table tbody th a { border-block: 0.75rem solid transparent; } /* padding would show a part of the line after the last one */
+  .admin-more { margin-block: -0.5rem 0.625rem; pointer-events: none; } /* starts inside that border, which stays the link's */
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

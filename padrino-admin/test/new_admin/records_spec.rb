@@ -42,13 +42,28 @@ describe 'The page of a record' do
     add :claims, buyer_id: 1
     add :remarks, about_type: 'Buyer', about_id: 1 unless ON_SEQUEL
     related = ->(page) { page.css('section .list-group-item').map { |item| [item.text.split.join(' '), item['href'] && address(item['href'])] } }
+    all_reports = ['Show all reports 1', '/admin/buyers?filter[manager_id]=1']
     # Letters, visits and those of a model without a page don't link back with a menu of their own, or have no page.
     page = visit('/admin/buyers/show/1')
-    assert_equal [['Reports 1', '/admin/buyers?filter[manager_id]=1'], ['Sales 2', '/admin/sales?filter[buyer_id]=1']], related.call(page)
+    assert_equal [['Reports', nil], ['B', '/admin/buyers/show/2'], all_reports,
+                  ['Sales', nil], ['#2 Paid', '/admin/sales/show/2'], ['#1', '/admin/sales/show/1'], ['Show all sales 2', '/admin/sales?filter[buyer_id]=1']], related.call(page)
+    assert_equal [1, 'badge'], [queries('sales').size, page.at_css('a[href="/admin/sales/show/2"] .badge')['class'].split.first]
     assert_equal 2, rows(visit('/admin/sales?filter[buyer_id]=1')).size
-    assert_equal [['Reports 0', nil], ['Sales 1', '/admin/sales?filter[buyer_id]=2']], related.call(visit('/admin/buyers/show/2'))
-    assert_equal [['Reports 1', '/admin/buyers?filter[manager_id]=1']], related.call(visit('/admin/buyers/show/1', 'editor'))
-    with_constant(Padrino::Admin::Records, :COUNT_CAP, 1) { assert_includes related.call(visit('/admin/buyers/show/1')), ['Sales 1+', '/admin/sales?filter[buyer_id]=1'] }
+    assert_equal [['Reports 0', nil], ['Sales', nil], ['#3', '/admin/sales/show/3'], ['Show all sales 1', '/admin/sales?filter[buyer_id]=2']], related.call(visit('/admin/buyers/show/2'))
+    assert_equal [['Reports', nil], ['B', '/admin/buyers/show/2'], all_reports], related.call(visit('/admin/buyers/show/1', 'editor'))
+    Sale.any_instance.stubs(:number).raises('no number')
+    assert_includes related.call(visit('/admin/buyers/show/1')), ['#2 Paid', '/admin/sales/show/2'], "one that can't give its name takes nothing else with it"
+  end
+
+  it 'shows the newest five of those, and counts them with one more query' do
+    add :buyers, name: 'Ada'
+    add :buyers, *(1..6).map { |i| { name: "<b>#{i}", manager_id: 1, created_at: "2020-01-0#{i} 00:00:00" } }
+    add :sales, *Array.new(6) { { buyer_id: 1, stage: 'packed' } }
+    page = visit('/admin/buyers/show/1')
+    links = page.css('section a').map { |link| link.text.split.join(' ') }
+    assert_equal ['<b>6 6 Jan 2020', '<b>5 5 Jan 2020', '<b>4 4 Jan 2020', '<b>3 3 Jan 2020', '<b>2 2 Jan 2020', 'Show all reports 6'], links.first(6)
+    assert_equal [2, 'Show all sales 6'], [queries('sales').size, links.last]
+    with_constant(Padrino::Admin::Records, :COUNT_CAP, 5) { assert_equal 'Show all sales 5+', visit('/admin/buyers/show/1').css('section a').last.text.split.join(' ') }
   end
 
   it 'finds no record for a key that can not be one, without asking the database' do
@@ -105,7 +120,7 @@ describe 'Deleting' do
 
   # What the page that asks says happens to the records that point at the ones to delete.
   def effects(page = shown)
-    page.css('#admin-delete dl > div').to_h { |part| [part.at_css('dt').text, part.css('dd div').map(&:text)] }
+    page.css('#admin-delete dl > div').to_h { |part| [part.element_children.last.text, part.css('dt').map(&:text)] }
   end
 
   def left(table)

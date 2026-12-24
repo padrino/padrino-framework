@@ -273,9 +273,52 @@ describe 'A list' do
 
     third, second, first = rows(visit('/admin/buyers'))
     assert_equal(['Yes', 'No', "\u2013Not set"], [first, second, third].map { |row| row['VIP'].text.strip })
-    assert_equal(['עברית <i>', '2', '3'], [first, second, third].map { |row| row['Name'].text.strip })
+    assert_equal(['עברית <i>', '2', '3'], names.reverse)
     assert_match(/\A<a href="[^"]+" dir="auto">/, first['Name'].inner_html.strip)
     assert_equal ['1', false], [first['ID'].text.strip, first['ID']['class'].to_s.include?('text-end')], 'a key is no amount'
+  end
+
+  # The line of each row with the values that a phone has no column for, and what of it only the narrowest phones show.
+  def lines(page = shown)
+    page.css('tbody tr').map { |row| row.at_css('th > .admin-more.d-sm-none')&.then { |line| [line.text.tr("\u00A0", ' '), line.at_css('> span')&.text&.tr("\u00A0", ' ')] } }
+  end
+
+  it 'gives the columns that a phone has no room for in a line under the name, and always has the state in one' do
+    add :buyers, name: '<b>', surname: 'Ng'
+    add :teams, title: 'Ops & <co>'
+    add :sales, { number: 'S1', buyer_id: 1, status: 1, stage: 'in_transit', total: BigDecimal('1200.5'), placed_at: '2026-03-04 05:06:07', team_id: 1, urgent: true },
+        { number: 'S2', stage: 'packed', urgent: false }
+    page = visit('/admin/sales?sort=number')
+    shown_on = page.css('thead th').group_by { |head| head['class'].to_s[/admin-third|d-\w+-table-cell/] }.transform_values { |heads| heads.map { |head| head.text.strip } }
+    assert_equal [%w[Number Status], %w[Buyer]], shown_on.values_at(nil, 'admin-third')
+    assert_equal [2, 2], [shown_on['d-sm-table-cell'].size, shown_on['d-xl-table-cell'].size]
+    first, second = lines
+    assert_equal ['<b> Ng · ', nil], [first[1], second[1]]
+    assert_empty ['<b> Ng · ', 'In transit', '1,200.50', '4 Mar 2026'].reject { |words| first[0].include?(words) }, first[0]
+    assert_equal %w[Packed], [second[0]], 'without what is blank'
+    assert_equal(*%w[thead tbody].map { |part| page.css("#{part} tr:first-child > *").map { |cell| cell['class'] }[1..-2] })
+  end
+
+  it 'has the state on phones wherever the page lists it, and labels a value that says nothing alone' do
+    add :jobs, { title: 'J1', state: 1, rush: true, buyer_id: nil }, { title: 'J2', rush: false }
+    file = 'admin/views/jobs/index.erb'
+    before = File.read(file)
+    File.write(file, before.sub(/columns = \[.*?\]/m, 'columns = %i[title made_on rush lock_version id state]'))
+    ADMIN.reload!
+    page = visit('/admin/jobs')
+    classes = page.css('thead th').map { |head| head['class']&.sub('text-end ', '') }
+    assert_equal [nil, 'admin-third', 'd-none d-sm-table-cell', 'd-none d-sm-table-cell', 'd-none d-xl-table-cell', nil], classes
+    assert_equal [['Lock version: 0 · ID: 2', nil], ['Rush · Lock version: 0 · ID: 1', nil]], lines
+  ensure
+    File.write(file, before)
+    ADMIN.reload!
+  end
+
+  it 'has no line without a value for it, and asks the database for nothing more' do
+    add :claims, title: 'C1'
+    visit('/admin/claims')
+    assert_equal [nil], lines
+    assert_equal 1, SQL.grep(/FROM ["`]claims["`]/).size
   end
 
   it 'uses models whose names mean something else in a view, and columns without text' do

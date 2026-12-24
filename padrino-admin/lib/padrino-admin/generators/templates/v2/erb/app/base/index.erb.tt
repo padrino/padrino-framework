@@ -5,7 +5,21 @@
 
 <%% if dashboard[:recent] || admin_new_project? %>
   <div class="row g-4 align-items-start">
-    <div class="<%%= many ? 'col-xl-6' : 'col-xl-8' %>">
+    <div class="<%%= many ? 'col-xl-6' : 'col-xl-4' %>">
+      <section class="card">
+        <h2 class="card-header h6"><%%= h(pat(:totals)) %></h2>
+        <div class="<%%= many ? 'row row-cols-1 row-cols-sm-2 g-0' : 'list-group list-group-flush' %>">
+          <%% pages.each do |page| %>
+            <div class="<%%= many ? 'col border-bottom px-3 py-2' : 'list-group-item' %> d-flex<%%= ' flex-wrap' if page[:states] %> align-items-baseline gap-2">
+              <a class="text-body fw-medium text-decoration-none text-truncate" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a>
+              <%%= admin_dashboard_count(page) %>
+              <%%= admin_dashboard_states(page) %>
+            </div>
+          <%% end %>
+        </div>
+      </section>
+    </div>
+    <div class="<%%= many ? 'col-xl-6' : 'col-xl-8' %> <%%= admin_new_project? ? 'order-first' : 'order-xl-first' %>">
       <%% if admin_new_project? %>
         <div class="card card-body">
           <div class="d-flex align-items-center gap-3 mb-3">
@@ -39,20 +53,6 @@ bundle exec padrino g admin_page product<%= " -a #{@admin_path}" unless @admin_p
           <%% end %>
         </section>
       <%% end %>
-    </div>
-    <div class="<%%= many ? 'col-xl-6' : 'col-xl-4' %>">
-      <section class="card">
-        <h2 class="card-header h6"><%%= h(pat(:totals)) %></h2>
-        <div class="<%%= many ? 'row row-cols-1 row-cols-sm-2 g-0' : 'list-group list-group-flush' %>">
-          <%% pages.each do |page| %>
-            <div class="<%%= many ? 'col border-bottom px-3 py-2' : 'list-group-item' %> d-flex<%%= ' flex-wrap' if page[:states] %> align-items-baseline gap-2">
-              <a class="text-body fw-medium text-decoration-none text-truncate" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a>
-              <%%= admin_dashboard_count(page) %>
-              <%%= admin_dashboard_states(page) %>
-            </div>
-          <%% end %>
-        </div>
-      </section>
     </div>
   </div>
 <%% else %>

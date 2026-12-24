@@ -37,13 +37,11 @@
     <dl class="list-group mb-0">
       <%% { blocks: ' list-group-item-danger', deletes: '', unlinks: '', keeps: ' list-group-item-warning' }.each do |effect, look| %>
         <%% next if @deletion.effects[effect].empty? %>
-        <div class="list-group-item d-flex flex-wrap justify-content-between column-gap-3<%%= look %>">
-          <dt class="fw-normal"><%%= h(pat("delete_#{effect}")) %></dt>
-          <dd class="mb-0 ms-auto text-end">
-            <%% @deletion.effects[effect].each do |text| %>
-              <div><%%= h(text) %></div>
-            <%% end %>
-          </dd>
+        <div class="list-group-item<%%= look %>">
+          <%% @deletion.effects[effect].each do |text| %>
+            <dt><%%= h(text) %></dt>
+          <%% end %>
+          <dd class="mb-0"><%%= h(pat("delete_#{effect}")) %></dd>
         </div>
       <%% end %>
     </dl>

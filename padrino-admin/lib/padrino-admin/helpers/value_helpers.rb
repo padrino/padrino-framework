@@ -28,13 +28,15 @@ module Padrino
         #   A column, or any other method of the record without arguments.
         # @param [Boolean] full
         #   Whether to show a text whole, with its lines, and the time of a day, rather than what fits in a list.
+        # @param [Integer] limit
+        #   How many characters of a text fit in the list.
         # @return [Padrino::SafeBuffer]
         #
         # @example
         #   admin_value(order, :status)
         #   # => <span class="badge text-success-emphasis bg-success-subtle border-success-subtle" dir="auto">Paid</span>
         #
-        def admin_value(record, column, full: false)
+        def admin_value(record, column, full: false, limit: 120)
           info = admin_info(record.class)
           kind = info.kind(column)
           value = kind == :enum ? admin_enum_name(record, column) : record.public_send(column)
@@ -53,8 +55,30 @@ module Padrino
           else
             return content_tag(:div, admin_safe_text(value), class: 'admin-long', dir: 'auto') if full
 
-            content_tag(:span, admin_short_text(value, limit: 120), dir: 'auto')
+            content_tag(:span, admin_short_text(value, limit: limit), dir: 'auto')
           end
+        end
+
+        ##
+        # Returns what {#admin_value} shows for +column+ of +record+ as a few plain words, for a line of several values. A
+        # whole number has the name of the column before it, and a Yes is that name, as neither says much alone.
+        #
+        # @param [Object] record
+        # @param [Symbol, String] column
+        # @return [Padrino::SafeBuffer, nil]
+        #   nil for nothing and for a No.
+        #
+        def admin_value_words(record, column)
+          kind = admin_info(record.class).kind(column)
+          value = record.public_send(column)
+          name = admin_column_name(admin_model_key(record.class), column) if value == true || (kind.nil? && value.is_a?(Integer))
+          return (content_tag(:bdi, name) if value) if kind == :boolean
+
+          shown = admin_value(record, column, limit: 24)
+          return if shown == (@_admin_no_value ||= admin_no_value)
+
+          words = strip_tags(shown).html_safe
+          content_tag(:bdi, name ? h("#{name}: ") + words : words)
         end
 
         ##

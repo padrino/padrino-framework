@@ -187,7 +187,7 @@ module ShopHelpers
 
   # The names of the records of a list.
   def names(page = shown)
-    page.css('tbody th').map { |cell| cell.text.strip }
+    page.css('tbody th > a').map { |link| link.text.strip }
   end
 
   # The columns of each row of a list, by the text of their header.

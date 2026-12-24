@@ -27,9 +27,21 @@ module Padrino
         end
 
         ##
-        # Says what narrows a list: the search and each filter in use, but not the state that {ListHelpers#admin_list_states}
-        # shows, with the parameters of the list without it. The order is there too, for a phone, which may not show the
-        # column. An empty list says itself what was searched for.
+        # Returns the filters in use, without the one for the state when {ListHelpers#admin_list_states} shows it as the
+        # current link.
+        #
+        # @param [Padrino::Admin::List] list
+        # @return [Array<Padrino::Admin::List::Filter>]
+        #
+        def admin_list_filters(list)
+          shown = list.state if list.state_counts&.key?(list.state&.text)
+          list.applied_filters - [shown]
+        end
+
+        ##
+        # Says what narrows a list: the search and each of {#admin_list_filters}, with the parameters of the list without
+        # it. The order is there too, for a phone, which may not show the column. An empty list says itself what was
+        # searched for.
         #
         # @param [Symbol] model
         #   The model name for the translation of the columns.
@@ -39,8 +51,7 @@ module Padrino
         #
         def admin_list_chips(model, list)
           applied = list.applied_filters.to_h { |filter| [filter.column, filter.text] }
-          shown = list.state if list.state_counts&.key?(list.state&.text)
-          chips = (list.applied_filters - [shown]).map do |filter|
+          chips = admin_list_filters(list).map do |filter|
             { text: "#{admin_column_name(model, filter.column)}: #{admin_filter_value(filter)}", params: admin_list_params(page: nil, filter: applied.reject { |column, _| column == filter.column }) }
           end
           if list.query && list.searchable? && (chips.any? || list.records.any?)

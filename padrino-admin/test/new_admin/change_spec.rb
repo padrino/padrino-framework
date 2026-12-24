@@ -161,6 +161,18 @@ describe 'Change selected' do
     ADMIN.admin_pages['Account'] = page if page
   end
 
+  it 'has a link beside each box, in the header too, to the first thing that can be done with the ticked ones' do
+    2.times { |index| add :jobs, title: "J#{index}", state: 0 }
+    page = visit('/admin/jobs')
+    jumps = -> { shown.css('.admin-check > input + a').map { |link| [link.text, link['href']] } }
+    assert_equal [['Change selected', '#change-selected']] * 3, jumps.call
+    assert_equal 'summary', page.at_css('.admin-bulk #change-selected').name
+    add :claims, title: 'C'
+    page = visit('/admin/claims')
+    assert_equal [['Delete selected', '#delete-selected']] * 2, jumps.call, 'nothing to change'
+    assert_equal 'button', page.at_css('.admin-bulk #delete-selected').name
+  end
+
   it 'changes only the records that the account may edit, and shows no check boxes to someone who can do nothing with them' do
     3.times { |index| add :jobs, title: "J#{index}", state: 0 }
     page = visit('/admin/jobs', 'reader')

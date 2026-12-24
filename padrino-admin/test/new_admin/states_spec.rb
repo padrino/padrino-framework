@@ -58,6 +58,13 @@ describe 'The states of a list' do
     assert_equal([['Queued', 'queued', true]], options(page, 'filter[state]').select(&:last))
   end
 
+  it 'counts the filters in use on the button, without the state that a link shows' do
+    add_jobs
+    counts = { 'filter[state]=queued' => nil, 'filter[state]=queued&filter[rush]=false' => '(1)', 'filter[state]=queued&filter[rush]=false&q=J' => '(1)',
+               'filter[state]=gone' => '(1)', 'filter[rush]=false&q=J' => '(1)' }
+    assert_equal(counts, counts.to_h { |query, _| [query, visit("/admin/jobs?#{query}").at_css('.admin-filters summary').text[/\(\d+\)/]] })
+  end
+
   it 'has no line of filters for the state alone, and one for phones for the order alone' do
     add_jobs
     assert_nil visit('/admin/jobs?filter[state]=queued').at_css('.admin-chips')

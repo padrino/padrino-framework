@@ -91,12 +91,15 @@ describe 'The helpers of the new admin' do
     end
   end
 
-  it 'should show three columns of a list on a phone, five on a tablet and all on a wide screen' do
-    row = record(name: 'One', maker: 'Two')
-    cells = Array.new(8) { |position| Nokogiri::HTML.fragment(view.admin_list_cell(row, position.zero? ? :name : :maker, position, link: '/one')).children.first }
+  it 'should show two or three columns of a list on a phone, five on a tablet and all on a wide screen' do
+    columns = %i[name a b c d e f g]
+    row = record(**columns.to_h { |column| [column, "<#{column}>"] })
+    html = columns.map { |column| view.admin_list_cell(row, column, columns, link: '/one') }.join
+    cells = Nokogiri::HTML("<table><tr>#{html}</tr></table>").css('tr > *')
     assert_equal %w[th td td td td td td td], cells.map(&:name)
-    assert_equal([nil, nil, nil, *(['d-none d-sm-table-cell'] * 2), *(['d-none d-xl-table-cell'] * 3)], cells.map { |cell| cell['class'] })
-    assert_equal ['row', '/one', 'One'], [cells[0]['scope'], cells[0].at_css('a')['href'], cells[0].text]
+    assert_equal([nil, nil, 'admin-third', *(['d-none d-sm-table-cell'] * 2), *(['d-none d-xl-table-cell'] * 3)], cells.map { |cell| cell['class'] })
+    assert_equal ['row', '/one', '<name>'], [cells[0]['scope'], cells[0].at_css('a')['href'], cells[0].at_css('a').text]
+    assert_equal "<b>\u00A0· <c>\u00A0· <d>\u00A0· <e>\u00A0· <f>\u00A0· <g>", cells[0].at_css('.admin-more').text
   end
 
   it 'should colour the words it knows, however they are written, and leave the others plain' do

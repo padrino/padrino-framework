@@ -114,6 +114,14 @@
     window.addEventListener('pageshow', function () { sync(); setTimeout(sync); });
   }
 
+  /* From a ticked box to what can be done with it, which is in view: without scrolling the list away. */
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest('.admin-check a');
+    if (!link) return;
+    event.preventDefault();
+    document.querySelector(link.hash).focus({ preventScroll: true });
+  });
+
   /* Ask before deleting in a dialog, with the form of the page that asks. When it can't be loaded, that page opens. */
   var dialog = document.getElementById('admin-dialog');
   if (dialog && dialog.showModal) {

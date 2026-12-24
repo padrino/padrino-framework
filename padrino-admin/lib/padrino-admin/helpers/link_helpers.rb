@@ -9,6 +9,9 @@ module Padrino
         # With more records than this, a table is too large for a menu.
         # @api private
         MENU_LIMIT = 200
+        # How many records of each kind the page of a record shows that point at it.
+        # @api private
+        RELATED_RECORDS = 5
         # How long, in seconds, a table that is too large for a menu goes without being looked at again.
         # @api private
         LARGE_TABLE_RECHECK = 600
@@ -26,7 +29,9 @@ module Padrino
         #
         # @param [Object] record
         # @return [Array<Hash>]
-        #   with the +:name+ of the association, the +:count+ of its records as text and the +:path+ of their list.
+        #   with the +:name+ of the association, the +:count+ of its records as text, the +:path+ of their list and the
+        #   +:newest+ of them, each with its +:name+, its +:path+, its enum as +:detail+ in HTML and its +:time+, or nil for
+        #   what it doesn't have.
         #
         def admin_link_children(record)
           admin_info(record.class).children.filter_map do |children|
@@ -36,7 +41,10 @@ module Padrino
             path = admin_link_path(children.model, :index, filter: { children.column => key.to_s })
             next unless path
 
-            { name: children.name, count: admin_count(Records.of(children.model).where(children.column => key).count), path: path }
+            records = Records.of(children.model).where(children.column => key)
+            newest = records.order_by(nil, :desc).first(RELATED_RECORDS + 1)
+            { name: children.name, count: admin_count(newest.size > RELATED_RECORDS ? records.count : [newest.size, false]), path: path,
+              newest: newest.first(RELATED_RECORDS).map { |child| admin_link_child(children.model, child) } }
           end
         end
 
@@ -77,6 +85,13 @@ module Padrino
         end
 
         private
+
+        def admin_link_child(model, record)
+          state = settings.admin_page_for(model)[:detail]
+          state = nil unless state && admin_info(model).kind(state) == :enum && record.public_send(state)
+          { name: admin_linked_label(record), path: admin_link_path(model, :show, id: admin_record_key(record)),
+            detail: (admin_value(record, state) if state), time: (record.created_at if record.respond_to?(:created_at)) }
+        end
 
         # The name of the record of +target+ with +key+, as a link to its page. It is plain text without a page the
         # account may open, and "#" with the key without a record. On a list, one query for each column loads the

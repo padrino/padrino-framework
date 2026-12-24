@@ -1,7 +1,7 @@
 <%%# Above a list: search, sort and filters in one form, what to do with the selected rows, the links to each state, and what is applied. %>
 <%% if list.records.any? || list.narrowed? %>
   <%% menus = list.filters.map { |filter| [filter, admin_filter_options(filter)] } %>
-  <%% count = list.applied_filters.size %>
+  <%% count = admin_list_filters(list).size %>
   <form class="admin-tools" method="get" action="<%%= url(route, :index) %>" role="search">
     <%% if list.searchable? %>
       <%% search = pat(:search_columns, columns: admin_column_words(model, list.searchable_columns)) %>
@@ -40,7 +40,7 @@
         <span class="text-body-secondary" role="status" data-bulk-status="<%%= h(pat(:selected_count)) %>"></span>
         <%%= partial 'shared/change', locals: { list: list, route: route } %>
         <%% if admin_list_delete?(route) %>
-          <button class="btn btn-outline-danger" form="bulk" data-bulk><%%= h(pat(:delete_selected)) %></button>
+          <button class="btn btn-outline-danger" id="delete-selected" form="bulk" data-bulk><%%= h(pat(:delete_selected)) %></button>
         <%% end %>
       </div>
     <%% end %>

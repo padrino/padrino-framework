@@ -4,7 +4,7 @@
   <%%# Enter on a check box presses the first button of its form: this one, which does nothing, not one of the menu. %>
   <button form="bulk" formmethod="dialog" hidden></button>
   <details class="admin-pop admin-change">
-    <summary class="btn btn-outline-secondary dropdown-toggle"><%%= h(pat(:change_selected)) %></summary>
+    <summary class="btn btn-outline-secondary dropdown-toggle" id="change-selected"><%%= h(pat(:change_selected)) %></summary>
     <div class="admin-panel shadow">
       <%% fields.each do |field| %>
         <%% id = "change-#{field[:column]}" %>
