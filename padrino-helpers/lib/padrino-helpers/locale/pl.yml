@@ -52,7 +52,7 @@ pl:
         other: "mniej niż %{count} sekund"
       x_seconds:
         one:   "sekundę"
-        few:   "%{count} sekundy"
+        few:   "%{count} sek."
         other: "%{count} sek."
       less_than_x_minutes:
         one:   "mniej niż minutę"
@@ -60,7 +60,7 @@ pl:
         other: "mniej niż %{count} minut"
       x_minutes:
         one:   "minutę"
-        few:   "%{count} minuty"
+        few:   "%{count} min"
         other: "%{count} min"
       about_x_hours:
         one:   "około godziny"
@@ -73,7 +73,7 @@ pl:
         other: "około %{count} miesięcy"
       x_months:
         one:   "1 miesiąc"
-        few:   "%{count} miesiące"
+        few:   "%{count} mies."
         other: "%{count} mies."
       about_x_years:
         one:   "około roku"

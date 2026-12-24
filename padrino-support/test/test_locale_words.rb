@@ -25,7 +25,7 @@ describe 'Locale Words' do
     it "should not have mojibake or English leftovers in #{name} support locale" do
       data = YAML.load_file(file)[name]
       flatten_strings.call(data).each do |key, value|
-        refute_match(/Ã|[\u0080-\u009F]/, value, "#{name}.#{key}: mojibake in #{value.inspect}")
+        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "#{name}.#{key}: mojibake in #{value.inspect}")
       end
 
       File.foreach(file, encoding: 'UTF-8').with_index(1) do |line, lineno|

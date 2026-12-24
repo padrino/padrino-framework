@@ -25,7 +25,7 @@ da:
       select_all: "Vælg alt"
       deselect_all: "Fravælg alle"
       delete_selected: "Slet valgte"
-      delete_selected_title: "Er du sikker på du vil slette alle de valgte elementer?"
+      delete_selected_title: "Er du sikker på, at du vil slette alle de valgte elementer?"
       example: "Eks.: en simpel tekst"
       new_title: "Ny %{model}"
       create_title: "Redigering af %{model}"

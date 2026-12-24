@@ -93,7 +93,7 @@ uk:
         other: "більше %{count} років"
       almost_x_years:
         one:   "майже рік"
-        other: "майже %{count} роки"
+        other: "майже %{count} р."
   models:
     errors:
       template:

@@ -47,10 +47,10 @@ pt_br:
         title: "Erro"
         '403':
           title: "Erro 403"
-          description: "proibido"
+          description: "Proibido"
         '404':
           title: "Erro 404"
-          description: "não encontrado"
+          description: "Não encontrado"
         '500':
           title: "Erro 500"
           description: "Erro de servidor"

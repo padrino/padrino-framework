@@ -47,7 +47,7 @@
         title: "Feil"
         '403':
           title: "Feil 403"
-          description: "forbudt"
+          description: "Forbudt"
         '404':
           title: "Feil 404"
           description: "Finner ikke"

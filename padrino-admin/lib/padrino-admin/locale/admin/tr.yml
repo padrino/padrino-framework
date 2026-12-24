@@ -17,7 +17,7 @@ tr:
       show: "Göster"
       delete: "Sil"
       confirm: "Emin misiniz?"
-      created_at: "Oluşturulma"
+      created_at: "Oluşturulma tarihi"
       all: "Tümü"
       profile: "Profilinizi düzenleyin"
       settings: "Ayarlar"

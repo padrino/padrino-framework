@@ -42,7 +42,7 @@ it:
       delete_error: "Impossibile cancellare il %{model}!"
       delete_warning: "Non è stato possibile trovare il %{model} con l'ID %{id}."
       destroy_many_error: "Devi selezionare almeno un %{model} da eliminare."
-      destroy_many_success: "%{model} %{ids} eliminato con successo."
+      destroy_many_success: "%{model} %{ids} eliminati con successo."
       custom_errors:
         title: "Errore"
         '403':

@@ -7,7 +7,7 @@ de:
         password: "Kennwort"
         bypass: "Login umgehen?"
         sign_in: "Anmelden"
-        error: "E-Mail oder Passwort falsch."
+        error: "E-Mail oder Kennwort falsch."
       save: "Speichern"
       save_and_continue: "Speichern und weiter"
       cancel: "Abbrechen"
@@ -47,10 +47,10 @@ de:
         title: "Fehler"
         '403':
           title: "Fehler 403"
-          description: "verboten"
+          description: "Verboten"
         '404':
           title: "Fehler 404"
-          description: "nicht gefunden"
+          description: "Nicht gefunden"
         '500':
           title: "Fehler 500"
           description: "Server-Fehler"

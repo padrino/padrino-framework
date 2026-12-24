@@ -47,10 +47,10 @@ nl:
         title: "Fout"
         '403':
           title: "Fout 403"
-          description: "verboden"
+          description: "Verboden"
         '404':
           title: "Fout 404"
-          description: "niet gevonden"
+          description: "Niet gevonden"
         '500':
           title: "Fout 500"
           description: "Serverfout"

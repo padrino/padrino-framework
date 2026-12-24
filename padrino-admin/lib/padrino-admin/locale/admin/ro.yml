@@ -47,10 +47,10 @@ ro:
         title: "Eroare"
         '403':
           title: "Eroare 403"
-          description: "interzis"
+          description: "Interzis"
         '404':
           title: "Eroare 404"
-          description: "nu a fost găsit"
+          description: "Nu a fost găsit"
         '500':
           title: "Eroare 500"
           description: "Eroare de server"

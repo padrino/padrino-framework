@@ -62,14 +62,14 @@ ja:
     distance_in_words:
       half_a_minute: "30秒"
       less_than_x_seconds:
-        one:   "1 秒足らず"
-        other: "%{count} 秒足らず"
+        one:   "1 秒以内"
+        other: "%{count} 秒以内"
       x_seconds:
         one:   "1 秒"
         other: "%{count} 秒"
       less_than_x_minutes:
-        one:   "1 分足らず"
-        other: "%{count} 分足らず"
+        one:   "1 分以内"
+        other: "%{count} 分以内"
       x_minutes:
         one:   "1 分"
         other: "%{count} 分"

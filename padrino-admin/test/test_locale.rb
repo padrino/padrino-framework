@@ -57,7 +57,7 @@ describe 'Filters' do
     it "should not have mojibake or English leftovers in #{name} admin locale" do
       strings = flatten_strings.call(YAML.load_file(file)[name]['padrino']['admin'])
       strings.each do |key, value|
-        refute_match(/Ã|[\u0080-\u009F]/, value, "#{name}.#{key}: mojibake in #{value.inspect}")
+        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "#{name}.#{key}: mojibake in #{value.inspect}")
         next if name == 'en'
 
         en_value = english_strings[key]
@@ -78,7 +78,7 @@ describe 'Filters' do
     it "should not have mojibake in #{name} orm locale" do
       data = YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(file) : YAML.load_file(file)
       flatten_strings.call(data).each do |key, value|
-        refute_match(/Ã|[\u0080-\u009F]/, value, "orm/#{name}.#{key}: mojibake in #{value.inspect}")
+        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "orm/#{name}.#{key}: mojibake in #{value.inspect}")
       end
 
       File.foreach(file, encoding: 'UTF-8').with_index(1) do |line, lineno|

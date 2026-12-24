@@ -74,6 +74,6 @@ fr:
     errors:
       template:
         header:
-          one:    "1 erreur a empêché ce %{model} d'être sauvé"
-          other:  "%{count} erreurs ont empêché ce %{model} d'être sauvé"
+          one:    "1 erreur a empêché ce %{model} d'être enregistré"
+          other:  "%{count} erreurs ont empêché ce %{model} d'être enregistré"
         body: "Il y avait des problèmes avec les champs suivants:"
