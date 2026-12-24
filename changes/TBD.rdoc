@@ -1,1 +1,1 @@
-- FIX #TBD Generators work in a shell without a UTF-8 locale (`LC_ALL=C`, as in some Docker images and CI jobs) on a project whose files hold non-ASCII text, instead of stopping with "invalid byte sequence in US-ASCII" (@nesquena)
+- FIX #TBD Generators work in a shell without a UTF-8 locale (`LC_ALL=C`, as in some Docker images and CI jobs) on a project whose files hold non-ASCII text, instead of stopping with "invalid byte sequence in US-ASCII". They read a project's files as UTF-8 whatever the locale (@nesquena)
