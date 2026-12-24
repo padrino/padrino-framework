@@ -187,6 +187,28 @@ describe 'Message settings' do
       end
     end
 
+    it 'should leave the body alone in a part that an interceptor signed, and one with another type' do
+      signed = nil
+      sign = proc do |mail|
+        inner = Mail::Part.new(content_type: 'multipart/mixed')
+        mail.parts.to_a.each { |part| inner.add_part(part) }
+        signed = inner.encoded
+        mail.body = ''
+        mail.content_type = 'multipart/signed'
+        mail.add_part(inner)
+      end
+      interceptor = Class.new { define_singleton_method(:delivering_email, &sign) }
+      Mail.register_interceptor(interceptor)
+      sent = deliver { content_type :html; body '<b>body</b>'; add_file filename: 'a.csv', content: 'file' }.encoded
+      assert_includes sent, signed
+
+      Mail.unregister_interceptor(interceptor)
+      email = deliver { content_type :html; body 'BEGIN:VCALENDAR'; add_file filename: 'a.csv', content: 'file'; text_part.content_type = 'text/calendar' }
+      assert_equal ['multipart/mixed', ['text/calendar', 'BEGIN:VCALENDAR'], ['text/csv', 'file']], received(email)
+    ensure
+      Mail.unregister_interceptor(interceptor)
+    end
+
     it 'should follow the last one set after a file' do
       email = deliver { body 'a < b'; add_file filename: 'a.csv', content: 'file'; content_type :plain }
       assert_equal ['multipart/mixed', ['text/plain', 'a < b'], ['text/csv', 'file']], received(email)

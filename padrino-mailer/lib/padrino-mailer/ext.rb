@@ -213,8 +213,11 @@ module Mail # @private
         # Mail made it, unlike the parts a message is given with text_part or part.
         @_body_part = parts.find { |part| part.mime_type == 'text/plain' && !part.attachment? && !part.instance_variable_get(:@_padrino_mailer_owned) }
       end
-      body_part = @_body_part
-      return if !@_body_type || !body_part || html_part
+      return if !@_body_type || html_part
+
+      # An interceptor can have moved it, such as into a part that it signed, or given it another type.
+      body_part = parts.find { |part| part.equal?(@_body_part) && part.mime_type == 'text/plain' }
+      return unless body_part
 
       @text_part = nil if @text_part.equal?(body_part)
       body_part.content_type = @_body_type
