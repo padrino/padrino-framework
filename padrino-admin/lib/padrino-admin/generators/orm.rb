@@ -132,18 +132,18 @@ module Padrino
 
         def find_by_ids(params = nil)
           case orm
-          when :sequel then "#{klass_name}.where(id: #{params})"
-          when :activerecord, :mongoid then "#{klass_name}.find(#{params})"
+          when :activerecord then "#{klass_name}.where(#{klass_name}.primary_key => #{params})"
+          when :sequel then "#{klass_name}.where(#{klass_name}.primary_key => #{params}).all"
+          when :mongoid then "#{klass_name}.in(_id: #{params})"
           else raise OrmError, "Adapter #{orm} is not yet supported!"
           end
         end
 
+        # On Sequel in one transaction, so a refusal or an error part-way through deletes nothing.
         def multiple_destroy(params = nil)
-          case orm
-          when :sequel then "#{params}.destroy"
-          when :mongoid then "#{params}.each(&:destroy)"
-          else "#{klass_name}.destroy #{params}"
-          end
+          destroyed = "#{params}.map(&:destroy).all?"
+          destroyed = "#{klass_name}.db.transaction(savepoint: true) { #{destroyed} || raise(Sequel::Rollback) }" if orm == :sequel
+          "#{params}.any? && #{destroyed}"
         end
 
         def has_error(field)

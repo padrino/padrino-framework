@@ -39,7 +39,7 @@ nl:
       update_warning: "Kan niet vinden het %{model} met id %{id}"
       delete_title: "Delete %{model}?"
       delete_success: "%{model} met id %{id} is succesvol verwijderd."
-      delete_error: "Kan% verwijderen {model}!"
+      delete_error: "Kan %{model} niet verwijderen!"
       delete_warning: "Kan niet vinden het %{model} met id %{id}."
       destroy_many_error: "U moet ten minste een %{model} om te verwijderen."
       destroy_many_success: "%{model} %{ids} werden met succes verwijderd."

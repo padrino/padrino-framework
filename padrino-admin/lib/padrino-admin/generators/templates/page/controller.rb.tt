@@ -56,7 +56,11 @@
     @title = '<%= @orm.name_plural.capitalize %>'
     <%= @orm.name_singular %> = <%= @orm.find("params[:id]") %>
     if <%= @orm.name_singular %>
+<% if @orm.name_singular == @admin_model -%>
+      if <%= @orm.name_singular %> != current_account && <%= @orm.destroy %>
+<% else -%>
       if <%= @orm.destroy %>
+<% end -%>
         flash[:success] = pat(:delete_success, model: '<%= @orm.name_singular.capitalize %>', id: params[:id])
       else
         flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
@@ -69,20 +73,22 @@
 
   delete :destroy_many do
     @title = '<%= @orm.name_plural.capitalize %>'
-    unless params[:<%= @orm.name_singular %>_ids]
+    ids = params[:<%= @orm.name_singular %>_ids].is_a?(String) ? params[:<%= @orm.name_singular %>_ids].split(',').map(&:strip).reject(&:empty?) : []
+    if ids.empty?
       flash[:error] = pat(:destroy_many_error, model: '<%= @orm.name_singular %>')
       redirect(url(:<%= @orm.name_plural %>, :index))
     end
-    ids = params[:<%= @orm.name_param %>_ids].split(',').map(&:strip)
     <%= @orm.name_plural %> = <%= @orm.find_by_ids("ids") %>
-    <% if @orm.name_singular == @admin_model %>
-    if <%= @orm.name_plural %>.include? current_account
+<% if @orm.name_singular == @admin_model -%>
+    if <%= @orm.name_plural %>.include?(current_account)
       flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
     elsif <%= @orm.multiple_destroy(@orm.name_plural) %>
-    <% else %>
+<% else -%>
     if <%= @orm.multiple_destroy(@orm.name_plural) %>
-    <% end %>
+<% end -%>
       flash[:success] = pat(:destroy_many_success, model: '<%= @orm.name_plural.capitalize %>', ids: ids.join(', '))
+    else
+      flash[:error] = pat(:delete_error, model: '<%= @orm.name_singular %>')
     end
     redirect url(:<%= @orm.name_plural %>, :index)
   end

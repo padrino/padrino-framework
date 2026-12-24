@@ -38,7 +38,7 @@ group :development do
     puts "=> Using Haml version ~> #{ENV['HAML_VERSION']}"
     gem 'haml', "~> #{ENV['HAML_VERSION']}"
   else
-    gem 'haml', '>= 5'
+    gem 'haml', '>= 6'
   end
 
   if ENV['ERB_ENGINE'] == 'stdlib'

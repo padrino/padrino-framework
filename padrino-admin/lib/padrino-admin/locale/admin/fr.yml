@@ -30,7 +30,7 @@ fr:
       new_title: " Nouveau %{model}"
       create_title: "%{model} Édition"
       create_success: "%{model} a été créé avec succès."
-      create_error: "Impossible de créer le %{model}}"
+      create_error: "Impossible de créer le %{model}"
       edit_title: "%{model} Édition"
       edit_warning: "Impossible de trouver le %{model} avec l'ID %{id}."
       update_title: "%{model} Édition"
