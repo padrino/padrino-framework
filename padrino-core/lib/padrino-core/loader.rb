@@ -180,23 +180,27 @@ module Padrino
       options = { cyclic: true }.update(paths.last.is_a?(Hash) ? paths.pop : {})
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
+      files = Reloader.in_order(files)
 
       until files.empty?
-        error = fatal = loaded = nil
+        errors = {}
+        fatal = loaded = nil
 
         files.dup.each do |file|
-          Reloader.enabled? || options[:force] ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
+          tracked = Reloader.enabled? || options[:force] || options[:track]
+          tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
           loaded = true
         rescue NameError, LoadError => error
-          raise if Reloader.send(:path_excluded?, file) || options[:cyclic] == false
+          errors[file] = error
+          raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => fatal
           break
         end
 
         next unless fatal || !loaded
-        exception = fatal || error
+        exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception
       end
@@ -217,6 +221,16 @@ module Padrino
     end
 
     private
+
+    ##
+    # The error to raise when none of the files loads: the last one, but for those that only say that the
+    # class of another of the files is missing, as it is because of that file's own error.
+    #
+    def original_error(errors)
+      classes = errors.keys.map { |file| Inflections.camelize(File.basename(file, '.rb')) }
+      original = errors.values.reject { |error| error.is_a?(NameError) && classes.include?(error.name.to_s) }
+      original.last || errors.values.last
+    end
 
     def modules_dependency_paths
       modules.map(&:dependency_paths).flatten

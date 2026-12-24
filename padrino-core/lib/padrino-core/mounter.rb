@@ -35,17 +35,13 @@ module Padrino
       @app_obj   = options[:app_obj]   || app_constant || locate_app_object
 
       ensure_app_file! || ensure_app_object!
-      unless padrino_application?
-        @app_obj.extend ApplicationExtension
-        @app_obj.mounter_options = options
-      end
+      @options = options
+      extend_application
 
       @app_root  = options[:app_root] || (@app_obj.respond_to?(:root) && @app_obj.root || File.dirname(@app_file))
       @uri_root  = '/'
       @cascade   = DEFAULT_CASCADE.dup if options[:cascade] == true
       @cascade ||= options[:cascade] ? Array(options[:cascade]) : []
-
-      Padrino::Reloader.exclude_constants << @app_class
     end
 
     def padrino_application?
@@ -113,6 +109,18 @@ module Padrino
         app_obj.public_folder = Padrino.root('public', uri_root) unless public_folder_exists
       end
       app_obj.setup_application! # Initializes the app here with above settings.
+    end
+
+    ##
+    # Finds the class of the application again, which a reload replaces, and sets it up.
+    #
+    # @private
+    def remount
+      app_obj = Reloader.current(@app_obj) || locate_app_object
+      ensure_app_object!(app_obj)
+      @app_obj = app_obj
+      extend_application
+      setup_application!
     end
 
     ##
@@ -190,16 +198,21 @@ module Padrino
 
     protected
 
+    def extend_application
+      return if padrino_application?
+      @app_obj.extend ApplicationExtension
+      @app_obj.mounter_options = @options
+    end
+
     ##
     # Locates and requires the file to load the app constant.
     #
     def locate_app_object
-      @_app_object ||= begin
-        ensure_app_file!
-        # Always tracked, since Application#reload! must re-run the app file.
-        Reloader.safe_load(app_file) if File.file?(app_file)
-        app_constant
-      end
+      ensure_app_file!
+      # Always tracked, since Application#reload! must re-run the app file.
+      file = [app_file, "#{app_file}.rb"].find { |path| File.file?(path) }
+      Reloader.safe_load(file) if file
+      app_constant
     end
 
     ##
@@ -218,7 +231,7 @@ module Padrino
 
       Padrino.modules.each { |mod| candidates << mod.root(simple_name, 'app.rb') if mod.name == mod_name }
       candidates << Padrino.root('app', 'app.rb')
-      candidates.find { |candidate| File.exist?(candidate) }
+      candidates.compact.find { |candidate| File.exist?(candidate) }
     end
 
     ###
@@ -232,9 +245,9 @@ module Padrino
     ###
     # Raises an exception unless app_obj is defined properly.
     #
-    def ensure_app_object!
+    def ensure_app_object!(app_obj = @app_obj)
       message = "Unable to locate app for '#{app_class}', try with app_class: 'MyAppClass'"
-      raise MounterException, message unless @app_obj
+      raise MounterException, message unless app_obj
     end
   end
 

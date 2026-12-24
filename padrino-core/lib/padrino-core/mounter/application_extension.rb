@@ -5,6 +5,7 @@ module Padrino
       attr_writer :public_folder
 
       def dependencies
+        return [] unless app_file
         @__dependencies ||= Dir.glob("#{root}/**/*.rb").delete_if { |path| path == app_file }
       end
 
@@ -36,10 +37,18 @@ module Padrino
         end
       end
 
+      ##
+      # Raises the error of a reload that failed, as Reloader::Rack does in a Padrino application.
+      #
+      def call(env)
+        Reloader.raise_error
+        super
+      end
+
       private
 
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
+        Padrino.require_dependencies(dependencies, track: Reloader.track?(self), app: true)
       end
 
       def trace_method(method_name)

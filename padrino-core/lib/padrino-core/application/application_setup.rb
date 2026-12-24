@@ -168,7 +168,8 @@ module Padrino
         return unless defined? I18n
 
         Reloader.special_files += locale_path
-        I18n.load_path << locale_path
+        locale_path.each { |file| Reloader::MTIMES[file] = File.mtime(file) }
+        I18n.load_path |= locale_path
         I18n.reload!
       end
 

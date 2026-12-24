@@ -254,11 +254,7 @@ describe 'SimpleReloader' do
     end
 
     after do
-      Dir.glob("#{@dir}/**/*.rb").each do |file|
-        Padrino::Reloader::Storage.remove(file)
-        Padrino::Reloader::MTIMES.delete(file)
-        $LOADED_FEATURES.delete(file)
-      end
+      Padrino::Reloader.send(:unload, Dir.glob("#{@dir}/**/*.rb"))
       @constants.each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
       FileUtils.rm_rf(@dir)
     end
@@ -292,6 +288,29 @@ describe 'SimpleReloader' do
       refute Object.const_defined?(:ReloaderPoint, false), 'ReloaderPoint was not removed'
       refute Object.const_defined?(:ReloaderShape, false), 'ReloaderShape was not removed'
       refute ReloaderLabeled.method_defined?(:removed), 'ReloaderLabeled was not reloaded'
+    end
+
+    it 'should unload a project class whose methods all come from a gem, as a model with only macros' do
+      @constants.concat(%i[ReloaderMacros ReloaderMacroModel])
+      Dir.mktmpdir do |gem_dir|
+        File.write("#{gem_dir}/macros.rb", <<-RUBY)
+          module ReloaderMacros
+            def states(*names)
+              names.each do |name|
+                raise ArgumentError, "\#{name} is already defined" if method_defined?(name)
+                define_method(name) { name }
+              end
+            end
+          end
+        RUBY
+        load "#{gem_dir}/macros.rb"
+      end
+      file = write('models/macro.rb', "class ReloaderMacroModel\n  extend ReloaderMacros\n  states :paid\nend\n")
+      Padrino::Reloader.safe_load(file)
+
+      File.write(file, "class ReloaderMacroModel\n  extend ReloaderMacros\n  states :paid, :sent\nend\n")
+      Padrino::Reloader.safe_load(file, force: true)
+      assert_equal %i[paid sent], ReloaderMacroModel.instance_methods(false).sort
     end
 
     it 'should keep the Struct and aliasing classes of an excluded folder that a reloaded project file requires' do
@@ -361,10 +380,18 @@ describe 'SimpleReloader' do
       assert ReloaderGemConcern.instance_variable_defined?(:@_included_block), 'ReloaderGemConcern was reset'
     end
 
+    it 'should name a file that is loaded again while it is loading' do
+      file = write('loads_its_folder/first.rb', "Padrino.require_dependencies(\"\#{__dir__}/*.rb\")\n")
+      error = assert_raises(NameError) { Padrino::Reloader.safe_load(file) }
+      assert_includes error.message, "#{file} was loaded again while it was still loading"
+      File.write(file, '')
+      Padrino::Reloader.safe_load(file)
+      assert_includes $LOADED_FEATURES, file
+    end
+
     if RUBY_ENGINE == 'jruby'
       it 'should keep Java classes' do
         java_class = Java::JavaUtil::ArrayList
-        assert Padrino::Reloader.send(:external_constant?, java_class)
         Padrino::Reloader.remove_constant(java_class)
         assert_same java_class, Java::JavaUtil::ArrayList
       end
@@ -380,11 +407,8 @@ describe 'SimpleReloader' do
 
     after do
       Padrino::Reloader.exclude.delete("#{@dir}/config")
-      Dir.glob(["#{@dir}/**/*.rb", "#{@gem_dir}/*.rb"]).each do |file|
-        Padrino::Reloader::Storage.remove(file)
-        Padrino::Reloader::MTIMES.delete(file)
-        $LOADED_FEATURES.delete(file)
-      end
+      Padrino::Reloader.send(:unload, Dir.glob("#{@dir}/**/*.rb"))
+      $LOADED_FEATURES.delete_if { |file| file.start_with?(@gem_dir, "#{@dir}/config") }
       %i[ReloaderRemote ReloaderLocal].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
       FileUtils.rm_rf([@dir, @gem_dir])
     end

@@ -47,7 +47,7 @@ Bundler.require(:default, RACK_ENV)
 
 ##
 # Require initializers before all other dependencies.
-# Dependencies from 'config' folder are NOT re-required on reload.
+# Dependencies from 'config' folder are NOT re-required on reload, except config/apps.rb.
 #
 Padrino.dependency_paths.unshift Padrino.root('config/initializers/*.rb')
 

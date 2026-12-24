@@ -71,18 +71,15 @@ module Padrino
     #
     # @return [#call]
     #   The Rack app: the router for the application, behind the middleware added with
-    #   {Padrino.use}, and, while reloading is enabled, wrapped in a lambda that takes turns.
+    #   {Padrino.use}, and, while reloading is enabled, in what builds it again after each reload.
     #
     # @raise [ApplicationLoadError]
     #   No applications were mounted.
     #
     def application
       warn 'WARNING! No apps are mounted. Please, mount apps in `config/apps.rb`' if Padrino.mounted_apps.empty?
-      router = Padrino::Router.new
-      Padrino.mounted_apps.each { |app| app.map_onto(router) }
-      warn_about_session_secret_in_source
-      app = middleware.empty? ? router : add_middleware(router)
-      Reloader.enabled? ? ->(env) { Reloader.serve { app.call(env) } } : app
+      return build_application unless Reloader.enabled?
+      Reloader::Front.new(reloads: Reloader.any_app_reloads?) { build_application }
     end
 
     ##
@@ -189,6 +186,13 @@ module Padrino
     end
 
     private
+
+    def build_application
+      router = Padrino::Router.new
+      Padrino.mounted_apps.each { |app| app.map_onto(router) }
+      warn_about_session_secret_in_source
+      middleware.empty? ? router : add_middleware(router)
+    end
 
     ##
     # Warns once per process (until Padrino.clear!) when a mounted app runs in

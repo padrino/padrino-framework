@@ -1,5 +1,9 @@
 require_relative 'helper'
 
+# Called by the apps' /hold routes, so a test can keep a request in progress, and while a reload runs the
+# file of ServingDemo, before its routes. Not in their files, which run again.
+ServingHold = Struct.new(:on_hold, :on_load).new
+
 require_relative 'fixtures/apps/serving/app'
 require_relative 'fixtures/apps/serving/steady'
 
@@ -89,7 +93,7 @@ describe 'Reloader while serving' do
   end
 
   after do
-    ServingDemo.on_hold = nil
+    ServingHold.on_hold = ServingHold.on_load = nil
     Padrino.clear!
     Padrino::Reloader.max_wait = @max_wait
     Padrino::Logger::Config[:test] = @log_config
@@ -114,14 +118,15 @@ describe 'Reloader while serving' do
     [response.status, response.body]
   end
 
-  # Makes the next Padrino.reload! reload the fixture's apps.
+  # Makes the next Padrino.reload! reload the fixture's apps, and the next request look for changes.
   def change_apps!
     Padrino::Reloader::MTIMES[ServingDemo.app_file] = Time.at(0)
+    Padrino::Reloader.instance_variable_set(:@looked_at, nil)
   end
 
   # Makes /hold signal entered, then wait until release is pushed and answer 'held'.
   def hold_requests(entered, release)
-    ServingDemo.on_hold = lambda do
+    ServingHold.on_hold = lambda do
       entered << true
       release.pop
       'held'
@@ -218,17 +223,17 @@ describe 'Reloader while serving' do
     Process.wait(pid) if pid
   end
 
-  # Runs the block with the reload of ServingDemo pausing once its routes are reset, until
-  # release is pushed; then it calls resumed, if given.
-  def pause_reload_after_reset(entered, release, resumed = nil, &block)
-    reset_router = ServingDemo.method(:reset_router!)
-    paused = lambda do
-      reset_router.call
+  # Runs the block with the reload pausing while it runs the file of ServingDemo, before its routes,
+  # until release is pushed; then it calls resumed, if given.
+  def pause_reload_after_reset(entered, release, resumed = nil)
+    ServingHold.on_load = lambda do
       entered << true
       release.pop
       resumed&.call
     end
-    ServingDemo.stub(:reset_router!, paused, &block)
+    yield
+  ensure
+    ServingHold.on_load = nil
   end
 
   it 'answers every request while the code reloads over and over' do
@@ -255,12 +260,10 @@ describe 'Reloader while serving' do
       end
     end
 
-    # Each reload pauses once ServingDemo's routes are reset, until a client of ServingDemo
+    # Each reload pauses while ServingDemo has no routes yet, until a client of ServingDemo
     # comes in: it waits for the reload, or (without the gate) runs in the middle of it.
     resets = overlaps = 0
-    reset_router = ServingDemo.method(:reset_router!)
-    paused = lambda do
-      reset_router.call
+    ServingHold.on_load = lambda do
       resets += 1
       index = clients.index { |client| client != Thread.current }
       count = counts[index]
@@ -270,7 +273,7 @@ describe 'Reloader while serving' do
                         Time.now > deadline
       overlaps += 1 if came_in
     end
-    ServingDemo.stub(:reset_router!, paused) do
+    begin
       # An edit made while a client's reload runs can be reloaded with it.
       until resets >= 10
         # Every client is serving requests when the code changes.
@@ -326,7 +329,7 @@ describe 'Reloader while serving' do
       holder = Thread.new { request('/hold') }
       pop_from(entered, holder)
       change_apps!
-      # The other app's first request checks for changes and reloads them.
+      # The other app's request checks for changes and reloads them.
       reloader = Thread.new { request('/other') }
       wait_for_turn(reloader)
       assert_equal 0, reloads.size, 'the code reloaded while a request was in progress'
@@ -371,7 +374,7 @@ describe 'Reloader while serving' do
     reloaded = Queue.new
     Padrino.after_load { reloaded << true }
     calls = 0
-    ServingDemo.on_hold = lambda do
+    ServingHold.on_hold = lambda do
       next "reloads: #{reloaded.size}" unless (calls += 1) == 1
 
       entered << true
@@ -480,7 +483,7 @@ describe 'Reloader while serving' do
 
   it 'serves a request that calls its own server while the code changes' do
     Padrino::Reloader.max_wait = 0.2
-    ServingDemo.on_hold = lambda do
+    ServingHold.on_hold = lambda do
       change_apps!
       # Served by another thread, as a request to the server over HTTP would be. Its app's
       # first request reloads the changes, so it waits for the request that called it.
@@ -495,7 +498,7 @@ describe 'Reloader while serving' do
     Padrino::Reloader.max_wait = 10
     entered = Queue.new
     release = Queue.new
-    ServingDemo.on_hold = lambda do
+    ServingHold.on_hold = lambda do
       entered << true
       release.pop
       Fiber.new { request('/') }.resume.last
@@ -676,7 +679,7 @@ describe 'Reloader while serving' do
       holders << Thread.new { request('/hold') }
       pop_from(entered, holders.first)
       change_apps!
-      # Each app's first request checks for changes, sees them and reloads them.
+      # Both requests check for changes, see them and reload them.
       holders << Thread.new { request('/other/hold') } << Thread.new { request('/third/hold') }
       holders.drop(1).each { |holder| wait_for_turn(holder) }
       assert holders.drop(1).all? { |holder| waiting_for_turn?(holder) }, 'a reload did not wait'
@@ -776,19 +779,16 @@ describe 'Reloader while serving' do
     Padrino.reload!
 
     begin
-      # As in development with Padrino::Reloader.enabled = false: only each app's Reloader
-      # middleware takes turns, and it checks for changes once a second at most.
+      # As in development with Padrino::Reloader.enabled = false: only the apps take turns.
       Padrino::Reloader.enabled = false
       @app = Padrino.application
       assert_equal [200, 'served'], request('/demo')
-      sleep 1.1
       assert_equal [200, 'other'], request('/other')
       change_apps!
 
       pause_reload_after_reset(entered, release) do
         reloader = Thread.new { request('/demo') }
         pop_from(entered, reloader)
-        # Too soon after its last request for the other app to check for changes itself.
         waiting = Thread.new { request('/other') }
         wait_for_turn(waiting)
         assert waiting_for_turn?(waiting), 'a request ran during the reload'
@@ -848,9 +848,9 @@ describe 'Reloader while serving' do
     assert_equal [200, 'served'], request('/')
   end
 
-  it 'compiles routes once when concurrent requests arrive after a reload' do
-    change_apps!
-    Padrino.reload!
+  it 'compiles routes once when concurrent requests arrive after the routes were replaced' do
+    ServingDemo.reset_router!
+    ServingDemo.get('/') { 'served' }
 
     route_compiles = Queue.new
     router_compiles = Queue.new
@@ -938,7 +938,8 @@ describe 'Reloader while serving' do
       pause_reload_after_reset(entered, release) do
         reloader = Thread.new { Padrino.reload! }
         pop_from(entered, reloader)
-        result = in_fork { request('/steady') }
+        # The request reloads the code itself, so its own reload must not wait here too.
+        result = in_fork { (release << true) && request('/steady') }
         assert_equal [200, 'steady'].inspect, result
       ensure
         release << true

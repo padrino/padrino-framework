@@ -1,0 +1,1965 @@
+require_relative 'helper'
+require 'tmpdir'
+
+describe 'Reloading models and other dependencies' do
+  before do
+    Padrino.clear! # an application that another test left mounted would reload once these clear the reloader
+    @dir = File.realpath(Dir.mktmpdir('reloader-dependencies'))
+    @paths = %w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" }
+    @apps = []
+    @clock = Time.now
+    @load_path = I18n.load_path.dup
+    # Like the macros of an ORM, which refuse to define an enum twice or add a callback twice.
+    Object.const_set(:ReloaderMacro, Module.new do
+      def macro(name, value = name)
+        raise ArgumentError, "#{name} is already defined" if method_defined?(name)
+        define_method(name) { value }
+      end
+    end)
+  end
+
+  after do
+    in_project { Padrino::Reloader.clear! }
+    $LOADED_FEATURES.delete_if { |file| file.start_with?(@dir) }
+    Object.constants.grep(/\AReloader[A-Z]/).each { |name| Object.send(:remove_const, name) }
+    I18n.load_path = @load_path # which reloads the texts
+    FileUtils.rm_rf(@dir)
+  end
+
+  # Writes a file of the project, with a later modification time each time.
+  def write(path, source)
+    file = "#{@dir}/#{path}"
+    FileUtils.mkdir_p(File.dirname(file))
+    File.write(file, source)
+    @clock += 1
+    File.utime(@clock, @clock, file)
+  end
+
+  def edit(path, from, to)
+    source = File.read("#{@dir}/#{path}")
+    assert_includes source, from
+    write(path, source.sub(from) { to })
+  end
+
+  def in_project(&block)
+    root = ->(*args) { File.expand_path(File.join(@dir, *args)) }
+    Padrino.stub(:root, root) do
+      Padrino.stub(:dependency_paths, @paths) { Padrino.stub(:mounted_apps, @apps, &block) }
+    end
+  end
+
+  def boot
+    in_project { Padrino.require_dependencies(Padrino.dependency_paths) }
+  end
+
+  def reload
+    in_project { Padrino.reload! }
+  end
+
+  def get(path)
+    in_project { Rack::MockRequest.new(ReloaderShop::App).get(path) }
+  end
+
+  def changed?
+    in_project { Padrino::Reloader.changed? }
+  end
+
+  # Mounts an application of the project, from app/app.rb.
+  def mount_app(body = '', reload: true)
+    write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n    set :reload, #{reload}\n#{body}  end\nend\n")
+    in_project do
+      @apps << Padrino::Mounter.new('ReloaderShop::App', app_file: "#{@dir}/app/app.rb")
+      ReloaderShop::App.setup_application!
+    end
+  end
+
+  # Two models that keep each other's class once they looked it up, as ORMs do for associations.
+  def write_associated_models(order = 'models/reloader_order.rb')
+    write('models/reloader_customer.rb', <<-RUBY)
+      class ReloaderCustomer
+        def self.order_class
+          @order_class ||= ReloaderOrder
+        end
+      end
+    RUBY
+    write(order, <<-RUBY)
+      class ReloaderOrder
+        def self.customer_class
+          @customer_class ||= ReloaderCustomer
+        end
+
+        def label
+          'old'
+        end
+      end
+    RUBY
+  end
+
+  def assert_associated(label)
+    assert_equal label, ReloaderCustomer.order_class.new.label
+    assert_same ReloaderCustomer, ReloaderOrder.customer_class
+    assert_same ReloaderOrder, ReloaderCustomer.order_class
+  end
+
+  describe 'between models' do
+    it 'should refresh a model that keeps the class of an edited one, each time' do
+      write_associated_models
+      boot
+      assert_associated 'old'
+
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_associated 'new'
+      edit('models/reloader_order.rb', 'new', 'newer')
+      reload
+      assert_associated 'newer'
+      refute changed?, 'the files count as changed after the reload'
+    end
+
+    it 'should find a new dataset method of a Sequel model through an association' do
+      begin
+        require 'sequel'
+      rescue LoadError
+        skip 'Sequel is not available'
+      end
+      Object.const_set(:ReloaderDB, Sequel.mock(columns: %i[id customer_id]))
+      write('models/reloader_customer.rb', <<-RUBY)
+        class ReloaderCustomer < Sequel::Model(ReloaderDB[:customers])
+          one_to_many :orders, class: :ReloaderOrder, key: :customer_id
+        end
+      RUBY
+      write('models/reloader_order.rb', <<-RUBY)
+        class ReloaderOrder < Sequel::Model(ReloaderDB[:orders])
+          many_to_one :customer, class: :ReloaderCustomer, key: :customer_id
+        end
+      RUBY
+      boot
+      customer = ReloaderCustomer.load(id: 1)
+      refute_respond_to customer.orders_dataset, :recent
+
+      edit('models/reloader_order.rb', '  many_to_one', "  dataset_module { def recent; limit(1); end }\n  many_to_one")
+      reload
+      customer = ReloaderCustomer.load(id: 1)
+      assert_match(/customer_id = 1\) LIMIT 1/, customer.orders_dataset.recent.sql.tr('."', ''))
+      assert_same ReloaderCustomer, ReloaderOrder.association_reflection(:customer).associated_class
+    end
+
+    it 'should give subclasses the edited superclass' do
+      write('models/reloader_a_special.rb', "class ReloaderASpecial < ReloaderOrder\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+      boot
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderASpecial.new.label
+      assert_same ReloaderOrder, ReloaderASpecial.superclass
+    end
+
+    it 'should keep every part of a model split over files, and run each part once' do
+      write('models/reloader_order.rb', "class ReloaderOrder\n  extend ReloaderMacro\n  macro :paid\n  def label; 'old'; end\nend\n")
+      write('models/reloader_order_price.rb', "class ReloaderOrder\n  macro :price, 1\nend\n")
+      write('models/reloader_order/line.rb', "class ReloaderOrder\n  class Line; end\nend\n")
+      boot
+
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal ['new', 1], [ReloaderOrder.new.label, ReloaderOrder.new.price]
+      assert ReloaderOrder.const_defined?(:Line, false), 'the class nested by another file is gone'
+      edit('models/reloader_order_price.rb', '1', '2')
+      reload
+      assert_equal ['new', 2], [ReloaderOrder.new.label, ReloaderOrder.new.price]
+    end
+
+    it 'should let a model load again on its own afterwards' do
+      write('models/reloader_order.rb', "class ReloaderOrder\n  extend ReloaderMacro\n  macro :status, 'old'\nend\n")
+      boot
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      in_project { Padrino.require_dependencies("#{@dir}/models/reloader_order.rb", force: true) }
+      assert_equal 'new', ReloaderOrder.new.status
+    end
+
+    it 'should replace a model that is a Struct, whose superclass is new each time' do
+      write('models/reloader_point.rb', "class ReloaderPoint < Struct.new(:x)\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+      boot
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      edit('models/reloader_point.rb', ':x', ':y')
+      reload
+      assert_equal %i[y], ReloaderPoint.members
+    end
+  end
+
+  describe 'with modules' do
+    # The model's file is loaded before the module's, which is in a deeper folder.
+    def write_module(folder, model)
+      write("#{folder}/reloader/tagged.rb", <<-RUBY)
+        module ReloaderTagged
+          def self.included(base)
+            base.define_method(:tag) { 'old' }
+          end
+        end
+      RUBY
+      write(model, "class ReloaderOrder\n  include ReloaderTagged\nend\n")
+    end
+
+    it 'should run the edited included hook of a module again in the models, and drop its removed methods' do
+      write_module('models', 'models/reloader_order.rb')
+      edit('models/reloader/tagged.rb', "Tagged\n", "Tagged\n  def removed; end\n")
+      boot
+      assert_respond_to ReloaderOrder.new, :removed
+      edit('models/reloader/tagged.rb', "  def removed; end\n", '')
+      edit('models/reloader/tagged.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderOrder.new.tag
+      refute_respond_to ReloaderOrder.new, :removed
+    end
+
+    it 'should run the edited included hook of a module in lib again in the classes there' do
+      write_module('lib', 'lib/reloader_order.rb')
+      boot
+      edit('lib/reloader/tagged.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderOrder.new.tag
+    end
+
+    it 'should run the edited hook of a nested module for a model that did not include it before' do
+      # JRuby's ObjectSpace.each_object(Module) calls each module's own hash, and fails on this one.
+      write('models/reloader_a_space.rb', <<-RUBY)
+        module ReloaderSpace
+          SPACE = self
+          module Nested; end
+          def self.hash(key); key; end
+        end
+      RUBY
+      write_module('models', 'models/reloader_order.rb')
+      write('models/reloader/tagged.rb', "module ReloaderSpace\n#{File.read("#{@dir}/models/reloader/tagged.rb")}end\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\nend\n")
+      boot
+      edit('models/reloader/tagged.rb', 'old', 'new')
+      edit('models/reloader_order.rb', "Order\n", "Order\n  include ReloaderSpace::ReloaderTagged\n")
+      reload
+      assert_equal 'new', ReloaderOrder.new.tag
+      assert_same ReloaderSpace, ReloaderSpace::SPACE
+    end
+
+    it 'should keep running the hook of a module with a class of its own in a model that starts including it' do
+      write_module('models', 'models/reloader_order.rb')
+      edit('models/reloader/tagged.rb', "Tagged\n", "Tagged\n  class Failed < StandardError; end\n")
+      edit('models/reloader_order.rb', "  include ReloaderTagged\n", '')
+      boot
+      edit('models/reloader_order.rb', "Order\n", "Order\n  include ReloaderTagged\n")
+      reload
+      assert_equal 'old', ReloaderOrder.new.tag
+      edit('models/reloader/tagged.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderOrder.new.tag
+    end
+
+    it 'should apply the included block of a concern a model did not include before' do
+      begin
+        require 'active_support/concern'
+      rescue LoadError
+        skip 'ActiveSupport is not available'
+      end
+      write('models/reloader_order.rb', "class ReloaderOrder\nend\n")
+      write('models/reloader/tagged.rb', <<-RUBY)
+        module ReloaderTagged
+          extend ActiveSupport::Concern
+          included { define_method(:tag) { 'tag' } }
+        end
+      RUBY
+      boot
+      edit('models/reloader_order.rb', "Order\n", "Order\n  include ReloaderTagged\n")
+      reload
+      assert_equal 'tag', ReloaderOrder.new.tag
+    end
+
+    it 'should leave a namespace that holds what files it does not reload set' do
+      write('models/reloader_space/order.rb', "module ReloaderSpace\n  class Order\n    def label; 'old'; end\n  end\nend\n")
+      write('config/keys.rb', "module ReloaderSpace\n  KEY = 'secret'\nend\n")
+      Padrino::Reloader.exclude << "#{@dir}/config"
+      boot
+      in_project { require "#{@dir}/config/keys.rb" }
+      edit('models/reloader_space/order.rb', 'old', 'new')
+      reload
+      assert_equal %w[new secret], [ReloaderSpace::Order.new.label, ReloaderSpace::KEY]
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/config")
+    end
+
+    it 'should not reset an excluded class that has a reset! of its own' do
+      write('lib/reloader_counter.rb', "class ReloaderCounter\n  def self.count; @count ||= 0; end\n  def self.add; @count = count + 1; end\n  def self.reset!; @count = 0; end\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder; end\n")
+      excluded = Padrino::Reloader.exclude_constants.dup
+      Padrino::Reloader.exclude_constants << 'ReloaderCounter'
+      boot
+      ReloaderCounter.add
+      edit('models/reloader_order.rb', '; end', "\nend")
+      reload
+      assert_equal 1, ReloaderCounter.count
+    ensure
+      Padrino::Reloader.exclude_constants.replace(excluded)
+    end
+
+    it 'should reload a frozen module' do
+      write('models/reloader_rates.rb', "module ReloaderRates\n  class Rate; end\n  VAT = 20\n  freeze\nend\n")
+      boot
+      edit('models/reloader_rates.rb', '20', '21')
+      reload
+      assert_equal 21, ReloaderRates::VAT
+    end
+
+    it 'should reload a class that a project file defines inside a module of a gem' do
+      gem_dir = Dir.mktmpdir
+      File.write("#{gem_dir}/reloader_gem.rb", "module ReloaderGem\n  def self.version; 1; end\nend\n")
+      load "#{gem_dir}/reloader_gem.rb"
+      write('lib/reloader_plugin.rb', "module ReloaderGem\n  class Plugin < Struct.new(:x)\n  end\nend\n")
+      boot
+      edit('lib/reloader_plugin.rb', ':x', ':y')
+      reload
+      assert_equal %i[y], ReloaderGem::Plugin.members
+      assert_equal 1, ReloaderGem.version
+    ensure
+      FileUtils.rm_rf(gem_dir)
+    end
+  end
+
+  describe 'with modules in use by what stays' do
+    # Without a new copy of the module each time, which the application would have on top of the old ones.
+    it 'should open a helper module again, without the values it kept' do
+      write('lib/reloader_marks.rb', <<-'RUBY')
+        module ReloaderMarks
+          class << self; attr_accessor :key; end
+          def mark; "#{super if defined?(super)}#{ReloaderOrder.new.label}1"; end
+        end
+      RUBY
+      write_associated_models
+      boot
+      mount_app("    helpers ReloaderMarks\n    get(:mark) { mark }\n")
+      ReloaderMarks.key = 7
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new1', get('/mark').body
+      edit('lib/reloader_marks.rb', '1', '2')
+      reload
+      assert_equal ['new2', nil], [get('/mark').body, ReloaderMarks.key]
+      assert_equal(1, ReloaderShop::App.ancestors.count { |mod| mod.name == 'ReloaderMarks' })
+    end
+
+    it 'should open a module again that extends or prepends a class of a gem' do
+      Object.const_set(:ReloaderClient, Class.new { def word; 'client'; end })
+      write('lib/reloader_marks.rb', "module ReloaderMarks\n  def word; \"\#{super} 1\"; end\nend\nReloaderClient.prepend ReloaderMarks\n")
+      write('lib/reloader_kinds.rb', "module ReloaderKinds\n  def kinds; singleton_class.ancestors.grep(Module).map(&:name).count('ReloaderKinds'); end\nend\nReloaderClient.extend ReloaderKinds\n")
+      boot
+      edit('lib/reloader_marks.rb', '1', '2')
+      edit('lib/reloader_kinds.rb', '  def', "  def edited; end\n  def")
+      reload
+      assert_equal 'client 2', ReloaderClient.new.word
+      assert_equal 1, ReloaderClient.kinds
+      assert_respond_to ReloaderClient, :edited
+    end
+
+    it 'should run its edited hook for a class whose file loads before it' do
+      write('lib/reloader_a_card.rb', "class ReloaderACard\n  include ReloaderMarks\nend\n")
+      write('lib/reloader_marks.rb', "module ReloaderMarks\n  def self.included(base); base.define_method(:mark) { 'old' }; end\nend\n")
+      boot
+      mount_app("    helpers ReloaderMarks\n    get(:mark) { mark }\n")
+      edit('lib/reloader_marks.rb', 'old', 'new')
+      reload
+      assert_equal %w[new new], [ReloaderACard.new.mark, get('/mark').body]
+    end
+
+    it 'should run its edited hook for another module in use whose file loads before it' do
+      write('lib/reloader_a_words.rb', "module ReloaderAWords\n  extend ReloaderZMarks\n  helper :mark\nend\n")
+      write('lib/reloader_z_marks.rb', "module ReloaderZMarks\n  def self.extended(mod); mod.include(self); end\n  def helper(name); define_method(name) { 'old' }; end\nend\n")
+      boot
+      mount_app("    helpers ReloaderAWords\n    get(:mark) { mark }\n")
+      edit('lib/reloader_z_marks.rb', 'old', 'new')
+      reload
+      assert_equal 'new', get('/mark').body
+    end
+
+    it 'should replace the classes that applications inherit from' do
+      write('lib/reloader_base.rb', "class ReloaderBase < Padrino::Application\n  before { ReloaderOrder }\n  get(:mark) { '' }\nend\n")
+      write('lib/reloader_plain.rb', "class ReloaderPlain < Sinatra::Base\n  before { ReloaderOrder }\n  get('/mark') { '' }\nend\n")
+      write('lib/reloader_api.rb', "class ReloaderApi < ReloaderPlain\nend\n")
+      write_associated_models
+      boot
+      in_project { @apps << Padrino::Mounter.new('ReloaderApi', app_file: "#{@dir}/lib/reloader_api.rb") }
+      classes = [ReloaderBase, ReloaderPlain]
+      added = -> { [ReloaderBase, ReloaderPlain].map { |app| [app.filters[:before].size, app.routes.size] } }
+      before = added.call
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal before, added.call
+      assert_empty classes & [ReloaderBase, ReloaderPlain]
+      assert_same ReloaderPlain, ReloaderApi.superclass
+    end
+  end
+
+  describe 'in lib' do
+    it 'should reload the subclasses and nested classes of an edited class' do
+      write('lib/reloader_animal.rb', "class ReloaderAnimal\n  def label; 'old'; end\nend\n")
+      write('lib/reloader_animal/food.rb', "class ReloaderAnimal\n  class Food; end\nend\n")
+      write('lib/reloader_cat.rb', "class ReloaderCat < ReloaderAnimal\nend\n")
+      write('lib/reloader_kitten.rb', "class ReloaderKitten < ReloaderCat\nend\n")
+      boot
+
+      edit('lib/reloader_animal.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderKitten.new.label
+      assert_same ReloaderAnimal, ReloaderCat.superclass
+      assert ReloaderAnimal.const_defined?(:Food, false), 'the class nested by another file is gone'
+
+      File.delete("#{@dir}/lib/reloader_cat.rb")
+      # The subclass of a deleted class fails to load, as at boot.
+      capture_io { assert_match(/ReloaderCat/, assert_raises(NameError) { reload }.message) }
+    end
+
+    it 'should run every file of models and lib again, in the order of the boot, whatever is edited' do
+      Object.const_set(:ReloaderRuns, [])
+      write('lib/reloader_stone.rb', "class ReloaderStone; end\nReloaderRuns << :stone\n")
+      write('lib/reloader/empty.rb', "ReloaderRuns << :empty\n")
+      write('models/reloader_order.rb', "ReloaderOrder = 'old'\nReloaderRuns << :order\n")
+      write('app/controllers/home.rb', "ReloaderShop::App.get(:home) { ReloaderOrder }\nReloaderRuns << :home\n")
+      boot
+      mount_app
+      assert_equal %i[stone empty order home], ReloaderRuns
+      edit('lib/reloader/empty.rb', ':empty', ':edited')
+      reload
+      assert_equal %i[stone edited order home], ReloaderRuns.drop(4)
+      edit('app/controllers/home.rb', '{ R', '{ "#{R')
+      edit('app/controllers/home.rb', 'r }', 'r}!" }')
+      reload
+      assert_equal %i[stone edited order home], ReloaderRuns.drop(8)
+      assert_equal 'old!', get('/home').body
+    end
+
+    it 'should recover from an error in a file that others name' do
+      write('lib/reloader_rate.rb', "class ReloaderRate\n  WORD = 'old'\nend\n")
+      write('lib/reloader_price.rb', "class ReloaderPrice\n  RATE = ReloaderRate\nend\n")
+      boot
+      write('lib/reloader_rate.rb', "class ReloaderRate\n  raise 'broken'\nend\n")
+      2.times { capture_io { assert_equal 'broken', assert_raises(RuntimeError) { reload }.message } }
+      write('lib/reloader_rate.rb', "class ReloaderRate\n  WORD = 'new'\nend\n")
+      reload
+      assert_equal 'new', ReloaderPrice::RATE::WORD
+      refute changed?
+    end
+
+    it 'should refresh the models that keep an edited class, and the subclasses of a model' do
+      write('lib/reloader_check.rb', "class ReloaderCheck\n  def self.word; 'old'; end\nend\n")
+      write('lib/reloader_big_order.rb', "class ReloaderBigOrder < ReloaderOrder\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  CHECK = ReloaderCheck\n  def label; 'old'; end\nend\n")
+      boot
+      edit('lib/reloader_check.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderOrder::CHECK.word
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderBigOrder.new.label
+    end
+  end
+
+  describe 'with files that require others' do
+    it 'should run a model once when another file requires it, at boot and on reload' do
+      write('models/reloader_customer.rb', "require_relative 'reloader_order'\nclass ReloaderCustomer\n  ORDER = ReloaderOrder\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  extend ReloaderMacro\n  macro :status, 'old'\nend\n")
+      boot
+      assert_equal 'old', ReloaderOrder.new.status
+      %w[new newer].each_with_index do |status, index|
+        edit('models/reloader_order.rb', %w[old new][index], status)
+        reload
+        assert_equal status, ReloaderCustomer::ORDER.new.status
+        assert_same ReloaderOrder, ReloaderCustomer::ORDER
+      end
+    end
+
+    it 'should run a required file again when the file that requires it fails and is tried again' do
+      write('models/reloader_order.rb', "class ReloaderOrder; end\n")
+      boot
+      write('models/reloader_a.rb', "require_relative 'reloader_b'\nclass ReloaderA\n  extend ReloaderMacro\n  macro :a\n  ReloaderZ\nend\n")
+      write('models/reloader_b.rb', "class ReloaderB\n  extend ReloaderMacro\n  macro :b\nend\n")
+      write('models/reloader_z.rb', "class ReloaderZ; end\n")
+      reload
+      assert_equal %i[a b], [ReloaderA.new.a, ReloaderB.new.b]
+    end
+  end
+
+  describe 'with files outside the watched folders' do
+    it 'should reload a file that only a file in lib requires' do
+      write('support/reloader_rate.rb', "class ReloaderRate < Struct.new(:old)\nend\n")
+      write('lib/reloader_rates.rb', "require_relative '../support/reloader_rate'\nmodule ReloaderRates\nend\n")
+      boot
+      edit('support/reloader_rate.rb', ':old', ':new')
+      assert changed?, 'the edited file was not noticed'
+      reload
+      assert_equal %i[new], ReloaderRate.members
+      refute changed?
+    end
+
+    it 'should reload a file that a controller requires, alone or with the controller' do
+      write('app/support/reloader_words.rb', "class ReloaderWords\n  def self.word; 'old'; end\nend\n")
+      write('app/controllers/home.rb', "require_relative '../support/reloader_words'\nReloaderShop::App.get(:home) { ReloaderWords.word }\n")
+      mount_app
+      assert_equal 'old', get('/home').body
+      edit('app/support/reloader_words.rb', 'old', 'new')
+      reload
+      assert_equal 'new', get('/home').body
+      edit('app/support/reloader_words.rb', 'new', 'newer')
+      edit('app/controllers/home.rb', '{ ', '{ :a.to_s; ')
+      reload
+      assert_equal 'newer', get('/home').body
+    end
+
+    it 'should run a file that the application file requires again with it, for its routes' do
+      write('app/routes/extra.rb', "ReloaderShop::App.get(:extra) { 'extra' }\n")
+      write('app/controllers/home.rb', "ReloaderShop::App.get(:home) { 'old' }\n")
+      mount_app
+      write('app/app.rb', "#{File.read("#{@dir}/app/app.rb")}require_relative 'routes/extra'\n")
+      reload
+      assert_equal 200, get('/extra').status
+      edit('app/controllers/home.rb', 'old', 'new')
+      reload
+      assert_equal %w[new extra], [get('/home').body, get('/extra').body]
+    end
+
+    it 'should not count a dependency outside the project as changed once it is deleted' do
+      outside = Dir.mktmpdir('reloader-outside')
+      file = "#{outside}/reloader_outside.rb"
+      File.write(file, "class ReloaderOutside; end\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\nend\n")
+      @paths << "#{outside}/*.rb"
+      boot
+      edit('models/reloader_order.rb', "Order\n", "Order; \n")
+      reload
+      order = ReloaderOrder
+      loads = Padrino::Reloader.loads
+      in_project { File.utime(@clock + 1, @clock + 1, file) && Padrino::Reloader.reload! }
+      assert_equal loads, Padrino::Reloader.loads
+      refute changed?, 'the file still counts as changed after the reload'
+      assert_same order, ReloaderOrder
+      File.delete(file)
+      refute changed?, 'the deleted file counts as changed'
+      assert Object.const_defined?(:ReloaderOutside, false)
+    ensure
+      Padrino::Reloader::MTIMES.delete(file)
+      FileUtils.rm_rf(outside)
+    end
+
+    it 'should not run the gems installed in the project again' do
+      write('vendor/bundle/gems/reloader_gem/reloader_gem.rb', <<-RUBY)
+        module ReloaderGem
+          RUNS ||= []
+          RUNS << 1
+          # As ActiveSupport::Concern does for class_methods, for ReloaderClient.
+          def self.extended(base)
+            base.const_set(:ClassMethods, Module.new) unless base.const_defined?(:ClassMethods, false)
+          end
+        end
+      RUBY
+      write('lib/reloader_client.rb', <<-RUBY)
+        require '#{@dir}/vendor/bundle/gems/reloader_gem/reloader_gem'
+        module ReloaderClient
+          extend ReloaderGem
+          def self.removed; end
+        end
+      RUBY
+      excluded = Padrino::Reloader.exclude
+      Padrino::Reloader.instance_variable_set(:@_exclude, nil)
+      Gem.stub(:path, ["#{@dir}/vendor/bundle"]) do
+        boot
+        edit('lib/reloader_client.rb', "  def self.removed; end\n", '')
+        reload
+      end
+      refute_respond_to ReloaderClient, :removed
+      assert_equal [1], ReloaderGem::RUNS
+    ensure
+      Padrino::Reloader.instance_variable_set(:@_exclude, excluded)
+    end
+  end
+
+  describe 'with constants to keep' do
+    it 'should keep what was defined before Padrino.load!, running only its edited file again' do
+      source = "ReloaderRuns << :settings\nmodule ReloaderSettings\n  class << self; attr_accessor :key; end\n  def self.order; ReloaderOrder; end\nend\n" \
+               "class ReloaderAccount\n  extend ReloaderMacro\n  macro :status\nend\n"
+      Object.const_set(:ReloaderRuns, [])
+      write('models/reloader_account.rb', source)
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+      locked = Padrino::Reloader.send(:locked_files).dup
+      require "#{@dir}/models/reloader_account.rb"
+      ReloaderSettings.key = 7
+      Padrino::Reloader.lock!
+      boot
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal ['new', 7, [:settings]], [ReloaderOrder.new.label, ReloaderSettings.key, ReloaderRuns]
+
+      write('models/reloader_account.rb', source.sub('  macro :status', '  def edited; end'))
+      account = ReloaderAccount
+      reload
+      assert_equal 7, ReloaderSettings.key
+      assert_same account, ReloaderAccount
+      assert_respond_to ReloaderAccount.new, :edited
+
+      Padrino::Reloader.include_constants << 'ReloaderAccount'
+      write('models/reloader_account.rb', source)
+      reload
+      refute_same account, ReloaderAccount
+      assert_equal 7, ReloaderSettings.key
+    ensure
+      Padrino::Reloader.include_constants.delete('ReloaderAccount')
+      Padrino::Reloader.send(:locked_files).replace(locked)
+    end
+
+    it 'should keep the excluded constants' do
+      write('lib/reloader_settings.rb', "module ReloaderSettings\n  class << self; attr_accessor :key; end\n  WORD = 'old'\nend\n")
+      Padrino::Reloader.exclude_constants << 'ReloaderSettings'
+      boot
+      ReloaderSettings.key = 7
+      edit('lib/reloader_settings.rb', 'old', 'new')
+      reload
+      assert_equal [7, 'new'], [ReloaderSettings.key, ReloaderSettings::WORD]
+    ensure
+      Padrino::Reloader.exclude_constants.delete('ReloaderSettings')
+    end
+
+    it 'should keep a setting that an after_load block puts on a model' do
+      write('models/reloader_order.rb', "class ReloaderOrder\n  class << self; attr_accessor :per; end\nend\n")
+      boot
+      ReloaderOrder.per = 7
+      callbacks = Padrino.after_load.dup
+      Padrino.after_load.replace([-> { ReloaderOrder.per = 7 }])
+      edit('models/reloader_order.rb', "end\nend", "end\n  def edited; end\nend")
+      reload
+      assert_equal 7, ReloaderOrder.per
+      assert ReloaderOrder.method_defined?(:edited)
+    ensure
+      Padrino.after_load.replace(callbacks)
+    end
+
+    it 'should run the blocks that a file adds to Padrino once, as edited' do
+      hooks = [Padrino.before_load, Padrino.after_load, Padrino.global_configurations]
+      kept = hooks.map(&:dup)
+      Object.const_set(:ReloaderRuns, [])
+      write('lib/reloader_hooks.rb', <<-RUBY)
+        Padrino.before_load { ReloaderRuns << 'before old' }
+        Padrino.after_load { ReloaderRuns << 'after old' }
+        Padrino.configure_apps { before { ReloaderRuns << 'filter old' } }
+      RUBY
+      boot
+      Padrino.after_load { ReloaderRuns << 'kept' }
+      mount_app("    get(:home) { ReloaderRuns.join(' ') }\n")
+      write('lib/reloader_hooks.rb', File.read("#{@dir}/lib/reloader_hooks.rb").gsub('old', 'new'))
+      reload
+      ReloaderRuns.clear
+      write('lib/reloader_other.rb', '')
+      reload
+      assert_equal 'before new after new kept filter new', get('/home').body
+    ensure
+      hooks.zip(kept) { |hook, blocks| hook.replace(blocks) }
+    end
+
+    it 'should raise the error of a before_load or after_load block until it is fixed' do
+      write_associated_models
+      boot
+      %i[before_load after_load].each do |name|
+        callbacks = Padrino.public_send(name).dup
+        broken = true
+        ran = []
+        Padrino.public_send(name).replace([-> { raise IOError if broken }, -> { ran << name }])
+        edit('models/reloader_order.rb', "end\n", "end \n")
+        2.times { assert_raises(IOError) { reload } }
+        broken = false
+        reload
+        assert_equal [name], ran
+        refute changed?
+      ensure
+        Padrino.public_send(name).replace(callbacks)
+      end
+    end
+  end
+
+  describe 'when a file fails' do
+    before do
+      write_associated_models
+      write('models/reloader_a_special.rb', "class ReloaderASpecial < ReloaderOrder\nend\n")
+      boot
+      @good = File.read("#{@dir}/models/reloader_order.rb").sub('old', 'new')
+    end
+
+    def assert_recovers
+      assert changed?, 'the reload that failed is not tried again'
+      write('models/reloader_order.rb', @good)
+      reload
+      assert_associated 'new'
+      assert_same ReloaderOrder, ReloaderASpecial.superclass
+      refute changed?
+    end
+
+    it 'should raise a syntax error until it is fixed, then have every class again' do
+      write('models/reloader_order.rb', 'class ReloaderOrder <')
+      2.times { capture_io { assert_raises(SyntaxError) { reload } } }
+      assert_recovers
+    end
+
+    it 'should raise the error of the broken file, not of the files that wait for it' do
+      write('models/reloader_z_special.rb', "class ReloaderZSpecial < ReloaderOrder\nend\n")
+      %w[no_such_macro ReloaderTypo].each do |name|
+        write('models/reloader_order.rb', @good.sub("Order\n", "Order\n  #{name}\n"))
+        2.times { capture_io { assert_equal name, assert_raises(NameError) { reload }.name.to_s } }
+      end
+      in_project { Padrino::Reloader.clear! }
+      capture_io { assert_equal :ReloaderTypo, assert_raises(NameError) { boot }.name }
+      assert_recovers
+    end
+
+    it 'should raise the error of the first file of a chain that wait for each other' do
+      write('models/reloader_order.rb', "class ReloaderOrder < ReloaderBase\nend\n")
+      write('models/reloader_y_special.rb', "ReloaderYSpecial = Class.new(ReloaderOrder)\n")
+      write('models/reloader_z_special.rb', "class ReloaderZSpecial < ReloaderYSpecial\nend\n")
+      capture_io { assert_equal :ReloaderBase, assert_raises(NameError) { reload }.name }
+      assert_recovers
+    end
+
+    it 'should not count as changed once Padrino is cleared, which unloads everything' do
+      write('lib/reloader_marks.rb', "module ReloaderMarks; end\n")
+      write('models/reloader_z_order.rb', "ReloaderMarks\nraise IOError\n")
+      capture_io { assert_raises(IOError) { reload } }
+      assert defined?(ReloaderMarks)
+      in_project { Padrino::Reloader.clear! }
+      refute defined?(ReloaderMarks)
+      Padrino::Reloader.raise_error
+      FileUtils.rm_rf("#{@dir}/lib")
+      FileUtils.rm_rf("#{@dir}/models")
+      refute changed?
+      write('app/locale/en.yml', "en: {}\n")
+      mount_app
+      edit('app/locale/en.yml', '{}', '{ reloader_word: new }')
+      app = ReloaderShop::App
+      reload
+      assert_same app, ReloaderShop::App, 'an edited text finished the reload from before the clear'
+    end
+
+    it 'should run a file again that was saved while it was loading' do
+      Object.const_set(:ReloaderRuns, [])
+      write('lib/reloader_saved.rb', "ReloaderRuns << 1\nFile.utime(Time.now, Time.now + 60, __FILE__) if ReloaderRuns.size == 1\n")
+      boot
+      assert changed?
+      reload
+      assert_equal 2, ReloaderRuns.size
+      refute changed?
+    end
+
+    it 'should apply another edit made at the same time' do
+      write('models/reloader_order.rb', 'class ReloaderOrder <')
+      edit('models/reloader_customer.rb', "Customer\n", "Customer\n  def edited; end\n")
+      capture_io { assert_raises(SyntaxError) { reload } }
+      assert_recovers
+      assert ReloaderCustomer.method_defined?(:edited)
+    end
+  end
+
+  describe 'when a superclass changes for a class that the reload does not find' do
+    it 'should replace a private class of a module that stays' do
+      write('lib/reloader_marks.rb', <<-'RUBY')
+        module ReloaderMarks
+          class Row < Struct.new(:order); def mark; "#{order.label}1"; end; end
+          class Special < ReloaderOrder; end
+          private_constant :Row, :Special
+          def mark; Row.new(Special.new).mark; end
+        end
+      RUBY
+      write_associated_models
+      boot
+      mount_app("    helpers ReloaderMarks\n    get(:mark) { mark }\n")
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new1', get('/mark').body
+      edit('lib/reloader_marks.rb', '1', '2')
+      reload
+      assert_equal 'new2', get('/mark').body
+    end
+
+    it 'should raise the mismatch of a file that is wrong until it is fixed' do
+      write_associated_models
+      boot
+      write('lib/reloader_point.rb', <<-RUBY)
+        class ReloaderPoint < ReloaderOrder; end
+        Object.private_constant :ReloaderPoint
+        class ReloaderPoint < ReloaderCustomer; end
+      RUBY
+      2.times { capture_io { assert_raises(TypeError) { reload } } }
+      write('lib/reloader_point.rb', "class ReloaderPoint < Struct.new(:x); end\n")
+      reload
+      refute changed?
+    end
+
+    it 'should leave a class to keep, or of another file or a gem, and raise the mismatch' do
+      gem_dir = File.realpath(Dir.mktmpdir('reloader-gem'))
+      File.write("#{gem_dir}/client.rb", "class ReloaderClient < Struct.new(:x); end\n")
+      write('lib/reloader_a_point.rb', "class ReloaderPoint; end\n")
+      write('lib/reloader_kept.rb', "class ReloaderKept < Struct.new(:x); end\n")
+      Padrino::Reloader.exclude_constants << 'ReloaderKept'
+      boot
+      load "#{gem_dir}/client.rb"
+      classes = [ReloaderKept, ReloaderClient]
+      # The first names ReloaderPoint, so that its file runs ahead of this one.
+      ['ReloaderPoint; class ReloaderPoint < Struct.new(:x); end', "load '#{@dir}/lib/reloader_kept.rb'", "load '#{gem_dir}/client.rb'"].each do |source|
+        write('lib/reloader_wrong.rb', source)
+        capture_io { assert_raises(TypeError) { reload } }
+      end
+      assert_equal classes, [ReloaderKept, ReloaderClient]
+    ensure
+      Padrino::Reloader.exclude_constants.delete('ReloaderKept')
+      FileUtils.rm_rf(gem_dir)
+    end
+  end
+
+  describe 'when files come and go' do
+    before do
+      write_associated_models
+      write('models/reloader_item.rb', "class ReloaderItem < ReloaderOrder\nend\n")
+      boot
+    end
+
+    it 'should remove the class of a deleted file' do
+      File.delete("#{@dir}/models/reloader_item.rb")
+      assert changed?, 'the deleted file was not noticed'
+      reload
+      refute Object.const_defined?(:ReloaderItem, false)
+      refute changed?
+    end
+
+    it 'should load a deleted file again when it comes back as it was' do
+      file = "#{@dir}/models/reloader_item.rb"
+      File.rename(file, "#{file}.old")
+      reload
+      File.rename("#{file}.old", file)
+      assert changed?, 'the file that came back was not noticed'
+      reload
+      assert_same ReloaderOrder, ReloaderItem.superclass
+    end
+
+    it 'should remove the old name of a renamed class' do
+      edit('models/reloader_item.rb', 'ReloaderItem', 'ReloaderThing')
+      reload
+      refute Object.const_defined?(:ReloaderItem, false)
+      assert_same ReloaderOrder, ReloaderThing.superclass
+    end
+
+    it 'should run the macros of a model once when its file is renamed' do
+      edit('models/reloader_item.rb', "\n", "\n  extend ReloaderMacro\n  macro :sold\n")
+      reload
+      File.rename("#{@dir}/models/reloader_item.rb", "#{@dir}/models/reloader_goods.rb")
+      reload
+      assert_equal :sold, ReloaderItem.new.sold
+    end
+
+    it 'should define a model before its other parts when its file is renamed' do
+      write('models/reloader_order.rb', "class ReloaderOrder < Struct.new(:id)\nend\n")
+      # In a folder of its own, since Dir.glob sorts the files of a folder only on Ruby 3.0+.
+      write('models/reloader_order/price.rb', "class ReloaderOrder\n  def price; 1; end\nend\n")
+      reload
+      File.rename("#{@dir}/models/reloader_order.rb", "#{@dir}/models/reloader_an_order.rb")
+      reload
+      assert_equal [2, 1], [ReloaderOrder.new(2).id, ReloaderOrder.new.price]
+    end
+
+    it 'should bring every class back when a new file that fails is deleted' do
+      write('models/reloader_a_broken.rb', "raise 'broken'\n")
+      capture_io { assert_raises(RuntimeError) { reload } }
+      File.delete("#{@dir}/models/reloader_a_broken.rb")
+      assert changed?, 'the reload that failed is not tried again'
+      reload
+      assert_associated 'old'
+    end
+
+    it 'should let a new file use an edited model' do
+      write('models/reloader_a_gift.rb', "class ReloaderAGift < ReloaderOrder\nend\n")
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderAGift.new.label
+      assert_associated 'new'
+    end
+  end
+
+  describe 'in an application' do
+    before { write('app/controllers/home.rb', "ReloaderShop::App.get(:home) { 'home' }\n") }
+
+    it 'should reload the models of the project and of the application together' do
+      write_associated_models('app/models/reloader_order.rb')
+      boot
+      mount_app
+      assert_associated 'old'
+      edit('app/models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_associated 'new'
+      edit('models/reloader_customer.rb', "Customer\n", "Customer\n  def edited; end\n")
+      reload
+      assert_associated 'new'
+      assert ReloaderCustomer.method_defined?(:edited)
+
+      File.delete("#{@dir}/app/models/reloader_order.rb")
+      reload
+      assert_raises(NameError) { ReloaderCustomer.order_class }
+    end
+
+    it 'should run nothing again for an edited text' do
+      Object.const_set(:ReloaderRuns, [])
+      write('lib/reloader_empty.rb', "ReloaderRuns << :lib\n")
+      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
+      boot
+      mount_app("    ReloaderRuns << :app\n    get(:word) { I18n.t(:reloader_word) }\n")
+      edit('app/locale/en.yml', 'old', 'new')
+      reload
+      assert_equal 'new', get('/word').body
+      assert_equal %i[lib app], ReloaderRuns
+      refute changed?
+    end
+
+    it 'should run a controller once when it is edited together with a model' do
+      Object.const_set(:ReloaderRuns, [])
+      write_associated_models
+      boot
+      mount_app
+      write('app/controllers/home.rb', "ReloaderRuns << :home\nReloaderShop::App.get(:home) { ReloaderOrder.new.label }\n")
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal ['new', [:home]], [get('/home').body, ReloaderRuns]
+    end
+
+    it 'should load a concern of the helpers again after a clear, moved' do
+      begin
+        require 'active_support/concern'
+      rescue LoadError
+        skip 'ActiveSupport is not available'
+      end
+      write('app/helpers/labels.rb', "module ReloaderLabels\n  extend ActiveSupport::Concern\n  included { define_method(:label) { 'old' } }\nend\n")
+      write('app/controllers/labels.rb', "ReloaderShop::App.helpers ReloaderLabels\nReloaderShop::App.get(:label) { label }\n")
+      mount_app
+      in_project { Padrino::Reloader.clear! }
+      edit('app/helpers/labels.rb', '  included', "\n  included")
+      in_project { Padrino.require_dependencies("#{@dir}/app/helpers/labels.rb", track: true) }
+      assert_equal 'old', get('/label').body
+    end
+
+    it 'should remove the routes of a deleted controller' do
+      write('app/controllers/reports.rb', "ReloaderShop::App.get(:reports) { 'reports' }\n")
+      boot
+      mount_app
+      File.delete("#{@dir}/app/controllers/reports.rb")
+      assert changed?, 'the deleted file was not noticed'
+      reload
+      assert_equal [200, 404], [get('/home').status, get('/reports').status]
+      refute changed?
+    end
+
+    it 'should reload a model nested in the application' do
+      write('app/models/reloader_order.rb', <<-RUBY)
+        module ReloaderShop
+          class App
+            class Order
+              extend ReloaderMacro
+              macro :status, 'old'
+            end
+          end
+        end
+      RUBY
+      mount_app
+      edit('app/models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderShop::App::Order.new.status
+    end
+
+    it 'should keep running the included block of a concern in the helpers for a file loaded before it' do
+      begin
+        require 'active_support/concern'
+      rescue LoadError
+        skip 'ActiveSupport is not available'
+      end
+      write('app/helpers/a_card.rb', "class ReloaderCard\n  include ReloaderLabels\nend\n")
+      write('app/helpers/labels.rb', "module ReloaderLabels\n  extend ActiveSupport::Concern\n  included { define_method(:label) { 'label' } }\nend\n")
+      mount_app
+      edit('app/controllers/home.rb', "'home'", 'ReloaderCard.new.label')
+      reload
+      assert_equal 'label', get('/home').body
+      edit('app/helpers/labels.rb', '  included', "\n  included")
+      reload
+      assert_equal 'label', get('/home').body
+    end
+
+    it 'should run the edited hook of a module in the helpers for a class whose file loads before it' do
+      write('app/helpers/a_card.rb', "class ReloaderCard\n  include ReloaderMarks\nend\n")
+      write('app/helpers/marks.rb', "module ReloaderMarks\n  def self.included(base); base.define_method(:mark) { 'old' }; end\nend\nReloaderShop::App.helpers ReloaderMarks\n")
+      mount_app("    get(:mark) { ReloaderCard.new.mark + mark }\n")
+      assert_equal 'oldold', get('/mark').body
+      edit('app/helpers/marks.rb', 'old', 'new')
+      reload
+      assert_equal 'newnew', get('/mark').body
+    end
+
+    it 'should give the application the edited model where it keeps the class' do
+      write('lib/reloader_locked.rb', "class ReloaderLocked < StandardError; end\n")
+      write_associated_models
+      boot
+      mount_app("    set :account_class, ReloaderOrder\n    error(ReloaderLocked) { 'locked' }\n" \
+                "    get(:label) { settings.account_class.new.label }\n    get(:fail) { raise ReloaderLocked }\n")
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', get('/label').body
+      edit('lib/reloader_locked.rb', '; end', "\nend")
+      reload
+      assert_equal 'locked', get('/fail').body
+    end
+
+    it 'should apply the global configuration again, before what the application sets' do
+      write_associated_models
+      boot
+      configurations = Padrino.global_configurations.dup
+      Padrino.configure_apps do
+        before { (@order ||= []) << 'global' }
+        not_found { 'nothing here' }
+        set :order_class, ReloaderOrder
+        set :word, 'global'
+      end
+      mount_app("    before { @order << 'app' }\n    set :word, 'app'\n    get(:order) { [@order, settings.order_class.new.label, settings.word].join(' ') }\n")
+      assert_equal 'global app old app', get('/order').body
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'global app new app', get('/order').body
+      write('app/controllers/home.rb', "ReloaderShop::App.get(:home) { @order.join(' ') }\n")
+      reload
+      assert_equal ['global app', 'nothing here'], [get('/home').body, get('/missing').body]
+    ensure
+      Padrino.global_configurations.replace(configurations)
+    end
+
+    it 'should raise the error of a file of the application until it is fixed, then serve it all' do
+      write('app/controllers/reports.rb', "ReloaderShop::App.get(:reports) { ReloaderOrder.new.label }\n")
+      write_associated_models
+      boot
+      mount_app
+      edit('models/reloader_order.rb', 'old', 'new')
+      write('app/controllers/home.rb', 'ReloaderShop::App.get(:home) {')
+      2.times { capture_io { assert_raises(SyntaxError) { reload } } }
+      assert changed?
+      write('app/controllers/home.rb', "ReloaderShop::App.get(:home) { 'fixed' }\n")
+      reload
+      assert_equal %w[fixed new], [get('/home').body, get('/reports').body]
+      refute changed?
+    end
+
+    it 'should keep the constants nested in a class that goes, for the objects that still run its code' do
+      write('lib/reloader_guard.rb', "class ReloaderGuard\n  class Denied < StandardError; end\n  LIMIT = 'old'\n  def check; raise Denied; rescue Denied; LIMIT; end\nend\n")
+      boot
+      guard = ReloaderGuard.new
+      edit('lib/reloader_guard.rb', 'old', 'new')
+      reload
+      assert_equal %w[old new], [guard.check, ReloaderGuard.new.check]
+      refute_kind_of ReloaderGuard, guard
+    end
+
+    it 'should leave an application alone whose file is excluded' do
+      Padrino::Reloader.exclude << "#{@dir}/config"
+      write('config/small.rb', "class ReloaderSmall < Padrino::Application\n  set :reload, true\n  get(:up) { 'up' }\nend\n")
+      write_associated_models
+      boot
+      in_project { @apps << Padrino::Mounter.new('ReloaderSmall', app_file: "#{@dir}/config/small.rb") }
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal('up', in_project { Rack::MockRequest.new(ReloaderSmall).get('/up').body })
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/config")
+    end
+
+    it 'should not add twice the filters of a base application, or of another one in the same file' do
+      write('app/base.rb', "class ReloaderBase < Padrino::Application\n  before { ReloaderOrder }\nend\n")
+      write_associated_models
+      boot
+      write('app/app.rb', <<-RUBY)
+        require_relative 'base'
+        module ReloaderShop
+          class App < ReloaderBase
+            set :reload, true
+            before { 1 }
+            get(:home) { 'old' }
+          end
+          class Admin < ReloaderBase
+            set :reload, true
+            before { 2 }
+            get(:home) { 'old' }
+          end
+        end
+      RUBY
+      in_project do
+        @apps.concat(%w[App Admin].map { |name| Padrino::Mounter.new("ReloaderShop::#{name}", app_file: "#{@dir}/app/app.rb") })
+      end
+      apps = [ReloaderBase, ReloaderShop::App, ReloaderShop::Admin]
+      added = -> { apps.map { |app| [app.filters[:before].size, app.routes.size] } }
+      in_project { @apps.each { |app| app.app_obj.setup_application! } }
+      before = added.call
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal before, added.call
+      edit('app/app.rb', 'old', 'new')
+      reload
+      assert_equal before, added.call
+      in_project { ReloaderShop::App.reload! }
+      assert_equal before, added.call
+      assert_equal(%w[new old], in_project { @apps.map { |app| Rack::MockRequest.new(app.app_obj).get('/home').body } })
+    end
+
+    it 'should clear what a class method of an application memoized' do
+      write_associated_models
+      boot
+      mount_app("    def self.order; @order ||= ReloaderOrder; end\n    get(:order) { settings.order.new.label }\n")
+      assert_equal 'old', get('/order').body
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', get('/order').body
+    end
+
+    it 'should send the request that reloads through the middleware as edited' do
+      write('lib/reloader_stamp.rb', "class ReloaderStamp\n  def initialize(app) @app = app; end\n  def call(env) @app.call(env.merge('stamp' => 'old')); end\nend\n")
+      boot
+      mount_app("    use ReloaderStamp\n    get(:stamp) { env['stamp'] }\n")
+      served = in_project { @apps.first.to('/') && Rack::MockRequest.new(Padrino.application) }
+      stamp = -> { in_project { served.get('/stamp').body } }
+      assert_equal 'old', stamp.call
+      edit('lib/reloader_stamp.rb', 'old', 'new')
+      Time.stub(:now, Time.now + 60) { assert_equal 'new', stamp.call }
+    end
+
+    it 'should not reload when no application does' do
+      write_associated_models
+      boot
+      mount_app("    get(:home) { ReloaderOrder.new.label }\n", reload: false)
+      served = in_project { @apps.first.to('/') && Rack::MockRequest.new(Padrino.application) }
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal('old', in_project { served.get('/home').body })
+    end
+
+    it 'should answer with the error page of the application when an edit fails' do
+      write_associated_models
+      boot
+      mount_app("    set :raise_errors, false\n    set :show_exceptions, true\n    get(:home) { ReloaderOrder.new.label }\n")
+      served = in_project { @apps.first.to('/') && Rack::MockRequest.new(Padrino.application) }
+      assert_equal('old', in_project { served.get('/home').body })
+      write('models/reloader_order.rb', "class ReloaderOrder\n  no_such_macro\nend\n")
+      answer = nil
+      Time.stub(:now, Time.now + 60) { capture_io { answer = in_project { served.get('/home') } } }
+      assert_equal 500, answer.status
+      assert_includes answer.body, 'no_such_macro'
+    end
+
+    it 'should run a file again that a request was the first to require' do
+      write_associated_models
+      write('extras/reloader_big.rb', "class ReloaderBig < ReloaderOrder; end\n")
+      boot
+      mount_app("    get(:big) { require '#{@dir}/extras/reloader_big'; ReloaderBig.new.label }\n")
+      served = in_project { @apps.first.to('/') && Rack::MockRequest.new(Padrino.application) }
+      big = -> { in_project { served.get('/big').body } }
+      assert_equal 'old', big.call
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_equal 'new', big.call
+      assert_same ReloaderOrder, ReloaderBig.superclass
+      edit('extras/reloader_big.rb', '; end', '; def label; super + "!"; end; end')
+      assert changed?
+      reload
+      assert_equal 'new!', big.call
+    end
+
+    it 'should reload next to an application in the project folder that keeps itself' do
+      write('steady.rb', "class ReloaderSteady < Padrino::Application\n  set :reload, false\n  get(:up) { 'up' }\nend\n")
+      write('app/controllers/home.rb', "ReloaderShop::App.get(:home) { 'old' }\n")
+      write_associated_models
+      boot
+      mount_app
+      write('app/other.rb', "class ReloaderOther < Padrino::Application\n  set :reload, false\nend\n")
+      in_project do
+        @apps.unshift(Padrino::Mounter.new('ReloaderSteady', app_file: "#{@dir}/steady.rb"))
+        @apps.unshift(Padrino::Mounter.new('ReloaderOther', app_file: "#{@dir}/app/other.rb"))
+      end
+      assert_associated 'old'
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_associated 'new'
+      assert_equal 'old', get('/home').body
+      edit('app/controllers/home.rb', 'old', 'new')
+      reload
+      assert_equal 'new', get('/home').body
+      assert_equal('up', in_project { Rack::MockRequest.new(ReloaderSteady).get('/up').body })
+      refute changed?
+      File.delete("#{@dir}/app/controllers/home.rb")
+      reload
+      assert_equal 404, get('/home').status
+    end
+
+    it 'should finish a reload that was interrupted' do
+      write('app/controllers/reports.rb', "ReloaderShop::App::ORDER = ReloaderOrder\nReloaderShop::App.get(:reports) { settings::ORDER.new.label }\n")
+      write_associated_models
+      boot
+      mount_app
+      edit('models/reloader_order.rb', 'old', 'new')
+      @apps.first.stub(:remount, -> { raise Interrupt }) { assert_raises(Interrupt) { reload } }
+      assert changed?
+      reload
+      assert_equal 'new', get('/reports').body
+      refute changed?
+    end
+
+    it 'should run a file of the application once when another one requires it' do
+      write('app/helpers/reloader_words.rb', "class ReloaderWords\n  extend ReloaderMacro\n  macro :word, 'old'\nend\n")
+      write('app/controllers/home.rb', "require_relative '../helpers/reloader_words'\nReloaderShop::App::WORDS = ReloaderWords\nReloaderShop::App.get(:home) { settings::WORDS.new.word }\n")
+      mount_app
+      assert_same ReloaderWords, ReloaderShop::App::WORDS
+      edit('app/helpers/reloader_words.rb', 'old', 'new')
+      reload
+      assert_same ReloaderWords, ReloaderShop::App::WORDS
+      assert_equal 'new', get('/home').body
+    end
+
+    it 'should reload the files that the application file requires with Padrino.require_dependencies' do
+      write('services/reloader_rate.rb', "class ReloaderRate\n  WORD = 'old'\nend\n")
+      mount_app("    Padrino.require_dependencies('#{@dir}/services/*.rb')\n    get(:rate) { ReloaderRate::WORD }\n")
+      %w[old new newer].each_cons(2) do |from, to|
+        edit('services/reloader_rate.rb', from, to)
+        assert changed?
+        reload
+        assert_equal to, get('/rate').body
+      end
+    end
+
+    it 'should reload an application file that is saved again while it reloads' do
+      mount_app("    get(:word) { 'old' }\n")
+      edit('app/app.rb', 'old', 'new')
+      setup = @apps.first.method(:remount)
+      @apps.first.stub(:remount, -> { [setup.call, edit('app/app.rb', 'new', 'newer')] }) { reload }
+      assert changed?
+      reload
+      assert_equal 'newer', get('/word').body
+    end
+
+    it 'should reload the files that name a class of the prerequisites, which the application file requires' do
+      write('app/services/reloader_rate.rb', "class ReloaderRate\n  WORD = 'old'\nend\n")
+      write('lib/reloader_prices.rb', "class ReloaderPrices\n  def self.rate; @rate ||= ReloaderRate; end\nend\n")
+      boot
+      mount_app("    set :prerequisites, ['#{@dir}/app/services/*.rb']\n    require '#{@dir}/app/services/reloader_rate'\n")
+      assert_equal 'old', ReloaderPrices.rate::WORD
+      edit('app/services/reloader_rate.rb', 'old', 'new')
+      reload
+      assert_equal 'new', ReloaderPrices.rate::WORD
+    end
+
+    it 'should reload a locale file and a model edited at the same time' do
+      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
+      write_associated_models
+      boot
+      mount_app
+      special_files = Padrino::Reloader.special_files.dup
+      Padrino::Reloader.special_files += ["#{@dir}/app/locale/en.yml"]
+      reload
+      models = ReloaderOrder
+      write('app/locale/en.yml', "en:\n  reloader_word: new\n")
+      reload
+      assert_same models, ReloaderOrder, 'a locale file reloaded the models'
+      write('app/locale/en.yml', "en:\n  reloader_word: newer\n")
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_associated 'new'
+      refute changed?
+    ensure
+      Padrino::Reloader.special_files = special_files
+    end
+
+    it 'should find the texts of a locale file that an edited application adds' do
+      write('texts/en.yml', "en:\n  reloader_word: added\n")
+      mount_app("    get(:word) { I18n.t(:reloader_word, locale: :en) }\n")
+      refute_equal 'added', get('/word').body
+      edit('app/app.rb', "true\n", "true\n    I18n.load_path << '#{@dir}/texts/en.yml'\n")
+      reload
+      assert_equal 'added', get('/word').body
+    end
+
+    it 'should leave an application that does not reload alone, and reload the models it uses' do
+      write('lib/reloader_marks.rb', "module ReloaderMarks\n  def mark; 'old'; end\nend\n")
+      write('app/controllers/reports.rb', "class ReloaderReport; include ReloaderMarks; end\nReloaderShop::App.get(:reports) { ReloaderReport.name }\n")
+      write_associated_models
+      boot
+      mount_app(reload: false)
+      report = ReloaderReport
+      edit('models/reloader_order.rb', 'old', 'new')
+      edit('lib/reloader_marks.rb', 'old', 'new')
+      write('app/controllers/home.rb', "raise 'should not run'\n")
+      reload
+      assert_associated 'new'
+      assert_equal 'new', ReloaderReport.new.mark
+      File.delete("#{@dir}/app/controllers/reports.rb")
+      refute changed?
+      assert_same report, ReloaderReport
+      assert_equal 'home', get('/home').body
+    end
+
+    it 'should keep the routes of an application that does not reload when lib defines it' do
+      source = "module ReloaderShop\n  class App < Padrino::Application\n    set :reload, false\n    set :root, '#{@dir}/app'\n    set :word, 'old'\n  end\nend\n"
+      write('lib/reloader_shop.rb', source)
+      boot
+      in_project do
+        @apps << Padrino::Mounter.new('ReloaderShop::App', app_file: "#{@dir}/lib/reloader_shop.rb")
+        ReloaderShop::App.setup_application!
+      end
+      edit('lib/reloader_shop.rb', 'old', 'new')
+      reload
+      assert_equal %w[new home], [ReloaderShop::App.word, get('/home').body]
+    end
+
+    it 'should give the mounter the new class of a Sinatra application that lib defines' do
+      write('lib/reloader_api.rb', "class ReloaderApi < Sinatra::Base\n  def word; 'old'; end\nend\n")
+      boot
+      app = in_project { Padrino::Mounter.new('ReloaderApi', app_file: "#{@dir}/lib/reloader_api.rb") }
+      @apps << app
+      edit('lib/reloader_api.rb', 'old', 'new')
+      reload
+      assert_same app.app_obj, ReloaderApi
+      assert_equal 'new', ReloaderApi.new!.word
+    end
+
+    it 'should reload the models when a mounted Sinatra application holds the whole project' do
+      File.delete("#{@dir}/app/controllers/home.rb")
+      write_associated_models
+      write('app.rb', "class ReloaderSinatra < Sinatra::Base; end\n")
+      boot
+      order = ReloaderOrder
+      in_project do
+        @apps << Padrino::Mounter.new('ReloaderSinatra', app_file: "#{@dir}/app.rb", app_root: @dir)
+        ReloaderSinatra.set :root, @dir
+        ReloaderSinatra.setup_application!
+      end
+      assert_same order, ReloaderOrder
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_associated 'new'
+      refute changed?
+    end
+  end
+
+  # What an edit does when config/apps.rb mounts the application, as in a generated project.
+  describe 'with config/apps.rb' do
+    before do
+      Object.const_set(:ReloaderRuns, [])
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n    set :reload, true\n  end\nend\n")
+      write('app/controllers/order.rb', "ReloaderShop::App.get(:order) { ReloaderOrder.new.label }\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderShop::App', app_file: '#{@dir}/app/app.rb').to('/')\n")
+      @paths << "#{@dir}/config/apps.rb"
+      @lists = [Padrino.before_load, Padrino.after_load, Padrino.global_configurations, Padrino.middleware]
+      @kept = @lists.map(&:dup)
+      Padrino::Reloader.exclude << "#{@dir}/config"
+    end
+
+    after do
+      @lists.zip(@kept) { |list, entries| list.replace(entries) }
+      Padrino::Reloader.exclude.delete("#{@dir}/config")
+    end
+
+    def start
+      boot
+      in_project { @front = Padrino.application }
+    end
+
+    def show_exceptions
+      write('config/apps.rb', "Padrino.configure_apps { set :show_exceptions, true }\n#{File.read("#{@dir}/config/apps.rb")}")
+    end
+
+    # Sends a request, a minute after the last one.
+    def visit(path, app = @front)
+      @minutes = @minutes.to_i + 1
+      Time.stub(:now, Time.now + (@minutes * 60)) { in_project { Rack::MockRequest.new(app).get(path) } }
+    end
+
+    def bodies(*paths)
+      paths.map { |path| visit(path).body }
+    end
+
+    def edit_order(from = 'old', to = 'new')
+      edit('models/reloader_order.rb', from, to)
+    end
+
+    it 'should not load the files again that the boot or the first request loaded' do
+      write('app/controllers/runs.rb', "ReloaderRuns << 1\n")
+      write('app/locale/en.yml', "en: {}\n")
+      boot
+      app = ReloaderShop::App
+      assert_equal 'old', visit('/order', app).body
+      assert_equal [1], ReloaderRuns
+      assert_same app, ReloaderShop::App
+      @paths.unshift("#{@dir}/config/initializers/*.rb")
+      write('config/initializers/late.rb', "ReloaderRuns << :late\n")
+      refute changed?, 'a new initializer runs without a restart'
+    end
+
+    it 'should run the included block of a concern again for the application' do
+      begin
+        require 'active_support/concern'
+      rescue LoadError
+        skip 'ActiveSupport is not available'
+      end
+      write('lib/reloader_login.rb', <<-RUBY)
+        module ReloaderLogin
+          extend ActiveSupport::Concern
+          included { before { halt 401, 'log in' unless params[:user] } }
+        end
+      RUBY
+      edit('app/app.rb', "true\n", "true\n    include ReloaderLogin\n")
+      start
+      edit_order
+      assert_equal ['log in', 'new'], bodies('/order', '/order?user=1')
+      edit('app/controllers/order.rb', '.label }', '.label * 2 }')
+      assert_equal ['log in', 'newnew'], bodies('/order', '/order?user=1')
+      edit('lib/reloader_login.rb', 'log in', 'sign in')
+      assert_equal ['sign in', 'newnew'], bodies('/order', '/order?user=1')
+    end
+
+    it 'should run the inherited hook of a base application again' do
+      write('lib/reloader_base.rb', "class ReloaderBase < Padrino::Application\n  def self.inherited(app)\n    super\n    app.get('/base') { 'base' }\n  end\nend\n")
+      edit('app/app.rb', "Padrino::Application\n", "ReloaderBase\n    set :root, '#{@dir}/app'\n")
+      start
+      assert_equal %w[base old], bodies('/base', '/order')
+      app = ReloaderShop::App
+      edit('app/controllers/order.rb', '.label }', '.label.to_s }')
+      assert_equal %w[base old], bodies('/base', '/order')
+      refute_same app, ReloaderShop::App
+      edit_order
+      assert_equal %w[base new], bodies('/base', '/order')
+      edit('lib/reloader_base.rb', "{ 'base'", "{ 'edited'")
+      assert_equal %w[edited new], bodies('/base', '/order')
+      edit('app/app.rb', "  end\nend\n", "    get('/own') { 'own' }\n  end\nend\n")
+      assert_equal %w[edited own], bodies('/base', '/own')
+    end
+
+    it 'should run an application again that takes its folder from its base' do
+      write('lib/reloader_base.rb', "class ReloaderBase < Padrino::Application\n  def self.inherited(app)\n    super\n    app.get('/base') { 'base' }\n  end\nend\n")
+      edit('app/app.rb', "Padrino::Application\n", "ReloaderBase\n")
+      start
+      assert_equal %w[base], bodies('/base')
+      edit('lib/reloader_base.rb', "{ 'base'", "{ 'edited'")
+      assert_equal %w[edited], bodies('/base')
+      File.delete("#{@dir}/config/apps.rb")
+      assert_equal 404, visit('/base').status
+      in_project { Padrino.mount('ReloaderShop::App', app_file: "#{@dir}/app/app.rb").to('/') && @front = Padrino.application }
+      edit('lib/reloader_base.rb', 'edited', 'again')
+      assert_equal %w[again], bodies('/base')
+    end
+
+    it 'should replace an application whose superclass changes' do
+      write('lib/reloader_base.rb', "class ReloaderBase < Padrino::Application\n  get('/base') { 'base' }\nend\n")
+      start
+      edit('app/app.rb', 'Padrino::Application', 'ReloaderBase')
+      assert_equal %w[base old], bodies('/base', '/order')
+      edit('app/app.rb', 'ReloaderBase', 'Padrino::Application')
+      assert_equal [404, 200], [visit('/base').status, visit('/order').status]
+    end
+
+    it 'should give the application once what config/apps.rb adds to it, as edited' do
+      write('config/apps.rb', <<-RUBY)
+        Padrino.configure_apps { set :word, 'global' }
+        Padrino.mount('ReloaderShop::App', app_file: '#{@dir}/app/app.rb').to('/')
+        ReloaderShop::App.before { @runs = @runs.to_i + 1 }
+        ReloaderShop::App.get('/words') { "\#{settings.word} \#{settings.own} \#{@runs}" }
+        ReloaderShop::App.set :own, 'own'
+      RUBY
+      write('app/controllers/runs.rb', "ReloaderRuns << ReloaderShop::App.uri_root\n")
+      start
+      edit_order
+      assert_equal ['global own 1', 'new'], bodies('/words', '/order')
+      edit('app/controllers/order.rb', '.label }', '.label * 2 }')
+      assert_equal ['global own 1', 'newnew'], bodies('/words', '/order')
+      edit('config/apps.rb', "'global'", "'edited'")
+      assert_equal ['edited own 1'], bodies('/words')
+      edit('config/apps.rb', "to('/')", "to('/shop')")
+      assert_equal ['edited own 1'], bodies('/shop/words')
+      assert_equal '/shop', ReloaderRuns.last
+      assert_equal 1, @apps.size
+    end
+
+    it 'should forget the methods, helpers and settings that are removed from the application' do
+      write('lib/reloader_words.rb', "module ReloaderWords\n  def word; 'module'; end\nend\n")
+      edit('app/app.rb', "true\n", "true\n    set :limit, 5\n    helpers ReloaderWords\n    def word; 'method'; end\n")
+      write('app/helpers/names.rb', "ReloaderShop::App.helpers { def name; end }\n")
+      write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { [word, respond_to?(:name), settings.respond_to?(:limit)].join(' ') }\n")
+      start
+      assert_equal ['method true true'], bodies('/words')
+      edit('app/app.rb', "    set :limit, 5\n    helpers ReloaderWords\n    def word; 'method'; end\n", "    helpers ReloaderWords\n")
+      File.delete("#{@dir}/app/helpers/names.rb")
+      assert_equal ['module false false'], bodies('/words')
+      edit('lib/reloader_words.rb', "'module'", "'edited'")
+      assert_equal ['edited false false'], bodies('/words')
+    end
+
+    it 'should find the texts of a new locale file, and drop those of a deleted one' do
+      write('lib/reloader_run.rb', "ReloaderRuns << 1\n")
+      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
+      write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { %i[reloader_word reloader_more].map { |key| I18n.t(key, default: 'none') }.join(' ') }\n")
+      start
+      assert_equal ['old none'], bodies('/words')
+      write('app/locale/more.yml', "en:\n  reloader_more: more\n")
+      assert_equal ['old more'], bodies('/words')
+      File.delete("#{@dir}/app/locale/more.yml")
+      assert_equal ['old none'], bodies('/words')
+      assert_equal [1], ReloaderRuns, 'an edited text ran lib again'
+    end
+
+    it 'should read the edited texts of a gem, given as special files' do
+      gem_dir = Dir.mktmpdir('reloader-gem')
+      texts = "#{gem_dir}/en.yml"
+      special_files = Padrino::Reloader.special_files
+      File.write(texts, "en:\n  reloader_word: old\n")
+      write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word) }\n")
+      I18n.load_path |= [texts]
+      write('texts/more.yml', "en:\n  reloader_more: more\n")
+      Padrino::Reloader.special_files = [texts, "#{@dir}/texts/more.yml"]
+      start
+      assert_equal %w[old], bodies('/words')
+      File.write(texts, "en:\n  reloader_word: new\n")
+      File.utime(@clock + 5, @clock + 5, texts)
+      assert_equal %w[new], bodies('/words')
+      refute changed?
+      File.write(texts, "en:\n  reloader_word: newer\n")
+      File.utime(@clock + 9, @clock + 9, texts)
+      edit_order
+      assert_equal %w[newer], bodies('/words')
+      refute changed?
+      assert_equal %w[new], bodies('/order')
+      assert_equal 'more', I18n.t(:reloader_more)
+    ensure
+      Padrino::Reloader.special_files = special_files
+      FileUtils.rm_rf(gem_dir)
+    end
+
+    it 'should reload an application on each edit while reloading is disabled elsewhere' do
+      enabled = Padrino::Reloader.instance_variable_get(:@enabled)
+      Padrino::Reloader.enabled = false
+      edit('config/apps.rb', "to('/')", "to('/')\nReloaderShop::App.get('/apps') { 'apps' }\nPadrino.after_load { ReloaderRuns << 1 }")
+      write('app/support/word.rb', "module ReloaderWord\n  WORD = 'one'\nend\n")
+      write('app/controllers/word.rb', "require_relative '../support/word'\nReloaderShop::App.get(:word) { ReloaderWord::WORD }\n")
+      start
+      %w[one two three].each_cons(2) do |from, to|
+        edit('app/support/word.rb', from, to)
+        assert_equal [to, 'apps'], bodies('/word', '/apps')
+        edit('app/app.rb', "true\n", "true\n\n")
+        assert_equal [to, 'apps'], bodies('/word', '/apps')
+      end
+      ReloaderRuns.clear
+      Padrino.after_load.each(&:call)
+      assert_equal [1], ReloaderRuns, 'the block of config/apps.rb is there twice'
+    ensure
+      Padrino::Reloader.enabled = enabled
+    end
+
+    it 'should run the middleware of Padrino.use as edited, once' do
+      write('lib/reloader_mark.rb', <<-RUBY)
+        ReloaderMark = Struct.new(:app) do
+          def call(env)
+            status, headers, body = app.call(env)
+            [status, headers.merge('x-mark' => headers['x-mark'].to_s + 'old'), body]
+          end
+        end
+      RUBY
+      write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.use ReloaderMark\n")
+      start
+      edit('lib/reloader_mark.rb', 'old', 'new')
+      assert_equal 'new', visit('/order').headers['x-mark']
+    end
+
+    it 'should reload a mounted Sinatra application, whose file is given without its extension' do
+      write('api/api.rb', "class ReloaderApi < Sinatra::Base\n  get('/order') { \"api old \#{ReloaderOrder.new.label}\" }\nend\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderApi', app_file: '#{@dir}/api/api').to('/api')\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      edit_order
+      assert_equal ['api old new'], bodies('/api/order')
+      edit('api/api.rb', 'api old', 'api new')
+      assert_equal ['api new new'], bodies('/api/order')
+      edit('models/reloader_order.rb', 'def label', 'raise IOError; def label')
+      capture_io { assert_raises(IOError) { visit('/api/order') } }
+      edit('models/reloader_order.rb', 'raise IOError; ', '')
+      assert_equal ['api new new'], bodies('/api/order')
+      edit('config/apps.rb', '/api/api', '/app/../api/api.rb')
+      assert_equal ['api new new'], bodies('/api/order')
+      refute changed?
+    end
+
+    it 'should answer with the new classes when a server holds the class of the application' do
+      show_exceptions
+      boot
+      app = ReloaderShop::App
+      assert_equal 'old', visit('/order', app).body
+      edit_order
+      assert_equal 'new', visit('/order', app).body
+      edit('app/controllers/order.rb', '.label }', '.label * 2 }')
+      assert_equal 'newnew', visit('/order', app).body
+      edit('app/controllers/order.rb', 'ReloaderShop', "raise IOError\nReloaderShop")
+      capture_io { 2.times { assert_includes visit('/order', app).body, 'IOError' } }
+      edit('app/controllers/order.rb', "raise IOError\n", '')
+      assert_equal 'newnew', visit('/order', app).body
+    end
+
+    it 'should leave nothing of the project with an old class, whichever file is edited' do
+      write('app/app.rb', <<-RUBY)
+        class ReloaderShop::App < Padrino::Application
+          set :reload, true
+          get(:line) { ReloaderShop::App::Line.label }
+          get(:paid) { pay }
+          get(:kept) { ReloaderDesk.app.equal?(settings).to_s }
+        end
+      RUBY
+      write('app/lib/line.rb', <<-RUBY)
+        class ReloaderShop::App
+          Late = Class.new(ReloaderLate)
+          class Line; def self.label; 'line'; end; end
+          helpers { def pay; ReloaderOrder.new.pay; end }
+        end
+      RUBY
+      write('app/services/pay.rb', "class ReloaderLate < StandardError; end\nclass ReloaderPay; def go; 'old'; end; end\n")
+      write('models/reloader_order.rb', <<-RUBY)
+        require '#{@dir}/app/services/pay'
+        class ReloaderOrder
+          PAY = ReloaderPay.new
+          def pay; raise ReloaderShop::App::Late; rescue ReloaderLate; PAY.go; end
+          def label; 'old'; end
+        end
+      RUBY
+      write('lib/reloader_shop.rb', "module ReloaderShop; end\nclass ReloaderDesk\n  def self.app; @app ||= ReloaderShop::App; end\nend\n")
+      start
+      assert_equal %w[line old true], bodies('/line', '/paid', '/kept')
+      edit('app/controllers/order.rb', '.label }', '.label * 2 }')
+      assert_equal %w[oldold line old true], bodies('/order', '/line', '/paid', '/kept')
+      edit('app/services/pay.rb', "'old'", "'new'")
+      assert_equal %w[line new true], bodies('/line', '/paid', '/kept')
+    end
+
+    it 'should run files again that a request loaded by autoload, or that a file no longer requires' do
+      write('services/pay.rb', "class ReloaderPay\n  autoload :Bank, '#{@dir}/services/bank.rb'\n  def self.go; 'pay'; end\nend\n")
+      write('services/bank.rb', "class ReloaderPay::Bank\n  def self.go; 'old'; end\nend\n")
+      write('app/controllers/pay.rb', "ReloaderShop::App.get(:pay) { ReloaderPay.go + ReloaderPay::Bank.go }\n")
+      Object.autoload(:ReloaderPay, "#{@dir}/services/pay.rb")
+      start
+      assert_equal %w[payold], bodies('/pay')
+      edit_order
+      assert_equal %w[payold new], bodies('/pay', '/order')
+      edit('services/bank.rb', 'old', 'new')
+      assert_equal %w[paynew], bodies('/pay')
+    end
+
+    it 'should load the file of every application before it sets any of them up' do
+      write('app/app.rb', "module ReloaderShop; end\nclass ReloaderShop::App < Padrino::Application\n  set :reload, true\nend\n")
+      write('desk/app.rb', "class ReloaderDesk < Padrino::Application\n  set :reload, true\nend\n")
+      write('app/controllers/both.rb', "ReloaderShop::App.get(:both) { 'shop' }\nReloaderDesk.get(:both) { 'desk' }\n")
+      File.delete("#{@dir}/config/apps.rb")
+      boot
+      in_project do
+        Padrino.mount('ReloaderShop::App', app_file: "#{@dir}/app/app.rb").to('/shop')
+        Padrino.mount('ReloaderDesk', app_file: "#{@dir}/desk/app.rb").to('/desk')
+        @front = Padrino.application
+      end
+      edit_order
+      assert_equal %w[shop desk new], bodies('/shop/both', '/desk/both', '/shop/order')
+    end
+
+    it 'should load an application again with reload! that config/boot.rb required and nothing mounts' do
+      write('solo/app.rb', "class ReloaderSolo < Padrino::Application\n  set :reload, true\n  get(:solo) { 'old' }\nend\n")
+      require "#{@dir}/solo/app.rb"
+      Padrino::Reloader.lock!
+      ReloaderSolo.set :app_file, "#{@dir}/solo/app.rb"
+      start
+      solo = ReloaderSolo
+      File.write("#{@dir}/solo/app.rb", File.read("#{@dir}/solo/app.rb").sub('old', 'new'))
+      in_project { solo.reload! }
+      assert_equal 'new', visit('/solo', ReloaderSolo).body
+      assert_equal 'new', visit('/solo', solo).body
+    end
+
+    it 'should run a file ahead of its parts, which open its class again without the superclass' do
+      write('lib/reloader_base.rb', "class ReloaderBase; end\n")
+      write('lib/reloader_whole.rb',
+            "require_relative 'reloader_base'\nclass ReloaderWhole < ReloaderBase\n  SIZE = 1\n  require_relative 'reloader_whole/part'\nend\nrequire_relative 'reloader_whole/end'\n")
+      write('lib/reloader_whole/part.rb', "class ReloaderWhole\n  PART = SIZE + 1\n  require_relative 'part/more'\nend\n")
+      write('lib/reloader_whole/part/more.rb', "class ReloaderWhole\n  MORE = PART + 1\nend\n")
+      write('lib/reloader_whole/end.rb', "class ReloaderWhole\n  LAST = 'end'\nend\n")
+      start
+      2.times do |index|
+        edit('lib/reloader_whole/part.rb', "SIZE + #{index + 1}", "SIZE + #{index + 2}")
+        edit_order
+        assert_equal %w[new], bodies('/order')
+        assert_equal [index + 3, index + 4, 'end', ReloaderBase], [ReloaderWhole::PART, ReloaderWhole::MORE, ReloaderWhole::LAST, ReloaderWhole.superclass]
+        edit_order('new', 'old')
+      end
+    end
+
+    it 'should not try the files again that had to wait for another at the boot' do
+      write('models/concerns/reloader_priced.rb', "module ReloaderPriced; end\n")
+      write('models/reloader_order.rb', "ReloaderRuns << :order\nclass ReloaderOrder\n  include ReloaderPriced\n  def label; 'old'; end\nend\n")
+      write('lib/reloader_all.rb', "ReloaderRuns << :all\nReloaderAll = ReloaderOrder\n")
+      start
+      assert_equal %i[all order all order all], ReloaderRuns
+      ReloaderRuns.clear
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal %i[order all], ReloaderRuns
+      edit_order('new', "new'; def")
+      capture_io { assert_raises(SyntaxError) { visit('/order') } }
+      ReloaderRuns.clear
+      edit_order("new'; def", 'new')
+      assert_equal %w[new], bodies('/order')
+      assert_equal %i[order all], ReloaderRuns, 'the broken edit made the files forget their order'
+      write('models/reloader_order_b.rb', "class ReloaderOrderB < ReloaderZ; end\n")
+      write('models/reloader_z.rb', "class ReloaderZ; end\n")
+      assert_equal %w[new], bodies('/order')
+      assert_equal %i[order all order all], ReloaderRuns, 'new files made the others wait'
+    end
+
+    # As Sidekiq's page is mounted: a class of a gem that is no Sinatra application, without a file.
+    it 'should leave the applications of gems alone' do
+      Object.const_set(:ReloaderGem, Module.new)
+      page = ReloaderGem.const_set(:Web, Class.new { def self.call(_env); [200, {}, [name]]; end })
+      page.define_singleton_method(:reload?) { false }
+      ReloaderGem.const_set(:Plain, Class.new { def self.call(_env); [200, {}, ['plain']]; end })
+      ReloaderGem.const_set(:Desk, Class.new(Sinatra::Base) { get('/') { 'desk' } })
+      ReloaderGem.const_set(:Lambda, ->(_env) { [200, {}, ['lambda']] })
+      write('config/apps.rb', <<-RUBY)
+        Padrino.mount(ReloaderGem::Web).to('/web')
+        Padrino.mount(ReloaderGem::Plain).to('/plain')
+        Padrino.mount('ReloaderGem', app_obj: ReloaderGem::Desk, app_file: '/gems/desk.rb').to('/desk')
+        Padrino.mount('lambda', app_obj: ReloaderGem::Lambda, app_file: '/gems/lambda.rb').to('/lambda')
+        #{File.read("#{@dir}/config/apps.rb")}
+      RUBY
+      start
+      paths = %w[/order /web /plain /desk/ /lambda]
+      assert_equal %w[old ReloaderGem::Web plain desk lambda], bodies(*paths)
+      edit_order
+      assert_equal %w[new ReloaderGem::Web plain desk lambda], bodies(*paths)
+      edit('config/apps.rb', '/plain', '/simple')
+      assert_equal %w[plain new], bodies('/simple', '/order')
+      refute changed?
+      File.delete("#{@dir}/app/controllers/order.rb")
+      assert_equal 404, visit('/order').status
+    end
+
+    it 'should answer with the new classes wherever config.ru holds the application' do
+      boot
+      tail = ->(_env) { [200, {}, ['tail']] }
+      shop = ReloaderShop::App
+      stacks = {
+        instance: shop.new,
+        middleware: Rack::Builder.app { [use(shop), run(tail)] },
+        frozen: in_project { Rack::Builder.app { [freeze_app, run(Padrino.application)] } }
+      }
+      answers = -> { stacks.values.map { |app| visit('/order', app).body } }
+      assert_equal %w[old old old], answers.call
+      edit_order
+      assert_equal %w[new new new], answers.call
+      edit('app/controllers/order.rb', '.label }', '.label * 2 }')
+      assert_equal %w[newnew newnew newnew], answers.call
+      assert_equal 'tail', visit('/none', stacks[:middleware]).body
+      edit_order('new', 'newer')
+      assert_equal 'newernewer', visit('/order', stacks[:instance]).body
+      edit_order('newer', "newer'; raise IOError; '")
+      edit('config/apps.rb', 'Padrino.mount', 'ReloaderNone; Padrino.mount')
+      capture_io { stacks.each_value { |app| assert_raises(NameError) { visit('/order', app) } } }
+      assert_respond_to stacks[:instance], :helpers
+    end
+
+    it 'should set an application up once when its first requests arrive together' do
+      write('app/controllers/order.rb', "sleep 0.05\nReloaderRuns << :order\nReloaderShop::App.get(:order) { ReloaderOrder.new.label }\n")
+      boot
+      in_project do
+        app = ReloaderShop::App
+        threads = Array.new(5) { Thread.new { Rack::MockRequest.new(app).get('/order').body } }
+        assert_equal ['old'] * 5, threads.map(&:value)
+      end
+      assert_equal %i[order], ReloaderRuns
+    end
+
+    it 'should build the middleware once when several requests arrive together after an edit' do
+      write('lib/reloader_slow.rb', "ReloaderSlow = Struct.new(:app) do\n  def initialize(*) super; sleep 0.05; ReloaderRuns << :built; end\n  def call(env) app.call(env); end\nend\n")
+      write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.use ReloaderSlow\n")
+      start
+      edit_order
+      ReloaderRuns.clear
+      Time.stub(:now, Time.now + 60) do
+        in_project do
+          threads = Array.new(5) { Thread.new { Rack::MockRequest.new(@front).get('/order').body } }
+          assert_equal ['new'] * 5, threads.map(&:value)
+        end
+      end
+      assert_equal %i[built], ReloaderRuns
+    end
+
+    it 'should find an application again that is mounted after the boot, by a file without its extension' do
+      write('api/api.rb', "class ReloaderApi < Sinatra::Base\n  get('/order') { \"api \#{ReloaderOrder.new.label}\" }\nend\n")
+      write('lib/reloader_page.rb', "class ReloaderPage\n  def self.call(_env) [200, {}, ['page old']]; end\nend\n")
+      edit('config/apps.rb', "to('/')", "to('/shop')")
+      boot
+      in_project do
+        Padrino.mount('ReloaderApi', app_file: "#{@dir}/api/api").to('/api')
+        Padrino.mount(ReloaderPage).to('/page')
+        @front = Padrino.application
+      end
+      edit_order
+      edit('lib/reloader_page.rb', 'old', 'new')
+      assert_equal ['api new', 'page new'], bodies('/api/order', '/page')
+      assert_empty ReloaderPage.dependencies, 'the disk is searched for the files of a class without one'
+      File.delete("#{@dir}/api/api.rb")
+      capture_io { assert_raises(Padrino::Mounter::MounterException) { visit('/api/order') } }
+    end
+
+    it 'should not answer later requests with the error of one that was interrupted as it waited' do
+      start
+      Padrino.stub(:reload!, -> { raise IOError, 'interrupted' }) do
+        assert_raises(IOError) { visit('/order') }
+      end
+      assert_equal %w[old], bodies('/order')
+    end
+
+    it 'should run config/apps.rb once at the boot, in development too' do
+      write('config/apps.rb', "ReloaderRuns << :apps\nReloaderAll\n")
+      write('lib/reloader_all.rb', "class ReloaderAll\n  LABEL = ReloaderOrder.new.label\nend\n")
+      [true, false].each do |enabled|
+        Padrino::Reloader.enabled = enabled
+        ReloaderRuns.clear
+        capture_io { assert_raises(NameError) { boot } }
+        assert_equal %i[apps], ReloaderRuns
+        in_project { Padrino::Reloader.clear! }
+      end
+    ensure
+      Padrino::Reloader.enabled = true
+    end
+
+    it 'should load an application whose base has to wait for a model, at the boot and when it is new' do
+      base = "class ReloaderBase < Padrino::Application\n  set :label, ReloaderOrder.new.label\nend\n"
+      write('lib/reloader_base.rb', base)
+      app = File.read("#{@dir}/app/app.rb")
+      write('app/app.rb', app.sub('Padrino::Application', 'ReloaderBase'))
+      start
+      assert_equal 'old', ReloaderShop::App.label
+      File.delete("#{@dir}/lib/reloader_base.rb")
+      write('app/app.rb', app)
+      assert_equal %w[old], bodies('/order')
+      write('lib/reloader_base.rb', base)
+      write('app/app.rb', app.sub('Padrino::Application', 'ReloaderBase'))
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal 'new', ReloaderShop::App.label
+    end
+
+    it 'should keep an application that has no name of its own' do
+      File.write("#{@dir}/config/boot.rb", '')
+      app = Class.new(Padrino::Application) { get('/label') { ReloaderOrder.new.label } }
+      edit('config/apps.rb', "to('/')", "to('/shop')")
+      start
+      in_project { Padrino.mount('ReloaderNameless', app_obj: app, app_file: "#{@dir}/config/boot.rb").to('/nameless') && @front = Padrino.application }
+      edit_order
+      assert_equal %w[new], bodies('/nameless/label')
+      assert_same app, @apps.last.app_obj
+    end
+
+    it 'should keep what is mounted after the boot behind the applications of config/apps.rb' do
+      write('other/app.rb', "class ReloaderOther < Padrino::Application\n  get(:order) { 'other' }\n  get(:other) { 'other' }\nend\n")
+      boot
+      in_project { Padrino.mount('ReloaderOther', app_file: "#{@dir}/other/app.rb").to('/') && @front = Padrino.application }
+      edit_order
+      assert_equal 'new', visit('/order').body
+      edit('config/apps.rb', 'Padrino', 'raise IOError; Padrino')
+      capture_io { assert_raises(IOError) { visit('/order') } }
+      edit('config/apps.rb', 'raise IOError; ', '')
+      assert_equal 'new', visit('/order').body
+    end
+
+    it 'should show the error of a broken file in every application until it is fixed, looking once per request' do
+      write('admin/app.rb', "class ReloaderAdmin < Padrino::Application\n  set :reload, true\n  get('/order') { ReloaderOrder.new.label }\nend\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderAdmin', app_file: '#{@dir}/admin/app.rb').to('/admin')\n#{File.read("#{@dir}/config/apps.rb")}")
+      show_exceptions
+      start
+      { 'models/reloader_order.rb' => 'def label', 'app/app.rb' => 'set :reload', 'config/apps.rb' => 'Padrino.mount' }.each do |file, code|
+        edit(file, code, "raise(IOError, 'broken'); #{code}")
+        %w[/admin/order /order].each do |path|
+          looks = 0
+          reload = Padrino.method(:reload!)
+          response = Padrino.stub(:reload!, -> { (looks += 1) && reload.call }) { capture_io { @response = visit(path) } && @response }
+          assert_equal [500, 1], [response.status, looks]
+          assert_includes response.body, 'IOError'
+          in_project { assert_includes Rack::MockRequest.new(@front).get(path).body, 'IOError' }
+        end
+        edit(file, "raise(IOError, 'broken'); ", '')
+        assert_equal %w[old old], bodies('/order', '/admin/order'), "after #{file}"
+      end
+    end
+
+    it 'should finish a reload whose new file failed once that is deleted' do
+      show_exceptions
+      start
+      edit('config/apps.rb', "to('/')", "to('/shop')")
+      write('app/controllers/zero.rb', "class ReloaderZero <\n")
+      capture_io { assert_includes visit('/order').body, 'SyntaxError' }
+      File.delete("#{@dir}/app/controllers/zero.rb")
+      assert_equal %w[old], bodies('/shop/order')
+    end
+
+    it 'should reload once when an after_load block requests the application, also after an error' do
+      show_exceptions
+      start
+      Padrino.after_load { ReloaderRuns << Rack::MockRequest.new(@front).get('/order').body }
+      edit('models/reloader_order.rb', 'def label', 'raise IOError; def label')
+      capture_io { assert_equal 500, visit('/order').status }
+      edit('models/reloader_order.rb', "raise IOError; def label; 'old'", "def label; 'new'")
+      assert_equal 'new', visit('/order').body
+      assert_equal %w[new], ReloaderRuns
+    end
+
+    it 'should run the file of an excluded class again only when it is edited' do
+      write('support/reloader_spot.rb', "class ReloaderSpot < Struct.new(:x)\nend\n")
+      write('lib/reloader_spots.rb', "require_relative '../support/reloader_spot'\n")
+      Padrino::Reloader.exclude_constants << 'ReloaderSpot'
+      start
+      spot = ReloaderSpot
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      edit('support/reloader_spot.rb', 'ReloaderSpot < Struct.new(:x)', "ReloaderSpot\n  def edited; end")
+      assert_equal %w[new], bodies('/order')
+      refute changed?
+      assert_same spot, ReloaderSpot
+      assert ReloaderSpot.method_defined?(:edited)
+    ensure
+      Padrino::Reloader.exclude_constants.delete('ReloaderSpot')
+    end
+
+    it 'should reload an application in the main script, whose constants Ruby reports under the name it ran as' do
+      script = $PROGRAM_NAME
+      source = "class ReloaderSolo < Padrino::Application\n  set :reload, true\n  before { @runs = @runs.to_i + 1 }\n  get('/runs') { \"old \#{@runs}\" }\nend\n"
+      write('script.rb', source)
+      Dir.chdir(@dir) do
+        $PROGRAM_NAME = 'script.rb'
+        eval(source, TOPLEVEL_BINDING, 'script.rb') # rubocop:disable Security/Eval
+        in_project { Padrino.mount('ReloaderSolo', app_file: "#{@dir}/script.rb").to('/') && @front = Padrino.application }
+        edit('script.rb', 'old', 'new')
+        assert_equal ['new 1'], bodies('/runs')
+        refute changed?
+      end
+    ensure
+      $PROGRAM_NAME = script
+    end
+
+    it 'should keep PADRINO_ constants, which some applications set in their own file' do
+      write('app/app.rb', "PADRINO_RELOADER_ROOT = '#{@dir}' unless defined?(PADRINO_RELOADER_ROOT)\n#{File.read("#{@dir}/app/app.rb")}")
+      start
+      root = PADRINO_RELOADER_ROOT
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_same root, PADRINO_RELOADER_ROOT
+    ensure
+      Object.send(:remove_const, :PADRINO_RELOADER_ROOT) if Object.const_defined?(:PADRINO_RELOADER_ROOT)
+    end
+  end
+end

@@ -66,7 +66,8 @@ module Padrino
 
     ##
     # Runs the block alone, if the code changed: once the requests in progress have finished, or
-    # max_wait seconds have passed. Called from a request, the request gives up its turn while it
+    # max_wait seconds have passed. If it fails, the code counts as changed, for the next request
+    # to go on with what is left of the reload. Called from a request, the request gives up its turn while it
     # waits and takes it back afterwards. Returns without running the block if another thread
     # reloaded the changes meanwhile, so one edit causes one reload.
     #
@@ -81,12 +82,17 @@ module Padrino
       Thread.handle_interrupt(Object => :never) do
         in_progress = wait_for_exclusive_turn(thread, generation)
         return unless in_progress
-        reloaded = false
+        reloaded = @unfinished = false # a reload that an after_load block calls finds nothing to do
+        @error = nil
         begin
           warn_about_requests_in_progress(in_progress) if in_progress.positive?
           Thread.handle_interrupt(Object => :immediate, &block)
           reloaded = true
+        rescue StandardError, ScriptError => e
+          @error = e
+          raise
         ensure
+          @unfinished = !reloaded
           end_exclusive_turn(thread, reloaded)
         end
       end

@@ -252,12 +252,15 @@ For a complete overview of Padrino logger functionality, check out the
 
 === Development Reloader
 
-Padrino applications also have the enabled ability to automatically reload all changing application files without
-the need to restart the server. Through the use of a customized Rack middleware, all files on the 'load path'
-are monitored and reloaded whenever changes are applied.
+In development you don't restart the server after an edit: the next request uses the new code. Padrino looks
+for changes at the start of a request, at most once a second. If any code changed, it loads all of the project
+again: +models+, +lib+, <tt>config/apps.rb</tt> and the applications. An edited locale file is only read again.
 
-This makes rapid development much easier and provides a better alternative to 'shotgun' or 'rerun'
-which requires the application server to be restarted which makes requests take much longer to complete.
+The rest of the +config+ folder runs only once, when the server starts, so restart after an edit there. All your
+classes are new after an edit. Whatever is to be set on them, or given one of them, belongs in a block that
+runs after each reload too:
+
+  Padrino.after_load { Pay.key = ENV['PAY_KEY'] }
 
 For a complete overview of code reloading in development,
 check out the {Padrino Development Guide}[http://padrinorb.com/guides/features/development-commands/#development-reloader].
