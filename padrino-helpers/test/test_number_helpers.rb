@@ -187,6 +187,14 @@ describe 'NumberHelpers' do
       assert_equal '1.234.5675',    number_with_delimiter(1_234_567.5, separator: '', delimiter: '.')
     end
 
+    it 'should write numbers and money as readers of French, Italian and Turkish expect' do
+      assert_equal '1 234 567,891', number_with_delimiter(1_234_567.891, locale: :fr)
+      assert_equal '1 234,50€',     number_to_currency(1234.5, locale: :fr)
+      assert_equal '1.234,50 €',    number_to_currency(1234.5, locale: :it)
+      assert_equal '1.234.567,891', number_with_delimiter(1_234_567.891, locale: :tr)
+      assert_equal '1.234,50TL',    number_to_currency(1234.5, locale: :tr)
+    end
+
     it 'should take the format options not given from the locale' do
       assert_equal '1234567,89',    number_with_precision(1_234_567.891, precision: 2, locale: :de)
       assert_equal '1234567.89',    number_with_precision(1_234_567.891, precision: 2, separator: '.', locale: :de)

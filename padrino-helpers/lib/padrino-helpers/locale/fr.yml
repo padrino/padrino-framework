@@ -3,13 +3,13 @@ fr:
     format:
       precision: 2
       separator: ','
-      delimiter: '.'
+      delimiter: ' '
     currency:
       format:
         unit: '€'
         format: '%n%u'
-        separator: "."
-        delimiter: ""
+        separator: ","
+        delimiter: " "
         precision: 2
     percentage:
       format:
