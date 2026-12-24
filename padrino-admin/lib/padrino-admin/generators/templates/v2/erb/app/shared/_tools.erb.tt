@@ -4,7 +4,7 @@
   <%% menus, others = list.filters.map { |filter| [filter, (admin_filter_options(filter) unless states.any? && filter == list.state)] }.partition(&:last) %>
   <%% count = menus.count { |filter, _| filter.applied? } %>
   <%% kept = { filter: others.to_h { |filter, _| [filter.column, filter.text] }.compact } # what the menu can't set, such as the state that the links show %>
-  <form class="admin-tools" method="get" action="<%%= url(route, :index) %>" role="search">
+  <form class="admin-tools" method="get" action="<%%= url(route, :index) %>" role="search" autocomplete="off">
     <%% if list.searchable? %>
       <%% search = pat(:search_columns, columns: admin_column_words(model, list.searchable_columns)) %>
       <div class="input-group">

@@ -102,13 +102,15 @@
     --bs-link-hover-color-rgb: 66, 59, 178;
   }
   [data-bs-theme="light"] { color-scheme: light; }
-  [data-bs-theme="dark"] { /* keep in step with the @media block */
-    color-scheme: dark;
-    --bs-body-color-rgb: 236, 236, 232; --bs-body-bg-rgb: 26, 26, 25; --bs-emphasis-color-rgb: 255, 255, 255;
-    --bs-secondary-color-rgb: 165, 165, 159; --bs-secondary-bg-rgb: 45, 45, 43; --bs-tertiary-color-rgb: 149, 149, 143;
-    --bs-tertiary-bg-rgb: 34, 34, 33; --bs-link-color-rgb: 165, 180, 252; --bs-link-hover-color-rgb: 183, 194, 247;
+  @media screen { /* paper is light */
+    [data-bs-theme="dark"] { /* keep in step with the next block */
+      color-scheme: dark;
+      --bs-body-color-rgb: 236, 236, 232; --bs-body-bg-rgb: 26, 26, 25; --bs-emphasis-color-rgb: 255, 255, 255;
+      --bs-secondary-color-rgb: 165, 165, 159; --bs-secondary-bg-rgb: 45, 45, 43; --bs-tertiary-color-rgb: 149, 149, 143;
+      --bs-tertiary-bg-rgb: 34, 34, 33; --bs-link-color-rgb: 165, 180, 252; --bs-link-hover-color-rgb: 183, 194, 247;
+    }
   }
-  @media (prefers-color-scheme: dark) {
+  @media screen and (prefers-color-scheme: dark) {
     :root:not([data-bs-theme]) {
       --bs-body-color-rgb: 236, 236, 232; --bs-body-bg-rgb: 26, 26, 25; --bs-emphasis-color-rgb: 255, 255, 255;
       --bs-secondary-color-rgb: 165, 165, 159; --bs-secondary-bg-rgb: 45, 45, 43; --bs-tertiary-color-rgb: 149, 149, 143;
@@ -173,6 +175,7 @@ a:hover { color: var(--bs-link-hover-color); }
 .nav-pills .nav-link:not(.active):hover { background: var(--bs-secondary-bg); }
 .nav-pills .nav-link.active { font-weight: 600; }
 .list-group { --bs-list-group-action-color: var(--bs-body-color); }
+.breadcrumb { overflow-wrap: anywhere; }
 .breadcrumb a { color: var(--bs-secondary-color); }
 /* Bootstrap's .dropdown-menu for a <details>. Under that name Bootstrap's script would take the arrow keys and Escape. */
 .admin-panel {
@@ -277,7 +280,8 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .admin-states {
   --bs-nav-underline-gap: 1.25rem; --bs-nav-link-padding-y: 0.25rem; --bs-nav-link-color: var(--bs-secondary-color); --bs-nav-link-hover-color: var(--bs-body-color);
   --bs-nav-underline-link-active-color: var(--admin-accent);
-  flex-wrap: nowrap; overflow-x: auto; margin-bottom: 0.75rem; white-space: nowrap; scrollbar-width: none;
+  flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+  padding: 0.25rem; margin: -0.25rem -0.25rem 0.5rem; scroll-padding-inline: 0.25rem; /* room for the focus ring */
 }
 .admin-states .nav-link { font-weight: 500; }
 .admin-states .nav-link[aria-current] { font-weight: 600; }
@@ -322,6 +326,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
   .admin-table tbody th { position: relative; width: 100%; overflow: visible; }
   .admin-table th ~ * { text-align: end; }
   .admin-table tbody th > [dir="auto"]:not(.badge) { -webkit-line-clamp: 2; word-break: normal; overflow-wrap: anywhere; }
+  .admin-table .badge { max-width: 40cqi; }
   .admin-more { /* whole values, as many as fit in two lines */
     width: calc(var(--admin-width) - 1.5rem); margin-block-start: 0.25rem; margin-inline-end: calc(1.5rem - var(--admin-width)); /* no part of the column's width */
     display: flex; flex-wrap: wrap; column-gap: 0.75rem; max-height: 3em; line-height: 1.5; overflow: hidden;
@@ -374,6 +379,13 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .form-check { padding-left: 1.75rem; }
   .form-check .form-check-input { margin-left: -1.75rem; }
   .admin-standing a { min-height: 2.75rem; }
+  .navbar .btn { min-width: 2.75rem; }
+  .navbar-brand { padding-block: 0.5rem; }
+  .list-group-item { padding-block: 0.75rem; }
+  /* Links beside text: the finger gets more than what shows. */
+  .breadcrumb a, .admin-chips > a:not(.btn), .admin-table thead a, .card h2 > a, .card .d-flex > a:not(.btn) { position: relative; padding-block: 0.875rem; }
+  .card h2 > a, .card .d-flex > a:not(.btn) { margin-block: -0.875rem; }
+  .card .d-flex > a.ms-auto { padding-inline-start: 1rem; }
   .admin-table tr > :is(th, td) { height: 2.75rem; }
   .admin-table tbody th > a::after { content: ""; position: absolute; inset: 0; z-index: 1; width: var(--admin-width, 100%); } /* the whole row opens the record on a phone, elsewhere this cell */
 }
@@ -381,7 +393,12 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   *, *::before, *::after { transition: none !important; animation: none !important; }
   .admin-table tr:target { --bs-table-bg: var(--bs-success-bg-subtle); }
 }
-@media (forced-colors: active) { .nav-pills .nav-link.active, .page-item.active .page-link { border-color: Highlight; } .admin-table tr:has(td :checked) { outline: 1px solid Highlight; outline-offset: -1px; } }
+@media (forced-colors: active) {
+  .nav-pills .nav-link.active, .page-item.active .page-link { border-color: Highlight; }
+  .admin-states .nav-link:not(.active) { border-color: Canvas; } /* its line is there in the colour of the page */
+  .dropdown-item.active, .btn.active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .admin-table tr:has(td :checked) { outline: 1px solid Highlight; outline-offset: -1px; }
+}
 @media print {
   :root, [data-bs-theme] { color-scheme: light; }
   .admin-menu, .navbar, .admin-tools, .admin-chips, .admin-check, .admin-actions, .pagination, .btn { display: none !important; }

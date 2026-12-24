@@ -10,7 +10,7 @@
              fields: <%= @orm.form_columns.map { |column| column[:name].to_sym }.inspect %>
 
   get :index do
-    @page_title = '<%= @orm.human_title %>'
+    @page_title = admin_page_name(:<%= @orm.name_plural %>)
     # A scope here narrows this list only, not the first page, menus or counts: to keep records from an account, use the
     # model's default scope or a role without this page.
     @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %><%= ", filter: #{@orm.filterable_columns.inspect}" if @orm.filterable_columns.any? %>)
@@ -76,7 +76,7 @@
     @deletion = admin_deletion(<%= @orm.klass_name %>, params[:id] || params[:ids])
     if @deletion.records.any?
       @page_title = @deletion.title
-      render 'shared/delete', locals: { route: :<%= @orm.name_plural %>, name: :<%= @orm.name_singular %>, names: '<%= @orm.human_title %>' }
+      render 'shared/delete', locals: { route: :<%= @orm.name_plural %>, name: :<%= @orm.name_singular %>, names: admin_page_name(:<%= @orm.name_plural %>) }
     elsif params[:id] && !@deletion.own_account
       halt 404
     else

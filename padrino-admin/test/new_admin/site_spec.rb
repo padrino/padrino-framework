@@ -401,6 +401,31 @@ describe 'Every page' do
     I18n.backend.reload!
   end
 
+  it 'calls a model by its translation, on every page' do
+    I18n.backend.store_translations(:en, models: { sale: { name: { one: 'Deal', other: 'Deals' } }, letter: { name: 'Mail' }, buyer: { name: { other: 'Client' } } })
+    add :buyers, name: 'Ada', created_at: Time.now
+    add :sales, { number: 'S1', stage: 'packed', buyer_id: 1 }, { number: 'S2', stage: 'packed' }
+    menu = visit('/admin/').css('[data-menu-pages] a').to_h { |link| [link['href'], link.text] }
+    assert_equal %w[Deals Letters Client], menu.values_at('/admin/sales', '/admin/letters', '/admin/buyers')
+    assert_includes shown.css('main h2').map(&:text), 'Deals'
+    assert_match(/Client/, shown.at_css('.admin-feed').text)
+    assert_equal ['Deals', 'New Deal'], [visit('/admin/sales').at_css('h1').text, shown.at_css('.admin-head .btn').text]
+    assert_equal 'No Deals match these filters', visit('/admin/sales?filter[stage]=in_transit').at_css('main h2').text
+    %w[new edit/1 show/1 delete/1].each { |path| assert_equal 'Deals', visit("/admin/sales/#{path}").at_css('.breadcrumb a').text, path }
+    assert_equal ['Delete S1?', 'Delete Deal'], [shown.at_css('h1').text, shown.at_css('.btn-danger').text]
+    assert_equal 'Delete 2 Deals?', visit('/admin/sales/delete?ids[]=1&ids[]=2').at_css('h1').text
+    assert_equal "Your account can't open Client", visit('/admin/sales/edit/1', 'packer').at_css('#sale_buyer_id_hint').text
+    assert_equal '2 Deals were deleted.', delete('sales', %w[1 2])
+    assert_equal 'New Mail', visit('/admin/letters/new').at_css('h1').text
+    assert_equal 'New Client', visit('/admin/buyers/new').at_css('h1').text
+    browser('editor').get('/admin/sales')
+    assert_equal "Your account can't open Deals", shown('editor').at_css('h1').text
+    browser.get('/admin/sales/show/9')
+    assert_equal ["This Deal doesn't exist", 'Show all Deals'], [shown.at_css('h1').text, shown.at_css('main .btn').text]
+  ensure
+    I18n.reload!
+  end
+
   describe 'generated for a model that the project has' do
     # Generates one in a copy of the project, and returns the lines of its controller, its form and the seeds, and what the generator said.
     def admin_for(model)

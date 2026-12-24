@@ -32,8 +32,8 @@ module Padrino
         ##
         # Translates a given word for padrino admin.
         #
-        # The name of a model can be a symbol, for +model:+ and +models:+. It is shown as the language writes it in a
-        # sentence.
+        # The name of a model can be a symbol, for +model:+ and +models:+. It is shown in its translation, else as the
+        # language writes it in a sentence.
         #
         # @param [String] word
         #  The specified word to admin translate.
@@ -55,7 +55,9 @@ module Padrino
         def padrino_admin_translate(word, *args)
           options = args.last.is_a?(Hash) ? args.pop : {}
           options[:default] ||= Padrino::Inflections.humanize(word)
-          %i[model models].each { |name| options[name] = admin_noun(options[name].to_s.tr('_', ' ')) if options[name].is_a?(Symbol) }
+          model, models = options.values_at(:model, :models)
+          options[:model] = admin_singular(model) || admin_noun(model.to_s.tr('_', ' ')) if model.is_a?(Symbol)
+          options[:models] = admin_plural(models) || admin_noun(models.to_s.tr('_', ' ')) if models.is_a?(Symbol)
           t("padrino.admin.#{word}", options)
         end
         alias pat padrino_admin_translate
@@ -135,9 +137,23 @@ module Padrino
         #   mt(:account)
         #
         def model_translate(model)
-          t("models.#{model}.name", default: Padrino::Inflections.humanize(model))
+          admin_singular(model) || Padrino::Inflections.humanize(model)
         end
         alias mt model_translate
+
+        ##
+        # Returns the name of a page of a new admin, by its controller: the translation of its model for several records, else
+        # the controller's own name in words.
+        #
+        # @param [Symbol, String] controller
+        # @return [String]
+        #
+        # @example with this in locale/de.yml: { de: { models: { order: { name: { one: Bestellung, other: Bestellungen } } } } }
+        #   admin_page_name(:orders) # => "Bestellungen"
+        #
+        def admin_page_name(controller)
+          admin_plural(controller) || Padrino::Inflections.humanize(controller)
+        end
 
         ##
         # Returns +value+ on one line of at most +limit+ characters. Bytes that aren't valid
@@ -226,6 +242,18 @@ module Padrino
         def admin_model_word(model, count = 1)
           word = admin_model_key(model)
           count == 1 ? word : Padrino::Inflections.pluralize(word.to_s).to_sym
+        end
+
+        # The translated name of a model, or nil. It is one text, or one for each number, as in { one: 'Order', other: 'Orders' }.
+        def admin_singular(model)
+          name = I18n.t("models.#{model}.name", default: nil)
+          name.is_a?(Hash) ? name[:one] || name[:other] : name
+        end
+
+        # The same for several records, by a name such as :orders. One text is no name for several.
+        def admin_plural(models)
+          name = I18n.t("models.#{Padrino::Inflections.singularize(models.to_s)}.name", default: nil)
+          name[:other] if name.is_a?(Hash)
         end
 
         # A noun in the middle of a sentence. Of the admin's languages, only German writes it with a capital.

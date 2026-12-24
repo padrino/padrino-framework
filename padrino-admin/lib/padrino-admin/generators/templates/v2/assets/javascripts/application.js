@@ -43,6 +43,11 @@
     });
   }
 
+  /* Screen readers often skip a message that is there from the start, so it arrives once more. */
+  setTimeout(function () {
+    all('.alert[role="status"]').forEach(function (message) { message.append.apply(message, Array.prototype.slice.call(message.childNodes)); });
+  }, 500);
+
   /* The state that is shown can be past the edge of a phone. */
   all('.admin-states [aria-current]').forEach(function (link) { link.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
 
@@ -71,16 +76,33 @@
       return new URLSearchParams(data).toString();
     };
     var savedValues = editForm.querySelector('.alert-danger') ? null : formValues();
-    var submitting = false;
-    editForm.addEventListener('submit', function () { submitting = true; });
-    /* Back to this page after sending it. */
-    window.addEventListener('pageshow', function () { submitting = false; });
     window.addEventListener('beforeunload', function (event) {
-      if (submitting || formValues() === savedValues) return;
+      if (sent === editForm || formValues() === savedValues) return;
       event.preventDefault();
       event.returnValue = true; /* for older browsers */
+      setTimeout(ready); /* after staying */
     });
   }
+
+  /* Send a form that changes something only once, and show that it is under way until the next page is there. */
+  var sent = null;
+  var limit;
+  var spinner = document.createElement('span');
+  spinner.className = 'spinner-border spinner-border-sm me-2';
+  spinner.setAttribute('aria-hidden', 'true');
+  function ready() { sent = null; spinner.remove(); }
+  window.addEventListener('submit', function (event) { /* on the window: what others do instead of sending comes first */
+    var button = event.submitter;
+    if (event.defaultPrevented || ((button && button.formMethod) || event.target.method) !== 'post') return;
+    if (sent) { event.preventDefault(); return; }
+    sent = event.target;
+    if (button) button.prepend(spinner);
+    clearTimeout(limit);
+    limit = setTimeout(ready, 30000); /* an older browser doesn't say that it was stopped */
+  });
+  /* Back to this page, or stopped with the browser's button. */
+  window.addEventListener('pageshow', ready);
+  if (window.navigation) window.navigation.addEventListener('navigateerror', ready);
 
   /* Row selection: select all, shift-click for a range, and how many are selected. */
   var selectAll = document.querySelector('[data-select-all]');

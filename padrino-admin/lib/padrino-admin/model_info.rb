@@ -128,12 +128,9 @@ module Padrino
         names.size.between?(2, FEW_NAMES) ? names : []
       end
 
-      # Whether a form can set the column of a new record.
+      # Whether a form can set the column of a new record. Sequel has columns that it can't, such as a key.
       def settable?(column)
-        return model.setter_methods.include?("#{column}=") if orm == :sequel
-
-        model.define_attribute_methods if orm == :activerecord # which it otherwise does for the first record
-        model.public_method_defined?("#{column}=")
+        orm != :sequel || model.setter_methods.include?("#{column}=")
       end
 
       # Whether the column stays as it was when the record was made: the key, and what the model keeps so.

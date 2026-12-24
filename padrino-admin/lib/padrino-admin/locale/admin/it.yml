@@ -117,7 +117,7 @@ it:
       empty_list_hint: "I record che aggiungi compaiono qui, dove puoi cercarli, ordinarli e modificarli."
       show_all: "Mostra tutti"
       count_of: "%{count} di %{total}:"
-      selected_count: "%{count} selezionati"
+      selected_count: "Selezionati: %{count}"
       sort_and_filter: "Ordina e filtra"
       sort_by: "Ordina per"
       sort_default: "Ordine predefinito"

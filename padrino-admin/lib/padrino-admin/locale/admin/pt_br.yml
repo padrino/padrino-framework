@@ -117,7 +117,7 @@ pt_br:
       empty_list_hint: "Os registros que você adicionar aparecem aqui, onde é possível buscar, ordenar e editar."
       show_all: "Mostrar todos"
       count_of: "%{count} de %{total}:"
-      selected_count: "%{count} selecionados"
+      selected_count: "Selecionados: %{count}"
       sort_and_filter: "Ordenar e filtrar"
       sort_by: "Ordenar por"
       sort_default: "Ordem padrão"

@@ -53,5 +53,5 @@
     <h2 class="h6 mb-0"><%%= h(pat(:appearance)) %></h2>
     <span class="text-body-secondary"><%%= h(pat(:appearance_hint)) %></span>
   </div>
-  <%%= partial 'shared/theme', locals: { group_class: 'btn-group', button_class: 'btn btn-sm btn-outline-secondary' } %>
+  <%%= partial 'shared/theme', locals: { group_class: 'btn-group flex-wrap', button_class: 'btn btn-sm btn-outline-secondary' } %>
 </div>

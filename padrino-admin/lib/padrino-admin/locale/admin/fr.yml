@@ -117,7 +117,7 @@ fr:
       empty_list_hint: "Les enregistrements que vous ajoutez apparaissent ici, où vous pouvez les rechercher, les trier et les modifier."
       show_all: "Tout afficher"
       count_of: "%{count} sur %{total} :"
-      selected_count: "%{count} sélectionnés"
+      selected_count: "Sélectionnés : %{count}"
       sort_and_filter: "Trier et filtrer"
       sort_by: "Trier par"
       sort_default: "Ordre par défaut"

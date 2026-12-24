@@ -32,8 +32,8 @@ module Padrino
         def admin_dashboard
           # A line of the menu can go anywhere, so what it says of a page takes that the account may open its list.
           lists = settings.admin_pages.values.to_h { |page| [page[:controller].to_s, [admin_page_path(page, :index), page]] }.select { |_, (path, _)| path }
-          pages = project_modules.map { |mod| [mod.human_name, url(mod.app_path), lists.delete(mod.name.to_s)&.last] }
-          lists.each { |controller, (path, page)| pages << [Padrino::Inflections.humanize(controller), path, page] }
+          pages = project_modules.map { |mod| [admin_page_name(mod.name), url(mod.app_path), lists.delete(mod.name.to_s)&.last] }
+          lists.each { |controller, (path, page)| pages << [admin_page_name(controller), path, page] }
 
           dated = pages.map(&:last).select { |page| page && admin_dashboard_dated?(page[:model]) }
           many = pages.size > DASHBOARD_PAGES
@@ -138,7 +138,7 @@ module Padrino
           rows.uniq! { |_, _, record, _| [record.class, admin_record_key(record)] } # of two pages for one model
           rows = rows.sort_by.with_index { |(*, time), index| [-time.to_time.to_f, index] }.lazy.filter_map do |page, declaration, record, time|
             found = admin_dashboard_record(declaration, record, enum_only: true)
-            found.merge(model: Padrino::Inflections.humanize(page[:word]), path: found[:path] || page[:path], time: time)
+            found.merge(model: mt(page[:word]), path: found[:path] || page[:path], time: time)
           rescue StandardError => e
             admin_dashboard_warn(declaration[:model], e)
           end

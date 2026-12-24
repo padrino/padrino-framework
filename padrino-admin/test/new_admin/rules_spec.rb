@@ -215,9 +215,10 @@ describe 'What an account may see and set' do
 
   it 'refuses to save a form in a controller without a page for the record, unless it is told the fields' do
     ADMIN.admin_pages['dispatch'] = MORE_PAGES['dispatch']
-    assert_equal 500, send_form('/admin/raw/create', 'team[title]' => 'Core')
-    assert_match(/\AThis controller has no admin_page for Team: name the fields/, browser.last_request.env['sinatra.error'].message)
-    assert_equal 500, send_form('/admin/dispatch/create', 'team[title]' => 'Core', 'team[remarks]' => 'x'), 'a controller whose page is for another model'
+    %w[raw dispatch].each do |controller| # the page of the second one is for another model
+      assert_equal 500, send_form("/admin/#{controller}/create", 'team[title]' => 'Core', 'team[remarks]' => 'x')
+      assert_match(/\AThis controller has no admin_page for Team: name the fields/, browser.last_request.env['sinatra.error'].message)
+    end
     assert_empty stored('SELECT id FROM teams')
     logged { assert_equal 200, send_form('/admin/raw/named/create', 'team[title]' => 'Core', 'team[id]' => '5') }
     assert_equal [[1, 'Core']], stored('SELECT id, title FROM teams')

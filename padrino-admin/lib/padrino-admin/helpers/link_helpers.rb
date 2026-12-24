@@ -77,7 +77,7 @@ module Padrino
           page = settings.admin_pages[request.controller] || settings.admin_pages[request.path_info.split('/')[1]]
           return unless page
 
-          { name: Padrino::Inflections.humanize(page[:controller]), word: admin_model_word(page[:model]), several: admin_model_word(page[:model], 2),
+          { name: admin_page_name(page[:controller]), word: admin_model_word(page[:model]), several: admin_model_word(page[:model], 2),
             path: admin_page_path(page, :index) }
         end
 

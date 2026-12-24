@@ -33,11 +33,6 @@ module Padrino
           @admin_model = admin_model
         end
 
-        # The name of the model's page, such as "Order lines".
-        def human_title
-          Padrino::Inflections.humanize(name_plural)
-        end
-
         # The records of the list, as code.
         def list_scope
           orm == :sequel ? "#{klass_name}.dataset" : all

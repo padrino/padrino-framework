@@ -12,7 +12,7 @@
       <div class="col">
         <section class="card h-100">
           <div class="card-body flex-grow-0 d-flex flex-wrap align-items-baseline gap-2">
-            <h2 class="h6 mb-0 text-truncate"><a class="text-body text-decoration-none" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a></h2>
+            <h2 class="h6 mb-0 mw-100"><a class="d-block text-truncate text-body text-decoration-none" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a></h2>
             <%%= admin_dashboard_count(page) %>
             <%%= admin_dashboard_states(page) %>
           </div>

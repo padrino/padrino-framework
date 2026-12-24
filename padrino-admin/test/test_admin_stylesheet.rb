@@ -13,7 +13,7 @@ describe 'The style sheet of the new admin' do
     both = @application.scan(/^ *:root \{([^}]*)\}/).join
     assert_empty(colors.reject { |name| both.include?("#{name}:") })
     # A value of three numbers can't hold two colours, so the dark ones are there for the choice and for the system.
-    chosen, system = [/^  \[data-bs-theme="dark"\] \{([^}]*)\}/, /:root:not\(\[data-bs-theme\]\) \{([^}]*)\}/].map { |rule| @application[rule, 1].scan(/(--[\w-]+): *([^;]+);/).to_h }
+    chosen, system = [/^ +\[data-bs-theme="dark"\] \{([^}]*)\}/, /:root:not\(\[data-bs-theme\]\) \{([^}]*)\}/].map { |rule| @application[rule, 1].scan(/(--[\w-]+): *([^;]+);/).to_h }
     assert_equal chosen, system
     assert_empty parts - chosen.keys
   end

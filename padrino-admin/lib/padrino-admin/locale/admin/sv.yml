@@ -117,7 +117,7 @@ sv:
       empty_list_hint: "Poster som du lägger till visas här, där du kan söka, sortera och redigera dem."
       show_all: "Visa alla"
       count_of: "%{count} av %{total}:"
-      selected_count: "%{count} markerade"
+      selected_count: "Markerade: %{count}"
       sort_and_filter: "Sortera och filtrera"
       sort_by: "Sortera efter"
       sort_default: "Standardordning"

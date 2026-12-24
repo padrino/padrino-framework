@@ -117,7 +117,7 @@ es:
       empty_list_hint: "Los registros que añadas aparecerán aquí, donde podrás buscarlos, ordenarlos y editarlos."
       show_all: "Mostrar todos"
       count_of: "%{count} de %{total}:"
-      selected_count: "%{count} seleccionados"
+      selected_count: "Seleccionados: %{count}"
       sort_and_filter: "Ordenar y filtrar"
       sort_by: "Ordenar por"
       sort_default: "Orden predeterminado"
