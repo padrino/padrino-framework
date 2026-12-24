@@ -3,7 +3,7 @@
 %fieldset.control-group{class: error ? 'has-error' : ''}
   =f.label :<%= column[:name] %>, class: 'control-label'
   .controls
-    <% if column[:field_type] == :text_area %>~<% else %>=<% end %>f.<%= column[:field_type] %> :<%= column[:name] %>, class: 'form-control input-large input-with-feedback'<%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if (index == 0) -%>, autofocus: true<%- end -%>
+    <% if column[:field_type] == :text_area %>~<% else %>=<% end %>f.<%= column[:field_type] %> :<%= column[:name] %>, class: 'form-control input-large input-with-feedback'<%- if column[:raw_value] -%><%= column[:field_type] == :check_box ? ", checked: f.object[:#{column[:name]}] == true" : ", value: f.object[:#{column[:name]}].to_s" %><%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if (index == 0) -%>, autofocus: true<%- end -%>
 
     %span.help-inline=f.error_message_on(:<%= column[:name] %>, class: 'text-error')
 <%- end -%>

@@ -82,11 +82,13 @@ module Padrino
           column_fields    = columns.dup
           column_fields.reject! { |column| excluded_columns.include?(column.name.to_s) }
           @column_fields ||= column_fields.map do |column|
-            # An enum reads back as its name, which a number input can't hold.
-            input = enum?(column.name) ? :text_field : field_type(column.type)
+            raw_value = orm == :sequel && enum?(column.name)
+            # An Active Record enum reads back as its name, which a number input can't hold;
+            # a Sequel enum setter rejects string names, so the form sends the stored column value.
+            input = !raw_value && enum?(column.name) ? :text_field : field_type(column.type)
             # A number input takes only whole numbers unless its step allows fractions.
             step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
-            { name: column.name, field_type: input, step: step }
+            { name: column.name, field_type: input, step: step, raw_value: raw_value }
           end
         end
 
