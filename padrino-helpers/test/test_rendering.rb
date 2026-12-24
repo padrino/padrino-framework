@@ -706,6 +706,18 @@ describe 'Rendering' do
       assert_equal '[<b>]', get('/symbol').body
     end
 
+    %i[escape escape_html].each do |option|
+      it "should escape on = token and not on == token with the #{option} option (Erubi)" do
+        skip if ENV['ERB_ENGINE'] == 'stdlib'
+        mock_app do
+          set :erb, option => true
+          get('/') { render :erb, '<%= "<b>" %><%== "<i>" %>' }
+        end
+
+        assert_equal '&lt;b&gt;<i>', get('/').body
+      end
+    end
+
     it 'should render haml to a SafeBuffer' do
       mock_app do
         layout do

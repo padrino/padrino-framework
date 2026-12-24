@@ -18,6 +18,13 @@ module Padrino
 
     class SafeErubi < ::Erubi::Engine
       include Erubi::SafeBufferEnhancer
+
+      private
+
+      # Erubi swaps the two methods when its :escape option is on; here `<%=` always escapes.
+      def add_expression(indicator, code)
+        indicator == '=' ? add_expression_result(code) : add_expression_result_escaped(code)
+      end
     end
 
     class ErubiTemplate < Tilt::ErubiTemplate
