@@ -28,7 +28,7 @@ ro:
       delete_selected_title: "Sunteți sigur că doriți să ștergeți toate elementele selectate?"
       example: "Ex: un text simplu"
       new_title: "Noul %{model} de"
-      create_title: "Editarea% {} model de"
+      create_title: "Editarea %{model}"
       create_success: "%{model} a fost creat cu succes."
       create_error: "Nu am putut crea %{model}"
       edit_title: "Editarea %{model} de"
