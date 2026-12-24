@@ -1,7 +1,25 @@
 require_relative 'helper'
 
 describe 'Filters' do
+  same_as_english = {
+    'es' => ['Error', 'Error 403', 'Error 404', 'Error 500'],
+    'it' => %w[Email Password]
+  }.freeze
+
+  flatten_strings = lambda do |node, prefix = '', out = {}|
+    case node
+    when Hash
+      node.each { |key, value| flatten_strings.call(value, prefix.empty? ? key.to_s : "#{prefix}.#{key}", out) }
+    when Array
+      node.each_with_index { |value, idx| flatten_strings.call(value, "#{prefix}[#{idx}]", out) }
+    when String
+      out[prefix] = node
+    end
+    out
+  end
+
   english = YAML.load_file(File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__))['en']['padrino']['admin']
+  english_strings = flatten_strings.call(english)
 
   Dir[File.expand_path('../lib/padrino-admin/locale/admin/*.yml', __dir__)].each do |file|
     name = File.basename(file, '.yml')
@@ -33,6 +51,38 @@ describe 'Filters' do
         message = I18n.interpolate(base[key], values)
         values.each_value { |value| assert_includes message, value, key }
         refute_match(/[%{}]/, message, key)
+      end
+    end
+
+    it "should not have mojibake or English leftovers in #{name} admin locale" do
+      strings = flatten_strings.call(YAML.load_file(file)[name]['padrino']['admin'])
+      strings.each do |key, value|
+        refute_match(/Ã|[\u0080-\u009F]/, value, "#{name}.#{key}: mojibake in #{value.inspect}")
+        next if name == 'en'
+
+        en_value = english_strings[key]
+        next unless en_value
+        next if same_as_english.fetch(name, []).include?(value)
+
+        refute_equal en_value.downcase, value.downcase, "#{name}.#{key} left in English: #{value.inspect}"
+      end
+
+      File.foreach(file, encoding: 'UTF-8').with_index(1) do |line, lineno|
+        refute_match(/\\x[0-9A-Fa-f]{2}/, line, "#{name}:#{lineno}: raw \\x byte escape")
+      end
+    end
+  end
+
+  Dir[File.expand_path('../lib/padrino-admin/locale/orm/*.yml', __dir__)].each do |file|
+    name = File.basename(file, '.yml')
+    it "should not have mojibake in #{name} orm locale" do
+      data = YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(file) : YAML.load_file(file)
+      flatten_strings.call(data).each do |key, value|
+        refute_match(/Ã|[\u0080-\u009F]/, value, "orm/#{name}.#{key}: mojibake in #{value.inspect}")
+      end
+
+      File.foreach(file, encoding: 'UTF-8').with_index(1) do |line, lineno|
+        refute_match(/\\x[0-9A-Fa-f]{2}/, line, "orm/#{name}:#{lineno}: raw \\x byte escape")
       end
     end
   end
