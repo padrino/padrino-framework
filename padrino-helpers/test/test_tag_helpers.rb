@@ -597,6 +597,15 @@ describe 'TagHelpers' do
       loud = Class.new(String) { def to_s; upcase; end }
       assert_equal '<a title="ABC" />', tag(:a, title: loud.new('abc'))
       assert_equal '<b>ABC</b>', content_tag(:b, loud.new('abc'))
+      lines = Class.new(String) { def each; yield 'x'; end }
+      assert_equal '<b>a &amp; b</b>', content_tag(:b, lines.new('a & b'))
+    end
+
+    it 'should write content whose to_s gives nil or a symbol' do
+      nothing = Class.new { def to_s; nil; end }.new
+      assert_equal '<b></b>', content_tag(:b, nothing)
+      assert_equal "<ul>a\n\n</ul>", content_tag(:ul, ['a', nothing])
+      assert_equal '<b>a&lt;b</b>', content_tag(:b, Class.new { def to_s; :'a<b'; end }.new)
     end
 
     it 'should call the methods an app can override' do

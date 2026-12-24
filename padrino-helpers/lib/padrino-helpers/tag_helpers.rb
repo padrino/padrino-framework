@@ -382,7 +382,7 @@ module Padrino
       # @api private
       def self.content_text(content)
         text = value_to_s(content)
-        text.html_safe? ? text : CGI.escapeHTML(text)
+        text.html_safe? ? text : CGI.escapeHTML(text.to_s)
       end
 
       ##
@@ -489,7 +489,8 @@ module Padrino
       # Returns true if the URI uses an unsafe scheme.
       #
       def unsafe_uri_scheme?(uri)
-        text = uri.to_s
+        # A string of a class of its own is written as it is, not as its to_s says.
+        text = uri.is_a?(String) ? uri : uri.to_s
         return false unless text.include?(':')
 
         # Read the scheme the way browsers do: drop tabs and newlines, skip leading

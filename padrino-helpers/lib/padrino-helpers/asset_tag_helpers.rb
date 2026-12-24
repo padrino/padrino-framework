@@ -91,17 +91,14 @@ module Padrino
       # condition padrino return true/false if the request.path_info match the given url.
       #
       def link_to(*args, &block)
-        options = args.last.is_a?(Hash) ? args.pop : nil
+        options = args.last.is_a?(Hash) ? args.pop : {}
         name = block_given? ? '' : args.shift
         href = args.first
-        attrs = { href: href || '#' }
-        if options
-          options.each { |key, value| attrs[key] = value }
-          options.each_key { |key| attrs[:href] = attrs.delete(key) if key != :href && key.to_s.casecmp?('href') }
-        end
-        attrs[:href] = escape_link(attrs[:href]) if attrs[:href]
-        return name unless parse_conditions(href, attrs)
-        block_given? ? content_tag(:a, attrs, &block) : content_tag(:a, name, attrs)
+        options = { href: href || '#' }.update(options)
+        options.keys.each { |key| options[:href] = options.delete(key) if key != :href && key.to_s.casecmp?('href') }
+        options[:href] = escape_link(options[:href]) if options[:href]
+        return name unless parse_conditions(href, options)
+        block_given? ? content_tag(:a, options, &block) : content_tag(:a, name, options)
       end
 
       ##
