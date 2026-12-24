@@ -728,6 +728,31 @@ describe 'Rendering' do
       end
     end
 
+    it 'should find the layout in the folder that a configuration file sets in the options for erb' do
+      create_layout :around, 'views <%= yield %>', format: :erb
+      Dir.mktmpdir do |folder|
+        File.write("#{folder}/around.erb", 'other <%= yield %>')
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          set :erb, Sinatra::IndifferentHash['layout_options' => { 'views' => folder }]
+          set :views, "#{__dir__}/views"
+          get('/') { render :erb, "<%= '<b>' %>", layout: :around }
+        end
+
+        assert_equal 'other &lt;b&gt;', Rack::MockRequest.new(app).get('/').body
+      end
+    end
+
+    it 'should leave the options for erb of an app that only includes the module as they are' do
+      app = Sinatra.new do
+        helpers Padrino::Rendering, Padrino::Helpers
+        set :erb, trim: '-'
+        get('/') { render :erb, "<%= '<b>' %>", layout: false }
+      end
+
+      assert_equal '<b>', Rack::MockRequest.new(app).get('/').body
+    end
+
     it "should prefer the app's options for erb to Padrino's when they come from a proc (Erubi)" do
       skip if ENV['ERB_ENGINE'] == 'stdlib'
       loud = Class.new(Padrino::Rendering::SafeErubi) do
