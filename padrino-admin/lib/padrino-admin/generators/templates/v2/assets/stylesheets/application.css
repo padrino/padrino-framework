@@ -190,8 +190,12 @@ a:hover { color: var(--bs-link-hover-color); }
 .table > thead th { font-weight: 500; color: var(--bs-secondary-color); }
 .table > thead a { color: inherit; text-decoration: none; }
 .table > thead a:hover, th[aria-sort$="ending"] > a { color: var(--bs-body-color); }
+th[aria-sort$="ending"] > a { font-weight: 600; }
+th[aria-sort$="ending"] > a::after { color: var(--admin-accent); }
 th[aria-sort="ascending"] > a::after { content: "\a0\2191"; }
 th[aria-sort="descending"] > a::after { content: "\a0\2193"; }
+th[aria-sort="none"] > a::after { content: "\a0\2195"; content: "\a0\2195" / ""; opacity: 0.5; font-size: 0.875em; } /* it sorts too */
+th[aria-sort="none"] > a:is(:hover, :focus-visible)::after { opacity: 1; }
 .table > tbody > tr:last-child > * { border-bottom: 0; }
 .table td a, .table th a { text-decoration: none; } /* a link on its own in a cell; those in a sentence keep their line */
 .table td a:hover, .table th a:hover { text-decoration: underline; }
@@ -233,8 +237,24 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .admin-tools .input-group { width: auto; flex: 1 1 14rem; max-width: 24rem; }
 .admin-tools .form-control:placeholder-shown { text-overflow: ellipsis; }
 .admin-filters > .admin-panel { inset-inline: 0; top: 100%; margin-top: 0.25rem; max-width: 44rem; }
-/* "Delete selected" shows once a row is ticked; a browser without :has() shows it always. */
+/* What to do with the selected rows shows once one is ticked; a browser without :has() shows it always. */
 @supports selector(:has(*)) { body:not(:has(.admin-table td :checked)) .admin-bulk { display: none !important; } }
+.admin-bulk .btn { white-space: nowrap; }
+.admin-bulk .btn-outline-danger { margin-inline-start: 0.5rem; } /* changing and deleting stay apart */
+@media (max-width: 575.98px) { .admin-bulk { flex-wrap: wrap; width: 100%; } .admin-bulk > [role="status"] { flex: 1 0 100%; } }
+.admin-change > .admin-panel { inset-inline: 0; top: 100%; margin-top: 0.25rem; max-height: min(70vh, 26rem); overflow-y: auto; }
+@media (min-width: 576px) { .admin-change > .admin-panel { inset-inline-start: auto; width: 16rem; } }
+.admin-change .dropdown-item { white-space: normal; overflow-wrap: anywhere; }
+.admin-change .input-group { padding: 0.25rem 1rem; }
+/* The states of the records, one click each: Bootstrap's .nav-underline, which scrolls sideways when it doesn't fit. */
+.admin-states {
+  --bs-nav-underline-gap: 1.25rem; --bs-nav-link-padding-y: 0.25rem; --bs-nav-link-color: var(--bs-secondary-color); --bs-nav-link-hover-color: var(--bs-body-color);
+  --bs-nav-underline-link-active-color: var(--admin-accent);
+  flex-wrap: nowrap; overflow-x: auto; margin-bottom: 0.75rem; white-space: nowrap; scrollbar-width: none;
+}
+.admin-states .nav-link { font-weight: 500; }
+.admin-states .nav-link[aria-current] { font-weight: 600; }
+.admin-states .nav-link > span { margin-inline-start: 0.125rem; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--bs-secondary-color); }
 
 .admin-table :is(th, td) { max-width: 16rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .admin-table thead th { white-space: normal; }
@@ -259,11 +279,11 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .table-responsive > .admin-table { width: max-content; min-width: 100%; } /* many columns: each as wide as it needs */
 @media (min-width: 576px) { /* when a table scrolls sideways, the name stays */
   .table-responsive, .table-responsive-xl { scroll-padding-inline-start: 16rem; }
-  .admin-table .admin-check + th { position: sticky; inset-inline-start: 0; z-index: 1; }
+  .admin-table :is(.admin-check + th, th:first-child) { position: sticky; inset-inline-start: 0; z-index: 1; }
 }
 @media (min-width: 1200px) { /* the page scrolls and the header row stays in view */
   .admin-table thead > tr > * { position: sticky; top: 0; z-index: 2; }
-  .admin-table thead .admin-check + th { z-index: 3; }
+  .admin-table thead :is(.admin-check + th, th:first-child) { z-index: 3; }
 }
 @media (max-width: 575.98px) { /* phones: the name may take two lines */
   .admin-table tbody th > [dir="auto"]:not(.badge) { -webkit-line-clamp: 2; word-break: normal; overflow-wrap: anywhere; }
@@ -287,6 +307,10 @@ body:has(> .admin-narrow) { background-image: radial-gradient(42rem 26rem at 50%
 .admin-feed .list-group-item { padding-block: 0.625rem; }
 .admin-feed .badge { flex-shrink: 0; }
 .admin-feed time { font-variant-numeric: tabular-nums; }
+.admin-standing { display: flex; flex-wrap: wrap; gap: 0.375rem 0.875rem; font-size: 0.8125rem; }
+.admin-standing a { color: var(--bs-secondary-color); text-decoration: none; }
+.admin-standing a:hover { color: var(--bs-body-color); text-decoration: underline; }
+.admin-standing b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--bs-body-color); }
 section.card { transition: border-color 0.15s, box-shadow 0.15s; } /* cards made of links answer the pointer */
 section.card:has(a):is(:hover, :focus-within) { border-color: var(--bs-primary-border-subtle); box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.07); }
 
@@ -303,6 +327,7 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item { min-height: 2.75rem; }
   .btn, .page-link, .admin-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
   .nav-link, .dropdown-item { display: flex; align-items: center; gap: 0.25rem; }
+  .admin-standing a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   .form-control, .form-select { font-size: 1rem; }
   .form-check-input { width: 1.25rem; height: 1.25rem; margin-top: 0; }
   .form-check { padding-left: 1.75rem; }

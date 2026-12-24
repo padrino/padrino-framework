@@ -43,6 +43,9 @@
     });
   }
 
+  /* The state that is shown can be past the edge of a phone. */
+  all('.admin-states [aria-current]').forEach(function (link) { link.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+
   /* Filters and account menu: Escape, a click outside or tabbing out closes them, so they never cover what has focus. */
   function closePops(except) {
     return all('details.admin-pop[open]').filter(function (pop) {
@@ -140,6 +143,7 @@
     });
     document.addEventListener('submit', function (event) {
       if (!event.target.matches('form[data-delete-dialog]')) return;
+      if (event.submitter && event.submitter.hasAttribute('formmethod')) return; /* not the button that deletes */
       event.preventDefault();
       confirmIn(event.target.action + '?' + new URLSearchParams(new FormData(event.target)), event.submitter);
     });
