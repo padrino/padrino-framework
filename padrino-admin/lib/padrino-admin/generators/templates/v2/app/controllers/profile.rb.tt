@@ -25,7 +25,7 @@
     if changing_email || changing_password
       if current_password.empty?
         @current_password_error = pat(:current_password_hint)
-      elsif !@<%= @model_singular %>.has_password?(current_password)
+      elsif !admin_own_account?(<%= @model_name %>.authenticate(@<%= @model_singular %>.email.to_s, current_password))
         @current_password_error = pat(:current_password_invalid)
       end
     end

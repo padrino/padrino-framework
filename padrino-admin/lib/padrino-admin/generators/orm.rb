@@ -72,7 +72,7 @@ module Padrino
 
           typed = !klass.restrict_primary_key?
           schema = klass.db_schema.fetch(key_name.to_sym, {})
-          if (schema[:auto_increment] || schema[:default]) && !info.foreign_keys.include?(key_name)
+          if (schema[:auto_increment] || schema[:default]) && !info&.foreign_keys&.include?(key_name)
             # SQLite numbers any whole-number key left blank, so it can't tell which ones a person types.
             return typed && schema[:auto_increment] && klass.db.database_type == :sqlite ? :form : :database
           end

@@ -181,12 +181,17 @@ describe 'What an account may see and set' do
     end
   end
 
-  it 'refuses to save a form for a model without a page, unless it is told the fields' do
+  it 'refuses to save a form in a controller without a page for the record, unless it is told the fields' do
     assert_equal 500, send_form('/admin/raw/create', 'team[title]' => 'Core')
-    assert_match(/\Aadmin_save can't tell what a form may set of Team/, browser.last_request.env['sinatra.error'].message)
+    assert_match(/\AThis controller has no admin_page for Team: name the fields/, browser.last_request.env['sinatra.error'].message)
     assert_empty stored('SELECT id FROM teams')
     logged { assert_equal 200, send_form('/admin/raw/named/create', 'team[title]' => 'Core', 'team[id]' => '5') }
     assert_equal [[1, 'Core']], stored('SELECT id, title FROM teams')
+
+    add :sales, number: 'S1', stage: 'packed', total: 5, status: 0
+    assert_equal 500, send_form('/admin/raw/sales/1', 'sale[total]' => '9')
+    send_form('/admin/raw/change_many', 'column' => 'status', 'value' => 'paid', 'ids[]' => '1')
+    assert_equal ['refused', [[5, 0]]], [browser.last_response.body, stored('SELECT total, status FROM sales')], 'what the page of another controller allows is not for this one'
   end
 
   it 'sets the class of a record nowhere, as a wrong word there breaks its page' do

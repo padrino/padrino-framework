@@ -39,7 +39,7 @@ else
   end
   shell.say ""
 
-  account = <%= @model_name %>.new(email: email, name: "Foo", surname: "Bar", password: password, password_confirmation: password, role: "admin")
+  account = <%= @model_name %>.new(email: email, <% { name: 'Foo', surname: 'Bar' }.each do |column, text| %><%= %(#{column}: "#{text}", ) unless @missing_columns.include?(column.to_s) %><% end %>password: password, password_confirmation: password<%= ', role: "admin"' unless @missing_columns.include?('role') %>)
   unless account.valid? && account.save
     messages = account.errors.full_messages.map { |m| "   - #{m}" }
     abort ["<%= @model_name %> could not be created:", *messages, "Set ADMIN_EMAIL and ADMIN_PASSWORD, or enter them when asked."].join("\n")

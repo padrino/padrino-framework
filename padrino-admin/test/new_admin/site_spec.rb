@@ -153,6 +153,18 @@ describe 'The menu and the account' do
     stored("SELECT name, surname, email, crypted_password, role FROM accounts WHERE id = #{account_id(role)}").first
   end
 
+  it 'checks the current password as signing in does, whose method each account model has' do
+    me, other = %w[viewer editor].map { |role| Account.find_by_id(account_id(role)) }
+    Account.any_instance.stubs(:has_password?).raises(NoMethodError)
+    { 'mine' => me, 'theirs' => other, 'wrong' => false }.each { |typed, found| Account.stubs(:authenticate).with('viewer@example.com', typed).returns(found) }
+    %w[theirs wrong].each do |typed|
+      assert_equal 200, change({ email: 'new@example.com', current_password: typed }).status
+      assert_equal [['Current password is not correct.', '#current_password']], problems('viewer')
+    end
+    assert_equal 302, change({ email: 'new@example.com', current_password: 'mine' }).status
+    assert_equal 'new@example.com', account[2]
+  end
+
   it 'lets everyone change the own name, and with the current password the email and the password' do
     page = visit('/admin/profile', 'viewer')
     assert_equal '/admin/profile', page.at_css('form.admin-form')['action']
@@ -365,5 +377,39 @@ describe 'Every page' do
     I18n.enforce_available_locales = true
     I18n.locale = :en
     I18n.backend.reload!
+  end
+
+  describe 'generated for a model that the project has' do
+    # Generates one in a copy of the project, and returns the lines of its controller, its form and the seeds.
+    def admin_for(model)
+      Dir.mktmpdir do |folder|
+        FileUtils.cp_r('.', folder)
+        capture_io { Padrino::Generators::AdminApp.start(['-m', model.name, '-a', 'desk', '-r', folder, '--force']) }
+        table = Padrino::Inflections.underscore(model.name).pluralize
+        ["desk/controllers/#{table}.rb", "desk/views/#{table}/_form.erb", 'db/seeds.rb'].map { |file| File.read("#{folder}/#{file}") }
+      end
+    end
+
+    def fields_in(form)
+      form.scan(/f\.label :(\w+)/).flatten
+    end
+
+    it 'has fields only for the columns of the model, and always for the password' do
+      controller, form, seeds = admin_for(Buyer)
+      assert_equal %w[name surname password password_confirmation], fields_in(form)
+      assert_includes controller, 'fields: [:name, :surname, :password, :password_confirmation]'
+      assert_includes controller, ', sort: ["name", "surname"], search: ["name", "surname"])'
+      assert_includes seeds, 'Buyer.new(email: email, name: "Foo", surname: "Bar", password: password, password_confirmation: password)'
+    end
+
+    it 'has the usual fields for a model whose table is not there yet' do
+      Object.const_set(:Ghost, ON_SEQUEL ? Class.new(Sequel::Model) : Class.new(ActiveRecord::Base))
+      controller, form, seeds = admin_for(Ghost)
+      assert_equal %w[name surname email password password_confirmation role], fields_in(form)
+      assert_includes controller, 'fields: [:name, :surname, :email, :password, :password_confirmation, :role]'
+      assert_includes seeds, 'surname: "Bar", password: password, password_confirmation: password, role: "admin")'
+    ensure
+      Object.send(:remove_const, :Ghost)
+    end
   end
 end

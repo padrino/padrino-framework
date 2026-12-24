@@ -126,6 +126,7 @@ module Padrino
           Padrino::Generators::Model.start(params) if options[:destroy] || !model_exists
           column = Struct.new(:name, :type)
           columns = [column.new(:id, :integer)] + %i[name surname email].map { |col| column.new(col, :string) }
+          @missing_columns = uses_new_ui && model_exists ? missing_columns(@model_singular, %w[name surname email role]) : []
           column_fields = [
             { name: :name,                  field_type: :text_field },
             { name: :surname,               field_type: :text_field },
@@ -134,6 +135,8 @@ module Padrino
             { name: :password_confirmation, field_type: :password_field },
             { name: :role,                  field_type: uses_new_ui ? :select : :text_field }
           ]
+          columns.reject! { |col| @missing_columns.include?(col.name.to_s) }
+          column_fields.reject! { |field| @missing_columns.include?(field[:name].to_s) }
 
           controller = destination_root("#{@admin_path}/controllers/#{@model_plural}.rb")
           controller_before = File.binread(controller) if File.exist?(controller)

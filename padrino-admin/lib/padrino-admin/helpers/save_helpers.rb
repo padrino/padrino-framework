@@ -32,14 +32,13 @@ module Padrino
         # @param [Boolean] ready
         #   False for a form with a mistake that the page found: the record then only says what else is wrong.
         # @param [Array<Symbol, String, Hash>, nil] fields
-        #   What can be set, if not the +fields+ of the page that answers (see {Pages#admin_page}). A controller without a page
-        #   for the model goes by one that has it.
+        #   What can be set, if not the +fields+ of this controller's {Pages#admin_page}.
         # @return [Boolean]
         # @raise [ArgumentError]
-        #   when no page has the model and +fields+ doesn't say what can be set
+        #   without +fields+ in a controller whose page isn't for such records
         #
-        def admin_save(record, values, ready = true, fields = admin_page_of(record.class)&.fetch(:fields))
-          raise ArgumentError, "admin_save can't tell what a form may set of #{record.class}, which no admin_page has: name the fields as its last argument" unless fields
+        def admin_save(record, values, ready = true, fields = admin_answering_page(record.class)&.fetch(:fields))
+          raise ArgumentError, "This controller has no admin_page for #{record.class}: name the fields that a form may set as the last argument of admin_save" unless fields
 
           links = admin_info(record.class).link_columns.select { |_, column| record.respond_to?(column) }
           linked = links.transform_values { |column| record.public_send(column).to_s }

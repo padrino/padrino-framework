@@ -133,6 +133,11 @@ module Padrino
 
         private
 
+        # Nothing for given columns: the model's table may not exist yet (see {Orm#text_editable?}).
+        def info
+          super unless @given_columns
+        end
+
         def fields_of(column)
           name = column.name.to_s
           if name_singular == @admin_model

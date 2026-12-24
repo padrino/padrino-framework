@@ -252,6 +252,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
   .admin-bulk > * { flex: 1 1 0; }
   .admin-bulk > [role="status"] { flex-basis: 100%; }
   .admin-bulk .btn { width: 100%; padding-inline: 0.5rem; white-space: normal; }
+  .admin-bulk .dropdown-toggle { display: flex; align-items: center; justify-content: center; } /* the arrow stays beside a text of two lines */
 }
 @supports selector(:has(*)) {
   body:not(:has(.admin-table td :checked)) .admin-bulk { display: none !important; }

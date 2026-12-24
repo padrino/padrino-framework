@@ -87,11 +87,15 @@ module Padrino
           (@_admin_names_open ||= {}).fetch(model) { @_admin_names_open[model] = !admin_linked_page(model) || !admin_link_path(model, :index).nil? }
         end
 
-        # What {Pages#admin_page} declares for the records of +model+ in this request: the page that answers when it has such
-        # records, else the one that links go to, or nil without any.
-        def admin_page_of(model)
+        # What {Pages#admin_page} declares in the controller that answers, or nil when that isn't for the records of +model+.
+        def admin_answering_page(model)
           page = settings.admin_pages[request.controller]
-          settings.admin_pages_for(model).include?(page) ? page : admin_linked_page(model)
+          page if settings.admin_pages_for(model).include?(page)
+        end
+
+        # The page that says how the records of +model+ are shown: the one that answers, else the one that links go to.
+        def admin_page_of(model)
+          admin_answering_page(model) || admin_linked_page(model)
         end
 
         # The page that a link to the records of +model+ goes to: the nearest one that the account may open, first the one that

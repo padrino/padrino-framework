@@ -83,7 +83,7 @@ module Padrino
           return {} if model <=> admin_model_obj
 
           info = admin_info(model)
-          columns = Array(admin_page_of(model)&.fetch(:change)).map(&:to_s)
+          columns = Array(admin_answering_page(model)&.fetch(:change)).map(&:to_s)
           columns.select { |column| %i[enum boolean].include?(info.kind(column)) && info.writable?(column) }
                  .to_h { |column| [column, admin_choices(info.kind(column), info.enum_values(column).keys)] }
         end

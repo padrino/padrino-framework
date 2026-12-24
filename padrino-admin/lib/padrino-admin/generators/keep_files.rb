@@ -58,6 +58,15 @@ module Padrino
           text[/\bdigest_column:\s*:(\w+)/, 1] || text[/\b(?:crypted_password|password_digest|encrypted_password|password_hash)\b/] ||
             (text.match?(/\bsecure_password\b|\bhas_secure_password\b/) ? 'password_digest' : 'crypted_password')
         end
+
+        # Which of the +names+ aren't columns of the +model+: none of them when it or its table can't be read, as before
+        # the migration runs.
+        def missing_columns(model, names)
+          known = Padrino::Admin::Generators::Orm.new(model, orm).columns.map { |column| column.name.to_s }
+          known.empty? ? [] : names - known
+        rescue StandardError
+          []
+        end
       end
     end
   end
