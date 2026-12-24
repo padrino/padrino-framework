@@ -200,7 +200,7 @@ module Padrino
       # Can handle any output related to capturing or concatenating in a given template.
       #
       # @example
-      #   find_proper_handler => <OutputHelpers::HamlHandler>
+      #   find_proper_handler => <OutputHelpers::HamlitHandler>
       #
       def find_proper_handler
         OutputHelpers.handlers[current_engine]&.new(self)
