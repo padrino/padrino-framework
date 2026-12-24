@@ -85,8 +85,7 @@ module Padrino
           return false
         end
         logger.devel "Reloading application #{settings}"
-        reset!
-        reset_router!
+        start_over
         Reloader.unload([settings.app_file, *dependencies])
         Padrino.require_dependencies(settings.app_file, track: true)
         Padrino.require_dependencies(dependencies, track: true)
@@ -207,6 +206,16 @@ module Padrino
       end
 
       protected
+
+      ##
+      # Clears what the files of the application added to it and applies the global configuration
+      # again, as when it was created. The settings keep their values until the files set them.
+      #
+      def start_over
+        reset!
+        reset_router!
+        global_configuration
+      end
 
       ##
       # Requires all files within the application load paths, tracked for reloading

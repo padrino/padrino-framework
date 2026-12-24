@@ -16,8 +16,8 @@ module Padrino
   module Admin
     class << self
       def registered(app)
-        # Load Padrino::Admin locales
-        I18n.load_path += Dir["#{__dir__}/padrino-admin/locale/**/*.yml"]
+        # Load Padrino::Admin locales, once: the app registers this again on each reload
+        I18n.load_path |= Dir["#{__dir__}/padrino-admin/locale/**/*.yml"]
       end
       alias included registered
 
