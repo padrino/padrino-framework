@@ -213,12 +213,10 @@ module Mail # @private
         # Mail made it, unlike the parts a message is given with text_part or part.
         @_body_part = parts.find { |part| part.mime_type == 'text/plain' && !part.attachment? && !part.instance_variable_get(:@_padrino_mailer_owned) }
       end
-      return if !@_body_type || html_part
+      body_part = @_body_part
+      return if !@_body_type || !body_part || html_part
 
-      # It can have been removed or replaced since.
-      body_part = parts.find { |part| part.equal?(@_body_part) }
-      return unless body_part
-
+      @text_part = nil if @text_part.equal?(body_part)
       body_part.content_type = @_body_type
       body_part.header[:content_type].parameters.delete(:boundary)
       # Mail doesn't convert the text to the type's charset, and a template gives UTF-8. A 7-bit text says nothing.

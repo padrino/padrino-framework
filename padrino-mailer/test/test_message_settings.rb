@@ -145,13 +145,16 @@ describe 'Message settings' do
         define_method(:settings) { {} }
         define_method(:deliver!, &read)
       end
-      @app.mailer(:own) { email(:settings) { content_type :html; body '<b>body</b>'; add_file filename: 'a.csv', content: 'file' } }
-      %i[deliver deliver!].each do |deliver|
-        message = @app.registered_mailers[:own].messages[:settings].call
+      @app.mailer(:own) do
+        email(:body_first) { content_type :html; body '<b>body</b>'; add_file filename: 'a.csv', content: 'file' }
+        email(:file_first) { content_type :html; add_file filename: 'a.csv', content: 'file'; body '<b>body</b>' }
+      end
+      %i[body_first file_first].product(%i[deliver deliver!]) do |name, deliver|
+        message = @app.registered_mailers[:own].messages[name].call
         message.delivery_method(reader)
         message.public_send(deliver)
       end
-      assert_equal [['multipart/mixed', nil, '<b>body</b>']] * 2, seen
+      assert_equal [['multipart/mixed', nil, '<b>body</b>']] * 4, seen
     end
 
     it 'should leave the text part to an interceptor that changes it' do
