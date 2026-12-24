@@ -978,6 +978,47 @@ describe 'Rendering' do
       end
     end
 
+    [false, true].each do |without_erubi|
+      engine = without_erubi ? "Ruby's ERB" : 'Erubi'
+
+      it "should escape and use the default layout with #{engine} when the app only includes the module" do
+        skip 'erubi is not bundled' if !without_erubi && ENV['ERB_ENGINE'] == 'stdlib'
+        check = <<~'RUBY'
+          Dir.mkdir('views')
+          Dir.mkdir('views/layouts')
+          File.write('views/layouts/application.erb', '[<%= yield %>]')
+          File.write('views/page.erb', '<%= "<b>" %><% content_tag(:p) do %>ok<% end %>')
+          routes = proc do
+            set :views, File.expand_path('views')
+            get('/') { render 'page' }
+            get('/string') { render :erb, '<%= "<b>" %>' }
+          end
+          apps = { helpers: Sinatra.new { helpers Padrino::Rendering, Padrino::Helpers },
+                   include: Sinatra.new { include Padrino::Rendering, Padrino::Helpers } }
+          apps.each do |kind, app|
+            app.class_eval(&routes)
+            bodies = %w[/ /string].map { |path| Rack::MockRequest.new(app).get(path).body }
+            abort "#{kind}: #{bodies}" unless bodies == ['[&lt;b&gt;<p>ok</p>]', '[&lt;b&gt;]']
+          end
+        RUBY
+        render_erb_with(without_erubi ? { 'erubi' => hidden } : {}, check: check)
+      end
+
+      it "should escape with #{engine} when the engine is a String and the options come from a block" do
+        skip 'erubi is not bundled' if !without_erubi && ENV['ERB_ENGINE'] == 'stdlib'
+        check = <<~'RUBY'
+          app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set(:erb) { { locals: { who: 'me' } } }
+            get('/') { render 'erb', '<%= "<b>" %><%= who %>' }
+          end
+          body = Rack::MockRequest.new(app).get('/').body
+          abort body unless body == '&lt;b&gt;me'
+        RUBY
+        render_erb_with(without_erubi ? { 'erubi' => hidden } : {}, check: check)
+      end
+    end
+
     it "should escape in an erb layout around a haml view with Ruby's ERB, whatever rendered first" do
       check = <<~'RUBY'
         Dir.mkdir('views') unless Dir.exist?('views')

@@ -257,7 +257,7 @@ module Padrino
         # This means that no engine was explicitly defined
         data, engine = resolve_template(engine, options) if data.nil?
 
-        options[:layout] ||= @layout || false unless settings.respond_to?(engine)
+        options[:layout] ||= @layout || false unless padrino_engine?(engine)
 
         # Cleanup the template.
         @current_engine, engine_was = engine, @current_engine
@@ -394,8 +394,15 @@ module Padrino
       # The app's options for an engine on top of Padrino's, which a proc or a method for the
       # app's options would otherwise replace.
       def engine_options_for(engine)
-        return {} unless settings.respond_to?(engine)
-        Padrino::Rendering.engine_configurations.fetch(engine, {}).merge(settings.send(engine))
+        return {} unless padrino_engine?(engine)
+        configuration = Padrino::Rendering.engine_configurations.fetch(engine.to_sym, {})
+        settings.respond_to?(engine) ? configuration.merge(settings.send(engine)) : configuration
+      end
+
+      # An app that only includes this module, without registering it, has no options for any
+      # engine; there Padrino sets up ERB alone.
+      def padrino_engine?(engine)
+        settings.respond_to?(engine) || engine.to_s == 'erb'
       end
 
       def content_type_symbol(type)
