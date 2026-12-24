@@ -136,9 +136,6 @@ tr:
       sign_out: "Çıkış yap"
       signed_in_as: "%{email} olarak giriş yaptınız."
       recently_added: "Son eklenenler"
-      pages_count:
-        one: "%{count} sayfa"
-        other: "%{count} sayfa"
       totals: "Toplamlar"
       nothing_yet: "Burada henüz bir şey yok."
       add_first: "İlk kaydı ekle"

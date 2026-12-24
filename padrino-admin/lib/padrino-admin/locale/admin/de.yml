@@ -136,9 +136,6 @@ de:
       sign_out: "Abmelden"
       signed_in_as: "Sie sind als %{email} angemeldet."
       recently_added: "Zuletzt hinzugefügt"
-      pages_count:
-        one: "%{count} Seite"
-        other: "%{count} Seiten"
       totals: "Gesamt"
       nothing_yet: "Hier ist noch nichts."
       add_first: "Ersten Eintrag anlegen"

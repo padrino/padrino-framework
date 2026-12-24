@@ -136,9 +136,6 @@ da:
       sign_out: "Log ud"
       signed_in_as: "Du er logget ind som %{email}."
       recently_added: "Senest tilføjet"
-      pages_count:
-        one: "%{count} side"
-        other: "%{count} sider"
       totals: "I alt"
       nothing_yet: "Her er intet endnu."
       add_first: "Tilføj den første post"

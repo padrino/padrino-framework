@@ -212,7 +212,7 @@ describe 'Deleting' do
     assert_equal [refused, 'Delete Editor?', '/admin/accounts/destroy/2'], [question.at_css('.alert').text, question.at_css('h1').text, question['action']]
     browser.get('/admin/accounts/delete/1')
     assert_equal refused, alert
-    assert_equal [refused, refused, 6], [delete('accounts/1'), delete('accounts', %w[2 1]), left('accounts').size]
+    assert_equal [refused, refused, ShopHelpers::ROLES.size], [delete('accounts/1'), delete('accounts', %w[2 1]), left('accounts').size]
     assert_equal 'Account Editor was deleted.', delete('accounts', %w[2])
     own, other = %w[1 3].map { |id| %w[show edit].map { |page| visit("/admin/accounts/#{page}/#{id}").css('[data-delete-dialog]').size } }
     assert_equal [[0, 0], [1, 1]], [own, other], 'no button that would only refuse'

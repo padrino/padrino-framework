@@ -15,9 +15,8 @@ module Padrino
         def admin_filter_options(filter)
           options =
             case filter.kind
-            when :enum then filter.names.map { |name| [Padrino::Inflections.humanize(name), name] }
-            when :boolean then [[pat(:value_yes), 'true'], [pat(:value_no), 'false']]
             when :link then admin_link_options(filter.target)&.sort_by { |label, _| label.downcase }
+            else admin_choices(filter.kind, filter.names)
             end
           return unless options
 
@@ -28,23 +27,27 @@ module Padrino
         end
 
         ##
-        # Says what narrows a list: the search and each filter in use, with the parameters of the list without it.
+        # Says what narrows a list: the search and each filter in use, but not the state that {ListHelpers#admin_list_states}
+        # shows, with the parameters of the list without it. The order is there too, for a phone, which may not show the
+        # column. An empty list says itself what was searched for.
         #
         # @param [Symbol] model
         #   The model name for the translation of the columns.
         # @param [Padrino::Admin::List] list
-        # @return [Array<Array(String, Hash)>]
-        #
-        # @example
-        #   admin_list_chips(:order, @list)
-        #   # => [["\"gift\"", { filter: { "status" => "paid" } }], ["Status: Paid", { q: "gift" }]]
+        # @return [Array<Hash>]
+        #   each with its +:text+, the +:params+ without it, and whether it is there +:on_phones+ only.
         #
         def admin_list_chips(model, list)
           applied = list.applied_filters.to_h { |filter| [filter.column, filter.text] }
-          chips = list.applied_filters.map do |filter|
-            ["#{admin_column_name(model, filter.column)}: #{admin_filter_value(filter)}", admin_list_params(page: nil, filter: applied.reject { |column, _| column == filter.column })]
+          shown = list.state if list.state_counts&.key?(list.state&.text)
+          chips = (list.applied_filters - [shown]).map do |filter|
+            { text: "#{admin_column_name(model, filter.column)}: #{admin_filter_value(filter)}", params: admin_list_params(page: nil, filter: applied.reject { |column, _| column == filter.column }) }
           end
-          chips.unshift(["\u201C#{admin_short_text(list.query)}\u201D", admin_list_params(page: nil, q: nil)]) if list.query && list.searchable?
+          if list.query && list.searchable? && (chips.any? || list.records.any?)
+            chips.unshift(text: "\u201C#{admin_short_text(list.query)}\u201D", params: admin_list_params(page: nil, q: nil))
+          end
+          order = admin_list_sort_options(model, list).rassoc(list.sort) if list.records.any?
+          chips << { text: order.first, params: admin_list_params(page: nil, sort: nil), on_phones: true } if order
           chips
         end
 
@@ -67,6 +70,13 @@ module Padrino
         end
 
         private
+
+        # The +[label, value]+ pairs of the values of an enum with these +names+, or of a yes/no column.
+        def admin_choices(kind, names)
+          return names.map { |name| [Padrino::Inflections.humanize(name), name] } if kind == :enum
+
+          [[pat(:value_yes), 'true'], [pat(:value_no), 'false']]
+        end
 
         # The value of a filter in use as people know it: the name of the linked record or of the enum value.
         def admin_filter_value(filter)

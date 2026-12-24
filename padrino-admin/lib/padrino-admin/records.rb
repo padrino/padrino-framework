@@ -80,6 +80,11 @@ module Padrino
           error?(error, 'ActiveRecord::StatementInvalid', 'Sequel::DatabaseError', 'Mongo::Error')
         end
 
+        # +number+ up to {COUNT_CAP}, and whether that is only where counting stopped.
+        def cap(number)
+          [[number, COUNT_CAP].min, number > COUNT_CAP]
+        end
+
         private
 
         # By name, as a project has only one of these ORMs.
@@ -88,8 +93,8 @@ module Padrino
         end
       end
 
-      # +info+ is the ModelInfo of the model, or nil for a dataset without one.
-      attr_reader :info
+      # +info+ is the ModelInfo of the +model+, or nil for a dataset without one.
+      attr_reader :model, :info
 
       def initialize(orm, scope, model, info = (ModelInfo.new(model) if model))
         @orm = orm
@@ -188,7 +193,24 @@ module Padrino
                 when :sequel then @scope.unordered.limit(limit).count
                 when :mongoid then @scope.collection.count_documents(@scope.selector, limit: limit)
                 end
-        [[found, COUNT_CAP].min, found > COUNT_CAP]
+        Records.cap(found)
+      end
+
+      # How many have each name of the enum +column+; nil is for those without a value, and false for the values the
+      # model has no name for. Nil when the database can't tell. MongoDB has no enums.
+      def count_by(column)
+        # Under a name of its own, as Active Record gives nil for a value of the column that has no name.
+        rows = case @orm
+               when :activerecord
+                 held = @model.arel_table[column]
+                 @scope.except(:order, :limit, :offset, :includes).group(held).pluck(held.as('admin_value'), Arel.sql('COUNT(*)'))
+               when :sequel
+                 @scope.unordered.naked.group(column.to_sym).select_map([Sequel[column.to_sym].as(:admin_value), Sequel.function(:count).*.as(:admin_count)])
+               end
+        rows.each_with_object(Hash.new(0)) { |(value, count), found| found[value.nil? ? nil : @info.enum_name(column, value) || false] += count }
+      rescue StandardError => e
+        Padrino.logger&.error("Counting by #{column} failed: #{e.message.dup.force_encoding(Encoding::UTF_8).scrub}")
+        nil
       end
 
       private

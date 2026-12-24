@@ -23,7 +23,9 @@ module Padrino
         # @return [Padrino::Admin::List]
         #
         def admin_list(scope, sort: nil, search: nil, filter: nil, per_page: List::PER_PAGE)
-          @_admin_list = List.new(Records.of(scope), request.GET, sort: sort, search: search, filter: filter, per_page: per_page)
+          records = Records.of(scope)
+          state = settings.admin_page_for(records.model)&.fetch(:detail)
+          @_admin_list = List.new(records, request.GET, sort: sort, search: search, filter: filter, state: state, per_page: per_page)
         end
 
         ##
@@ -53,6 +55,29 @@ module Padrino
         #
         def admin_list_url(route, record)
           url(route, :index, admin_list_params(fragment: Rack::Utils.escape_path("row-#{admin_record_key(record)}")))
+        end
+
+        ##
+        # Returns the links above a list to the records in each state, with their counts: "All 340", "Pending 83". There
+        # are none unless the +detail+ of {Pages#admin_page} is an enum with few values that the list has a filter for.
+        #
+        # @param [Padrino::Admin::List] list
+        # @return [Array<Hash>]
+        #   each with its +:name+, its +:count+ as text, the +:params+ of the list it leads to, and whether it is the
+        #   +:current+ one.
+        #
+        def admin_list_states(list)
+          counts = list.state_counts
+          return [] unless counts
+
+          state = list.state
+          filters = list.applied_filters.to_h { |filter| [filter.column, filter.text] }
+          choices = [[pat(:all), nil], *admin_choices(state.kind, state.names)]
+          choices << [pat(:not_set), List::NOT_SET] if counts[List::NOT_SET].positive? || state.text == List::NOT_SET
+          choices.map do |name, text|
+            { name: name, count: admin_count(Records.cap(counts[text])), current: state.text == text,
+              params: admin_list_params(page: nil, filter: filters.merge(state.column => text).compact) }
+          end
         end
 
         ##
@@ -91,6 +116,44 @@ module Padrino
           return content_tag(:th, link_to(admin_record_label(record, column, limit: 120), link, dir: 'auto'), scope: 'row') if position.zero?
 
           content_tag(:td, admin_value(record, column), class: admin_list_cell_class(column, position))
+        end
+
+        ##
+        # Returns the check box that selects the row of +record+. It is ticked for a record that {ChangeHelpers#admin_change}
+        # just couldn't change.
+        #
+        # @param [Object] record
+        # @param [String] name
+        #   What the list calls the record.
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_list_check_box(record, name)
+          key = admin_record_key(record).to_s
+          check_box_tag('ids[]', value: key, form: 'bulk', class: 'form-check-input', autocomplete: 'off', checked: Array(flash[:unchanged]).include?(key),
+                                 'aria-label' => "#{pat(:select)} #{name}")
+        end
+
+        ##
+        # Whether the rows of the list can be selected: the account may delete or change them.
+        #
+        # @param [Symbol] route
+        #   The controller of the list.
+        # @param [Padrino::Admin::List] list
+        # @return [Boolean]
+        #
+        def admin_list_selectable?(route, list)
+          admin_list_delete?(route) || admin_change_fields(list).any?
+        end
+
+        ##
+        # Whether the account may delete the selected rows.
+        #
+        # @param [Symbol] route
+        #   The controller of the list.
+        # @return [Boolean]
+        #
+        def admin_list_delete?(route)
+          %i[delete destroy_many].all? { |action| admin_link_allowed?(url(route, action)) }
         end
 
         ##

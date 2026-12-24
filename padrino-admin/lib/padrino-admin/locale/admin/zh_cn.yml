@@ -136,9 +136,6 @@ zh_cn:
       sign_out: "退出"
       signed_in_as: "您当前以 %{email} 登录。"
       recently_added: "最近添加"
-      pages_count:
-        one: "共 %{count} 个页面"
-        other: "共 %{count} 个页面"
       totals: "总计"
       nothing_yet: "这里还没有内容。"
       add_first: "添加第一条记录"

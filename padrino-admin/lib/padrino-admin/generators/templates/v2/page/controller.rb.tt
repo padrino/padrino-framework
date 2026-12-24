@@ -5,7 +5,7 @@
   label = title ? "admin_record_label(#{record}, :#{title.name})" : "admin_record_label(#{record})"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
-  admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %>
+  admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %><%= ", change: #{@orm.change_columns.inspect}" if @orm.change_columns.any? %>
 
   get :index do
     @page_title = '<%= @orm.human_title %>'
@@ -104,4 +104,12 @@
     end
     redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
   end
+<%- if @orm.change_columns.any? -%>
+
+  # Sets one of the `change` columns above for the records selected in the list.
+  post :change_many do
+    admin_change(<%= @orm.klass_name %>, params).each { |type, message| flash[type] = message }
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+  end
+<%- end -%>
 end

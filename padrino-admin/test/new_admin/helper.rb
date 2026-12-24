@@ -26,7 +26,7 @@ end
 
 # The project, and what its developer changed in it.
 module Shop
-  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event].freeze
+  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job].freeze
 
   def self.edit(file, before, after)
     text = File.read(file)
@@ -47,6 +47,8 @@ module Shop
     access_control.roles_for(:clerk) { |role| %i[buyers pages drafts letters].each { |name| role.project_module name, "/\#{name}" } && role.allow('/diaries') }
     access_control.roles_for(:seller) { |role| %i[sales letters visits phantoms].each { |name| role.project_module name, "/\#{name}" } }
     access_control.roles_for(:viewer) { |role| }
+    access_control.roles_for(:reader) { |role| role.allow %r{\\A/jobs(?:/(?:edit|update)/\\d+)?/?\\z} }
+    access_control.roles_for(:mover) { |role| role.allow %r{\\A/jobs(?:/change_many|/edit/[12]|/update/[123])?/?\\z} }
 
     access_control.roles_for :admin do |role|
       role.allow '/broken'
@@ -89,7 +91,7 @@ end
 
 module ShopHelpers
   # The accounts, whose name is also their role.
-  ROLES = %w[admin editor packer clerk seller viewer].freeze
+  ROLES = %w[admin editor packer clerk seller viewer reader mover].freeze
 
   def setup
     super

@@ -169,7 +169,7 @@ module Padrino
           template "#{ext}/app/layouts/error.#{ext}.tt",       destination_root("#{@admin_path}/views/layouts/error.#{ext}")
           template "#{ext}/app/sessions/new.#{ext}.tt",        destination_root("#{@admin_path}/views/sessions/new.#{ext}")
           template "#{ext}/app/profile/edit.#{ext}.tt",        destination_root("#{@admin_path}/views/profile/edit.#{ext}") if uses_new_ui
-          (uses_new_ui ? %w[_details _empty _related _theme _tools delete] : []).each do |name|
+          (uses_new_ui ? %w[_change _details _empty _related _theme _tools delete] : []).each do |name|
             template "#{ext}/app/shared/#{name}.#{ext}.tt", destination_root("#{@admin_path}/views/shared/#{name}.#{ext}")
           end
           # Custom error.

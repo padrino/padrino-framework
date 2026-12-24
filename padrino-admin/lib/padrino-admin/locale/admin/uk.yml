@@ -136,9 +136,6 @@ uk:
       sign_out: "Вийти"
       signed_in_as: "Ви ввійшли як %{email}."
       recently_added: "Нещодавно додані"
-      pages_count:
-        one: "Сторінки: %{count}"
-        other: "Сторінки: %{count}"
       totals: "Усього"
       nothing_yet: "Тут поки що нічого немає."
       add_first: "Додати перший запис"

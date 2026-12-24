@@ -13,6 +13,8 @@ module Padrino
       FILTERING_OPTIONS = %i[conditions dataset limit].freeze
       # What makes a validation apply only sometimes.
       CONDITIONS = %i[if unless on except_on allow_nil allow_blank allow_missing].freeze
+      # An enum with more names than this gets a menu instead of a link or a button for each.
+      FEW_NAMES = 6
       UUID = /\A\h{8}(-\h{4}){3}-\h{12}\z/.freeze
       # The end of the name of a column whose numbers aren't amounts, such as customer_id, zip_code or year.
       PLAIN_NUMBER = /(?:(?:\A|_)(?:id|year|zip|number|position|phone)|code)\z/i.freeze
@@ -100,6 +102,27 @@ module Padrino
           [record.public_send(column).to_s, record[column.to_sym]]
         end
         pairs.reject { |_, value| value.nil? }.sort { |(_, one), (_, other)| (one <=> other) || 0 }.to_h
+      end
+
+      # The name of the value that the database holds in an enum column, or nil for one the model has no name for.
+      def enum_name(column, value)
+        return model.type_for_attribute(column.to_s).deserialize(value) if orm == :activerecord
+
+        enum_values(column).key(value)
+      end
+
+      # The names of an enum that says where a record stands, when there are few enough to show each; else none.
+      def state_names(column)
+        names = column && kind(column) == :enum ? enum_values(column).keys : []
+        names.size.between?(2, FEW_NAMES) ? names : []
+      end
+
+      # Whether a form can change the column: a model can keep one as it was when the record was made.
+      def writable?(column)
+        return model.setter_methods.include?("#{column}=") if orm == :sequel
+
+        model.define_attribute_methods if orm == :activerecord # which it otherwise does for the first record
+        model.public_method_defined?("#{column}=") && !model.readonly_attributes.include?(column.to_s)
       end
 
       def nullable?(column)

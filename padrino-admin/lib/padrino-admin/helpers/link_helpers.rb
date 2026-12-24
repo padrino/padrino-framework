@@ -52,6 +52,12 @@ module Padrino
           link_to(name, path, class: "nav-link#{' active' if current}", 'aria-current' => ('page' if current))
         end
 
+        # Whether the account may open +path+, one that +url+ gives.
+        def admin_link_allowed?(path)
+          # Access rules hold paths inside the app, without the path it is mounted at.
+          access_control.allowed?(current_account, "/#{path[/\A[^?]*/].delete_prefix(settings.rebase_url('/'))}")
+        end
+
         ##
         # Returns what a page that says something went wrong needs to know about the address that was opened, or nil when
         # it belongs to no model of this admin.
@@ -100,11 +106,6 @@ module Padrino
           path if admin_link_allowed?(path)
         rescue Padrino::Routing::UnrecognizedException
           nil
-        end
-
-        # Access rules hold paths inside the app, without the path it is mounted at.
-        def admin_link_allowed?(path)
-          access_control.allowed?(current_account, "/#{path[/\A[^?]*/].delete_prefix(settings.rebase_url('/'))}")
         end
 
         # The records of +target+ by key, as text; one missing key or more takes one query.

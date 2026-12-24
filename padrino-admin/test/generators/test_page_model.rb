@@ -24,6 +24,8 @@ describe 'PageModel' do
       klass.include(@document)
       klass.define_singleton_method(:fields) { fields.to_h { |field, type| [field.to_s, Struct.new(:name, :type).new(field.to_s, type)] } }
       klass.define_singleton_method(:relations) { relations }
+      klass.define_singleton_method(:readonly_attributes) { ['sealed'] }
+      klass.attr_accessor(*fields.keys)
     end
   end
 
@@ -31,20 +33,22 @@ describe 'PageModel' do
     columns.map { |shown| (shown.is_a?(Hash) ? shown[:name] : shown.name).to_s }
   end
 
-  it 'should start the list with the name of a record, then six columns in the order of the model' do
+  it 'should start the list with the name of a record, then five columns in the order of the model and its first date' do
     things = page({ id: :integer, stock: :integer, title: :string, body: :text, photo: :binary, details: :json, api_token: :string, price: :decimal,
-                    on_sale: :boolean, sold_on: :date, size: :string, weight: :float, maker: :string, created_at: :datetime, updated_at: :datetime })
-    assert_equal %w[title stock price on_sale sold_on size weight], names(things.list_columns)
+                    on_sale: :boolean, sold_on: :date, size: :string, weight: :float, maker: :string, back_on: :date, created_at: :datetime, updated_at: :datetime })
+    assert_equal %w[title stock price on_sale size weight sold_on], names(things.list_columns)
     assert_equal names(things.list_columns), things.sortable_columns
-    assert_equal %w[stock title body details price on_sale sold_on size weight maker], names(things.record_columns), 'the page of a record shows them all'
+    assert_equal %w[stock title body details price on_sale sold_on size weight maker back_on], names(things.record_columns), 'the page of a record shows them all'
   end
 
-  it 'should add the times to a short list only, and the key to one without a name' do
+  it 'should end the list with the time a record was made when it has no date, and fill a short one' do
     listed = ->(columns) { names(page(columns).list_columns) }
     times = { created_at: :datetime, updated_at: :datetime }
     assert_equal %w[title created_at updated_at], listed.call(id: :integer, title: :string, body: :text, **times)
-    assert_equal %w[title stock price], listed.call(id: :integer, title: :string, stock: :integer, price: :decimal, **times)
-    assert_equal %w[id stock price], listed.call(id: :integer, stock: :integer, price: :decimal, **times)
+    assert_equal %w[title stock price created_at], listed.call(id: :integer, title: :string, stock: :integer, price: :decimal, **times)
+    assert_equal %w[title a b c d e f], listed.call(id: :integer, title: :string, **%i[a b c d e f g].to_h { |name| [name, :integer] }, updated_at: :datetime)
+    assert_equal %w[title made_on sold_on], listed.call(title: :string, made_on: :date, sold_on: :date, **times)
+    assert_equal %w[id stock price created_at], listed.call(id: :integer, stock: :integer, price: :decimal, **times)
   end
 
   it 'should name records by the first column of text, else by a value to read' do
@@ -97,7 +101,7 @@ describe 'PageModel' do
     %i[activerecord sequel].each do |orm|
       things = Padrino::Admin::Generators::PageModel.new('not_loaded_thing', orm, columns)
       assert_equal %w[title body], things.searchable_columns
-      assert_equal %w[title rank price at ref], things.sortable_columns
+      assert_equal %w[title rank price ref at], things.sortable_columns
     end
   end
 
@@ -160,7 +164,7 @@ describe 'PageModel' do
   end
 
   it 'should write the page of a Mongoid model' do
-    mongoid_model(:PagedThing, _id: String, title: String, price: BigDecimal, stock: Integer, salt: String, created_at: Time)
+    mongoid_model(:PagedThing, _id: String, title: String, sent_at: Time, price: BigDecimal, stock: Integer, salt: String, urgent: 'Mongoid::Boolean', sealed: 'Mongoid::Boolean', created_at: Time)
     root = Dir.mktmpdir
     capture_io do
       generate(:project, 'paged', "--root=#{root}", '-d=mongoid', '-e=erb')
@@ -168,8 +172,10 @@ describe 'PageModel' do
       generate(:admin_page, 'paged_thing', "--root=#{root}/paged")
     end
     controller = File.read("#{root}/paged/admin/controllers/paged_things.rb")
-    assert_includes controller, 'admin_list(PagedThing.all, sort: ["title", "price", "stock"], search: ["title"])'
-    assert_includes controller, "admin_page 'PagedThing', title: :title, detail: :price"
+    assert_includes controller, 'admin_list(PagedThing.all, sort: ["title", "price", "stock", "urgent", "sealed", "sent_at"], search: ["title"], filter: ["urgent", "sealed"])'
+    assert_includes controller, "admin_page 'PagedThing', title: :title, detail: :price, change: [:urgent]"
+    assert_includes controller, 'post :change_many do'
+    assert_empty Padrino::Admin::Generators::PageModel.new('paged_thing', :mongoid, admin_model: 'paged_thing').change_columns, 'the accounts'
     assert_file_exists "#{root}/paged/admin/views/paged_things/show.erb"
     capture_io { generate(:admin_page, 'paged_thing', "--root=#{root}/paged", '-d') }
     assert_no_file_exists "#{root}/paged/admin/views/paged_things/show.erb"

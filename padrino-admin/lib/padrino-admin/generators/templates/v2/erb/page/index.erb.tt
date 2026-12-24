@@ -14,6 +14,7 @@
   <a class="btn btn-primary" href="<%%= url(:<%= @orm.name_plural %>, :new, admin_list_params) %>"><%%= h(pat(:new_title, model: :<%= one %>)) %></a>
 </div>
 
+<%% selectable = admin_list_selectable?(:<%= @orm.name_plural %>, @list) %>
 <%%= partial 'shared/tools', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, names: :<%= @orm.name_plural %> } %>
 
 <%% if @<%= @orm.name_plural %>.empty? %>
@@ -25,7 +26,9 @@
         <caption class="visually-hidden"><%%= h(@page_title) %></caption>
         <thead>
           <tr>
-            <td class="admin-check"><input class="form-check-input" type="checkbox" autocomplete="off" aria-label="<%%= h(pat(:select_all)) %>" data-select-all hidden></td>
+            <%% if selectable %>
+              <td class="admin-check"><input class="form-check-input" type="checkbox" autocomplete="off" aria-label="<%%= h(pat(:select_all)) %>" data-select-all hidden></td>
+            <%% end %>
             <%% columns.each_with_index do |column, index| %>
               <%%= admin_list_sort_header(:<%= @orm.name_plural %>, column, admin_column_name(:<%= one %>, column), index) %>
             <%% end %>
@@ -36,7 +39,7 @@
           <%% @<%= @orm.name_plural %>.each do |<%= one %>| %>
             <%% name = <%= label %> %>
             <tr id="<%%= h("row-#{<%= one %>.<%= @orm.key_name %>}") %>">
-              <td class="admin-check"><input class="form-check-input" type="checkbox" name="ids[]" value="<%%= h(<%= one %>.<%= @orm.key_name %>) %>" form="bulk" autocomplete="off" aria-label="<%%= h("#{pat(:select)} #{name}") %>"></td>
+              <%%= content_tag :td, admin_list_check_box(<%= one %>, name), class: 'admin-check' if selectable %>
               <%% columns.each_with_index do |column, index| %>
                 <%%= admin_list_cell(<%= one %>, column, index, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= one %>.<%= @orm.key_name %>))) %>
               <%% end %>

@@ -136,9 +136,6 @@ lv:
       sign_out: "Izrakstīties"
       signed_in_as: "Jūs esat pierakstījies kā %{email}."
       recently_added: "Nesen pievienots"
-      pages_count:
-        one: "Lapas: %{count}"
-        other: "Lapas: %{count}"
       totals: "Kopā"
       nothing_yet: "Šeit vēl nekā nav."
       add_first: "Pievienot pirmo ierakstu"

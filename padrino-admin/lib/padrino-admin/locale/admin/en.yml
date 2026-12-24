@@ -136,9 +136,6 @@ en:
       sign_out: "Sign out"
       signed_in_as: "You are signed in as %{email}."
       recently_added: "Recently added"
-      pages_count:
-        one: "%{count} page"
-        other: "%{count} pages"
       totals: "Totals"
       nothing_yet: "Nothing here yet."
       add_first: "Add the first %{model}"

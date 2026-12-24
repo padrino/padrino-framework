@@ -48,3 +48,7 @@ DB.create_table(:years) { Integer :year, primary_key: true; String :title }
 DB.create_table(:details) { foreign_key :product_id, :products, primary_key: true; String :title }
 DB.create_table(:logs) { Integer :id; String :title }
 DB.create_table(:events) { Integer :id; Integer :year; String :title; primary_key %i[id year] }
+DB.create_table(:jobs) do
+  primary_key :id; String :title; Date :made_on; String :note, text: true; TrueClass :rush; Integer :state; TrueClass :signed; String :size
+  Integer :buyer_id; Integer :lock_version, default: 0
+end

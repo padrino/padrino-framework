@@ -136,9 +136,6 @@ fr:
       sign_out: "Se déconnecter"
       signed_in_as: "Vous êtes connecté avec %{email}."
       recently_added: "Ajouts récents"
-      pages_count:
-        one: "%{count} page"
-        other: "%{count} pages"
       totals: "Totaux"
       nothing_yet: "Rien ici pour l’instant."
       add_first: "Ajouter le premier enregistrement"

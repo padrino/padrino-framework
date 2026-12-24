@@ -42,12 +42,13 @@ bundle exec padrino g admin_page product<%= " -a #{@admin_path}" unless @admin_p
     </div>
     <div class="<%%= many ? 'col-xl-6' : 'col-xl-4' %>">
       <section class="card">
-        <h2 class="card-header h6"><%%= h(pat(:pages_count, count: pages.size)) %></h2>
+        <h2 class="card-header h6"><%%= h(pat(:totals)) %></h2>
         <div class="<%%= many ? 'row row-cols-1 row-cols-sm-2 g-0' : 'list-group list-group-flush' %>">
           <%% pages.each do |page| %>
-            <div class="<%%= many ? 'col border-bottom px-3 py-2' : 'list-group-item' %> d-flex align-items-baseline gap-2">
+            <div class="<%%= many ? 'col border-bottom px-3 py-2' : 'list-group-item' %> d-flex<%%= ' flex-wrap' if page[:states] %> align-items-baseline gap-2">
               <a class="text-body fw-medium text-decoration-none text-truncate" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a>
               <%%= admin_dashboard_count(page) %>
+              <%%= admin_dashboard_states(page) %>
             </div>
           <%% end %>
         </div>
@@ -60,9 +61,10 @@ bundle exec padrino g admin_page product<%= " -a #{@admin_path}" unless @admin_p
     <%% pages.each do |page| %>
       <div class="col">
         <section class="card h-100">
-          <div class="<%%= many ? 'card-body' : 'card-header' %> d-flex align-items-baseline gap-2">
+          <div class="<%%= many ? 'card-body' : 'card-header' %> d-flex<%%= ' flex-wrap' if page[:states] %> align-items-baseline gap-2">
             <h2 class="h6 mb-0 text-truncate"><a class="text-body text-decoration-none" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a></h2>
             <%%= admin_dashboard_count(page) %>
+            <%%= admin_dashboard_states(page) %>
           </div>
           <%% if page[:newest] && page[:newest].empty? %>
             <p class="card-body text-body-secondary mb-0"><%%= h(pat(:nothing_yet)) %> <%%= link_to pat(:add_first, model: page[:word]), page[:new_path] if page[:new_path] %></p>

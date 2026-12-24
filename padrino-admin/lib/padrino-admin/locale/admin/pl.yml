@@ -136,9 +136,6 @@ pl:
       sign_out: "Wyloguj się"
       signed_in_as: "Zalogowano jako %{email}."
       recently_added: "Ostatnio dodane"
-      pages_count:
-        one: "Strony: %{count}"
-        other: "Strony: %{count}"
       totals: "Razem"
       nothing_yet: "Na razie nic tu nie ma."
       add_first: "Dodaj pierwszy rekord"

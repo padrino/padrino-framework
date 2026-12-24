@@ -206,7 +206,7 @@ describe 'The first page' do
   # Each page with its count, its link for a new record and its newest ones.
   def cards(page = shown)
     page.css('main .col, main .col-xl-4 .list-group-item').to_h do |card|
-      name, *others = card.css('a')
+      name, *others = card.xpath('.//a[not(ancestor::*[contains(@class, "admin-standing")])]')
       [name.text, [card.at_css('span')&.text, others.first&.[]('href'), others.drop(1).map { |link| link.text.strip }]]
     end
   end
@@ -224,10 +224,10 @@ describe 'The first page' do
     assert_equal ["Buyer \u00B7 about 3 hours ago", '/admin/buyers/show/3'], rows[1].last(2)
     assert_equal ['Old', 'Published', "Page \u00B7 2 Jan 2020", '/admin/pages/show/1'], rows[7]
     assert_equal '/admin/diaries', rows[6].last, 'a page made by hand, without one for a record'
-    assert_equal([2, 1, 1, 1], %w[buyers pages diaries drafts].map { |table| queries(table).size })
+    assert_equal([2, 2, 1, 1], %w[buyers pages diaries drafts].map { |table| queries(table).size })
     assert_equal({ 'Buyers' => ['7', '/admin/buyers/new', []], 'Pages' => ['3', '/admin/pages/new', []], 'Drafts' => ['1', '/admin/drafts/new', []],
                    'Letters' => ['0', '/admin/letters/new', []], 'Diaries' => ['1', nil, []] }, cards(visit('/admin/', 'clerk')))
-    assert_equal ['Recently added', '5 pages'], shown('clerk').css('main h2').map(&:text)
+    assert_equal ['Recently added', 'Totals'], shown('clerk').css('main h2').map(&:text)
 
     # A record that can't be read, and a page of something that isn't there, take nothing else with them.
     logged = []
@@ -260,7 +260,7 @@ describe 'The first page' do
     assert_equal ["\u2013Couldn't be counted", nil, []], seen['Visits'], 'a table that is missing'
     assert_equal ['', nil, []], seen['Phantoms'], 'a line of the menu without a page'
     assert_equal ["Couldn't be counted"], shown('seller').css('main .visually-hidden').map(&:text)
-    assert_equal [2, 1], [queries('letters').size, queries('sales').size]
+    assert_equal [2, 2], [queries('letters').size, queries('sales').size]
     gone = Object.send(:remove_const, :Visit)
     assert_equal ["\u2013Couldn't be counted", nil, []], cards(visit('/admin/', 'seller'))['Visits'], 'a model that is missing'
     run_sql 'DELETE FROM sales'

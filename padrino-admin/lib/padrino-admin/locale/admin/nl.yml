@@ -136,9 +136,6 @@ nl:
       sign_out: "Afmelden"
       signed_in_as: "U bent aangemeld als %{email}."
       recently_added: "Onlangs toegevoegd"
-      pages_count:
-        one: "%{count} pagina"
-        other: "%{count} pagina’s"
       totals: "Totalen"
       nothing_yet: "Hier staat nog niets."
       add_first: "Eerste record toevoegen"

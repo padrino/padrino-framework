@@ -137,9 +137,6 @@ ru:
       sign_out: "Выйти"
       signed_in_as: "Вы вошли как %{email}."
       recently_added: "Недавно добавленные"
-      pages_count:
-        one: "Страницы: %{count}"
-        other: "Страницы: %{count}"
       totals: "Всего"
       nothing_yet: "Здесь пока ничего нет."
       add_first: "Добавить первую запись"

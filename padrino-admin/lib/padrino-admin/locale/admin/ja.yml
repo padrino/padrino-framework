@@ -137,9 +137,6 @@ ja:
       sign_out: "ログアウト"
       signed_in_as: "%{email} でログイン中です。"
       recently_added: "最近追加されたレコード"
-      pages_count:
-        one: "%{count}ページ"
-        other: "%{count}ページ"
       totals: "合計"
       nothing_yet: "まだ何もありません。"
       add_first: "最初のレコードを追加"

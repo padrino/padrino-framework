@@ -136,9 +136,6 @@ es:
       sign_out: "Cerrar sesión"
       signed_in_as: "Has iniciado sesión como %{email}."
       recently_added: "Añadidos recientemente"
-      pages_count:
-        one: "%{count} página"
-        other: "%{count} páginas"
       totals: "Totales"
       nothing_yet: "Aún no hay nada aquí."
       add_first: "Añadir el primer registro"

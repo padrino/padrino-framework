@@ -136,9 +136,6 @@
       sign_out: "Logg ut"
       signed_in_as: "Du er logget inn som %{email}."
       recently_added: "Nylig lagt til"
-      pages_count:
-        one: "%{count} side"
-        other: "%{count} sider"
       totals: "Totalt"
       nothing_yet: "Her er det ingenting ennå."
       add_first: "Legg til den første oppføringen"

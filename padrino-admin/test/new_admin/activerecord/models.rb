@@ -112,3 +112,19 @@ end
 
 class Log < ActiveRecord::Base; end
 class Event < ActiveRecord::Base; end
+
+class Job < ActiveRecord::Base
+  belongs_to :buyer, optional: true
+  enum :state, { queued: 0, running: 1, done: 2 }, prefix: true
+  enum :size, %w[xs s m l xl xxl huge].to_h { |name| [name, name] }, suffix: true
+  attr_readonly :signed
+  validates :title, presence: true
+  validate { errors.add(:state, "can't change once it is done") if state_was == 'done' && state_changed? }
+
+  before_update do
+    raise 'secret details' if title == 'Raises'
+    throw :abort if title == 'Stops'
+    Job.where(id: id).update_all('lock_version = lock_version + 1') if title == 'Saved elsewhere'
+    Job.where(title: 'Goes').delete_all if title == 'Deletes'
+  end
+end

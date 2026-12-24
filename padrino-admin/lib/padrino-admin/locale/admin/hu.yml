@@ -136,9 +136,6 @@ hu:
       sign_out: "Kijelentkezés"
       signed_in_as: "Bejelentkezve mint %{email}."
       recently_added: "Legutóbb hozzáadva"
-      pages_count:
-        one: "%{count} oldal"
-        other: "%{count} oldal"
       totals: "Összesen"
       nothing_yet: "Itt még nincs semmi."
       add_first: "Az első bejegyzés hozzáadása"

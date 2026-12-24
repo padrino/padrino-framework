@@ -136,9 +136,6 @@ pt_br:
       sign_out: "Sair"
       signed_in_as: "Você entrou como %{email}."
       recently_added: "Adicionados recentemente"
-      pages_count:
-        one: "%{count} página"
-        other: "%{count} páginas"
       totals: "Totais"
       nothing_yet: "Ainda não há nada aqui."
       add_first: "Adicionar o primeiro registro"

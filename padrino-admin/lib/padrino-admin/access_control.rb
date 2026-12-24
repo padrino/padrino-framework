@@ -21,7 +21,7 @@ module Padrino
           Padrino::Auth.setup(app, Padrino::Admin::AccessControl::Base)
           helpers = Padrino::Admin::Helpers
           app.helpers helpers::AuthenticationHelpers, helpers::ViewHelpers, helpers::RecordHelpers, helpers::ValueHelpers, helpers::LinkHelpers,
-                      helpers::ListHelpers, helpers::FilterHelpers, helpers::FieldHelpers, helpers::SaveHelpers, helpers::DeleteHelpers,
+                      helpers::ListHelpers, helpers::FilterHelpers, helpers::FieldHelpers, helpers::SaveHelpers, helpers::DeleteHelpers, helpers::ChangeHelpers,
                       helpers::DashboardHelpers, helpers::ThemeHelpers
           app.extend Padrino::Admin::Pages
         end

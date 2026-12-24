@@ -57,6 +57,8 @@ module Padrino
 
       # @return [Array] The records of this page.
       attr_reader :records
+      # @return [Class, nil] The model of the records.
+      attr_reader :model
       # @return [Integer] The number of this page, from 1.
       attr_reader :page
       # @return [Integer] How many records the search and the filters leave, or where counting stopped.
@@ -69,16 +71,23 @@ module Padrino
       attr_reader :sortable_columns
       # @return [Array<String>] The columns the search looks in.
       attr_reader :searchable_columns
+      # @return [Filter, nil] The enum that says where a record stands, when a filter has it and it has few values.
+      attr_reader :state
+      # @return [Hash{String, nil => Integer}, nil] How many records the search and the other filters leave with each
+      #   value of {#state}, by its text in the address, and in all under nil; nil when the database couldn't tell.
+      attr_reader :state_counts
 
       # @api private
-      def initialize(records, params, sort: nil, search: nil, filter: nil, per_page: PER_PAGE)
+      def initialize(records, params, sort: nil, search: nil, filter: nil, state: nil, per_page: PER_PAGE)
         @all = records
+        @model = records.model
         @per_page = per_page.to_i < 1 ? PER_PAGE : per_page.to_i
         @sortable_columns = allowed(sort)
         @searchable_columns = allowed(search)
         asked = List.clean(params)
         @query = asked[:q]
         @filters = @all.info ? allowed(filter).map { |column| build_filter(column, asked[:filter][column]) }.compact : []
+        @state = @filters.find { |found| found.column == state.to_s && @all.info.state_names(state).any? }
         @default_sort = default_sort
         @sort = [asked[:sort], @default_sort].compact.find { |sorted| sortable?(sorted.delete_prefix('-')) }
         load_page(asked[:page])
@@ -216,9 +225,10 @@ module Padrino
       def load_page(number)
         @search_failed = false
         show([])
-        return if applied_filters.any?(&:impossible?)
+        others = applied_filters - [@state]
+        return @state_counts = state_counts_of(Hash.new(0)) if others.any?(&:impossible?)
 
-        filtered = applied_filters.reduce(@all) { |records, filter| records.where(filter.column => filter.value) }
+        filtered = others.reduce(@all) { |records, filter| records.where(filter.column => filter.value) }
         return fetch(filtered, number) unless @query && searchable?
 
         begin
@@ -247,17 +257,28 @@ module Padrino
         @all.ordered? ? records.then_by_key : records.order_by(nil, :desc)
       end
 
-      # Shows page +number+, or the last one when it is past that. A single page needs no count.
+      # Shows page +number+, or the last one when it is past that. A single page needs no count, and the counts by state
+      # have it.
       def fetch(filtered, number)
+        @state_counts = state_counts_of(filtered.count_by(@state.column)) if @state
+        return if @state&.impossible?
+
+        filtered = filtered.where(@state.column => @state.value) if @state&.applied?
         rows = rows_of(filtered, number)
         return show(rows) if number == 1 && rows.size <= @per_page
 
-        count, capped = filtered.count
+        count, capped = @state_counts ? Records.cap(@state_counts[@state.text]) : filtered.count
         if rows.empty? && count.positive?
           number = capped ? 1 : pages(count)
           rows = rows_of(filtered, number)
         end
         show(rows, number, count, capped)
+      end
+
+      def state_counts_of(found)
+        return unless @state && found
+
+        { nil => found.values.sum, NOT_SET => found[nil] }.merge(@state.names.to_h { |name| [name, found[name]] })
       end
 
       def show(rows, number = 1, count = rows.size, capped = false)

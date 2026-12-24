@@ -44,6 +44,10 @@ ActiveRecord::Schema.define do
   create_table(:products, primary_key: :product_id) { |t| t.string :title }
   create_table(:years, id: false) { |t| t.integer :year, primary_key: true; t.string :title }
   create_table(:details, id: false) { |t| t.integer :product_id, primary_key: true; t.string :title }
+  create_table :jobs do |t|
+    t.string :title; t.date :made_on; t.text :note; t.boolean :rush; t.integer :state; t.boolean :signed; t.string :size
+    t.integer :buyer_id; t.integer :lock_version, default: 0
+  end
   create_table(:logs, id: false) { |t| t.integer :id; t.string :title }
   create_table(:events, primary_key: %i[id year]) { |t| t.integer :id; t.integer :year; t.string :title }
 end

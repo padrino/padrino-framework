@@ -136,9 +136,6 @@ zh_tw:
       sign_out: "登出"
       signed_in_as: "您目前以 %{email} 登入。"
       recently_added: "最近新增"
-      pages_count:
-        one: "共 %{count} 個頁面"
-        other: "共 %{count} 個頁面"
       totals: "總計"
       nothing_yet: "這裡還沒有內容。"
       add_first: "新增第一筆記錄"

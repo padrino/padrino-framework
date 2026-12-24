@@ -161,7 +161,7 @@ describe 'A form' do
 
     run_sql "UPDATE accounts SET role = 'auditor' WHERE id = 2"
     roles = options(visit('/admin/accounts/edit/2'), 'account[role]')
-    assert_equal %w[admin auditor clerk editor packer seller viewer], roles.map(&:first).sort
+    assert_equal %w[admin auditor clerk editor mover packer reader seller viewer], roles.map(&:first).sort
     assert_equal [['auditor', 'auditor', true]], roles.select(&:last)
   end
 

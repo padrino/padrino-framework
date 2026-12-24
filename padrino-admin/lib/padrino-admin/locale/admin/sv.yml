@@ -136,9 +136,6 @@ sv:
       sign_out: "Logga ut"
       signed_in_as: "Du är inloggad som %{email}."
       recently_added: "Nyligen tillagt"
-      pages_count:
-        one: "%{count} sida"
-        other: "%{count} sidor"
       totals: "Totalt"
       nothing_yet: "Här finns inget än."
       add_first: "Lägg till den första posten"

@@ -48,14 +48,14 @@ describe 'A list' do
   end
 
   it 'counts only when it has to' do
-    add_sales 3
-    visit('/admin/sales')
-    assert_equal 1, queries('sales').size
-    visit('/admin/sales?q=T01')
-    assert_equal 2, queries('sales').size, 'the second one says how many there are without the search'
-    assert_match(/LIMIT (10001|\?)/, queries('sales').last, 'counting stops there')
-    visit('/admin/sales?filter[status]=nope')
-    assert_equal 1, queries('sales').size
+    add :claims, *Array.new(3) { |i| { title: "C#{i}" } }
+    visit('/admin/claims')
+    assert_equal 1, queries('claims').size
+    visit('/admin/claims?q=C1')
+    assert_equal 2, queries('claims').size, 'the second one says how many there are without the search'
+    assert_match(/LIMIT (10001|\?)/, queries('claims').last, 'counting stops there')
+    visit('/admin/claims?filter[buyer_id]=nope')
+    assert_equal 1, queries('claims').size
   end
 
   it 'sorts by a column up, then down, then not at all, and keeps equal records in place' do
@@ -123,8 +123,8 @@ describe 'A list' do
 
   it 'narrows by enums, check boxes and links' do
     add_sales
-    { 'filter[status]=paid' => ['Status: Paid', numbers(&:odd?)],
-      'filter[stage]=in_transit' => ['Stage: In transit', numbers { |i| i % 3 == 1 }],
+    assert_equal [numbers(&:odd?).first(25), []], listed('filter[status]=paid').first(2), 'the links above the list say it'
+    { 'filter[stage]=in_transit' => ['Stage: In transit', numbers { |i| i % 3 == 1 }],
       'filter[urgent]=true' => ['Urgent: Yes', numbers { |i| (i % 3).zero? }],
       'filter[urgent]=false' => ['Urgent: No', numbers { |i| i % 3 == 1 }],
       'filter[urgent]=__null__' => ['Urgent: Not set', numbers { |i| i % 3 == 2 }],
@@ -132,7 +132,7 @@ describe 'A list' do
       'filter[buyer_id]=__null__' => ['Buyer: Not set', numbers { |i| i % 3 == 2 }] }.each do |query, (label, found)|
       assert_equal [found.first(25), [label]], listed(query).first(2), query
     end
-    assert_equal [%w[T33 T39], ["\u201CT3\u201D", 'Buyer: Ada<0> É', 'Status: Paid'], "1\u20132 of 2"], listed('filter[status]=paid&filter[buyer_id]=1&q=T3&sort=number')
+    assert_equal [%w[T33 T39], ["\u201CT3\u201D", 'Buyer: Ada<0> É', 'Number, A to Z'], "1\u20132 of 2"], listed('filter[status]=paid&filter[buyer_id]=1&q=T3&sort=number')
 
     ['filter[status]=nope', 'filter[status]=1', 'filter[urgent]=1', 'filter[buyer_id]=1abc', 'filter[buyer_id]=1%20OR%201=1', 'filter[buyer_id]=%FF1x',
      'filter[buyer_id]=%C3%A9', "filter[buyer_id]=#{'9' * 40}", 'filter[status]=__null__&filter[urgent]=__null__'].each do |query|
@@ -161,7 +161,7 @@ describe 'A list' do
     assert_equal 'Buyer', form.at_css("label[for='#{form.at_css('select[name="filter[buyer_id]"]')['id']}']").text
     assert_equal([["Remove filter \u201CT\u201D", '/admin/sales?sort=-number&filter[buyer_id]=1&filter[status]=paid'],
                   ['Remove filter Buyer: Ada<0> É', '/admin/sales?sort=-number&q=T&filter[status]=paid'],
-                  ['Remove filter Status: Paid', '/admin/sales?sort=-number&q=T&filter[buyer_id]=1'],
+                  ['Remove filter Number, Z to A', '/admin/sales?q=T&filter[buyer_id]=1&filter[status]=paid'],
                   ['Clear all', '/admin/sales?sort=-number']], page.css('.admin-chips a').map { |link| [link['aria-label'] || link.text, address(link['href'])] })
 
     assert_equal ['gone', 'gone', true], options(visit('/admin/sales?filter[status]=gone'), 'filter[status]').last, 'so that another filter keeps it'
@@ -179,7 +179,7 @@ describe 'A list' do
     assert_equal 1, queries('buyers').size
     assert_equal(%w[sort filter[status] filter[stage] filter[team_id] filter[urgent]], page.css('form.admin-tools select').map { |menu| menu['name'] })
     assert_equal '1', page.at_css('form.admin-tools input[name="filter[buyer_id]"]')['value']
-    assert_equal(['Buyer: Ada', 'Status: Pending'], page.css('.admin-chips .btn').map { |chip| chip.text.strip })
+    assert_equal(['Buyer: Ada'], page.css('.admin-chips .btn').map { |chip| chip.text.strip })
     assert_equal 5, names(page).size
   end
 

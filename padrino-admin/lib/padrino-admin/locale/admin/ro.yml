@@ -136,9 +136,6 @@ ro:
       sign_out: "Deconectare"
       signed_in_as: "Sunteți conectat ca %{email}."
       recently_added: "Adăugate recent"
-      pages_count:
-        one: "Pagini: %{count}"
-        other: "Pagini: %{count}"
       totals: "Totaluri"
       nothing_yet: "Nu este nimic aici încă."
       add_first: "Adaugă prima înregistrare"

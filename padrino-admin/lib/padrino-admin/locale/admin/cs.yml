@@ -136,9 +136,6 @@ cs:
       sign_out: "Odhlásit se"
       signed_in_as: "Jste přihlášeni jako %{email}."
       recently_added: "Nedávno přidané"
-      pages_count:
-        one: "Stránky: %{count}"
-        other: "Stránky: %{count}"
       totals: "Celkem"
       nothing_yet: "Zatím tu nic není."
       add_first: "Přidat první záznam"

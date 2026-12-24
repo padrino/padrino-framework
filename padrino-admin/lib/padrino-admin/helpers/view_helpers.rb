@@ -196,12 +196,13 @@ module Padrino
 
         ##
         # Returns a message of the flash, with the name of its record as a link when it has one, as those of
-        # {SaveHelpers#admin_saved} do.
+        # {SaveHelpers#admin_saved} do. Several messages are each on a line of their own.
         #
-        # @param [String, Hash] message
+        # @param [String, Hash, Array] message
         # @return [Padrino::SafeBuffer]
         #
         def admin_flash(message)
+          return message.map { |one| content_tag(:div, admin_flash(one)) }.join.html_safe if message.is_a?(Array)
           return h(message) unless message.is_a?(Hash)
 
           before, after = message['text'].split('%{record}', 2)

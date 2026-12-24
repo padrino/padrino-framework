@@ -136,9 +136,6 @@ it:
       sign_out: "Esci"
       signed_in_as: "Hai effettuato l’accesso come %{email}."
       recently_added: "Aggiunti di recente"
-      pages_count:
-        one: "%{count} pagina"
-        other: "%{count} pagine"
       totals: "Totali"
       nothing_yet: "Qui non c’è ancora nulla."
       add_first: "Aggiungi il primo record"

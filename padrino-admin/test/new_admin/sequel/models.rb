@@ -139,3 +139,28 @@ end
 
 class Log < Sequel::Model; end
 class Event < Sequel::Model; end
+
+class Job < Sequel::Model
+  plugin :enum
+  plugin :dirty
+  plugin :optimistic_locking
+  many_to_one :buyer
+  enum :state, { queued: 0, running: 1, done: 2 }, prefix: true
+  enum :size, %w[xs s m l xl xxl huge].to_h { |name| [name.to_sym, name] }, suffix: true
+  undef_method :signed=
+
+  def validate
+    super
+    errors.add(:title, "can't be blank") if title.to_s.empty?
+    errors.add(:state, "can't change once it is done") if !new? && initial_value(:state) == :done && column_changed?(:state)
+  end
+
+  def before_update
+    raise 'secret details' if title == 'Raises'
+
+    cancel_action if title == 'Stops'
+    this.update(lock_version: Sequel[:lock_version] + 1) if title == 'Saved elsewhere'
+    Job.where(title: 'Goes').delete if title == 'Deletes'
+    super
+  end
+end

@@ -50,20 +50,24 @@ module Padrino
 
         # The column that says most about a record beside its name: its enum, else the first amount or date of the list.
         def detail_column
-          shown_columns.find { |column| enum?(column.name) } || list_columns.drop(1).find do |column|
+          shown_columns.find { |column| enum?(column.name) } || (shown_columns & list_columns.drop(1)).find do |column|
             !time?(column) && !linked?(column) && !ModelInfo::PLAIN_NUMBER.match?(column.name.to_s) &&
               %i[number_field date_field datetime_local_field].include?(field_type(column.type))
           end
         end
 
-        # The columns the list starts with: the one that names the record, then a few more in the model's order, without
-        # its key, long texts and what isn't one value. The times a record was saved only fill a short list.
+        # The columns the list starts with: the one that names the record, the record it belongs to, the state it is in, a
+        # few more in the model's order and one date, without its key, long texts and what isn't one value. The times a
+        # record was saved are there when it has no other date, and to fill a short list.
         def list_columns
           name = link_column
           rest = shown_columns.reject { |column| column == name || key?(column) || long_text?(column) || !text_editable?(column.name) }
           times, others = rest.partition { |column| time?(column) }
-          others += times if others.size + 1 < FEW_COLUMNS
-          [name, *others.first(LIST_COLUMNS)].compact
+          dates, others = others.partition { |column| date?(column) }
+          first = [others.find { |column| info&.kind(column.name) == :link }, others.find { |column| enum?(column.name) }].compact
+          date = dates.first || times.find { |column| column.name.to_s == 'created_at' }
+          columns = [name, *[*first, *(others - first)].first(date ? LIST_COLUMNS - 1 : LIST_COLUMNS), date].compact
+          columns + (dates + times - columns).first([FEW_COLUMNS - columns.size, 0].max)
         end
 
         # The names of the columns the list can be sorted by.
@@ -82,6 +86,14 @@ module Padrino
         # The names of the columns the list can be narrowed by: enums, check boxes and links to a record.
         def filterable_columns
           shown_columns.map { |column| column.name.to_s }.select { |name| info && %i[enum boolean link].include?(info.kind(name)) }
+        end
+
+        # The names of the columns that the list can set for several records at once: enums and check boxes that the form
+        # has. Nobody gets a role that way.
+        def change_columns
+          return [] if name_singular == @admin_model || info.nil?
+
+          form_columns.map { |field| field[:name].to_sym }.select { |name| %i[enum boolean].include?(info.kind(name)) && info.writable?(name) }
         end
 
         # The columns the page of a record shows in its table; its key and times are in a card beside that.
@@ -140,6 +152,11 @@ module Padrino
 
         def time?(column)
           TIMES.include?(column.name.to_s)
+        end
+
+        def date?(column)
+          type = type_name(column.type)
+          %i[date datetime timestamp timestamptz].include?(type) || (orm == :mongoid && type == :time)
         end
 
         def text?(column)
