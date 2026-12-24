@@ -84,6 +84,7 @@ zh_tw:
       password_hint: "留空以保留目前的密碼。"
       link_missing: "必須對應一筆現有的記錄"
       taken: "已被使用"
+      blank: "不能為空白"
       duplicate: "另一筆記錄已使用其中一個值。"
       record_in_use: "其他記錄仍在使用它。"
       nothing_deleted: "未刪除任何內容。"

@@ -84,6 +84,7 @@ zh_cn:
       password_hint: "留空以保留当前密码。"
       link_missing: "必须对应一条已有的记录"
       taken: "已被使用"
+      blank: "不能为空"
       duplicate: "另一条记录已使用其中一个值。"
       record_in_use: "其他记录仍在使用它。"
       nothing_deleted: "未删除任何内容。"

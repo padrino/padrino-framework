@@ -84,6 +84,7 @@ hu:
       password_hint: "Hagyja üresen a jelenlegi jelszó megtartásához."
       link_missing: "meglévő rekordra kell mutatnia"
       taken: "már foglalt"
+      blank: "nem lehet üres"
       duplicate: "Egy másik rekord már tartalmazza ezen értékek egyikét."
       record_in_use: "Más rekordok még használják."
       nothing_deleted: "Semmi sem lett törölve."

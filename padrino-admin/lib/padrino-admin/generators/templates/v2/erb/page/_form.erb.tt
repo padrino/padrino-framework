@@ -2,7 +2,7 @@
   model = ":#{@orm.name_singular}"
   form_fields = @orm.form_columns
 -%>
-<%%# A field that you add here is saved once `fields` in controllers/<%= @orm.name_plural %>.rb has it. %>
+<%%# The fields people can change: take out those they shouldn't, here and in `fields`. One that you add here is saved once `fields` in controllers/<%= @orm.name_plural %>.rb has it. %>
 <%%= admin_field_error_summary(f, <%= model %>) %>
 <div class="card">
   <div class="card-body">
@@ -12,7 +12,6 @@
   label = "f.label #{name}, caption: admin_field_caption(f, #{model}, #{name})"
   autofocus = ', autofocus: true' if index == 0
   width = @orm.field_width(column)
-  disabled = ', disabled: !f.object.new?' if column[:key]
 -%>
 <% if column[:field_type] == :check_box -%>
     <div class="mb-3">
@@ -25,7 +24,7 @@
 <% elsif column[:field_type] == :select -%>
     <div class="mb-3<%= " #{width}" if width %>">
       <%%= <%= label %>, class: 'form-label' %>
-      <%%= admin_field_select(f, <%= name %><%= disabled %><%= autofocus %>) %>
+      <%%= admin_field_select(f, <%= name %><%= autofocus %>) %>
       <%%= admin_field_error(f, <%= name %>) %>
     </div>
 <% elsif column[:field_type] == :password_field -%>
@@ -43,7 +42,7 @@
 <% time_zone = column[:field_type] == :datetime_local_field -%>
     <div class="mb-3<%= " #{width}" if width %>">
       <%%= <%= label %>, class: 'form-label' %>
-      <%%= f.<%= column[:field_type] %> <%= name %>, admin_field_options(f, <%= name %>, class: 'form-control'<%- if %i[text_field text_area].include?(column[:field_type]) -%>, dir: 'auto'<%- end -%><%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if time_zone -%>, 'aria-describedby' => '<%= @orm.name_param %>_<%= column[:name] %>_hint'<%- end -%><%= disabled %><%= autofocus %>) %>
+      <%%= f.<%= column[:field_type] %> <%= name %>, admin_field_options(f, <%= name %>, class: 'form-control'<%- if %i[text_field text_area].include?(column[:field_type]) -%>, dir: 'auto'<%- end -%><%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if time_zone -%>, 'aria-describedby' => '<%= @orm.name_param %>_<%= column[:name] %>_hint'<%- end -%><%= autofocus %>) %>
       <%%= admin_field_error(f, <%= name %>) %>
 <% if time_zone -%>
       <%%= admin_field_time_zone(f, <%= name %>) %>

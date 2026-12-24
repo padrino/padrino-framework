@@ -73,6 +73,11 @@ module Padrino
             (error?(error, 'Mongo::Error::OperationFailure') && error.code == 11_000)
         end
 
+        # Whether the database refused a column without a value.
+        def missing?(error)
+          error?(error, 'ActiveRecord::NotNullViolation', 'Sequel::NotNullConstraintViolation')
+        end
+
         # Whether a record wasn't deleted because others still point at it.
         def in_use?(error)
           error?(error, 'ActiveRecord::InvalidForeignKey', 'ActiveRecord::DeleteRestrictionError',
@@ -109,11 +114,7 @@ module Padrino
 
       # The names of the columns.
       def columns
-        case @orm
-        when :activerecord then @model.column_names
-        when :sequel then (@model || @scope).columns.map(&:to_s)
-        when :mongoid then @model.fields.keys | ['id'] # another name of _id
-        end
+        @info ? @info.columns : @scope.columns.map(&:to_s)
       end
 
       # The names of the columns of the key.

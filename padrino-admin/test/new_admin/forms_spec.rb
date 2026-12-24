@@ -2,6 +2,8 @@ require_relative 'helper'
 
 describe 'A form' do
   BLANK = "can't be blank".freeze
+  # What a booking can't be without.
+  BOOKING = { 'booking[units]' => '5', 'booking[price]' => '1.5', 'booking[starts_on]' => '2026-01-02', 'booking[team_id]' => '1', 'booking[active]' => '1' }.freeze
 
   def field(name)
     input = shown.at_css("[name='#{name}']")
@@ -26,7 +28,8 @@ describe 'A form' do
     assert_equal %w[number], pages['about_id'], 'a link to any model' unless ON_SEQUEL
     assert_equal %w[title slug body state rank], pages.keys.first(5)
     refute_includes pages, 'created_at'
-    assert_equal %w[checkbox], kinds.call('/admin/buyers/new')['vip']
+    assert_equal %w[select], kinds.call('/admin/buyers/new')['vip'], 'yes, no or none'
+    assert_equal %w[checkbox], kinds.call('/admin/bookings/new')['active']
     account = { 'name' => %w[text auto], 'surname' => %w[text auto], 'email' => %w[text auto], 'role' => %w[select], 'password' => %w[password], 'password_confirmation' => %w[password] }
     assert_equal account, kinds.call('/admin/accounts/new')
     assert_equal ['email', nil], [shown.at_css('[name="account[email]"]')['inputmode'], visit('/admin/pages/new').at_css('[name="page[slug]"]')['inputmode']]
@@ -96,7 +99,13 @@ describe 'A form' do
     save('/admin/parcels/new', 'parcel[weight]' => '2000')
     assert_equal [['It is too heavy', nil]], problems, 'what is wrong with no field in particular'
     assert_equal 302, save('/admin/pages/new', 'page[title]' => 'Third', 'page[slug]' => 'third', 'page[ghost_id]' => '5').status, 'a link to a model that is missing'
-    assert_equal 500, save('/admin/pages/new', 'page[title]' => 'NULL', 'page[slug]' => 'null').status
+    save('/admin/pages/new', 'page[title]' => 'NULL', 'page[slug]' => 'null')
+    assert_equal [["Title #{BLANK}", '#page_title']], problems, 'what a callback left out'
+    run_sql 'PRAGMA foreign_keys = ON'
+    save('/admin/bookings/new', BOOKING.merge('booking[team_id]' => '1', 'booking[country_code]' => 'xx'))
+    assert_equal [['Country code must match an existing record', '#booking_country_code']], problems
+    run_sql 'CREATE TRIGGER stop BEFORE INSERT ON countries BEGIN SELECT RAISE(ABORT, "stopped"); END'
+    assert_equal 500, save('/admin/countries/new', 'country[code]' => 'xx').tap { run_sql 'DROP TRIGGER stop' }.status
     assert_equal 'Something went wrong', shown.at_css('h1').text
   end
 
@@ -184,26 +193,108 @@ describe 'A form' do
 
     run_sql "UPDATE accounts SET role = 'auditor' WHERE id = 2"
     roles = options(visit('/admin/accounts/edit/2'), 'account[role]')
-    assert_equal %w[admin auditor clerk editor mover packer reader seller viewer], roles.map(&:first).sort
+    assert_equal %w[admin auditor clerk editor mover packer reader seller usher viewer], roles.map(&:first).sort
     assert_equal [['auditor', 'auditor', true]], roles.select(&:last)
+    assert_equal 302, save('/admin/accounts/edit/2', 'account[name]' => 'Ed').status
+    assert_equal 200, save('/admin/accounts/edit/2', 'account[role]' => 'owner').status
+    assert_equal [['Role must be one of the choices', '#account_role']], problems
+    assert_equal %w[Ed auditor], row('accounts', 2).values_at('name', 'role')
+
+    answers = [['Not set', '', true], ['Yes', 'true', false], ['No', 'false', false]]
+    add :buyers, name: 'A'
+    assert_equal answers.map { |name, value, _| [name, value, false] }, options(visit('/admin/buyers/new'), 'buyer[vip]')
+    { 'true' => 1, 'false' => 0, '' => nil }.each do |answer, held|
+      save('/admin/buyers/edit/1', 'buyer[vip]' => answer)
+      assert_equal([held], [row('buyers', 1)['vip']].map { |vip| { 't' => 1, 'f' => 0 }.fetch(vip, vip) })
+      assert_equal answer, options(visit('/admin/buyers/edit/1'), 'buyer[vip]').find(&:last)&.at(1).to_s
+    end
+  end
+
+  # Rows with a value of each kind that a field shows in another way than the column holds it, or not at all.
+  def awkward_rows
+    add :countries, code: 'no', name: 'Norge'
+    add :teams, title: "Core\nteam"
+    add :buyers, { name: "1 Main St\nOslo", surname: 'a & "b" <i>', country_code: '', manager_id: 9, vip: true }, { name: '', manager_id: 1, vip: false }, { name: "a\r\nb" }
+    add :pages, { title: 'A', slug: 'a', body: "\n x\ny\r\nz ", state: 1, author_id: 99, team_id: 1 },
+        { title: 'B', slug: ' b ', body: '', state: 0, author_id: 1, team_id: 1, published_at: '2026-01-02 03:04:05.678901' },
+        { title: 'C', slug: 'c', team_id: 1, published_at: '2026-01-02 03:04:00', template_id: 7, author_name: "1 Main St\nOslo" }
+    add :parcels, { title: 'P', units: 5, price: 1.5, weight: 2.25, sent_on: '2026-01-02', sent_at: '2026-01-02 03:04:00.5', opens_at: '2000-01-01 09:30:15.25', code: 'longer than ten' },
+        { title: 'Q', units: 0, price: 0, weight: 1.0e-7, sent_at: '2026-01-02 03:04:05.000999', opens_at: '2000-01-01 09:30:00', boxes: -3, parent_id: 1 }, { title: nil }
+    add :bookings, { units: 1, price: 0.1, starts_on: '2026-01-02', team_id: 1, active: false, filled: 1, open: nil },
+        { units: 2, price: 100, starts_on: '2026-01-02', team_id: 1, active: true, filled: 2, country_code: 'no' }
+    add :jobs, { title: 'J' }, { title: 'K', made_on: '2026-01-02', note: "a\nb", rush: false, state: 2, signed: true, size: 'xl', buyer_id: 1 }
+    add :sales, { stage: 'packed' }, { stage: 'packed', status: 1, total: 12.3, placed_at: '2026-01-02 03:04:05.5', opens_at: '2000-01-01 09:30:00', remarks: "a\r\nb", urgent: true }
+    add :texts, { title: 'T' }, { answer: true, mood: 'warm', author_code: '' }
   end
 
   it 'changes nothing when it is saved as it is' do
-    add :teams, title: 'Core'
-    add :buyers, { name: "two\nlines", country_code: '', manager_id: 9, vip: true }, { name: 'B', manager_id: 1, vip: false }
-    add :pages, { title: 'A', slug: 'a', body: "\n x\ny ", state: 1, author_id: 99, team_id: 1 }, { title: 'B', slug: 'b', state: 0, author_id: 1, team_id: 1, published_at: '2026-01-02 03:04:05' }
-    add :parcels, title: 'P', units: 5, price: 1.5, weight: 2.25, sent_on: '2026-01-02', sent_at: '2026-01-02 03:04:05', opens_at: '2000-01-01 09:30:15', code: 'much longer than ten'
-    { 'buyers' => 2, 'pages' => 2, 'parcels' => 1 }.each do |table, last|
-      (1..last).each do |id|
-        before = row(table, id)
+    awkward_rows
+    %w[countries buyers pages parcels bookings jobs sales texts accounts].each do |table|
+      stored("SELECT #{table == 'countries' ? 'code' : 'id'} FROM #{table}").flatten.each do |id|
+        rows = "SELECT * FROM #{table}"
+        before = stored(rows)
         assert_equal 302, save("/admin/#{table}/edit/#{id}").status, [table, id, problems].inspect
-        after = row(table, id)
-        # The adapters write a time in more than one way.
-        times, others = before.keys.reject { |name| name == 'updated_at' }.partition { |name| name.match?(/_at|_on/) }
-        assert_equal(*[before, after].map { |values| values.slice(*others).transform_values(&:to_s) }, 'an empty text for none')
-        assert_equal(*[before, after].map { |values| values.values_at(*times).map { |time| time.to_s[/\d{4}-\d\d-\d\d(?! 09)[^.]*|09[^.]*/] } })
+        names = stored("SELECT name FROM pragma_table_info('#{table}')").flatten
+        changed = before.zip(stored(rows)).flat_map { |old, new| names.zip(old, new).reject { |name, was, is| was == is || name == 'lock_version' } }
+        assert_empty changed, table
       end
     end
+  end
+
+  if ON_SEQUEL
+    it 'keeps a time in the hour that comes twice in autumn' do
+      zone = ENV['TZ']
+      ENV['TZ'] = 'Europe/Berlin'
+      Sequel.database_timezone = :utc
+      Sequel.application_timezone = :local
+      # The second of the two hours after two: a form can't say which.
+      add :parcels, title: 'P', sent_at: '2026-10-25 01:30:00'
+      save('/admin/parcels/edit/1', 'parcel[title]' => 'Q')
+      assert_equal ['Q', '2026-10-25 01:30:00'], row('parcels', 1).values_at('title', 'sent_at')
+      assert_equal '2026-10-25T02:30:00', visit('/admin/parcels/edit/1').at_css('#parcel_sent_at')['value']
+    ensure
+      ENV['TZ'] = zone
+      Sequel.default_timezone = nil
+    end
+  end
+
+  it 'saves a field that was changed, also when only a little' do
+    awkward_rows
+    changes = { 'buyers/3' => { name: 'b' }, 'pages/2' => { body: "a\r\n", slug: 'b' }, 'parcels/1' => { sent_at: '2026-01-02T03:04:01', price: '1.51' },
+                'bookings/2' => { country_code: '', active: '0' } }
+    changes.each { |path, typed| assert_equal 302, save("/admin/#{path.sub('/', '/edit/')}", typed.transform_keys { |name| "#{path[/\A[a-z]+/].chomp('s')}[#{name}]" }).status, problems.inspect }
+    assert_equal ['b', "a\r\n", 'b', 1.51, nil], [row('buyers', 3)['name'], *row('pages', 2).values_at('body', 'slug'), row('parcels', 1)['price'], row('bookings', 2)['country_code']]
+    assert_equal ['2026-01-02 03:04:01', 'f'], [row('parcels', 1)['sent_at'].to_s[0, 19], row('bookings', 2)['active'].to_s.sub('0', 'f')]
+    # The lines of a long text joined to one, and a text that only looks like a time.
+    run_sql "UPDATE pages SET body = 'x\ny', slug = '10:00:00' WHERE id = 1"
+    save('/admin/pages/edit/1', 'page[body]' => 'xy', 'page[slug]' => '10:00')
+    assert_equal ['xy', '10:00'], row('pages', 1).values_at('body', 'slug')
+  end
+
+  it 'leaves what nobody filled in to the database, and says so where that takes no blank' do
+    add :teams, title: 'Core'
+    2.times { assert_equal 302, save('/admin/bookings/new', BOOKING).status, problems.inspect }
+    assert_equal [[3, 7, nil, nil]] * 2, stored('SELECT level, filled, nick, country_code FROM bookings')
+    assert_equal([true] * 2, stored('SELECT open FROM bookings').map { |(open)| ['t', 1].include?(open) })
+    before = row('bookings', 1)
+    { 'units' => 'Units', 'price' => 'Price', 'starts_on' => 'Starts on', 'team_id' => 'Team', 'level' => 'Level' }.each do |column, name|
+      %w[new edit/1].each do |path|
+        next if column == 'level' && path == 'new'
+
+        assert_equal 200, save("/admin/bookings/#{path}", BOOKING.merge('booking[nick]' => 'Kept', "booking[#{column}]" => '')).status, column
+        assert_equal [["#{name} #{BLANK}", "#booking_#{column}"]], problems
+        assert_equal %w[Kept true], [field('booking[nick]').first, field("booking[#{column}]")[1]]
+      end
+    end
+    assert_equal before, row('bookings', 1)
+  end
+
+  it 'has no field for what the model or the ORM sets, and none to change for what stays as it was made' do
+    names = visit('/admin/jobs/new').css('.admin-form [name^=job]').map { |input| input['name'][/\[(.*)\]/, 1] }
+    assert_equal [false, !ON_SEQUEL], [names.include?('lock_version'), names.include?('signed')]
+    add :jobs, title: 'J', signed: true
+    assert_equal(ON_SEQUEL ? [] : ['disabled'], visit('/admin/jobs/edit/1').css('[name="job[signed]"]').map { |input| input['disabled'] })
+    assert_equal 302, save('/admin/jobs/edit/1', 'job[title]' => 'K').status
   end
 
   it 'has a box for the key of a table with more than 200 records' do
@@ -229,7 +320,7 @@ describe 'A form' do
     save('/admin/countries/new', 'country[code]' => 'no', 'country[name]' => 'Norge')
     assert_equal '/admin/countries#row-no', address(browser.last_response['Location'])
     form = visit('/admin/countries/edit/no').at_css('form.admin-form')
-    assert_equal([ON_SEQUEL ? 'disabled' : nil, 'no'], form.at_css('[name="country[code]"]').then { |input| [input['disabled'], input['value']] })
+    assert_equal(%w[disabled no], form.at_css('[name="country[code]"]').then { |input| [input['disabled'], input['value']] })
     submit(form, 'country[name]' => 'Norway')
     assert_equal [%w[no Norway]], stored('SELECT code, name FROM countries')
     # The model makes this one.

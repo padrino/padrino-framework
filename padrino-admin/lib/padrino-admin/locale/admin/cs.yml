@@ -84,6 +84,7 @@ cs:
       password_hint: "Ponechte prázdné, chcete-li zachovat stávající heslo."
       link_missing: "musí odpovídat existujícímu záznamu"
       taken: "je již obsazeno"
+      blank: "nesmí být prázdné"
       duplicate: "Jednu z těchto hodnot už má jiný záznam."
       record_in_use: "Stále ho používají jiné záznamy."
       nothing_deleted: "Nic nebylo smazáno."

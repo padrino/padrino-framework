@@ -16,7 +16,7 @@ module Padrino
         SECRET = /password|passwd|pwd|passphrase|passcode|salt|secret|token|jwt|pin(?:_code)?|t?otp(?:_code|_seed)?|(?:backup|recovery|verification)_code|
                   (?:access|api|encryption|master|private|secret|signing|ssh|webhook)_?key/x.freeze
         # Names of columns that hold a secret, such as crypted_password, api_token or token_hash, but not weekly_digest.
-        SECRET_NAME = /(?:\A|_)#{SECRET}s?(?:_hash|_pem)?\z|(?<!daily|weekly|monthly)_digests?\z/.freeze
+        SECRET_NAME = /(?:\A|_)(?:#{SECRET}s?(?:_hash|_pem)?|credentials?|passwords?_\w+)\z|(?<!daily|weekly|monthly)_digests?\z/.freeze
 
         # Names of columns that hold a short text, whose field is half as wide as the form.
         SHORT_TEXT = /(?:(?:\A|_)(?:sku|number|zip|phone|slug|reference|isbn)|code)\z/.freeze
@@ -105,10 +105,16 @@ module Padrino
         end
 
         # The columns a form has fields for: not those that look like a secret, but the password of an account and a key that
-        # people type, and not the one that names the class of a record, which breaks each page once it names no class.
+        # people type; not one that the model has no setter for, or that the ORM sets, and not the one that names the class of
+        # a record, which breaks each page once it names no class.
         def column_fields
+          names = columns.map { |column| column.name.to_s }
           secret = secret_columns.map { |column| column.name.to_s }
-          super.reject { |field| info&.inheritance_column == field[:name].to_s || (secret.include?(field[:name].to_s) && !field[:key]) }
+          own = [info&.inheritance_column, info&.locking_column]
+          super.reject do |field|
+            name = field[:name].to_s
+            own.include?(name) || (secret.include?(name) && !field[:key]) || (info && names.include?(name) && !info.settable?(name))
+          end
         end
 
         # The columns that look like a secret, which the list, the page of a record and its form leave out.

@@ -12,7 +12,7 @@ module Padrino
       # @param [String] model
       #   The name of the model.
       # @param [Symbol, nil] title
-      #   The column that names a record, or nil when the model has none.
+      #   The column that names a record. Without one, this page and the links to it have the key instead.
       # @param [Symbol, nil] detail
       #   The column that the first page shows beside the names of the newest records. An enum with few values also has
       #   its counts there and above the list.

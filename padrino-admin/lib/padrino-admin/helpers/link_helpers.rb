@@ -115,11 +115,12 @@ module Padrino
           admin_page_path(page, action, params) if page
         end
 
-        # The path of an +action+ of +page+, one of {Pages#admin_pages}, or nil when there is none that the account may open.
+        # The path of an +action+ of +page+, one of {Pages#admin_pages}, or nil when there is none that the account may open,
+        # or none without more than +params+, as below another record.
         def admin_page_path(page, action, params = {})
           path = url(page[:controller], action, params)
           path if admin_link_allowed?(path)
-        rescue Padrino::Routing::UnrecognizedException
+        rescue Padrino::Routing::UnrecognizedException, Mustermann::ExpandError
           nil
         end
 

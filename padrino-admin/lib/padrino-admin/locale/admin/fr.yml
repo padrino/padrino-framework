@@ -84,6 +84,7 @@ fr:
       password_hint: "Laissez vide pour conserver le mot de passe actuel."
       link_missing: "doit correspondre à un enregistrement existant"
       taken: "est déjà utilisé"
+      blank: "doit être rempli"
       duplicate: "Un autre enregistrement a déjà l'une de ces valeurs."
       record_in_use: "D'autres enregistrements l'utilisent encore."
       nothing_deleted: "Rien n'a été supprimé."

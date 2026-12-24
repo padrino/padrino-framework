@@ -97,6 +97,11 @@ module Padrino
           (@_admin_names_open ||= {}).fetch(model) { @_admin_names_open[model] = !admin_linked_page(model) || !admin_link_path(model, :index).nil? }
         end
 
+        # Whether a form can't set +column+ of a record that was saved: the key, and what the model keeps as it was made.
+        def admin_fixed?(record, column)
+          !Records.new?(record) && admin_info(record.class).fixed?(column)
+        end
+
         # What {Pages#admin_page} declares in the controller that answers, or nil when that isn't for the records of +model+.
         def admin_answering_page(model)
           page = settings.admin_pages[request.controller]
@@ -131,15 +136,18 @@ module Padrino
 
         # What other pages call a record that is linked: its name and surname, else what names it on its own page, else
         # the first usual attribute that has a value. It is "#" with the key for an account that may open neither the list of
-        # such records nor this one.
+        # such records nor this one, and on a page without a +title+.
         def admin_linked_label(record)
           number = admin_record_label(record)
           return number unless admin_names_open?(record.class) || admin_link_path(record.class, :show, id: admin_record_key(record))
 
+          page = admin_linked_page(record.class)
+          return number if page && page[:title].nil?
+
           full = record.respond_to?(:name) && record.respond_to?(:surname) ? "#{admin_try_text(record, :name)} #{admin_try_text(record, :surname)}" : ''
           return admin_short_text(full) unless full.strip.empty?
 
-          [admin_linked_page(record.class)&.fetch(:title), *NAMES].compact.each do |attribute|
+          [page&.fetch(:title), *NAMES].compact.each do |attribute|
             text = record.respond_to?(attribute) ? admin_try_text(record, attribute) : ''
             return text unless text.empty?
           end

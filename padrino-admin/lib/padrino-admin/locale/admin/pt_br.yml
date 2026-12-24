@@ -84,6 +84,7 @@ pt_br:
       password_hint: "Deixe em branco para manter a senha atual."
       link_missing: "deve corresponder a um registro existente"
       taken: "já está em uso"
+      blank: "não pode ficar em branco"
       duplicate: "Outro registro já tem um destes valores."
       record_in_use: "Outros registros ainda o usam."
       nothing_deleted: "Nada foi excluído."

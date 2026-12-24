@@ -9,11 +9,15 @@ module Padrino
         # MySQL names only the index, and an index on several columns isn't one field's fault.
         # @api private
         DUPLICATE_COLUMN = /UNIQUE constraint failed: \w+\.(\w+)(?!\w*,)|Key \("?(\w+)"?\)=|dup key: \{ "?(\w+)"?: (?!.*, "?\w+"?: )/.freeze
+        # The column in the error for one without a value: SQLite, PostgreSQL, MySQL.
+        # @api private
+        MISSING_COLUMN = /NOT NULL constraint failed: \w+\.(\w+)|null value in column "(\w+)"|(?:Column|Field) '(\w+)' (?:cannot be null|doesn't have a default)/.freeze
 
         ##
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
-        # were sent. Returns whether it was saved; if not, the record's errors say why. Besides what the model validates,
-        # those can be:
+        # were sent. A column whose field says what it said when the page opened isn't set, so it keeps what a field can't show:
+        # a NULL, a fraction of a second, a line break. Returns whether it was saved; if not, the record's errors say why.
+        # Besides what the model validates, those can be:
         #
         # - a link to a record that doesn't exist, unless the record already had that link;
         # - an enum value that the model has no name for, unless the record already held it;
@@ -21,7 +25,7 @@ module Padrino
         #   account, and a number or a date that isn't one, or that the column can't hold. The record keeps the value it
         #   had. A column whose setter the model defines itself takes any text;
         # - a text that is longer than its column holds, unless the record already held it;
-        # - a value that must be unique and that only the database refused.
+        # - a value that must be unique, or that is missing, and that only the database refused.
         #
         # Any other error of the database is raised.
         #
@@ -44,7 +48,7 @@ module Padrino
           linked = links.transform_values { |column| record.public_send(column).to_s }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
-          values = admin_save_listed(record, values, fields, problems)
+          values = admin_save_listed(record, values, fields, problems).reject { |column, typed| admin_save_unchanged?(record, column, typed) }
           values = values.to_h { |column, typed| [column, admin_save_read(record, column, typed, problems)] }.reject { |_, value| value == :keep }
           held = values.keys.to_h { |column| [column, record[column.to_sym]] }
           Records.assign(record, values)
@@ -57,10 +61,15 @@ module Padrino
           @_admin_refused = !saved
           saved
         rescue StandardError => e
-          raise unless Records.duplicate?(e)
+          missing = Records.missing?(e)
+          raise unless missing || Records.duplicate?(e)
 
-          column = e.message.dup.force_encoding(Encoding::UTF_8).scrub[DUPLICATE_COLUMN] && Regexp.last_match.captures.compact.first
-          column && record.respond_to?(column) ? record.errors.add(column.to_sym, pat(:taken)) : record.errors.add(:base, pat(:duplicate))
+          column = e.message.dup.force_encoding(Encoding::UTF_8).scrub[missing ? MISSING_COLUMN : DUPLICATE_COLUMN] && Regexp.last_match.captures.compact.first
+          column = nil unless column && record.respond_to?(column)
+          raise if missing && column.nil?
+
+          said = pat(column ? :taken : :duplicate)
+          record.errors.add(column&.to_sym || :base, missing ? admin_save_words(:blank) : said)
           @_admin_refused = true
           false
         end
@@ -78,13 +87,11 @@ module Padrino
         private
 
         # Those of +values+ that +fields+ has: under a key such as that of `tags: []` whatever was sent, else one value, as
-        # Sequel would make an expression of a hash. A saved record keeps its key. The log names what is left out, for a
-        # field that is new in the form.
+        # Sequel would make an expression of a hash. The log names what is left out, for a field that is new in the form.
         def admin_save_listed(record, values, fields, problems)
           several, single = fields.partition { |field| field.is_a?(Hash) }
           several = several.flat_map(&:keys).map(&:to_s)
-          single = single.map(&:to_s)
-          single -= Array(admin_info(record.class).key).map(&:to_s) unless Records.new?(record)
+          single = single.map(&:to_s).reject { |column| admin_fixed?(record, column) }
           left = values.reject { |column, typed| several.include?(column) || (single.include?(column) && !typed.respond_to?(:each)) }
           return values if left.empty?
 
@@ -94,19 +101,60 @@ module Padrino
           values.reject { |column, _| left.key?(column) }
         end
 
+        # Whether +typed+ is what a browser sends for a field that nobody touched, so what it shows for the value that the
+        # +record+ has.
+        def admin_save_unchanged?(record, column, typed)
+          info = admin_info(record.class)
+          return false unless typed.is_a?(String) && typed.valid_encoding? && info.columns.include?(column) && record.respond_to?(column)
+
+          value = info.enum?(column) ? admin_enum_name(record, column) : record.public_send(column)
+          if value.nil? || (value == '' && info.enum?(column))
+            # A check box says no without a value too. Where the column takes no blank, this is the time to set one.
+            return info.optional?(column) if typed.empty?
+
+            return typed == '0' && info.kind(column) == :boolean && info.nullable?(column)
+          end
+
+          time = value.respond_to?(:strftime)
+          admin_save_shown(info, column, value).map { |text| admin_save_plain(text, time) }.include?(admin_save_plain(typed, time))
+        end
+
+        # The texts that a field can have for a +value+, by its type. A box of one line drops line breaks.
+        def admin_save_shown(info, column, value)
+          return [value.to_s, value ? '1' : '0'] if [true, false].include?(value)
+
+          text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(value))
+          texts = [text, *(text.delete("\r\n") unless info.long_text?(column))]
+          texts += %w[%Y-%m-%d %Y-%m-%dT%T %T.%L].map { |format| value.strftime(format) } if value.respond_to?(:strftime)
+          texts
+        end
+
+        # A browser sends a line break as two characters, and leaves out the zeros at the end of a time.
+        def admin_save_plain(text, time)
+          text = text.gsub(/\r\n?/, "\n")
+          time ? text.sub(/\.0*\z|(\.\d*[1-9])0+\z/, '\1').sub(/(:\d\d):00\z/, '\1') : text
+        end
+
         # What to set for the +typed+ text of a field, or :keep for what the record has. What is wrong with the text goes
         # into +problems+, by column.
         def admin_save_read(record, column, typed, problems)
-          return typed == record.role.to_s ? :keep : admin_save_invalid(record, column, typed, problems) if admin_own_role?(record, column)
+          return admin_save_invalid(record, column, typed, problems) if admin_own_role?(record, column)
 
           info = admin_info(record.class)
+          # A link to nothing: a foreign key refuses an empty text.
+          return if typed == '' && info.foreign_keys.include?(column)
+
           if info.enum?(column)
             # Sequel would store a name it is given as text, in a column of numbers too.
             names = info.enum_values(column)
             return names[typed] if names.key?(typed)
             return if typed.to_s.empty? && info.nullable?(column)
 
-            problems[column] = pat(:choice_missing) unless typed == admin_enum_name(record, column)
+            problems[column] = pat(:choice_missing)
+            return :keep
+          end
+          if column == 'role' && record.is_a?(admin_model_obj) && access_control.roles.none? { |role| role.to_s == typed }
+            problems[column] = pat(:choice_missing)
             return :keep
           end
 
@@ -152,9 +200,12 @@ module Padrino
           return {} if find.call.empty?
 
           record.valid?
-          # In Active Record's own words, if there are any in this language.
-          words = :'errors.messages.too_long'
-          find.call.transform_values { |max| I18n.exists?(words) ? I18n.t(words, count: max) : pat(:too_long, count: max) }
+          find.call.transform_values { |max| admin_save_words(:too_long, count: max) }
+        end
+
+        # A message in Active Record's own words, if there are any in this language.
+        def admin_save_words(name, **values)
+          I18n.exists?("errors.messages.#{name}") ? I18n.t("errors.messages.#{name}", **values) : pat(name, values)
         end
 
         def admin_save_refuse(record, problems)

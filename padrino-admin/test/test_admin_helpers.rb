@@ -246,11 +246,15 @@ describe 'The helpers of the new admin' do
     end
 
     # Also as PostgreSQL and MySQL say it.
-    it 'should name the field of a duplicate value where the database does' do
+    it 'should name the field of a duplicate or missing value where the database does' do
       mongo = 'Mongo::Error::OperationFailure'
+      missing = { title: ["can't be blank"] }
       taken = { title: ['is already taken'] }
       somewhere = { base: ['Another record already has one of these values.'] }
       {
+        ['ActiveRecord::NotNullViolation', 'PG::NotNullViolation: ERROR:  null value in column "title" of relation "notes" violates not-null constraint'] => missing,
+        ['Sequel::NotNullConstraintViolation', "Mysql2::Error: Column 'title' cannot be null"] => missing,
+        ['ActiveRecord::NotNullViolation', "Mysql2::Error: Field 'title' doesn't have a default value"] => missing,
         ['ActiveRecord::RecordNotUnique', 'SQLite3::ConstraintException: UNIQUE constraint failed: notes.title'] => taken,
         ['ActiveRecord::RecordNotUnique', 'SQLite3::ConstraintException: UNIQUE constraint failed: notes.title, notes.author_id'] => somewhere,
         ['Sequel::UniqueConstraintViolation', "PG::UniqueViolation: ERROR:  duplicate key value\nDETAIL:  Key (title)=(caf\xE9) already exists.".b] => taken,
@@ -269,7 +273,7 @@ describe 'The helpers of the new admin' do
 
     it 'should raise the other errors of a database' do
       note = @note.new
-      [error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: notes.title'), error('Mongo::Error::OperationFailure', '[13]: not authorized', 13)].each do |failure|
+      [error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: logs.line'), error('Mongo::Error::OperationFailure', '[13]: not authorized', 13)].each do |failure|
         note.failure = failure
         assert_same failure, assert_raises(StandardError) { view.admin_save(note, 'title' => 'a') }
         assert_same failure, assert_raises(StandardError) { view.admin_destroy(note) }

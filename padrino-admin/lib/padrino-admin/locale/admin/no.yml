@@ -84,6 +84,7 @@
       password_hint: "La stå tomt for å beholde det nåværende passordet."
       link_missing: "må samsvare med en eksisterende oppføring"
       taken: "er allerede i bruk"
+      blank: "kan ikke være tomt"
       duplicate: "En annen oppføring har allerede en av disse verdiene."
       record_in_use: "Andre oppføringer bruker den fortsatt."
       nothing_deleted: "Ingenting ble slettet."

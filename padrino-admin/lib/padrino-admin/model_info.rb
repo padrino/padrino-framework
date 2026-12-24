@@ -65,6 +65,15 @@ module Padrino
         key.is_a?(Array) ? key.map(&:to_s) : key&.to_s
       end
 
+      # The names of the columns.
+      def columns
+        case orm
+        when :activerecord then model.column_names
+        when :sequel then model.columns.map(&:to_s)
+        when :mongoid then model.fields.keys | ['id'] # another name of _id
+        end
+      end
+
       # What the values of +column+ are when they don't say it themselves: an :enum, a :boolean, a :link to a record,
       # a time of day (:clock), or nil.
       def kind(column)
@@ -119,12 +128,22 @@ module Padrino
         names.size.between?(2, FEW_NAMES) ? names : []
       end
 
-      # Whether a form can change the column: a model can keep one as it was when the record was made.
-      def writable?(column)
+      # Whether a form can set the column of a new record.
+      def settable?(column)
         return model.setter_methods.include?("#{column}=") if orm == :sequel
 
         model.define_attribute_methods if orm == :activerecord # which it otherwise does for the first record
-        model.public_method_defined?("#{column}=") && !model.readonly_attributes.include?(column.to_s)
+        model.public_method_defined?("#{column}=")
+      end
+
+      # Whether the column stays as it was when the record was made: the key, and what the model keeps so.
+      def fixed?(column)
+        [key].flatten.include?(column.to_s) || (model.respond_to?(:readonly_attributes) && model.readonly_attributes.include?(column.to_s))
+      end
+
+      # Whether a form can change the column of any record.
+      def writable?(column)
+        settable?(column) && !fixed?(column)
       end
 
       def nullable?(column)
@@ -132,6 +151,16 @@ module Padrino
         when :activerecord then model.columns_hash[column.to_s]&.null != false
         when :sequel then model.db_schema.dig(column.to_sym, :allow_null) != false
         else true
+        end
+      end
+
+      # Whether a record can be made without a value for the column: it takes none, or the database fills it in.
+      def optional?(column)
+        return true if nullable?(column)
+
+        case orm
+        when :activerecord then !(model.columns_hash[column.to_s].default || model.columns_hash[column.to_s].default_function).nil?
+        when :sequel then !model.db_schema.dig(column.to_sym, :default).nil?
         end
       end
 
@@ -182,6 +211,14 @@ module Padrino
         end
       end
 
+      # The name of the column that says whether somebody else saved the record meanwhile, or nil.
+      def locking_column
+        case orm
+        when :activerecord then model.locking_column if model.locking_enabled?
+        when :sequel then (model.lock_column if model.respond_to?(:lock_column))&.to_s
+        end
+      end
+
       # The kind of the column's values in lower case, such as "integer": Mongoid's types are classes.
       def type_name(column)
         type = case orm
@@ -190,6 +227,11 @@ module Padrino
                when :mongoid then model.fields[column.to_s]&.type
                end
         Padrino::Inflections.demodulize(type).downcase
+      end
+
+      # Whether the column has a box of several lines in a form (see {Generators::Orm#columns}), and not of one.
+      def long_text?(column)
+        orm == :sequel ? db_type(column).start_with?('text') : type_name(column) == 'text'
       end
 
       # Whether the column is for numbers or dates.
@@ -288,11 +330,12 @@ module Padrino
         end.flatten.compact.map(&:to_s)
       end
 
-      # Whether a form can offer the column's values in a menu: the names of an enum, or the keys of a link when each
-      # has one text form and a blank is none.
+      # Whether a form can offer the column's values in a menu: the names of an enum, yes, no and none, or the keys of a
+      # link when each has one text form and a blank is none.
       def menu?(column)
         case kind(column)
         when :enum then true
+        when :boolean then nullable?(column)
         when :link
           target = ModelInfo.new(link(column))
           %w[integer uuid objectid].include?(target.type_name(target.key))

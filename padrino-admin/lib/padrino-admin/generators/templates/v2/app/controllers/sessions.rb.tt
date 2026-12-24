@@ -9,7 +9,7 @@
   post :create do
     email, password = %i[email password].map { |name| params[name].to_s.scrub.delete("\0") }
     if account = <%= @model_name %>.authenticate(email, password)
-      set_current_account(account)
+      admin_sign_in(account, email)
       redirect_back_or_default url(:base, :index)
     else
       @page_title = pat(:sign_in)

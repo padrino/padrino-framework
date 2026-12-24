@@ -23,7 +23,7 @@ module Padrino
         ##
         # Returns the +options+ of a form's input, with what marks it as wrong when +column+ has errors. Text that the
         # database gave as raw bytes is marked as UTF-8, or the page couldn't hold it beside its other text. The role of the
-        # person's own account can't be changed.
+        # person's own account can't be changed, nor can the key of a saved record and what its model keeps as it was made.
         #
         # @param [Padrino::Helpers::FormBuilder::AbstractFormBuilder] form
         # @param [Symbol, String] column
@@ -36,7 +36,7 @@ module Padrino
           value = form.object.public_send(column)
           raw = value.is_a?(String) && value.encoding == Encoding::BINARY && !value.ascii_only?
           options = { value: value.dup.force_encoding(Encoding::UTF_8) }.merge(options) if raw
-          options = { disabled: true }.merge(options) if admin_own_role?(form.object, column)
+          options = { disabled: true }.merge(options) if admin_own_role?(form.object, column) || admin_fixed?(form.object, column)
           return options if admin_field_errors(form.object, column).empty?
 
           # The record doesn't have what its column couldn't hold.
@@ -47,8 +47,8 @@ module Padrino
         end
 
         ##
-        # Renders the menu for an enum, a link to another record or the role of an account. It keeps the value the
-        # record has, also one that is no longer a choice, and has a blank one where the model takes that. A link to a
+        # Renders the menu for an enum, a yes/no column, a link to another record or the role of an account. It keeps the
+        # value the record has, also one that is no longer a choice, and has a blank one where the model takes that. A link to a
         # table with more than {LinkHelpers::MENU_LIMIT} records gets a box for the key instead, with the name of the
         # record it holds under it, and so does one to records whose names the account may not see, without a name.
         #
@@ -65,6 +65,7 @@ module Padrino
             case info.kind(column)
             when :enum
               [info.enum_values(column).keys.map { |name| [Padrino::Inflections.humanize(name), name] }, admin_enum_name(record, column), pat(:not_set)]
+            when :boolean then [admin_choices(:boolean, nil), record.public_send(column).to_s, pat(:not_set)]
             when :link then [admin_link_options(info.link(column)), record.public_send(column).to_s, true]
             else [access_control.roles.map { |role| [role.to_s, role.to_s] }, record.public_send(column).to_s, false]
             end

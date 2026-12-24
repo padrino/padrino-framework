@@ -128,6 +128,12 @@ end
 class Log < ActiveRecord::Base; end
 class Event < ActiveRecord::Base; end
 
+class Booking < ActiveRecord::Base
+  belongs_to :team, optional: true
+  belongs_to :country, foreign_key: :country_code, optional: true
+  before_save { self.filled ||= 7 }
+end
+
 class Job < ActiveRecord::Base
   belongs_to :buyer, optional: true
   enum :state, { queued: 0, running: 1, done: 2 }, prefix: true

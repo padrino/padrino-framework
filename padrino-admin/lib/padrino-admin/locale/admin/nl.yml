@@ -84,6 +84,7 @@ nl:
       password_hint: "Laat leeg om het huidige wachtwoord te behouden."
       link_missing: "moet overeenkomen met een bestaand record"
       taken: "is al in gebruik"
+      blank: "moet opgegeven zijn"
       duplicate: "Een ander record heeft al een van deze waarden."
       record_in_use: "Andere records gebruiken het nog."
       nothing_deleted: "Er is niets verwijderd."

@@ -166,6 +166,27 @@ describe 'The menu and the account' do
     assert_equal 'new@example.com', account[2]
   end
 
+  it 'checks the current password with what was typed for signing in, as an account can have a user name and no email' do
+    viewer = Account.find_by_id(account_id('viewer'))
+    Account.stubs(:authenticate).returns(nil)
+    Account.stubs(:authenticate).with('vera', 'password123').returns(viewer)
+    browser('viewer').env('rack.session', nil)
+    browser('viewer').get('/admin/sessions/new')
+    submit(shown('viewer').at_css('form'), { 'email' => 'vera', 'password' => 'password123' }, 'viewer')
+    typed = { password: 'new password', password_confirmation: 'new password', current_password: 'password123' }
+    assert_equal 302, change(typed).status
+    assert_equal 'hashed:new password', account[3]
+
+    app = ADMIN.new!
+    app.stubs(session: {}, current_account: Object.new)
+    refute app.admin_own_password?('password123')
+    session = browser('viewer').last_request.env['rack.session'].to_h
+    app.stubs(session: session, access_control: ADMIN.access_control, request: stub(session_options: {}))
+    assert_includes session.values, 'vera'
+    app.set_current_account(nil)
+    refute_includes session.values, 'vera', 'after signing out'
+  end
+
   it 'lets everyone change the own name, and with the current password the email and the password' do
     page = visit('/admin/profile', 'viewer')
     assert_equal '/admin/profile', page.at_css('form.admin-form')['action']

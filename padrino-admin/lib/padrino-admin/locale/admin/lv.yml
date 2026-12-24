@@ -84,6 +84,7 @@ lv:
       password_hint: "Atstājiet tukšu, lai saglabātu pašreizējo paroli."
       link_missing: "jāatbilst esošam ierakstam"
       taken: "jau ir aizņemts"
+      blank: "nedrīkst būt tukšs"
       duplicate: "Citam ierakstam jau ir viena no šīm vērtībām."
       record_in_use: "Citi ieraksti to joprojām izmanto."
       nothing_deleted: "Nekas netika izdzēsts."

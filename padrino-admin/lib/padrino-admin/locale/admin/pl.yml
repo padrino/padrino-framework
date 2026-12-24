@@ -84,6 +84,7 @@ pl:
       password_hint: "Pozostaw puste, aby zachować obecne hasło."
       link_missing: "musi odpowiadać istniejącemu rekordowi"
       taken: "jest już zajęte"
+      blank: "nie może być puste"
       duplicate: "Inny rekord ma już jedną z tych wartości."
       record_in_use: "Inne rekordy nadal go używają."
       nothing_deleted: "Nic nie zostało usunięte."

@@ -102,6 +102,38 @@ describe 'What an account may see and set' do
     end
   end
 
+  it 'leaves a page out whose list has no address of its own, on the first page and in links' do
+    add :buyers, name: 'Ada'
+    add :sales, number: 'S1', stage: 'packed', buyer_id: 1
+    add :visits, title: 'Tea'
+    more = MORE_PAGES.slice('enclosures', 'tours', 'stamps')
+    with_pages(more, first: true) do
+      assert_empty(visit('/admin/').css('main a').map { |link| link['href'] }.grep(/enclosures|tours|stamps/))
+      %w[sales/show/1 sales/edit/1 sales/delete/1 visits/show/1 buyers/show/1 buyers/delete/1 claims/new].each { |path| assert visit("/admin/#{path}") }
+      assert_includes visit('/admin/buyers/show/1').css('main a').map { |link| link['href'] }, '/admin/sales/show/1'
+      assert_equal([404] * 3, %w[enclosures/gone tours/a/gone stamps/gone].map { |path| browser.get("/admin/#{path}").status })
+    end
+  end
+
+  it 'says nothing of a page on the first one to an account that may not open its list, whatever the menu links to' do
+    add :sales, { number: 'S1', stage: 'packed' }, { number: 'S2', stage: 'packed' }
+    add :letters, title: 'Pay'
+    page = visit('/admin/', 'usher')
+    assert_equal %w[/admin/sales/new /admin/accounts/new /admin/letters], page.css('main a').map { |link| link['href'] } & %w[/admin/sales/new /admin/accounts/new /admin/letters]
+    refute_match(/S1|S2|Packed|example\.com/, page.at_css('main').to_html)
+    assert_equal([403] * 2, %w[sales accounts].map { |name| browser('usher').get("/admin/#{name}").status })
+    assert_match(/Pay/, page.at_css('main').text)
+  end
+
+  it 'gives the number of a record whose page names no title' do
+    add :buyers, name: 'Ada'
+    add :sales, number: 'S1', stage: 'packed', buyer_id: 1
+    with_pages({ 'buyers' => ADMIN.admin_pages['buyers'].merge(title: nil) }) do
+      assert_equal '#1', record(visit('/admin/sales/show/1'))['Buyer'].text.strip
+      %w[/admin/sales /admin/sales/edit/1 /admin/].each { |path| refute_match(/Ada/, visit(path).to_html, path) }
+    end
+  end
+
   [true, false].each do |first|
     describe "with two pages for one model, the other one declared #{first ? 'first' : 'last'}" do
       def sales
@@ -182,8 +214,10 @@ describe 'What an account may see and set' do
   end
 
   it 'refuses to save a form in a controller without a page for the record, unless it is told the fields' do
+    ADMIN.admin_pages['dispatch'] = MORE_PAGES['dispatch']
     assert_equal 500, send_form('/admin/raw/create', 'team[title]' => 'Core')
     assert_match(/\AThis controller has no admin_page for Team: name the fields/, browser.last_request.env['sinatra.error'].message)
+    assert_equal 500, send_form('/admin/dispatch/create', 'team[title]' => 'Core', 'team[remarks]' => 'x'), 'a controller whose page is for another model'
     assert_empty stored('SELECT id FROM teams')
     logged { assert_equal 200, send_form('/admin/raw/named/create', 'team[title]' => 'Core', 'team[id]' => '5') }
     assert_equal [[1, 'Core']], stored('SELECT id, title FROM teams')
@@ -192,6 +226,8 @@ describe 'What an account may see and set' do
     assert_equal 500, send_form('/admin/raw/sales/1', 'sale[total]' => '9')
     send_form('/admin/raw/change_many', 'column' => 'status', 'value' => 'paid', 'ids[]' => '1')
     assert_equal ['refused', [[5, 0]]], [browser.last_response.body, stored('SELECT total, status FROM sales')], 'what the page of another controller allows is not for this one'
+  ensure
+    ADMIN.admin_pages.delete('dispatch')
   end
 
   it 'sets the class of a record nowhere, as a wrong word there breaks its page' do

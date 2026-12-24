@@ -84,6 +84,7 @@ tr:
       password_hint: "Mevcut şifreyi korumak için boş bırakın."
       link_missing: "mevcut bir kayıtla eşleşmelidir"
       taken: "zaten kullanılıyor"
+      blank: "doldurulmalıdır"
       duplicate: "Başka bir kayıt bu değerlerden birini zaten kullanıyor."
       record_in_use: "Diğer kayıtlar onu hâlâ kullanıyor."
       nothing_deleted: "Hiçbir şey silinmedi."

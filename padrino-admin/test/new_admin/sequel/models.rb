@@ -159,6 +159,16 @@ end
 class Log < Sequel::Model; end
 class Event < Sequel::Model; end
 
+class Booking < Sequel::Model
+  many_to_one :team
+  many_to_one :country, key: :country_code
+
+  def before_save
+    self.filled ||= 7
+    super
+  end
+end
+
 class Job < Sequel::Model
   plugin :enum
   plugin :dirty

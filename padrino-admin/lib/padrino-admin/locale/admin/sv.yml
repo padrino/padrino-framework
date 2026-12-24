@@ -84,6 +84,7 @@ sv:
       password_hint: "Lämna tomt för att behålla det nuvarande lösenordet."
       link_missing: "måste motsvara en befintlig post"
       taken: "används redan"
+      blank: "måste anges"
       duplicate: "En annan post har redan ett av dessa värden."
       record_in_use: "Andra poster använder den fortfarande."
       nothing_deleted: "Inget togs bort."

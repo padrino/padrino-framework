@@ -29,7 +29,7 @@ end
 
 # The project, and what its developer changed in it.
 module Shop
-  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job holding firm boss].freeze
+  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job holding firm boss booking].freeze
 
   # What templates, controllers or Ruby have something of their own for; for each a table with a title, a model and a page.
   NAMES = %w[column name page_title request response layout case record record_name list flash param setting env app option field form url link klass
@@ -57,6 +57,7 @@ module Shop
     access_control.roles_for(:seller) { |role| %i[sales letters visits phantoms].each { |name| role.project_module name, "/\#{name}" } }
     access_control.roles_for(:viewer) { |role| }
     access_control.roles_for(:reader) { |role| role.allow %r{\\A/jobs(?:/(?:edit|update)/\\d+)?/?\\z} }
+    access_control.roles_for(:usher) { |role| { sales: '/sales/new', accounts: '/accounts/new', letters: '/letters' }.each { |name, path| role.project_module name, path } }
     access_control.roles_for(:mover) { |role| role.allow %r{\\A/jobs(?:/change_many|/edit/[12]|/update/[123])?/?\\z} }
 
     access_control.roles_for :admin do |role|
@@ -102,7 +103,7 @@ end
 
 module ShopHelpers
   # The accounts, whose name is also their role.
-  ROLES = %w[admin editor packer clerk seller viewer reader mover].freeze
+  ROLES = %w[admin editor packer clerk seller viewer reader mover usher].freeze
 
   def setup
     super
@@ -166,8 +167,17 @@ module ShopHelpers
   # What a browser would send with +form+.
   def fields(form)
     boxes, others = form.css('input[name]:not([type=submit]):not([disabled]), textarea').partition { |field| field['type'] == 'checkbox' }
-    pairs = (others + boxes.select { |box| box['checked'] }).map { |field| [field['name'], field['value'] || field.text.delete_prefix("\n")] }
+    pairs = (others + boxes.select { |box| box['checked'] }).map { |field| [field['name'], sent(field)] }
     pairs + form.css('select:not([disabled])').map { |menu| [menu['name'], (menu.at_css('option[selected]') || menu.at_css('option'))['value'].to_s] }
+  end
+
+  # What a browser makes of the value of a +field+.
+  def sent(field)
+    return field.text.delete_prefix("\n").gsub(/\r\n?|\n/, "\r\n") if field.name == 'textarea'
+    return field['value'].to_s if field['type'] == 'hidden'
+
+    value = field['value'].to_s.delete("\r\n")
+    %w[time datetime-local].include?(field['type']) ? value.sub(/\.0+\z/, '').sub(/(\A|T)(\d\d:\d\d):00\z/, '\1\2') : value
   end
 
   # Sends +form+ with what was +typed+, by name. Returns the response.

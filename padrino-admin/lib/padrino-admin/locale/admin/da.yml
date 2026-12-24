@@ -84,6 +84,7 @@ da:
       password_hint: "Lad feltet være tomt for at beholde den nuværende adgangskode."
       link_missing: "skal svare til en eksisterende post"
       taken: "er allerede i brug"
+      blank: "skal udfyldes"
       duplicate: "En anden post har allerede en af disse værdier."
       record_in_use: "Andre poster bruger den stadig."
       nothing_deleted: "Intet blev slettet."

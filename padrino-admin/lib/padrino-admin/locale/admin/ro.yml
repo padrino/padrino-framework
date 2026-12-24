@@ -84,6 +84,7 @@ ro:
       password_hint: "Lăsați gol pentru a păstra parola curentă."
       link_missing: "trebuie să corespundă unei înregistrări existente"
       taken: "este deja folosit"
+      blank: "nu poate fi gol"
       duplicate: "Altă înregistrare are deja una dintre aceste valori."
       record_in_use: "Alte înregistrări o folosesc încă."
       nothing_deleted: "Nu s-a șters nimic."

@@ -33,12 +33,36 @@ module Padrino
         #
         def set_current_account(account = nil)
           super
+          session.delete(admin_login_key) unless account
           mark = admin_password_mark(account)
           if session[admin_password_key] != mark
             mark ? session[admin_password_key] = mark : session.delete(admin_password_key)
             request.session_options[:renew] = true
           end
           account
+        end
+
+        ##
+        # Signs +account+ in, and keeps the +login+ that was typed for it until it signs out, for {#admin_own_password?}.
+        #
+        # @param [Object] account
+        # @param [String] login
+        #
+        def admin_sign_in(account, login)
+          set_current_account(account)
+          session[admin_login_key] = login
+        end
+
+        ##
+        # Whether +password+ is that of the person who is signed in. The model says so as for signing in: with what was typed
+        # there, or with the email of the account, which may be another one by now.
+        #
+        # @param [String] password
+        # @return [Boolean]
+        #
+        def admin_own_password?(password)
+          logins = [session[admin_login_key], (current_account.email if current_account.respond_to?(:email))].map(&:to_s).reject(&:empty?).uniq
+          logins.any? { |login| admin_own_account?(admin_model_obj.authenticate(login, password)) }
         end
 
         private
@@ -49,6 +73,10 @@ module Padrino
 
           session.delete(settings.session_id)
           nil
+        end
+
+        def admin_login_key
+          "#{settings.session_id}_login"
         end
 
         def admin_password_key

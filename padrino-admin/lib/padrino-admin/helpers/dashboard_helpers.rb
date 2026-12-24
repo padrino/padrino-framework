@@ -30,12 +30,10 @@ module Padrino
         #   {Pages#admin_page}).
         #
         def admin_dashboard
-          declared = settings.admin_pages.values.to_h { |page| [page[:controller].to_s, page] }
-          pages = project_modules.map { |mod| [mod.human_name, url(mod.app_path), declared.delete(mod.name.to_s)] }
-          declared.each do |controller, page|
-            path = url(page[:controller], :index)
-            pages << [Padrino::Inflections.humanize(controller), path, page] if admin_link_allowed?(path)
-          end
+          # A line of the menu can go anywhere, so what it says of a page takes that the account may open its list.
+          lists = settings.admin_pages.values.to_h { |page| [page[:controller].to_s, [admin_page_path(page, :index), page]] }.select { |_, (path, _)| path }
+          pages = project_modules.map { |mod| [mod.human_name, url(mod.app_path), lists.delete(mod.name.to_s)&.last] }
+          lists.each { |controller, (path, page)| pages << [Padrino::Inflections.humanize(controller), path, page] }
 
           dated = pages.map(&:last).select { |page| page && admin_dashboard_dated?(page[:model]) }
           many = pages.size > DASHBOARD_PAGES

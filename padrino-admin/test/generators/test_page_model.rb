@@ -80,7 +80,7 @@ describe 'PageModel' do
   it 'should show no column that looks like a secret' do
     secret = %i[password crypted_password password_digest password_hash salt password_salt reset_token token otp_secret api_key remember_digest apiToken
                 passwd db_passphrase pin otp otp_code apikey apiKeys access_tokens signing_key encryption_key webhook_key ssh_key master_key token_hash
-                secret_hash recovery_codes backup_codes passcode pin_code pwd private_key_pem verification_code totp_seed jwt jwt_token]
+                secret_hash recovery_codes backup_codes passcode pin_code pwd private_key_pem verification_code totp_seed jwt jwt_token credentials smtp_credentials password_hint old_password_x]
     plain = %i[tokenizer secretary_name keyword digest api_keys_note]
     columns = [*secret, *plain].to_h { |name| [name, :string] }.merge(private_key: :text, weekly_digest: :boolean, token_count: :integer)
     %i[activerecord sequel mongoid].each do |orm|
@@ -95,7 +95,7 @@ describe 'PageModel' do
     end
     assert_equal %w[id], names(page({ api_token: :string, id: :integer }).list_columns)
     others = %i[shipping spin opinion pinned pin_note tokenizers passwdless otpions country_code zip_code sort_key primary_key hash_tag content_hash
-                monkey weekly_digest tokens_used ssh_key_name].to_h { |name| [name, :string] }
+                monkey weekly_digest tokens_used ssh_key_name passwordless_login].to_h { |name| [name, :string] }
     assert_empty page(others).secret_columns
   end
 

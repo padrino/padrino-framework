@@ -84,6 +84,7 @@ de:
       password_hint: "Leer lassen, um das aktuelle Passwort beizubehalten."
       link_missing: "muss einem vorhandenen Eintrag entsprechen"
       taken: "ist bereits vergeben"
+      blank: "muss ausgefüllt werden"
       duplicate: "Ein anderer Eintrag hat bereits einen dieser Werte."
       record_in_use: "Andere Einträge verwenden ihn noch."
       nothing_deleted: "Es wurde nichts gelöscht."
