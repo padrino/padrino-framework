@@ -1,1 +1,1 @@
-- FIX #2664 In a mailer, `render` with options (`render 'welcome', layout: :mail`) keeps the variables set with `locals`, instead of raising `NameError` in the template (@nesquena)
+- FIX #2664 In a mailer, `render` with options (`render 'welcome', layout: :mail`) passes the `locals` of the email to the template, as `render 'welcome'` does, instead of dropping them, which raised `NameError` in a template that uses them. Their names must be valid variable names, and win over the email's own methods such as `subject` (@nesquena)
