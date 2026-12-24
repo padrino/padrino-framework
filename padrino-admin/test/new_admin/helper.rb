@@ -80,6 +80,8 @@ require 'padrino-gen'
 Padrino::Generators.load_components!
 Shop.generate
 Padrino.reload!
+# The first request loads the changed files again, and with them what a spec had set.
+Rack::MockRequest.new(Padrino.application).get('/admin/sessions/new')
 ADMIN = SampleProject::Admin
 SQL = []
 if ON_SEQUEL
