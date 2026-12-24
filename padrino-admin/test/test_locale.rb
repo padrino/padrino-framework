@@ -1,7 +1,15 @@
 require_relative 'helper'
 
 describe 'Filters' do
-  english = YAML.load_file(File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__))['en']['padrino']['admin']
+  # The texts by their whole key, such as "custom_errors.404.title".
+  texts = lambda do |file|
+    flatten = ->(all, path) { all.flat_map { |key, text| text.is_a?(Hash) ? flatten.call(text, [*path, key]) : [[[*path, key].join('.'), text]] } }
+    flatten.call(YAML.load_file(file)[File.basename(file, '.yml')]['padrino']['admin'], []).to_h
+  end
+  # The page of these names the model already, so a language can do without it, and without its gender and case.
+  without_model = %w[no_filter_results empty_list delete_many_title no_match empty_list_hint show_all count_of add_first
+                     not_saved.zero not_saved.one not_saved.other deleted_many delete_model missing_record]
+  english = texts.call(File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__))
 
   Dir[File.expand_path('../lib/padrino-admin/locale/admin/*.yml', __dir__)].each do |file|
     name = File.basename(file, '.yml')
@@ -24,15 +32,20 @@ describe 'Filters' do
       assert base['logout']
     end
 
+    it "should have every admin message in #{name}" do
+      assert_empty english.keys - texts.call(file).keys
+    end
+
     it "should fill in every #{name} admin message with the values the English one takes" do
-      base = YAML.load_file(file)[name]['padrino']['admin']
+      base = texts.call(file)
       english.each do |key, text|
         next unless text.is_a?(String) && base[key]
 
         values = text.scan(/%\{(\w+)\}/).flatten.to_h { |value| [value.to_sym, "<#{value}>"] }
         message = I18n.interpolate(base[key], values)
+        values = values.reject { |value, _| value.to_s.start_with?('model') } if without_model.include?(key)
         values.each_value { |value| assert_includes message, value, key }
-        refute_match(/[%{}]/, message, key)
+        refute_match(/%\{|[{}]/, message, key)
       end
     end
   end
