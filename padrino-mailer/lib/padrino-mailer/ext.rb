@@ -191,6 +191,55 @@ module Mail # @private
       new_part
     end
 
+    # Mail makes the body a text/plain part of its own when a file joins it: the type it copies to that part comes
+    # from the reader, which returns a symbol here. Keep an HTML type for set_body_type.
+    def convert_to_multipart_with_body_type
+      @_body_type = content_type_without_symbol if mime_type == 'text/html'
+      convert_to_multipart_without_body_type
+    end
+    alias convert_to_multipart_without_body_type convert_to_multipart
+    alias convert_to_multipart convert_to_multipart_with_body_type
+
+    # Gives the body's part its type, once it's known that the message has no other HTML part. A type set after
+    # a file, or before a file and then a body, is still on the message, which isn't multipart then.
+    def set_body_type
+      return unless body.multipart?
+
+      if has_content_type? && !multipart?
+        @_body_type = content_type_without_symbol
+        self.content_type = nil
+        text_part && html_part ? add_multipart_alternate_header : add_multipart_mixed_header
+      end
+      return if !@_body_type || html_part
+
+      # Mail made it, unlike the parts a message is given with text_part or part.
+      body_part = parts.find { |part| part.mime_type == 'text/plain' && !part.attachment? && !part.instance_variable_get(:@_padrino_mailer_owned) }
+      return unless body_part
+
+      body_part.content_type = @_body_type
+      body_part.header[:content_type].parameters.delete(:boundary)
+      # Mail doesn't convert the text to the type's charset, and a template gives UTF-8. A 7-bit text says nothing.
+      text = body_part.body.raw_source.dup.force_encoding('UTF-8')
+      body_part.charset = 'UTF-8' if text.valid_encoding? && !text.ascii_only?
+    end
+    private :set_body_type
+
+    # A delivery method can read the parts before the message is encoded. Interceptors come first: they may use
+    # the text part.
+    def inform_interceptors_with_body_type
+      inform_interceptors_without_body_type
+      set_body_type
+    end
+    alias inform_interceptors_without_body_type inform_interceptors
+    alias inform_interceptors inform_interceptors_with_body_type
+
+    def ready_to_send_with_body_type!
+      set_body_type
+      ready_to_send_without_body_type!
+    end
+    alias ready_to_send_without_body_type! ready_to_send!
+    alias ready_to_send! ready_to_send_with_body_type!
+
     def do_delivery_with_logging
       logger.debug "Sending email to: #{destinations.join(' ')}"
       encoded.each_line { |line| logger << "  #{line.strip}" } if logger.debug?
@@ -448,6 +497,8 @@ module Mail # @private
     # configuration, so an engine registered later is picked up by the next message.
     #
     def initialize_template_settings!
+      return unless defined?(Padrino::Rendering)
+
       Padrino::Rendering.engine_configurations.each_key do |name|
         next if Message.singleton_class.method_defined?(name, false)
 
