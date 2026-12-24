@@ -45,6 +45,15 @@ module PerformanceRegressionHelpers
     [result, compilations]
   end
 
+  def count_directory_listings(&block)
+    listings = 0
+    trace = TracePoint.new(:call, :c_call) do |tp|
+      listings += 1 if tp.defined_class == Dir.singleton_class && %i[glob []].include?(tp.method_id)
+    end
+    trace.enable(&block)
+    listings
+  end
+
   def build_route_app(route_count)
     paths = Array.new(route_count) { |i| "/#{i.to_s(36).rjust(2, '0')}/item" }
     app = Sinatra.new(Padrino::Application) do
@@ -122,9 +131,9 @@ describe 'Padrino Performance Regressions' do
         overhead = padrino_allocs - sinatra_allocs
 
         assert_operator(
-          overhead, :<=, 40.0,
+          overhead, :<=, 30.0,
           format(
-            'Expected Padrino overhead on %s to be <= 40 objects/req (got %.1f: padrino=%.1f, sinatra=%.1f)',
+            'Expected Padrino overhead on %s to be <= 30 objects/req (got %.1f: padrino=%.1f, sinatra=%.1f)',
             path, overhead, padrino_allocs, sinatra_allocs
           )
         )
@@ -256,6 +265,9 @@ describe 'Padrino Performance Regressions' do
         assert_equal 200, last_res.status
         assert_equal '<html>Hello Padrino</html>', last_res.body
         assert_equal 0, repeat_compilations, "Expected 0 template recompilations on cached view+layout renders, got #{repeat_compilations}"
+
+        listings = PerformanceRegressionHelpers.count_directory_listings { request.get('/hello') }
+        assert_equal 0, listings, "Expected a cached render not to look for its template and layout again, got #{listings} directory listings"
       end
     end
 
