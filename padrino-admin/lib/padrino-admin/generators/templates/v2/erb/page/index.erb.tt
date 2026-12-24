@@ -1,5 +1,5 @@
 <%
-  columns = @orm.columns.reject { |column| @orm.binary_column?(column.name) }
+  columns = @orm.shown_columns
   display_col = @orm.display_column
   link_col = @orm.link_column
   row_label_expr = display_col ? "admin_record_label(#{@orm.name_singular}, :#{display_col.name})" : "admin_record_label(#{@orm.name_singular})"

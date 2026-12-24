@@ -71,6 +71,7 @@ module Padrino
             template "#{ext}/page/show.#{ext}.tt",  destination_root("#{@admin_path}/views/#{@orm.name_plural}/show.#{ext}") if uses_new_ui
 
             report_uneditable_columns unless options[:destroy]
+            report_secret_columns if uses_new_ui && !options[:destroy]
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
         else
@@ -103,6 +104,14 @@ module Padrino
 
         say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them, " \
             'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.', :yellow
+      end
+
+      def report_secret_columns
+        names = @orm.columns.select { |column| @orm.secret_column?(column) }.map(&:name)
+        return if names.empty?
+
+        say "These #{@orm.klass_name} columns look like passwords or other secrets, so the list and the record page leave them out: " \
+            "#{names.join(', ')}. To show one, add it to index.erb and show.erb in #{@admin_path}/views/#{@orm.name_plural}.", :yellow
       end
     end
   end

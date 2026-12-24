@@ -29,8 +29,8 @@ module Padrino
         # Column types a search can match a piece of text in; object is a Mongoid field declared without a type.
         SEARCHABLE_TYPES = %i[string text citext object].freeze
 
-        # Columns never included in generated v2 list search.
-        NON_SEARCHABLE_COLUMNS = %w[id _id password crypted_password encrypted_password password_digest password_hash password_salt salt].freeze
+        # Names of columns that hold a password, a token or another secret, such as crypted_password or api_token.
+        SECRET_NAME = /(?:\A|_)(?:password(?:_hash)?|salt|secret|token|(?:api|access|private|secret)_key)\z|_digest\z/.freeze
 
         # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
         # arrays a type only with the extension that converts them; without it they are plain text.
@@ -134,6 +134,16 @@ module Padrino
           column_fields.select { |column| text_editable?(column[:name]) }
         end
 
+        # Whether the column's name says it holds a secret and its type can hold one: a weekly_digest check box can't.
+        def secret_column?(column)
+          column.name.to_s.underscore.match?(SECRET_NAME) && %i[text_field text_area].include?(field_type(column.type))
+        end
+
+        # The columns the list and the record page of a new admin show: all but those that hold bytes or a secret.
+        def shown_columns
+          columns.reject { |column| binary_column?(column.name) || secret_column?(column) }
+        end
+
         def columns
           @columns ||=
             case orm
@@ -209,18 +219,17 @@ module Padrino
         end
 
         def sortable_columns
-          columns.map { |column| column.name.to_s }.select do |name|
-            %w[id _id].include?(name) || (orm == :mongoid ? !binary_column?(name) : SORTABLE_TYPES.include?(database_type(name)))
+          shown_columns.map { |column| column.name.to_s }.select do |name|
+            %w[id _id].include?(name) || orm == :mongoid || SORTABLE_TYPES.include?(database_type(name))
           end
         end
 
-        # First non-sensitive text/string column suitable as a display label and show link. A key, such as a
+        # First text/string column suitable as a display label and show link. A key, such as a
         # UUID that points at another record, would name the wrong one.
         def display_column
-          columns.find do |column|
+          shown_columns.find do |column|
             name = column.name.to_s
-            !NON_SEARCHABLE_COLUMNS.include?(name) &&
-              !%w[created_at updated_at].include?(name) &&
+            !%w[id _id created_at updated_at].include?(name) &&
               !enum?(column.name) &&
               !foreign_key?(name) &&
               text_editable?(column.name) &&
@@ -228,24 +237,19 @@ module Padrino
           end
         end
 
-        # The column whose value links to the record in the list: its name, else its id, else one that isn't a
-        # password or another record's key. Mongoid's columns leave out _id, and a key can have another name.
+        # The column whose value links to the record in the list: its name, else its id, else one that isn't
+        # another record's key. Mongoid's columns leave out _id, and a key can have another name.
         def link_column
-          shown = columns.reject { |column| binary_column?(column.name) }
+          shown = shown_columns
           display_column ||
             shown.find { |column| column.name.to_s == 'id' } ||
-            shown.find { |column| !NON_SEARCHABLE_COLUMNS.include?(column.name.to_s) && !foreign_key?(column.name.to_s) && !decimal?(column.type) && field_type(column.type) != :check_box } ||
+            shown.find { |column| !foreign_key?(column.name.to_s) && !decimal?(column.type) && field_type(column.type) != :check_box } ||
             shown.first
         end
 
-        # Columns shown on a generated v2 show page: every column the list shows except
-        # sensitive password/salt columns from NON_SEARCHABLE_COLUMNS.
+        # The columns of a generated v2 show page, each with how to show it.
         def v2_show_columns
-          hidden = NON_SEARCHABLE_COLUMNS - %w[id _id]
-          columns.each_with_object([]) do |column, fields|
-            col_name = column.name.to_s
-            next if hidden.include?(col_name) || binary_column?(col_name)
-
+          shown_columns.each_with_object([]) do |column, fields|
             assoc = nil
             kind = if enum?(column.name)
                      :enum
@@ -265,9 +269,9 @@ module Padrino
         end
 
         def searchable_columns
-          columns.each_with_object([]) do |column, names|
+          shown_columns.each_with_object([]) do |column, names|
             name = column.name.to_s
-            next if NON_SEARCHABLE_COLUMNS.include?(name)
+            next if %w[id _id].include?(name)
             next if enum?(column.name)
             next unless SEARCHABLE_TYPES.include?(database_type(name))
 

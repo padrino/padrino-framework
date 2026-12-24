@@ -565,7 +565,7 @@ describe 'AdminListsV2' do
     %i[activerecord sequel].each do |adapter|
       orm = Padrino::Admin::Generators::Orm.new('post', adapter, columns)
       assert_equal %w[title body], orm.searchable_columns
-      assert_equal %w[id title body rank price at ref crypted_password], orm.sortable_columns
+      assert_equal %w[id title body rank price at ref], orm.sortable_columns
     end
   end
 

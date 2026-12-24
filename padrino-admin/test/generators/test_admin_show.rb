@@ -34,7 +34,27 @@ describe 'AdminShowPage' do
   end
 
   describe 'Orm show column exclusion and display column selection' do
-    it 'excludes every password/salt column from NON_SEARCHABLE_COLUMNS while keeping id' do
+    it 'leaves out columns that hold a secret by their name, everywhere a column is picked' do
+      column = ->(name, type = :string) { Padrino::Admin::Generators::Orm::Column.new(name, type) }
+      secret = %i[password crypted_password password_digest password_hash salt password_salt reset_token token otp_secret api_key
+                  remember_digest apiToken]
+      plain = %i[tokenizer secretary_name keyword digest api_keys_note]
+      columns = [column.call(:id, :integer), *secret.map(&column), *plain.map(&column), column.call(:weekly_digest, :boolean),
+                 column.call(:token_count, :integer), column.call(:private_key, :text)]
+      %i[activerecord sequel mongoid].each do |adapter|
+        orm = Padrino::Admin::Generators::Orm.new('not_loaded_member', adapter, columns)
+        kept = ['id', *plain.map(&:to_s)]
+        assert_equal kept + %w[weekly_digest token_count], orm.shown_columns.map { |shown| shown.name.to_s }
+        assert_equal kept + %w[weekly_digest token_count], orm.v2_show_columns.map { |shown| shown[:name].to_s }
+        assert_equal kept - ['id'], orm.searchable_columns
+        assert_equal kept + %w[weekly_digest token_count], orm.sortable_columns
+        assert_equal :tokenizer, orm.display_column.name
+      end
+      only_secret = Padrino::Admin::Generators::Orm.new('not_loaded_member', :activerecord, [column.call(:api_token), column.call(:id, :integer)])
+      assert_equal :id, only_secret.link_column.name
+    end
+
+    it 'excludes every password and salt column while keeping id' do
       columns = [
         Padrino::Admin::Generators::Orm::Column.new(:id, :integer),
         Padrino::Admin::Generators::Orm::Column.new(:crypted_password, :string),
