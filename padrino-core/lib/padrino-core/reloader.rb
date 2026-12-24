@@ -721,7 +721,8 @@ module Padrino
         path  = "#{prefix}#{name}"
         named = ::Module === value && constant_name(value) == path
         search_constants(value, "#{path}::", &block) if named && !::Object.equal?(value)
-        yield Constant.new(namespace, name, path, module_call(namespace, :const_source_location, name, false)&.first, value, named)
+        file  = module_call(namespace, :const_source_location, name, false)&.first || nil # Ruby 3.0 and older give false for none
+        yield Constant.new(namespace, name, path, file, value, named)
       rescue NameError # JRuby lists Java constants that it can't get
         next
       end
