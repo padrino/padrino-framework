@@ -36,9 +36,12 @@
               <%% end %>
             </ul>
           </div>
-          <%% email = admin_record_label(current_account, :email) %>
+          <%% who, email = admin_account_lines %>
           <details class="admin-pop admin-account position-relative border-top pt-2 mt-2">
-            <summary title="<%%= h(email) %>"><span class="admin-mark small" aria-hidden="true"><%%= h(email[/\X/].to_s.upcase) %></span><span class="flex-grow-1 text-truncate"><%%= h(email) %></span></summary>
+            <summary title="<%%= h([who, email].compact.join(' ')) %>">
+              <span class="admin-mark small" aria-hidden="true"><%%= h(who[/\X/].to_s.upcase) %></span>
+              <span class="flex-grow-1 overflow-hidden lh-sm"><span class="d-block text-truncate"><%%= h(who) %></span><%% if email %> <span class="d-block text-truncate small text-body-secondary"><%%= h(email) %></span><%% end %></span>
+            </summary>
             <div class="admin-panel shadow">
               <a class="dropdown-item<%%= ' active' if request.path_info == '/profile' %>" href="<%%= url(:profile, :edit) %>"<%% if request.path_info == '/profile' %> aria-current="page"<%% end %>><%%= h(pat(:your_account)) %></a>
               <hr class="dropdown-divider">

@@ -132,7 +132,7 @@ describe 'A list' do
       'filter[buyer_id]=__null__' => ['Buyer: Not set', numbers { |i| i % 3 == 2 }] }.each do |query, (label, found)|
       assert_equal [found.first(25), [label]], listed(query).first(2), query
     end
-    assert_equal [%w[T33 T39], ["\u201CT3\u201D", 'Buyer: Ada<0> É', 'Number, A to Z'], "1\u20132 of 2"], listed('filter[status]=paid&filter[buyer_id]=1&q=T3&sort=number')
+    assert_equal [%w[T33 T39], ["\u201CT3\u201D", 'Buyer: Ada<0> É', 'Status: Paid', 'Number, A to Z'], "1\u20132 of 2"], listed('filter[status]=paid&filter[buyer_id]=1&q=T3&sort=number')
 
     ['filter[status]=nope', 'filter[status]=1', 'filter[urgent]=1', 'filter[buyer_id]=1abc', 'filter[buyer_id]=1%20OR%201=1', 'filter[buyer_id]=%FF1x',
      'filter[buyer_id]=%C3%A9', "filter[buyer_id]=#{'9' * 40}", 'filter[status]=__null__&filter[urgent]=__null__'].each do |query|
@@ -161,8 +161,9 @@ describe 'A list' do
     assert_equal 'Buyer', form.at_css("label[for='#{form.at_css('select[name="filter[buyer_id]"]')['id']}']").text
     assert_equal([["Remove filter \u201CT\u201D", '/admin/sales?sort=-number&filter[buyer_id]=1&filter[status]=paid'],
                   ['Remove filter Buyer: Ada<0> É', '/admin/sales?sort=-number&q=T&filter[status]=paid'],
+                  ['Remove filter Status: Paid', '/admin/sales?sort=-number&q=T&filter[buyer_id]=1'],
                   ['Remove filter Number, Z to A', '/admin/sales?q=T&filter[buyer_id]=1&filter[status]=paid'],
-                  ['Clear all', '/admin/sales?filter[status]=paid']], page.css('.admin-chips a').map { |link| [link['aria-label'] || link.text, address(link['href'])] })
+                  ['Clear all', '/admin/sales']], page.css('.admin-chips a').map { |link| [link['aria-label'] || link.text, address(link['href'])] })
 
     assert_equal '/admin/sales?q=T&filter[status]=paid', address(form.at_css('.admin-panel a')['href']), 'without what the menu has'
     assert_equal ['gone', 'gone', true], options(visit('/admin/sales?filter[stage]=gone'), 'filter[stage]').last, 'so that another filter keeps it'
@@ -180,7 +181,10 @@ describe 'A list' do
     assert_equal 1, queries('buyers').size
     assert_equal(%w[sort filter[stage] filter[team_id] filter[urgent]], page.css('form.admin-tools select').map { |menu| menu['name'] })
     assert_equal '1', page.at_css('form.admin-tools input[name="filter[buyer_id]"]')['value']
-    assert_equal(['Buyer: Ada'], page.css('.admin-chips .btn').map { |chip| chip.text.strip })
+    menu = page.at_css('.admin-filters')
+    assert_equal ['/admin/sales?filter[buyer_id]=1&filter[status]=pending', nil], [address(menu.at_css('.admin-panel a')['href']), menu.at_css('summary').text[/\d/]],
+                 'what the menu has not, it neither clears nor counts'
+    assert_equal(['Buyer: Ada', 'Status: Pending'], page.css('.admin-chips .btn').map { |chip| chip.text.strip })
     assert_equal 5, names(page).size
   end
 

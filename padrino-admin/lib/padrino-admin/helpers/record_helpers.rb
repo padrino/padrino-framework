@@ -59,6 +59,16 @@ module Padrino
           !account.nil? && !(record.class <=> account.class).nil? && admin_record_key(record) == admin_record_key(account)
         end
 
+        ##
+        # Returns the name of the person who is signed in, if the account has one, and the email.
+        #
+        # @return [Array<String>]
+        #
+        def admin_account_lines
+          names = %i[name surname].select { |name| current_account.respond_to?(name) }.map { |name| admin_try_text(current_account, name) }
+          [names.reject(&:empty?).join(' '), admin_record_label(current_account, :email)].reject(&:empty?)
+        end
+
         private
 
         # What +model+ says about itself, kept for the request.

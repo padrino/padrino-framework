@@ -123,7 +123,7 @@ module Padrino
 
           @_admin_refused = true
           title = content_tag(:h2, pat(:not_saved, count: problems.size, model: admin_model_word(record.class)), class: 'alert-heading h6')
-          items = problems.map { |message, id| content_tag(:li, id ? link_to(message, "##{id}", class: 'alert-link d-inline-block py-1') : message) }
+          items = problems.map { |message, id| content_tag(:li, id ? link_to(message, "##{id}", class: 'alert-link') : message, class: 'py-1') }
           list = items.empty? ? '' : content_tag(:ul, items.join.html_safe, class: 'mb-0')
           content_tag(:div, title + list, class: 'alert alert-danger', role: 'alert', tabindex: '-1', autofocus: true)
         end

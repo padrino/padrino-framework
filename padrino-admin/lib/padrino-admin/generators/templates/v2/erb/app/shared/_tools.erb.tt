@@ -1,9 +1,9 @@
 <%%# Above a list: search, sort and filters in one form, what to do with the selected rows, the links to each state, and what is applied. %>
 <%% if list.records.any? || list.narrowed? %>
   <%% states = admin_list_states(list) %>
-  <%% menus = (states.any? ? list.filters - [list.state] : list.filters).map { |filter| [filter, admin_filter_options(filter)] } %>
-  <%% count = admin_list_filters(list).size %>
-  <%% state = { filter: (list.applied_filters - admin_list_filters(list)).to_h { |filter| [filter.column, filter.text] } } # what the current link stands for, which clearing keeps %>
+  <%% menus, others = list.filters.map { |filter| [filter, (admin_filter_options(filter) unless states.any? && filter == list.state)] }.partition(&:last) %>
+  <%% count = menus.count { |filter, _| filter.applied? } %>
+  <%% kept = { filter: others.to_h { |filter, _| [filter.column, filter.text] }.compact } # what the menu can't set, such as the state that the links show %>
   <form class="admin-tools" method="get" action="<%%= url(route, :index) %>" role="search">
     <%% if list.searchable? %>
       <%% search = pat(:search_columns, columns: admin_column_words(model, list.searchable_columns)) %>
@@ -12,7 +12,7 @@
         <button class="btn btn-outline-secondary"><%%= h(pat(:search)) %></button>
       </div>
     <%% end %>
-    <details class="admin-pop admin-filters<%%= ' d-sm-none' if menus.none? { |_, options| options } %>">
+    <details class="admin-pop admin-filters<%%= ' d-sm-none' if menus.empty? %>">
       <summary class="btn btn-outline-secondary"><%%= admin_icon(:filter) %> <span class="d-sm-none"><%%= h(pat(:sort_and_filter)) %></span><span class="d-none d-sm-inline"><%%= h(pat(:filters)) %></span><%%= " (#{count})" if count > 0 %></summary>
       <div class="admin-panel p-3 shadow">
         <div class="row g-3">
@@ -21,20 +21,16 @@
             <%%= select_tag :sort, id: 'sort', options: admin_list_sort_options(model, list), selected: list.sort.to_s, class: 'form-select' %>
           </div>
           <%% menus.each do |filter, options| %>
-            <%% if options %>
-              <div class="col-sm-6 col-lg-4">
-                <label class="form-label" for="filter-<%%= filter.column %>"><%%= h(admin_column_name(model, filter.column)) %></label>
-                <%%= select_tag "filter[#{filter.column}]", id: "filter-#{filter.column}", options: options, selected: filter.text, include_blank: pat(:any), class: 'form-select' %>
-              </div>
-            <%% elsif filter.applied? %>
-              <%%= hidden_field_tag "filter[#{filter.column}]", value: filter.text %>
-            <%% end %>
+            <div class="col-sm-6 col-lg-4">
+              <label class="form-label" for="filter-<%%= filter.column %>"><%%= h(admin_column_name(model, filter.column)) %></label>
+              <%%= select_tag "filter[#{filter.column}]", id: "filter-#{filter.column}", options: options, selected: filter.text, include_blank: pat(:any), class: 'form-select' %>
+            </div>
           <%% end %>
-          <%%= admin_hidden_fields(state) %>
+          <%%= admin_hidden_fields(kept) %>
         </div>
         <div class="d-flex gap-2 mt-3">
           <button class="btn btn-primary"><%%= h(pat(:apply_filters)) %></button>
-          <a class="btn btn-outline-secondary" href="<%%= url(route, :index, admin_list_params(state.merge(page: nil, sort: nil))) %>"><%%= h(pat(:clear)) %></a>
+          <a class="btn btn-outline-secondary" href="<%%= url(route, :index, admin_list_params(kept.merge(page: nil, sort: nil))) %>"><%%= h(pat(:clear)) %></a>
         </div>
       </div>
     </details>
@@ -66,7 +62,7 @@
       <%% chips.each do |chip| %>
         <a class="btn btn-sm btn-outline-secondary rounded-pill text-break<%%= ' d-sm-none' if chip[:on_phones] %>" href="<%%= url(route, :index, chip[:params]) %>" aria-label="<%%= h(pat(:remove_filter, filter: chip[:text])) %>"><%%= h(chip[:text]) %> <%%= admin_icon(:x) %></a>
       <%% end %>
-      <%%= link_to pat(:clear_filters), url(route, :index, admin_list_params(state.merge(page: nil, sort: nil, q: nil))) unless phone %>
+      <%%= link_to pat(:clear_filters), url(route, :index) unless phone %>
     </p>
   <%% end %>
 <%% end %>

@@ -52,23 +52,23 @@ describe 'The states of a list' do
                   ['Running 1', '?sort=-title&q=J&filter[rush]=false&filter[state]=running'], ['Done 0', '?sort=-title&q=J&filter[rush]=false&filter[state]=done'],
                   ['Not set 1', '?sort=-title&q=J&filter[rush]=false&filter[state]=__null__']], states
     assert_equal [["\u201CJ\u201D", '?sort=-title&filter[rush]=false&filter[state]=queued'], ['Rush: No', '?sort=-title&q=J&filter[state]=queued'],
-                  ['Title, Z to A', '?q=J&filter[rush]=false&filter[state]=queued', 'phones']], chips
+                  ['State: Queued', '?sort=-title&q=J&filter[rush]=false'], ['Title, Z to A', '?q=J&filter[rush]=false&filter[state]=queued', 'phones']], chips
     assert_equal '1 of 6 jobs:', page.at_css('.admin-chips > span').text
     # The menu has no state, and applying another filter keeps the one of the links.
     assert_equal [0, 'queued'], [page.css('select[name="filter[state]"]').size, page.at_css('.admin-tools input[name="filter[state]"]')['value']]
     clear = page.css('.admin-filters .admin-panel a, .admin-chips > a:last-child').map { |link| address(link['href']).sub('/admin/jobs', '') }
-    assert_equal ['?q=J&filter[state]=queued', '?filter[state]=queued'], clear, 'nor does clearing take it off'
+    assert_equal ['?q=J&filter[state]=queued', ''], clear, 'the menu clears what it has, the line everything'
     assert_empty visit('/admin/jobs').css('.admin-tools input[name="filter[state]"]')
   end
 
   it 'counts the filters in use on the button, without the state that a link shows' do
     add_jobs
     counts = { 'filter[state]=queued' => nil, 'filter[state]=queued&filter[rush]=false' => '(1)', 'filter[state]=queued&filter[rush]=false&q=J' => '(1)',
-               'filter[state]=gone' => '(1)', 'filter[rush]=false&q=J' => '(1)' }
+               'filter[state]=gone' => nil, 'filter[rush]=false&q=J' => '(1)' }
     assert_equal(counts, counts.to_h { |query, _| [query, visit("/admin/jobs?#{query}").at_css('.admin-filters summary').text[/\(\d+\)/]] })
   end
 
-  it 'has no line of filters for the state alone, and one for phones for the order alone' do
+  it 'says everything that narrows the list in a line, but not the state alone, and has one for phones for the order alone' do
     add_jobs
     assert_nil visit('/admin/jobs?filter[state]=queued').at_css('.admin-chips')
     assert_equal %w[J1 J0], names
@@ -77,8 +77,10 @@ describe 'The states of a list' do
     assert_equal [['State: gone', '']], chips(visit('/admin/jobs?filter[state]=gone')), 'no link is the current one'
     assert_empty names
     assert_equal ['All 5', 'Queued 2'], states.first(2).map(&:first)
-    assert_nil visit('/admin/jobs?q=zzz').at_css('.admin-chips'), 'the empty list says it'
-    assert_equal [["\u201Czzz\u201D", '?filter[rush]=true'], ['Rush: Yes', '?q=zzz']], chips(visit('/admin/jobs?q=zzz&filter[rush]=true'))
+    assert_equal [["\u201Czzz\u201D", '']], chips(visit('/admin/jobs?q=zzz'))
+    assert_equal [["\u201CJ\u201D", '?filter[state]=queued'], ['State: Queued', '?q=J']], chips(visit('/admin/jobs?q=J&filter[state]=queued'))
+    assert_equal [["\u201Czzz\u201D", '?filter[state]=queued'], ['State: Queued', '?q=zzz']], chips(visit('/admin/jobs?q=zzz&filter[state]=queued'))
+    assert_equal [['Rush: Yes', '?filter[state]=gone'], ['State: gone', '?filter[rush]=true']], chips(visit('/admin/jobs?filter[state]=gone&filter[rush]=true'))
     assert_empty chips(visit('/admin/jobs?filter[state]=done&sort=title'))
     assert_equal ['All 0', 'Queued 0'], states(visit('/admin/jobs?filter[state]=queued&filter[rush]=x')).first(2).map(&:first)
   end

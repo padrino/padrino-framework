@@ -94,14 +94,15 @@ describe 'The menu and the account' do
   end
 
   it 'has the account: its page, the theme and signing out' do
-    texts = ['ada@example.com', "e\u0301lodie@example.com", "\u{1F469}\u200D\u{1F4BB} <dev>", "\u4E2D\u6751@example.com", '', nil]
-    seen = texts.map do |email|
-      run_sql "UPDATE accounts SET email = #{email ? "'#{email}'" : 'NULL'} WHERE id = 1"
+    ada = 'ada@example.com'
+    seen = { ['Ada', 'Ng', ada] => ['Ada Ng', ada], [' ', 'Ng', ada] => ['Ng', ada], ["e\u0301lodie", nil, nil] => ["e\u0301lodie", '#1'], [nil, '', ada] => [ada],
+             [nil, nil, "\u{1F469}\u200D\u{1F4BB} <dev>"] => ["\u{1F469}\u200D\u{1F4BB} <dev>"], [nil, nil, ''] => ['#1'] }
+    seen.each do |values, lines|
+      run_sql "UPDATE accounts SET #{%w[name surname email].zip(values).map { |column, value| "#{column} = #{value ? "'#{value}'" : 'NULL'}" }.join(', ')} WHERE id = 1"
       summary = visit('/admin/').at_css('#admin-menu details summary')
-      [summary.at_css('[aria-hidden=true]').text, summary.css('> :not([aria-hidden])').text, summary['title']]
+      assert_equal lines, summary.css('.text-truncate').map(&:text)
+      assert_equal [lines[0][/\X/].upcase, lines.join(' ')], [summary.at_css('[aria-hidden=true]').text, summary['title']]
     end
-    texts = texts.first(4) + %w[#1 #1]
-    assert_equal ['A', "E\u0301", "\u{1F469}\u200D\u{1F4BB}", "\u4E2D", '#', '#'].zip(texts, texts), seen
     menu = visit('/admin/profile').at_css('#admin-menu details')
     assert_equal([['Your account', '/admin/profile', 'page'], ['System', 'system'], ['Light', 'light'], ['Dark', 'dark'], ['Sign out']],
                  menu.css('a, button').map { |item| [item.text.strip, item['href'] || item['value'], item['aria-current']].compact })
@@ -186,7 +187,7 @@ describe 'The menu and the account' do
       password = shown('viewer').at_css('#current_password')
       assert_equal [problem, 'true', ''], [shown('viewer').at_css('#current_password_hint').text, password['aria-invalid'], password['value'].to_s]
       assert_equal typed[:email] || 'viewer@example.com', shown('viewer').at_css('#account_email')['value']
-      assert_equal 'viewer@example.com', shown('viewer').at_css('#admin-menu summary')['title'], 'what the account still is'
+      assert_equal 'Sam X viewer@example.com', shown('viewer').at_css('#admin-menu summary')['title'], 'what the account still is'
       assert_equal [''], shown('viewer').css('main [type=password]').map { |input| input['value'].to_s }.uniq
       assert_equal before, account
     end

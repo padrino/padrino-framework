@@ -27,21 +27,9 @@ module Padrino
         end
 
         ##
-        # Returns the filters in use, without the one for the state when {ListHelpers#admin_list_states} shows it as the
-        # current link.
-        #
-        # @param [Padrino::Admin::List] list
-        # @return [Array<Padrino::Admin::List::Filter>]
-        #
-        def admin_list_filters(list)
-          shown = list.state if list.state_counts&.key?(list.state&.text)
-          list.applied_filters - [shown]
-        end
-
-        ##
-        # Says what narrows a list: the search and each of {#admin_list_filters}, with the parameters of the list without
-        # it. The order is there too, for a phone, which may not show the column. An empty list says itself what was
-        # searched for.
+        # Says what narrows a list: the search and each filter in use, with the parameters of the list without it. The state
+        # alone isn't there when {ListHelpers#admin_list_states} shows it as the current link. The order is there too, for a
+        # phone, which may not show the column.
         #
         # @param [Symbol] model
         #   The model name for the translation of the columns.
@@ -50,13 +38,14 @@ module Padrino
         #   each with its +:text+, the +:params+ without it, and whether it is there +:on_phones+ only.
         #
         def admin_list_chips(model, list)
-          applied = list.applied_filters.to_h { |filter| [filter.column, filter.text] }
-          chips = admin_list_filters(list).map do |filter|
+          filters = list.applied_filters
+          applied = filters.to_h { |filter| [filter.column, filter.text] }
+          search = list.query if list.searchable?
+          filters = [] if !search && filters == [list.state] && list.state_counts&.key?(list.state.text)
+          chips = filters.map do |filter|
             { text: "#{admin_column_name(model, filter.column)}: #{admin_filter_value(filter)}", params: admin_list_params(page: nil, filter: applied.reject { |column, _| column == filter.column }) }
           end
-          if list.query && list.searchable? && (chips.any? || list.records.any?)
-            chips.unshift(text: "\u201C#{admin_short_text(list.query)}\u201D", params: admin_list_params(page: nil, q: nil))
-          end
+          chips.unshift(text: "\u201C#{admin_short_text(search)}\u201D", params: admin_list_params(page: nil, q: nil)) if search
           order = admin_list_sort_options(model, list).rassoc(list.sort) if list.records.any?
           chips << { text: order.first, params: admin_list_params(page: nil, sort: nil), on_phones: true } if order
           chips
