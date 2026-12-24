@@ -1,6 +1,5 @@
 require 'pathname'
 require 'padrino-core/reloader/rack'
-require 'padrino-core/reloader/storage'
 
 module Padrino
   ##
@@ -41,10 +40,11 @@ module Padrino
 
     ##
     # Specified folders can be excluded from the code reload detection process.
-    # Default excluded directories at Padrino.root are: test, spec, features, tmp, config, db and public
+    # Default excluded directories at Padrino.root are: test, spec, features, tmp, config, db and public,
+    # and the folder of the gems when they are installed in the project (in vendor/bundle, say).
     #
     def exclude
-      @_exclude ||= Set.new(%w[test spec tmp features config public db].map { |path| Padrino.root(path) })
+      @_exclude ||= Set.new(%w[test spec tmp features config public db].map { |path| Padrino.root(path) } + gem_folders)
     end
 
     ##
@@ -163,6 +163,7 @@ module Padrino
     # Reload apps and files with changes detected.
     #
     def reload!
+      reload_dependencies if dependencies_changed?
       rotation do |file|
         next unless file_changed?(file)
         next skip_untracked(file) if untracked_files.include?(file)
@@ -174,29 +175,30 @@ module Padrino
     # Remove files and classes loaded with stat
     #
     def clear!
+      forget(tracked_files, modules: true)
       MTIMES.clear
+      required_files.clear
+      kept_concerns.clear
       untracked_files.clear
-      Storage.clear!
+      @unfinished = false
     end
 
     ##
     # Returns true if any file changes are detected.
     #
     def changed?
+      return true if @unfinished || files_deleted?
       rotation do |file|
         break true if file_changed?(file)
       end
     end
 
     ##
-    # We lock dependencies sets to prevent reloading of protected constants
+    # Protects what was loaded before Padrino.load!, by config/boot.rb say: a file that is edited
+    # still runs again, but the constants it defined stay.
     #
     def lock!
-      klasses = Storage.send(:object_classes) do |klass|
-        constant_name(klass)&.split('::')&.first
-      end
-      klasses |= Padrino.mounted_apps.map(&:app_class)
-      exclude_constants.merge(klasses)
+      locked_files.merge($LOADED_FEATURES)
     end
 
     ##
@@ -209,21 +211,35 @@ module Padrino
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
 
-      Storage.prepare(file) # might call #safe_load recursively
+      if $LOADED_FEATURES.include?(file)
+        # Another file required it.
+        return update_modification_time(file) if file_new?(file) && !options[:force]
+        forget([file])
+      end
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
+      source_paths([file]).each { |path| kept_concerns.delete(path)&.each { |concern| reset_concern(concern) } }
+      features = $LOADED_FEATURES.size
       begin
         with_silence { require(file) }
-        Storage.commit(file)
         update_modification_time(file)
-        untracked_files.delete(file)
       rescue Exception => e
         unless options[:cyclic]
           logger.exception e, :short
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
-        Storage.rollback(file)
+        forget([file])
         raise
+      ensure
+        track_required(file, $LOADED_FEATURES.drop(features))
       end
+    end
+
+    ##
+    # Makes the files of an application, and the files that only they required, run again when they
+    # are next required. Their classes go; their modules stay, since the application includes them.
+    #
+    def unload(files)
+      forget(with_required(files))
     end
 
     ##
@@ -236,7 +252,7 @@ module Padrino
       begin
         required = with_silence { require(file) }
       rescue Exception
-        app ? remove_classes_defined_in(file) : rollback_untracked(file, $LOADED_FEATURES - features)
+        app ? forget([file]) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       end
       return if feature_excluded?(file) || !File.file?(file)
@@ -256,8 +272,7 @@ module Padrino
       base = base.empty? ? Object : Inflections.constantize(base)
       return if module_call(base, :autoload?, object, false) || !module_call(base, :const_defined?, object, false)
       return unless module_call(base, :const_get, object, false).equal?(const)
-      module_call(base, :remove_const, object)
-      logger.devel "Removed constant #{name} from #{constant_name(base)}"
+      remove_from(base, object, name)
     rescue NameError
       # no const to remove
     end
@@ -427,7 +442,7 @@ module Padrino
     # Returns absolute path of the file.
     #
     def figure_path(file)
-      return file if Pathname.new(file).absolute?
+      return File.expand_path(file) if Pathname.new(file).absolute?
       $LOAD_PATH.each do |path|
         found = File.join(path, file)
         return File.expand_path(found) if File.file?(found)
@@ -443,8 +458,8 @@ module Padrino
     end
 
     ##
-    # Like Storage.rollback, removes classes defined by a file that failed partway and by
-    # the app files it required, so they can be required again. Only the failure pays for
+    # Removes the classes defined by a file that failed partway and by the project files it
+    # required, so they can be required again. Only the failure pays for
     # walking Object.constants, which keeps boot as fast as a plain require.
     #
     def rollback_untracked(file, features)
@@ -460,26 +475,6 @@ module Padrino
     end
 
     ##
-    # Removes every class whose constant an app file that failed partway set, nested ones
-    # included, so the file can run again; the files it required stay loaded. Only the failure
-    # pays for walking the class tree. Best effort: a class whose own methods raise while it's
-    # looked at is kept, and the retry goes on.
-    #
-    def remove_classes_defined_in(file)
-      paths = [File.expand_path(file)]
-      begin
-        paths << File.realpath(file) # JRuby reports source locations with symlinks resolved
-      rescue SystemCallError
-        nil
-      end
-      Storage.send(:all_classes).each do |klass|
-        remove_constant(klass) if paths.include?(constant_location(klass)&.first)
-      rescue StandardError => e
-        logger.devel "Kept #{constant_name(klass)} on retry: #{e.class}"
-      end
-    end
-
-    ##
     # Warns that a changed file can't be reloaded because it was loaded without tracking.
     #
     def skip_untracked(file)
@@ -489,10 +484,232 @@ module Padrino
     end
 
     ##
+    # Runs the files changed in models, lib and the other folders loaded ahead of the applications
+    # again, with every model and the files that name something they define. Then the applications
+    # run again too, as at boot. Until all of it succeeds, the next request does it again.
+    #
+    def reload_dependencies
+      @unfinished = true
+      watched = files_for_rotation
+      files = tracked_files.select { |file| watched.include?(file) || !File.file?(file) } - reloadable_apps.flat_map { |app| own_files(app) }
+      constants = project_constants
+      group = with_dependents(files, constants)
+      forget(group, constants, modules: true)
+      # The group too: a file outside the globs is only required by another, which may not run again.
+      Padrino.require_dependencies(dependency_globs, group.to_a, track: true)
+      reloadable_apps.each { |app| app.app_obj.reload! }
+      @unfinished = false
+    end
+
+    ##
+    # Adds the files that must run again with the changed ones: the models, which the ORMs link to each other
+    # by table or association name, and any file whose source has the name of a constant that goes away.
+    #
+    def with_dependents(files, constants)
+      group, others = files.partition { |file| !File.file?(file) || file_changed?(file) || (model_file?(file) && !locked_files.include?(file)) }
+      group = Set.new(group)
+      sources = (others - locked_files.to_a).to_h { |file| [file, File.binread(file)] }
+      loop do
+        names = names_going_away(constants, group)
+        # As whole words, byte by byte, since a file may have any encoding.
+        words = /(?<![\w\x80-\xff])(?:#{names.join('|')})(?![\w\x80-\xff])/n
+        found = names.empty? ? [] : sources.keys.select { |file| sources[file].match?(words) }
+        return group if found.empty?
+        found.each { |file| group << file && sources.delete(file) }
+      end
+    end
+
+    ##
+    # The names of the constants that go away with the files, but for those inside one that goes
+    # away too, which can't be used without naming it.
+    #
+    def names_going_away(constants, files)
+      going = mark_removable(constants, source_paths(files)).select(&:removable)
+      gone  = {}.compare_by_identity
+      going.each { |constant| gone[constant.value] = true if constant.named }
+      going.reject { |constant| gone[constant.namespace] }.map { |constant| constant.name.to_s.b }
+    end
+
+    def model_file?(file)
+      file.delete_prefix(Padrino.root).match?(%r{/models(/|\.rb\z)})
+    end
+
+    def dependencies_changed?
+      return true if @unfinished || files_deleted?
+      own = reloadable_apps.flat_map { |app| own_files(app) }
+      rotation do |file|
+        break true if file_changed?(file) && tracked?(file) && !own.include?(file)
+      end
+    end
+
+    def files_deleted?
+      MTIMES.each_key.any? { |file| !File.file?(file) && tracked?(file) }
+    end
+
+    def tracked_files
+      MTIMES.keys.select { |file| tracked?(file) }
+    end
+
+    ##
+    # Tells if a reload may run the file again. The file of an application that doesn't reload
+    # may be watched as a dependency, but its removal doesn't count.
+    #
+    def tracked?(file)
+      return false if untracked_files.include?(file) || feature_excluded?(file) || special?(file)
+      File.file?(file) || (Padrino.mounted_apps - reloadable_apps).none? { |app| path_inside?(file, app.app_root) }
+    end
+
+    ##
+    # The files that only other files require, by the file that required them first. They are
+    # tracked with it.
+    #
+    def required_files
+      @required_files ||= {}
+    end
+
+    def track_required(file, features)
+      features = features.select { |feature| feature.end_with?('.rb') && file_new?(feature) && !feature_excluded?(feature) }
+      return if features.empty?
+      features.each { |feature| update_modification_time(feature) }
+      required_files[file] = (required_files[file] || []) | features
+    end
+
+    def with_required(files)
+      required = files.flat_map { |file| required_files.fetch(file, []) }
+      required.empty? ? files : files | (required - dependency_files)
+    end
+
+    ##
+    # The files that an application runs again itself, in its reload!.
+    #
+    def own_files(app)
+      with_required([app.app_file, *(app.app_obj.dependencies if app.app_obj.respond_to?(:dependencies))])
+    end
+
+    def locked_files
+      @locked_files ||= Set.new
+    end
+
+    def dependency_globs
+      Padrino.dependency_paths + reloadable_apps.flat_map { |app| app.app_obj.prerequisites }
+    end
+
+    def dependency_files
+      dependency_globs.flat_map { |glob| Dir.glob(glob) }
+    end
+
+    ##
+    # Removes what the files defined, so they can run again: their classes and, with
+    # modules: true, their modules and other constants.
+    #
+    def forget(files, constants = project_constants, modules: false)
+      files = files.reject { |file| feature_excluded?(file) }
+      paths = source_paths(files)
+      mark_removable(constants, paths)
+      files.each { |file| MTIMES.delete(file) }
+      $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
+      constants.each do |constant|
+        next if !paths.include?(constant.file) || module_call(constant.namespace, :frozen?)
+        if constant.removable && (modules || constant.class?)
+          remove_from(constant.namespace, constant.name, constant.path)
+        elsif constant.named && defined?(::ActiveSupport::Concern) && ::ActiveSupport::Concern === constant.value
+          (kept_concerns[constant.file] ||= []) << constant.value
+        end
+      end
+    end
+
+    ##
+    # The concerns that stay while their files run again, by file. Each is reset just before its
+    # file runs, since a class that includes it before that still needs its blocks.
+    #
+    def kept_concerns
+      @kept_concerns ||= {}
+    end
+
+    ##
+    # The files as Ruby reports them for the constants they set: JRuby resolves symlinks.
+    #
+    def source_paths(files)
+      Set.new(files.flat_map { |file| File.exist?(file) ? [file, File.realpath(file)] : [file] })
+    end
+
+    ##
+    # A constant, where it was set, and whether its value is the class or module that has its name
+    # (and not an alias, or another kind of value).
+    #
+    Constant = Struct.new(:namespace, :name, :path, :file, :value, :named, :removable) do
+      def class?
+        named && ::Class === value
+      end
+    end
+    private_constant :Constant
+
+    ##
+    # The constants that the files of the project set, those of a class or module before itself.
+    # The modules of gems are searched too, since the project can define constants in them.
+    #
+    # ceiling: Ruby doesn't list private constants, so a private class whose namespace stays is
+    # reopened by its file. Upgrade path: none known in plain Ruby.
+    #
+    def project_constants
+      root, gems = [[Padrino.root], gem_folders].map { |paths| source_paths(paths).map { |path| File.join(path, '') } }
+      found = []
+      with_silence do
+        search_constants(::Object, '') do |constant|
+          file = constant.file || next
+          found << constant if MTIMES.key?(file) || (file.start_with?(*root) && !file.start_with?(*gems))
+        end
+      end
+      found
+    end
+
+    ##
+    # The folders in the project that gems are installed in.
+    #
+    def gem_folders
+      Gem.path.select { |path| path_inside?(path, Padrino.root) }
+    end
+
+    def search_constants(namespace, prefix, &block)
+      module_call(namespace, :constants, false).each do |name|
+        next if module_call(namespace, :autoload?, name, false)
+        value = module_call(namespace, :const_get, name, false)
+        path  = "#{prefix}#{name}"
+        named = ::Module === value && constant_name(value) == path
+        search_constants(value, "#{path}::", &block) if named && !::Object.equal?(value)
+        yield Constant.new(namespace, name, path, module_call(namespace, :const_source_location, name, false)&.first, value, named)
+      rescue NameError # JRuby lists Java constants that it can't get
+        next
+      end
+    end
+
+    ##
+    # Marks the constants that go away when the files run again. A module stays while it holds
+    # what another file of the project set.
+    #
+    def mark_removable(constants, files)
+      held = {}.compare_by_identity
+      constants.each do |constant|
+        constant.removable = files.include?(constant.file) && !kept?(constant) && (constant.class? || !held[constant.value])
+        held[constant.namespace] = true unless constant.removable
+      end
+    end
+
+    def kept?(constant)
+      return true if excluded_name?(constant.path) || (constant.named && application?(constant.value))
+      locked_files.include?(constant.file) && include_constants.none? { |name| name.to_s == constant.path }
+    end
+
+    def remove_from(namespace, name, path)
+      module_call(namespace, :remove_const, name)
+      logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
+    end
+
+    ##
     # Reloads the file if it's special. For now it's only I18n locale files.
     #
     def reload_special(file)
-      return unless special_files.any? { |special_file| File.identical?(special_file, file) }
+      return unless special?(file)
       if defined?(I18n)
         began_at = Time.now
         I18n.reload!
@@ -502,20 +719,20 @@ module Padrino
       true
     end
 
+    def special?(file)
+      special_files.any? { |special_file| File.identical?(special_file, file) }
+    end
+
     ##
-    # Reloads ruby file and applications dependent on it.
+    # Reloads the applications that the file belongs to. A file outside the project doesn't run again.
     #
     def reload_regular(file)
-      apps = mounted_apps_of(file)
-      if apps.empty?
-        dependents = reloadable_apps.select { |app| app.app_obj.dependencies.include?(file) }
-        # An app that keeps itself (its reload! returns false) doesn't want the file run again on top.
-        kept = dependents.select { |app| app.app_obj.reload! == false }
-        kept.empty? ? safe_load(file) : update_modification_time(file)
-      else
-        apps.each { |app| app.app_obj.reload! }
-        update_modification_time(file)
-      end
+      return require_excluded(file) if feature_excluded?(file)
+      apps = mounted_apps_of(file) | reloadable_apps.select { |app| own_files(app).include?(file) }
+      return if apps.empty?
+      apps.each { |app| app.app_obj.reload! }
+      # An app that keeps itself (its reload! returns false) leaves the file as changed.
+      update_modification_time(file)
     end
 
     ###
@@ -556,16 +773,8 @@ module Padrino
     # Creates an array of paths for use in #rotation.
     #
     def files_for_rotation
-      files = Set.new
-      Padrino.dependency_paths.each do |path|
-        files += Dir.glob(path)
-      end
-      reloadable_apps.each do |app|
-        files << app.app_file
-        files += Dir.glob(app.app_obj.prerequisites)
-        files += app.app_obj.dependencies
-      end
-      files + special_files
+      files = dependency_files + reloadable_apps.flat_map { |app| own_files(app) }
+      Set.new(with_required(files)) + special_files
     end
 
     ##
@@ -590,91 +799,35 @@ module Padrino
     end
 
     ##
-    # Tells if a constant should be excluded from Reloader routines.
+    # Tells if a class or module stays whatever is reloaded: it's an application, it's excluded by
+    # name, or it was defined outside the files of the project (by a gem, a C extension, Java).
     #
     def constant_excluded?(const)
-      return true if external_constant?(const)
       name = constant_name(const)
+      file, line = constant_location(name)
+      file.nil? || line < 1 || feature_excluded?(file) || application?(const) || excluded_name?(name)
+    end
+
+    def excluded_name?(name)
       (exclude_constants - include_constants).any? do |excluded|
         excluded = excluded.to_s
         name == excluded || name.start_with?("#{excluded}::")
       end
     end
 
-    ##
-    # Tells if a constant belongs to code the reloader doesn't track, so it's kept on reload.
-    # Tracked code is in Padrino.root, outside the excluded paths or in an excluded file
-    # that was run with +load+ (which runs it again, so its classes are removed).
-    #
-    # A constant whose name was first defined in untracked code is kept, even when tracked
-    # files add methods to it: the untracked file isn't run again, so a removed class would
-    # come back without its methods. A tracked file that reopens it runs again on reload,
-    # so its edited and added methods apply, but the methods it deletes or renames stay
-    # until the app restarts. Ruby records only the first definition of a name, so a class
-    # that a tracked file defines before the untracked file that owns it counts as tracked,
-    # and a name first defined by eval without a file name, or from a relative path, counts
-    # as untracked wherever it runs. A kept class keeps its superclass, so a project file that
-    # gives it one that was reloaded raises a superclass mismatch until the app restarts.
-    #
-    # Otherwise a constant with a method that has no Ruby source (Struct and Data members,
-    # an alias of a built-in method) is removed, unless its name has no Ruby source line
-    # (C or Java code defined it).
-    # Any other constant is kept only when it has methods and all of them were defined in
-    # untracked code.
-    #
-    def external_constant?(const)
-      file, line = constant_location(const)
-      return true if file && untracked_source?(file)
-      sources = object_sources(const)
-      # C extensions define their constants at line 0 of the library file.
-      return line.to_i < 1 if sources.delete?(nil)
-      # consider methodless constants named in tracked code, or of unknown origin, not external
-      return false if sources.empty?
-      sources.all? { |source| untracked_source?(source) }
+    def application?(const)
+      ::Class === const && (const <= Padrino::Application || Padrino::Mounter::ApplicationExtension === const)
     end
 
     ##
-    # Tells if a file holds code the reloader doesn't track: it's outside Padrino.root,
-    # or in an excluded path and was required (a file run with +load+ runs again).
+    # Returns the file and line where the constant was defined, if known.
     #
-    def untracked_source?(file)
-      !path_inside?(file, Padrino.root) || (path_excluded?(file) && $LOADED_FEATURES.include?(file))
-    end
-
-    ##
-    # Returns the file and line where the constant's name was defined, if known.
-    #
-    def constant_location(const)
-      base, _, object = constant_name(const).to_s.rpartition('::')
+    def constant_location(name)
+      base, _, object = name.to_s.rpartition('::')
       return if object.empty?
-      base = base.empty? ? Object : Inflections.constantize(base)
-      module_call(base, :const_source_location, object)
+      module_call(base.empty? ? Object : Inflections.constantize(base), :const_source_location, object)
     rescue NameError, ArgumentError # JRuby's Java packages raise ArgumentError
       nil
-    end
-
-    ##
-    # Gets all the sources in which target class is defined, with nil for
-    # a method that has no Ruby source.
-    #
-    # Note: Method#source_location is for Ruby 1.9.3+ only.
-    #
-    def object_sources(target)
-      sources = Set.new
-      target.methods.each do |method_name|
-        next unless method_name.is_a?(Symbol)
-
-        method_object = target.method(method_name)
-        sources << method_object.source_location&.first if method_object.owner == target.singleton_class
-      end
-
-      target.instance_methods.each do |method_name|
-        next unless method_name.is_a?(Symbol)
-
-        method_object = target.instance_method(method_name)
-        sources << method_object.source_location&.first if method_object.owner == target
-      end
-      sources
     end
 
     ##
@@ -714,7 +867,7 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name autoload? const_defined? const_get const_source_location remove_const]
+    MODULE_METHODS = %i[name constants autoload? const_defined? const_get const_source_location remove_const frozen?]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS
 

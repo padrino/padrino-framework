@@ -44,8 +44,6 @@ module Padrino
       @uri_root  = '/'
       @cascade   = DEFAULT_CASCADE.dup if options[:cascade] == true
       @cascade ||= options[:cascade] ? Array(options[:cascade]) : []
-
-      Padrino::Reloader.exclude_constants << @app_class
     end
 
     def padrino_application?

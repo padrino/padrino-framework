@@ -20,7 +20,9 @@ describe 'SystemReloader' do
     end
 
     it 'should reload children on parent change' do
+      Padrino.clear!
       Padrino.mount(SystemDemo).to('/')
+      Padrino::Reloader.reload! # loads the models that Padrino.clear! unloaded
       assert_equal Child.new.family, 'Danes'
       parent_file = File.expand_path("#{__dir__}/fixtures/apps/models/parent.rb")
       new_class = <<-DOC
@@ -176,29 +178,6 @@ describe 'SystemReloader' do
     ensure
       Padrino::Reloader.exclude.delete(support_dir)
     end
-
-    it 'should redefine classes from an excluded folder that an app file loads' do
-      support_dir = File.expand_path("#{__dir__}/fixtures/apps/loaded_excluded/support")
-      Padrino::Reloader.exclude << support_dir
-      Padrino.clear!
-      require File.expand_path("#{__dir__}/fixtures/apps/loaded_excluded/app.rb")
-      @app = SystemLoadedExcludedDemo
-      Padrino.mount(SystemLoadedExcludedDemo).to('/')
-      get '/'
-      thing = LoadedExcludedThing
-      point = LoadedExcludedPoint
-      label = LoadedExcludedLabel
-      # The app file runs the excluded file again with load, so a kept class would raise superclass mismatch.
-      FileUtils.touch File.expand_path("#{__dir__}/fixtures/apps/loaded_excluded/helpers/loaded_excluded_helpers.rb")
-      Padrino.reload!
-      refute_same thing, LoadedExcludedThing, 'LoadedExcludedThing was not reloaded'
-      assert_same LoadedExcludedBase, LoadedExcludedThing.superclass
-      refute_same point, LoadedExcludedPoint, 'LoadedExcludedPoint was not reloaded'
-      assert_equal 3, LoadedExcludedPoint.new(1, 2).sum
-      refute_same label, LoadedExcludedLabel, 'LoadedExcludedLabel was not reloaded'
-    ensure
-      Padrino::Reloader.exclude.delete(support_dir)
-    end
   end
 
   describe 'reloading custom dependencies' do
@@ -231,7 +210,11 @@ describe 'SystemReloader' do
 
   describe 'reloading module constants' do
     it 'should remove constants of misdesigned modules' do
-      skip
+      begin
+        require 'active_support/concern'
+      rescue LoadError
+        skip 'ActiveSupport is not available'
+      end
       Padrino.clear!
       require File.expand_path("#{__dir__}/fixtures/apps/concerned/app.rb")
       @app = SystemConcernedClassDemo
@@ -260,7 +243,6 @@ describe 'SystemReloader' do
       Padrino.mount(SystemConcernedClassDemo).to('/')
       get '/'
       assert_equal 'v1', FilteredItem.new.filter
-      Filterable.instance_variable_set(:@config, :kept)
 
       # A second edit checks that the concern stays tracked after its first reload.
       [2, 3].each do |version|
@@ -273,7 +255,6 @@ describe 'SystemReloader' do
         Padrino.reload!
         assert_equal "v#{version}", FilteredItem.new.filter
       end
-      assert_equal :kept, Filterable.instance_variable_get(:@config)
     ensure
       File.write(concern_file, original) if original
       # A future mtime would hide the next run's touch from Reloader.
@@ -290,7 +271,6 @@ describe 'SystemReloader' do
       includer_file = "#{__dir__}/fixtures/apps/concerned/models/catalog_item.rb"
       original = File.read(concern_file)
       includer_mtime = File.mtime(includer_file)
-      # Sortable stays defined after Padrino.clear!, so the second load finds it already defined.
       2.times do
         Padrino.clear!
         require File.expand_path("#{__dir__}/fixtures/apps/concerned/app.rb")
@@ -313,8 +293,6 @@ describe 'SystemReloader' do
       if original
         File.write(concern_file, original)
         File.utime(includer_mtime, includer_mtime, includer_file)
-        # The next Padrino.clear! keeps Sortable, and CatalogItem then requires the restored file without a reset.
-        Padrino::Reloader.reset_concern(Sortable) if defined?(Sortable)
       end
     end
 

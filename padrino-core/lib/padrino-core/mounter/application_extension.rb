@@ -39,7 +39,7 @@ module Padrino
       private
 
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
+        Padrino.require_dependencies(dependencies, track: Reloader.track?(self), app: true)
       end
 
       def trace_method(method_name)

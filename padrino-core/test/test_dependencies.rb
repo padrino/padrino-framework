@@ -154,12 +154,9 @@ describe 'Dependencies' do
     end
 
     it 'should resolve dependency problems without tracking files' do
-      Padrino::Reloader::Storage.stub(:prepare, ->(*) { flunk 'should not track files' }) do
-        Padrino.require_dependencies(
-          Padrino.root('fixtures/dependencies/untracked/a.rb'),
-          Padrino.root('fixtures/dependencies/untracked/b.rb')
-        )
-      end
+      files = %w[a b].map { |name| Padrino.root("fixtures/dependencies/untracked/#{name}.rb") }
+      Padrino.require_dependencies(files)
+      assert_equal files, Padrino::Reloader.untracked(files)
       assert_equal UntrackedBase, Untracked.superclass
     end
 
@@ -409,9 +406,8 @@ describe 'Dependencies' do
 
     it 'should load the files of an application that does not reload without tracking them' do
       Padrino::Mounter.new('UntrackedFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/untracked/app.rb'))
-      Padrino::Reloader::Storage.stub(:prepare, ->(*) { flunk 'should not track files' }) do
-        UntrackedFilesDemo.setup_application!
-      end
+      UntrackedFilesDemo.setup_application!
+      assert_equal UntrackedFilesDemo.dependencies, Padrino::Reloader.untracked(UntrackedFilesDemo.dependencies)
       @app = UntrackedFilesDemo
       get '/'
       assert_equal 'untracked', body
@@ -458,9 +454,8 @@ describe 'Dependencies' do
 
     it 'should load the files of a mounted Sinatra application without tracking them' do
       Padrino::Mounter.new('UntrackedSinatraDemo', app_file: Padrino.root('fixtures/dependencies/apps/sinatra/app.rb'))
-      Padrino::Reloader::Storage.stub(:prepare, ->(*) { flunk 'should not track files' }) do
-        UntrackedSinatraDemo.setup_application!
-      end
+      UntrackedSinatraDemo.setup_application!
+      assert_equal UntrackedSinatraDemo.dependencies, Padrino::Reloader.untracked(UntrackedSinatraDemo.dependencies)
       @app = UntrackedSinatraDemo
       get '/'
       assert_equal 'sinatra', body
@@ -525,7 +520,7 @@ describe 'Dependencies' do
         app = Object.new
         app.define_singleton_method(:dependencies) { [file] }
         app.define_singleton_method(:reload!) { (reloaded << index) && result }
-        Struct.new(:app_obj).new(app)
+        Struct.new(:app_obj, :app_file).new(app, "app#{index}.rb")
       end
       Padrino.stub(:mounted_apps, []) do
         Padrino::Reloader.stub(:reloadable_apps, apps) { Padrino::Reloader.send(:reload_regular, file) }
@@ -534,17 +529,10 @@ describe 'Dependencies' do
     end
 
     it 'should track and reload the files of an application while reloading is enabled' do
-      file = Padrino.root('fixtures/dependencies/apps/tracked/controllers/main.rb')
       Padrino::Reloader.enabled = true
       Padrino::Mounter.new('TrackedFilesDemo', app_file: Padrino.root('fixtures/dependencies/apps/tracked/app.rb'))
-      prepare = Padrino::Reloader::Storage.method(:prepare)
-      prepared = []
-      record = lambda do |name|
-        prepared << name
-        prepare.call(name)
-      end
-      Padrino::Reloader::Storage.stub(:prepare, record) { TrackedFilesDemo.setup_application! }
-      assert_includes prepared, file
+      TrackedFilesDemo.setup_application!
+      assert_empty Padrino::Reloader.untracked(TrackedFilesDemo.dependencies)
 
       TrackedFilesDemo.before { response['X-Kept'] = 'yes' }
       assert TrackedFilesDemo.reload!

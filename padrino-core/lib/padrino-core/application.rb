@@ -87,8 +87,9 @@ module Padrino
         logger.devel "Reloading application #{settings}"
         reset!
         reset_router!
-        Padrino.require_dependencies(settings.app_file, force: true)
-        Padrino.require_dependencies(dependencies, force: true)
+        Reloader.unload([settings.app_file, *dependencies])
+        Padrino.require_dependencies(settings.app_file, track: true)
+        Padrino.require_dependencies(dependencies, track: true)
         default_routes
         default_errors
         I18n.reload! if defined?(I18n)
@@ -212,7 +213,7 @@ module Padrino
       # only if the application can reload (see Padrino::Reloader.track?).
       #
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
+        Padrino.require_dependencies(dependencies, track: Reloader.track?(self), app: true)
       end
     end
   end
