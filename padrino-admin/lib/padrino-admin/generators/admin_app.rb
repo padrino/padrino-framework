@@ -85,6 +85,7 @@ module Padrino
           end
 
           stop_for_model_without_login(model_path) if first_install && !options[:destroy]
+          @password_column = password_column(model_path)
 
           if !options[:destroy] && !uses_new_ui && tmp_ext.to_sym != :erb
             say "Admin templates in #{tmp_ext} are deprecated: new admins use ERB templates, while existing #{tmp_ext} admins keep their templates and continue to work at runtime.", :yellow

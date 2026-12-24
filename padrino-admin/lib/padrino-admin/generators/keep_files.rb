@@ -50,6 +50,14 @@ module Padrino
           raise Thor::Error, "#{path} has no authenticate method and no input is left to confirm replacing it. " \
                              'Add the method to the model, or run the generator in a terminal to choose whether to replace the file.'
         end
+
+        # The column with the digest of the password in the account model at +path+: the one it names, else that of
+        # has_secure_password, or the one of the model that the generator writes.
+        def password_column(path)
+          text = File.exist?(path) ? File.binread(path) : ''
+          text[/\bdigest_column:\s*:(\w+)/, 1] || text[/\b(?:crypted_password|password_digest|encrypted_password|password_hash)\b/] ||
+            (text.match?(/\bsecure_password\b|\bhas_secure_password\b/) ? 'password_digest' : 'crypted_password')
+        end
       end
     end
   end

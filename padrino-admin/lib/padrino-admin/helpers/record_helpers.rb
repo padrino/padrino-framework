@@ -66,6 +66,16 @@ module Padrino
           (@_admin_info ||= {})[model] ||= ModelInfo.new(model)
         end
 
+        # The value of a column. Ruby can't count with a BSON::Decimal128, so it is a BigDecimal here, or the text MongoDB has
+        # for one that would take a line of digits.
+        def admin_read(record, column)
+          value = record.public_send(column)
+          return value unless value.respond_to?(:to_big_decimal)
+
+          number = value.to_big_decimal
+          number.exponent.abs <= 34 ? number : value.to_s
+        end
+
         # Whether +column+ is the role of the person's own account, which nobody can change: the last one with a role could
         # lock everybody out.
         def admin_own_role?(record, column)
@@ -74,17 +84,25 @@ module Padrino
 
         # Whether the account may see what the records of +model+ are called: it may open their list, or no page has them.
         def admin_names_open?(model)
-          (@_admin_names_open ||= {}).fetch(model) { @_admin_names_open[model] = !settings.admin_page_for(model) || !admin_link_path(model, :index).nil? }
+          (@_admin_names_open ||= {}).fetch(model) { @_admin_names_open[model] = !admin_linked_page(model) || !admin_link_path(model, :index).nil? }
         end
 
-        # What a form can set of the records of +model+, or nil when no page of this admin has them.
-        def admin_page_fields(model)
-          settings.admin_page_for(model)&.fetch(:fields)
+        # What {Pages#admin_page} declares for the records of +model+ in this request: the page that answers when it has such
+        # records, else the one that links go to, or nil without any.
+        def admin_page_of(model)
+          page = settings.admin_pages[request.controller]
+          settings.admin_pages_for(model).include?(page) ? page : admin_linked_page(model)
         end
 
-        # The attribute that names the records of +model+ on their own page, or nil.
-        def admin_name_attribute(model)
-          settings.admin_page_for(model)&.fetch(:title)
+        # The page that a link to the records of +model+ goes to: the nearest one that the account may open, first the one that
+        # answers. It is the first one when there is none to open, and nil without any.
+        def admin_linked_page(model)
+          answers = request.controller
+          (@_admin_linked_pages ||= {}).fetch([answers, model]) do |key|
+            pages = settings.admin_pages_for(model)
+            own = pages.select { |page| page[:model] == model.name && page.equal?(settings.admin_pages[answers]) }
+            @_admin_linked_pages[key] = (own | pages).find { |page| admin_page_path(page, :index) } || pages.first
+          end
         end
 
         def admin_record_key(record)
@@ -94,7 +112,7 @@ module Padrino
 
         # A record's kind and its label, such as "Order #10338".
         def admin_record_title(record)
-          "#{mt(admin_model_key(record.class))} #{admin_record_label(record, admin_name_attribute(record.class))}"
+          "#{mt(admin_model_key(record.class))} #{admin_record_label(record, admin_page_of(record.class)&.fetch(:title))}"
         end
 
         # What other pages call a record that is linked: its name and surname, else what names it on its own page, else
@@ -107,7 +125,7 @@ module Padrino
           full = record.respond_to?(:name) && record.respond_to?(:surname) ? "#{admin_try_text(record, :name)} #{admin_try_text(record, :surname)}" : ''
           return admin_short_text(full) unless full.strip.empty?
 
-          [admin_name_attribute(record.class), *NAMES].compact.each do |attribute|
+          [admin_linked_page(record.class)&.fetch(:title), *NAMES].compact.each do |attribute|
             text = record.respond_to?(attribute) ? admin_try_text(record, attribute) : ''
             return text unless text.empty?
           end

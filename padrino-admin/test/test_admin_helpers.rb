@@ -1,5 +1,6 @@
 require_relative 'helper'
 require 'bigdecimal'
+require 'delegate'
 require 'nokogiri'
 
 # The pages of the new admin are tested whole in new_admin/. Here are the cases that no record of theirs has.
@@ -8,7 +9,8 @@ describe 'The helpers of the new admin' do
     Object.new.extend(Padrino::Helpers::OutputHelpers, Padrino::Helpers::TagHelpers, Padrino::Helpers::AssetTagHelpers, Padrino::Helpers::FormatHelpers,
                       Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers,
                       *%i[View Record Value Field Link Save Delete List].map { |name| Padrino::Admin::Helpers.const_get("#{name}Helpers") }).tap do |object|
-      object.stubs(current_account: nil, settings: stub(admin_page_for: { title: :title, fields: %i[title author_id] }))
+      page = { controller: :notes, title: :title, fields: %i[title author_id] }
+      object.stubs(current_account: nil, request: stub(controller: 'notes'), settings: stub(admin_pages: { 'notes' => page }, admin_pages_for: [page]))
     end
   end
 
@@ -44,6 +46,19 @@ describe 'The helpers of the new admin' do
       assert_equal "a\u2026", label("a\u{1F468}\u200D\u{1F469}\u200D\u{1F467}bcd", limit: 4)
     end
 
+    it 'should read only the start of a long text' do
+      read = 0
+      view.define_singleton_method(:admin_safe_text) { |text| super(text).tap { read += text.to_s.length } }
+      ['word ', "\xE2\x82\xACx ", "\xE2\x82 y", "\xFF", "e\u0301", "caf\xE9 ".b].each do |part|
+        short, long = [70, 100_000].map { |times| "\n\n\t#{part * times}" }
+        assert_equal label(short), label(long), part.inspect
+        assert_includes 59..60, label(long).length
+      end
+      ["A#{' ' * 100_000}B", ' ' * 100_000].zip(["A\u2026", "\u2026"]) { |spaces, shown| assert_equal shown, label(spaces) }
+      assert_operator read, :<, 60 * 8 * 20
+      assert_equal 100_000, view.admin_short_text('x' * 100_000, limit: Float::INFINITY).length
+    end
+
     it 'should give text that joins other text for invalid, binary and other encodings' do
       values = ["caf\xE9", "caf\xE9".b, "caf\xE9 #{'x' * 80}".dup.force_encoding('ISO-8859-1'), "caf\u00e9 #{'x' * 80}".encode('UTF-16LE'), "\xFF\xD8\xFF\xE0\x00".b * 40]
       values.each do |value|
@@ -59,7 +74,7 @@ describe 'The helpers of the new admin' do
 
   it 'should call a linked record by its name and surname, then by its other names, then by its key' do
     label = ->(linked) { view.send(:admin_linked_label, linked) }
-    view.stubs(admin_link_path: '/things')
+    view.stubs(admin_page_path: '/things')
     assert_equal 'Ada Lovelace', label.call(record(id: 1, name: 'Ada', surname: 'Lovelace'))
     assert_equal 60, label.call(record(id: 1, name: 'x' * 500, surname: 'y' * 500)).length
     assert_equal 'One two', label.call(record(id: 1, name: " One\n\ntwo ", email: 'one@example.com'))
@@ -84,6 +99,17 @@ describe 'The helpers of the new admin' do
                   Float::INFINITY => 'Infinity', Float::NAN => 'NaN', 1e30 => '1.0e+30', Rational(1, 3) => '1/3' }
       numbers.each { |number, text| assert_equal text, shown(:total, number) }
       I18n.with_locale(:de) { assert_equal '1.200,50', shown(:total, BigDecimal('1200.5')) }
+    end
+
+    it 'should show a Decimal128 of MongoDB as the decimal it is' do
+      mongo = Class.new(SimpleDelegator) { def to_big_decimal; BigDecimal(to_s); end }
+      { '1200.5' => '1,200.50', '1.2E+3' => '1,200.00', 'NaN' => 'NaN', '1E+6000' => '1E+6000' }.each do |stored, text|
+        assert_equal text, Nokogiri::HTML.fragment(shown(:total, mongo.new(stored))).text
+      end
+      note = record(total: mongo.new('4.95'))
+      assert_equal 'Total: 4.95', Nokogiri::HTML.fragment(view.admin_value_words(note, :total)).text
+      view.instance_variable_set(:@_admin_list, stub(records: [note], state: nil))
+      assert_equal 'text-end', view.send(:admin_list_cell_class, :total, [:total])
     end
 
     it 'should show years, codes, keys and other numbers that are no amounts as they are' do

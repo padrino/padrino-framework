@@ -3,6 +3,7 @@
 # Development, as the generated config/apps.rb turns CSRF protection off in the test environment.
 ENV['RACK_ENV'] = 'development'
 ON_SEQUEL = ENV['ORM'] == 'sequel'
+MORE_PAGES = {} # more_controllers.rb fills it whenever it is loaded
 require 'minitest/autorun'
 require 'mocha/minitest'
 require 'nokogiri'
@@ -46,7 +47,7 @@ module Shop
     edit 'config/apps.rb', "to('/staff')", "to('/office/staff')"
     %w[admin staff].each do |admin|
       edit "#{admin}/app.rb", '    access_control.roles_for :admin do |role|', <<-RUBY.chomp
-    access_control.roles_for(:editor) { |role| %w[/buyers /letters].each { |path| role.allow path } }
+    access_control.roles_for(:editor) { |role| %w[/buyers /letters /dispatch].each { |path| role.allow path } }
     access_control.roles_for(:packer) { |role| %w[/sales /countries /diaries /parcels/show].each { |path| role.allow path } }
     access_control.roles_for(:clerk) { |role| %i[buyers pages drafts letters].each { |name| role.project_module name, "/\#{name}" } && role.allow('/diaries') }
     access_control.roles_for(:seller) { |role| %i[sales letters visits phantoms].each { |name| role.project_module name, "/\#{name}" } }
@@ -55,12 +56,12 @@ module Shop
     access_control.roles_for(:mover) { |role| role.allow %r{\\A/jobs(?:/change_many|/edit/[12]|/update/[123])?/?\\z} }
 
     access_control.roles_for :admin do |role|
-      role.allow '/broken'
-      role.allow '/diaries'
+      %w[/broken /diaries /dispatch /reminders /desk /papers /raw].each { |path| role.allow path }
       RUBY
     end
     edit 'admin/app.rb', '# set :admin_badges', "disable :show_exceptions\n    set :admin_badges, in_transit: 'primary' #"
     File.write('admin/controllers/broken.rb', "SampleProject::Admin.controllers(:broken) { get(:index) { raise 'broken' } }\n")
+    File.write('admin/controllers/more.rb', File.read("#{__dir__}/more_controllers.rb"))
     # Made by hand, without a page for one record.
     File.write('admin/controllers/diaries.rb', "SampleProject::Admin.controllers(:diaries) { admin_page('Diary', title: :title) && get(:index) { 'Diaries' } }\n")
   end

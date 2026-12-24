@@ -39,8 +39,8 @@ module Padrino
         def admin_value(record, column, full: false, limit: 120)
           info = admin_info(record.class)
           kind = info.kind(column)
-          value = kind == :enum ? admin_enum_name(record, column) : record.public_send(column)
-          return admin_no_value if value.nil? || (value.is_a?(String) && admin_safe_text(value).strip.empty?)
+          value = kind == :enum ? admin_enum_name(record, column) : admin_read(record, column)
+          return admin_no_value if value.nil? || (value.is_a?(String) && admin_short_text(value).empty?)
 
           case kind
           when :enum then return admin_badge(value)
@@ -70,7 +70,7 @@ module Padrino
         #
         def admin_value_words(record, column)
           kind = admin_info(record.class).kind(column)
-          value = record.public_send(column)
+          value = admin_read(record, column)
           name = admin_column_name(admin_model_key(record.class), column) if value == true || (kind.nil? && value.is_a?(Numeric))
           return (content_tag(:bdi, name) if value) if kind == :boolean
 

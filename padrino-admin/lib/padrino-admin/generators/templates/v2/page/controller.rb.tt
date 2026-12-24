@@ -5,8 +5,9 @@
   label = title ? "admin_record_label(#{record}, :#{title.name})" : "admin_record_label(#{record})"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
-  # `fields` has every field that a form can set: for a new one in _form, add it here too. One that sends a list, a hash or
-  # a file goes last, as in `fields: [:name, { tags: [] }]`.
+  # `fields` has every field that a form of this page can set, also when another page has the same model: for a new one in
+  # _form, add it here too. One that sends a list, a hash or a file goes last, as in `fields: [:name, { tags: [] }]`.
+  # For a model that no page has, admin_save needs the fields as its last argument.
   admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %><%= ", change: #{@orm.change_columns.inspect}" if @orm.change_columns.any? %>,
              fields: <%= @orm.form_columns.map { |column| column[:name].to_sym }.inspect %>
 

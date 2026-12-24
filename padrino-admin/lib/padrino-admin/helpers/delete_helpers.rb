@@ -33,7 +33,7 @@ module Padrino
         #
         def admin_deletion(model, keys)
           own, records = admin_find_all(model, keys).partition { |record| admin_deletes_own_account?(record) }
-          names = records.first(NAMED_RECORDS).map { |record| admin_record_label(record, admin_name_attribute(model)) }
+          names = records.first(NAMED_RECORDS).map { |record| admin_record_label(record, admin_page_of(model)&.fetch(:title)) }
           title = if records.one? then pat(:delete_title, model: names.first)
                   else pat(:delete_many_title, count: records.size, models: admin_model_word(model, 2))
                   end

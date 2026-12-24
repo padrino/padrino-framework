@@ -18,7 +18,7 @@ module Padrino
         }.freeze
 
         # Column types of numbers with a fractional part.
-        FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
+        FRACTIONAL_TYPES = %i[float decimal bigdecimal decimal128].freeze
 
         # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
         # arrays a type only with the extension that converts them; without it they are plain text.
@@ -195,9 +195,9 @@ module Padrino
         end
 
         # Whether the column holds BigDecimal values: Active Record and Sequel report :decimal,
-        # Mongoid the class BigDecimal.
+        # Mongoid the class BigDecimal or BSON::Decimal128.
         def decimal?(type)
-          %i[decimal bigdecimal].include?(type_name(type))
+          %i[decimal bigdecimal decimal128].include?(type_name(type))
         end
 
         private

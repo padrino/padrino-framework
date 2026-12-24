@@ -149,12 +149,17 @@ module Padrino
         # @return [String]
         #
         def admin_short_text(value, limit: LABEL_LIMIT)
-          text = admin_safe_text(value).gsub(/[[:space:]]+/, ' ').strip
-          return text if text.length <= limit
+          raw = value.to_s
+          # The start of a long text is enough: cleaning a megabyte takes most of a second.
+          start = raw[0, [limit * 8, raw.bytesize].min]
+          text = admin_safe_text(start).gsub(/[[:space:]]+/, ' ').strip
+          return text if text.length <= limit && start.bytesize == raw.bytesize
 
+          ellipsis = raw.encoding == Encoding::BINARY ? '...' : "\u2026"
+          room = limit - ellipsis.length
           # Without the last cluster, which the cut may have split.
-          ellipsis = value.to_s.encoding == Encoding::BINARY ? '...' : "\u2026"
-          "#{text[0, limit - ellipsis.length + 1].grapheme_clusters[0...-1].join}#{ellipsis}"
+          text = text[0, room + 1].grapheme_clusters[0...-1].join if text.length > room
+          "#{text}#{ellipsis}"
         end
 
         ##

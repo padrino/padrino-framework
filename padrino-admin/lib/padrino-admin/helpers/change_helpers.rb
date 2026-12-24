@@ -16,8 +16,8 @@ module Padrino
         FLASH_BYTES = 1000
 
         ##
-        # Returns the fields that the menu "Change selected" of a list has: the enum and yes/no columns that the page of the
-        # model names as +change+ (see {Pages#admin_page}) and the account may change. The model of the accounts has none.
+        # Returns the fields that the menu "Change selected" of a list has: the enum and yes/no columns that this page
+        # names as +change+ (see {Pages#admin_page}) and the account may change. The model of the accounts has none.
         #
         # @param [Padrino::Admin::List] list
         # @return [Array<Hash>]
@@ -83,7 +83,7 @@ module Padrino
           return {} if model <=> admin_model_obj
 
           info = admin_info(model)
-          columns = Array(settings.admin_page_for(model)&.fetch(:change)).map(&:to_s)
+          columns = Array(admin_page_of(model)&.fetch(:change)).map(&:to_s)
           columns.select { |column| %i[enum boolean].include?(info.kind(column)) && info.writable?(column) }
                  .to_h { |column| [column, admin_choices(info.kind(column), info.enum_values(column).keys)] }
         end
@@ -113,7 +113,7 @@ module Padrino
 
         # The message for the record with +key+: it links to the row of the +record+, if there is one.
         def admin_change_refusal(model, key, reason, record = nil)
-          name = record ? admin_record_label(record, admin_name_attribute(model)) : "##{admin_short_text(key)}"
+          name = record ? admin_record_label(record, admin_page_of(model)&.fetch(:title)) : "##{admin_short_text(key)}"
           { 'text' => "#{pat(:not_changed)} #{admin_short_text(reason, limit: 120)}", 'record' => name, 'path' => ("#row-#{Rack::Utils.escape_path(key)}" if record) }
         end
 

@@ -15,12 +15,12 @@ describe 'The states of a list' do
     [0, 0, 1, 9, nil].each_with_index { |state, index| add :jobs, title: "J#{index}", state: state, rush: index.odd?, size: 'xs' }
   end
 
-  def with_page(options, model = 'Job')
-    page = ADMIN.admin_pages[model]
-    ADMIN.admin_pages[model] = page.merge(options)
+  def with_page(options, name = 'jobs')
+    page = ADMIN.admin_pages[name]
+    ADMIN.admin_pages[name] = page.merge(options)
     yield
   ensure
-    ADMIN.admin_pages[model] = page
+    ADMIN.admin_pages[name] = page
   end
 
   # What the first page has of a model.
@@ -135,7 +135,7 @@ describe 'The states of a list' do
                   ['Not set', '/admin/jobs?filter[state]=__null__']]
       assert_equal [expected, '29+'], [standing('Jobs', visit('/admin/')), shown.at_xpath("//h2[a[text()='Jobs'][@href='/admin/jobs']]/following-sibling::span").text]
       add :sales, *Array.new(30) { { stage: 'packed' } }
-      with_page({ detail: :stage }, 'Sale') do
+      with_page({ detail: :stage }, 'sales') do
         assert_equal ['In transit', 'Packed'], visit('/admin/sales').css('nav.admin-states a').map { |link| link.text.strip }.drop(1).sort, 'a column that always has a value'
         assert_equal ['In transit', 'Packed'], standing('Sales', visit('/admin/')).map(&:first).sort
       end
@@ -145,7 +145,7 @@ describe 'The states of a list' do
   it 'counts enums that hold a yes or no, or a text' do
     add :texts, { title: 'A', answer: true, mood: 'warm' }, { title: 'B', answer: false, mood: 'cold' }, { title: 'C', answer: true, mood: 'cold' }
     counted = %i[answer mood].to_h do |detail|
-      [detail, with_page({ detail: detail }, 'Text') { visit('/admin/texts').css('nav.admin-states a').map { |link| link.text.squeeze(' ').strip } }]
+      [detail, with_page({ detail: detail }, 'texts') { visit('/admin/texts').css('nav.admin-states a').map { |link| link.text.squeeze(' ').strip } }]
     end
     assert_equal({ answer: ['All 3', 'Negative 1', 'Positive 2'], mood: ['All 3', 'Cold 2', 'Warm 1'] }, counted.transform_values(&:sort))
     assert_equal %w[A], names(visit('/admin/texts?filter[mood]=warm'))

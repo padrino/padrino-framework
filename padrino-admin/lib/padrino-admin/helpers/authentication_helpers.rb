@@ -22,6 +22,9 @@ module Padrino
         # Also keeps a digest of the account's password in the session, of the column that the setting +admin_password_column+
         # names: once the password is another one, a browser that doesn't have the new digest is signed out.
         #
+        # @raise [Padrino::Admin::AccessControlError]
+        #   when the account has no such column
+        #
         def set_current_account(account = nil)
           super
           mark = admin_password_mark(account)
@@ -49,7 +52,10 @@ module Padrino
         # A digest of the digest in the database, so that the cookie doesn't have that one.
         def admin_password_mark(account)
           column = settings.admin_password_column if settings.respond_to?(:admin_password_column)
-          Digest::SHA256.hexdigest(account.public_send(column).to_s)[0, 32] if column && account.respond_to?(column)
+          return if column.nil? || account.nil?
+          raise Padrino::Admin::AccessControlError, "The setting admin_password_column is #{column}, which #{account.class} doesn't have" unless account.respond_to?(column)
+
+          Digest::SHA256.hexdigest(account.public_send(column).to_s)[0, 32]
         end
 
         # Defined as a method rather than an alias, so an app that reopens this module to override

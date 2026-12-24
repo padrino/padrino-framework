@@ -32,15 +32,20 @@ module Padrino
         # @param [Boolean] ready
         #   False for a form with a mistake that the page found: the record then only says what else is wrong.
         # @param [Array<Symbol, String, Hash>, nil] fields
-        #   What can be set, if not the +fields+ of {Pages#admin_page}. Without a page for the model it is everything.
+        #   What can be set, if not the +fields+ of the page that answers (see {Pages#admin_page}). A controller without a page
+        #   for the model goes by one that has it.
         # @return [Boolean]
+        # @raise [ArgumentError]
+        #   when no page has the model and +fields+ doesn't say what can be set
         #
-        def admin_save(record, values, ready = true, fields = admin_page_fields(record.class))
+        def admin_save(record, values, ready = true, fields = admin_page_of(record.class)&.fetch(:fields))
+          raise ArgumentError, "admin_save can't tell what a form may set of #{record.class}, which no admin_page has: name the fields as its last argument" unless fields
+
           links = admin_info(record.class).link_columns.select { |_, column| record.respond_to?(column) }
           linked = links.transform_values { |column| record.public_send(column).to_s }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
-          values = admin_save_listed(record, values, fields, problems) if fields
+          values = admin_save_listed(record, values, fields, problems)
           values = values.to_h { |column, typed| [column, admin_save_read(record, column, typed, problems)] }.reject { |_, value| value == :keep }
           held = values.keys.to_h { |column| [column, record[column.to_sym]] }
           Records.assign(record, values)
@@ -86,7 +91,7 @@ module Padrino
 
           left.each { |column, typed| admin_save_invalid(record, column, typed, problems) if single.include?(column) }
           names = left.first(5).map { |column, typed| "#{admin_short_text(column)}#{': []' if typed.respond_to?(:each)}" }
-          Padrino.logger&.warn("The form of #{record.class} sent #{names.join(', ')}, which isn't saved: `fields` of its admin_page doesn't have it")
+          Padrino.logger&.warn("The form of #{record.class} sent #{names.join(', ')}, which isn't saved: `fields` of admin_page doesn't have it")
           values.reject { |column, _| left.key?(column) }
         end
 
@@ -113,7 +118,8 @@ module Padrino
             return typed if !info.measure?(column) || record.method("#{column}=").owner.is_a?(Class)
 
             text = typed.gsub(/\A[[:space:]]+|[[:space:]]+\z/, '')
-            return text if text.empty? || info.link_columns.value?(column) || info.holds?(column, text)
+            return text if text.empty? || info.link_columns.value?(column)
+            return info.typed(column, text) if info.holds?(column, text)
           end
 
           admin_save_invalid(record, column, typed, problems)

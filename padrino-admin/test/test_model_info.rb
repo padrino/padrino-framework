@@ -103,6 +103,34 @@ describe 'ModelInfo' do
       assert_equal %w[x], held.call('gone', 'x')
       assert_nil ticket.max_length('title', 'x' * 300)
     end
+
+    it 'should know what a Decimal128 holds, and set one instead of the text' do
+      # Refuses what the class of BSON does, with errors that aren't ArgumentError either.
+      type = Struct.new(:text) do
+        def self.to_s; 'BSON::Decimal128'; end
+
+        def initialize(text)
+          raise StandardError, 'invalid string' unless text.match?(/\A[-+]?(\d+(\.\d*)?|\.\d+)(E[-+]?\d+)?\z/i)
+
+          number = BigDecimal(text)
+          raise StandardError, 'out of range' unless number.zero? || number.exponent.between?(-6175, 6145)
+          raise StandardError, 'too precise' if number.split[1].size > 34
+
+          super
+        end
+      end
+      ticket = info(model(:MongoTicket, fields: { 'weight' => field.new(type), 'title' => field.new(String) }))
+      kept = ['4.95', '-0.5', '9' * 34, "1#{'0' * 40}", '1e6000']
+      others = ['9' * 50_000, '9' * 35, '1e999999', '1_000', 'NaN', 'Infinity', 'x', "4\0"]
+      assert_equal(kept, (kept + others).select { |text| ticket.holds?('weight', text) })
+      assert_equal [type.new('4.95'), '4.95'], [ticket.typed('weight', '4.95'), ticket.typed('title', '4.95')]
+    end
+  end
+
+  it 'should know the column that says which class a record is of' do
+    things = Sequel.mock(columns: %i[id type kind])[:things]
+    assert_nil info(Class.new(Sequel::Model(things))).inheritance_column
+    assert_equal 'kind', info(Class.new(Sequel::Model(things)) { plugin :single_table_inheritance, :kind }).inheritance_column
   end
 
   it 'should take only a whole UUID for a Sequel column of that type, which has no other type' do

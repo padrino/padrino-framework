@@ -22,7 +22,7 @@ module Padrino
       MYSQL_TEXTS = { 'tinytext' => 255, 'text' => 65_535, 'mediumtext' => 16_777_215 }.freeze
       # The types of the columns that hold a date, a time or both.
       TIMES = %w[date datetime time timestamp timestamptz timewithzone].freeze
-      NUMBERS = %w[integer decimal bigdecimal float].freeze
+      NUMBERS = %w[integer decimal bigdecimal decimal128 float].freeze
       # A date, a time or both, as the fields of a form send them. The ORMs read a date out of "2026-01-15 or so" too.
       TIME_TEXT = /\A(?:\d{4}-\d\d?-\d\d?)?(?:(?:\A|[T ])\d\d?:\d\d(?::\d\d(?:\.\d+)?)?(?: ?(?:Z|UTC|[+-]\d\d:?\d\d))?)?\z/.freeze
       # How long a number can be: a column can be declared with 1000 digits on PostgreSQL, and has fewer elsewhere.
@@ -174,6 +174,14 @@ module Padrino
         end || []
       end
 
+      # The name of the column that says which class a record is of, or nil.
+      def inheritance_column
+        case orm
+        when :activerecord then model.inheritance_column
+        when :sequel then (model.sti_key if model.respond_to?(:sti_key))&.to_s
+        end
+      end
+
       # The kind of the column's values in lower case, such as "integer": Mongoid's types are classes.
       def type_name(column)
         type = case orm
@@ -208,6 +216,7 @@ module Padrino
         case type_name(column)
         when 'integer' then holds_integer?(column, Integer(text, 10))
         when 'decimal', 'bigdecimal' then holds_decimal?(BigDecimal(text), *size(column)) && !read(column, text).nil?
+        when 'decimal128' then BigDecimal(text).finite? && !read(column, text).nil?
         when 'float' then BigDecimal(text).to_f.finite?
         when *TIMES
           value = read(column, text)
@@ -217,6 +226,11 @@ module Padrino
         end
       rescue ArgumentError, TypeError, RangeError, EncodingError
         false
+      end
+
+      # What to set for a +text+ that the column {#holds?}: Mongoid would store that of a Decimal128 as text.
+      def typed(column, text)
+        type_name(column) == 'decimal128' ? read(column, text) : text
       end
 
       ##
@@ -359,7 +373,9 @@ module Padrino
         case orm
         when :activerecord then model.type_for_attribute(column.to_s).cast(text)
         when :sequel then model.db.typecast_value(model.db_schema.dig(column.to_sym, :type), text)
-        when :mongoid then model.fields[column.to_s].mongoize(text)
+        when :mongoid
+          field = model.fields[column.to_s]
+          type_name(column) == 'decimal128' ? field.type.new(text) : field.mongoize(text)
         end
       rescue StandardError
         nil

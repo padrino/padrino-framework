@@ -79,7 +79,8 @@ describe 'PageModel' do
 
   it 'should show no column that looks like a secret' do
     secret = %i[password crypted_password password_digest password_hash salt password_salt reset_token token otp_secret api_key remember_digest apiToken
-                passwd db_passphrase pin otp otp_code apikey apiKeys access_tokens]
+                passwd db_passphrase pin otp otp_code apikey apiKeys access_tokens signing_key encryption_key webhook_key ssh_key master_key token_hash
+                secret_hash recovery_codes backup_codes passcode pin_code pwd private_key_pem verification_code totp_seed jwt jwt_token]
     plain = %i[tokenizer secretary_name keyword digest api_keys_note]
     columns = [*secret, *plain].to_h { |name| [name, :string] }.merge(private_key: :text, weekly_digest: :boolean, token_count: :integer)
     %i[activerecord sequel mongoid].each do |orm|
@@ -93,8 +94,23 @@ describe 'PageModel' do
       assert_equal(kept + %w[weekly_digest token_count], things.form_columns.map { |field| field[:name].to_s })
     end
     assert_equal %w[id], names(page({ api_token: :string, id: :integer }).list_columns)
-    others = %i[shipping spin opinion pinned pin_note tokenizers passwdless otpions].to_h { |name| [name, :string] }
+    others = %i[shipping spin opinion pinned pin_note tokenizers passwdless otpions country_code zip_code sort_key primary_key hash_tag content_hash
+                monkey weekly_digest tokens_used ssh_key_name].to_h { |name| [name, :string] }
     assert_empty page(others).secret_columns
+  end
+
+  it 'should take a whole number for a secret, but not a count, a check box, an amount or a date' do
+    numbers = page({ pin: :integer, otp_code: :integer, verification_code: :bigint, tokens: :integer, pins: :integer, zip_code: :integer, secret: :boolean,
+                     salt: :decimal, reset_token: :date })
+    assert_equal %w[pin otp_code verification_code], names(numbers.secret_columns)
+    assert_equal %w[tokens pins zip_code secret salt reset_token], names(numbers.form_columns)
+  end
+
+  it 'should have the fields for a new password, whichever of the two usual columns has its digest' do
+    %i[crypted_password password_digest].each do |digest|
+      accounts = page({ id: :integer, email: :string, digest => :string }, admin_model: 'not_loaded_thing')
+      assert_equal %w[email password password_confirmation], names(accounts.form_columns)
+    end
   end
 
   it 'should search only text, and sort only by what a database can put in order' do
@@ -168,7 +184,8 @@ describe 'PageModel' do
   end
 
   it 'should write the page of a Mongoid model' do
-    mongoid_model(:PagedThing, _id: String, title: String, sent_at: Time, price: BigDecimal, stock: Integer, salt: String, urgent: 'Mongoid::Boolean', sealed: 'Mongoid::Boolean', created_at: Time)
+    mongoid_model(:PagedThing, _id: String, title: String, sent_at: Time, price: BigDecimal, weight: Class.new { def self.to_s; 'BSON::Decimal128'; end }, stock: Integer, salt: String,
+                               urgent: 'Mongoid::Boolean', sealed: 'Mongoid::Boolean', created_at: Time)
     root = Dir.mktmpdir
     capture_io do
       generate(:project, 'paged', "--root=#{root}", '-d=mongoid', '-e=erb')
@@ -176,7 +193,7 @@ describe 'PageModel' do
       generate(:admin_page, 'paged_thing', "--root=#{root}/paged")
     end
     controller = File.read("#{root}/paged/admin/controllers/paged_things.rb")
-    assert_includes controller, 'admin_list(PagedThing.all, sort: ["title", "price", "stock", "urgent", "sealed", "sent_at"], search: ["title"], filter: ["urgent", "sealed"])'
+    assert_includes controller, 'admin_list(PagedThing.all, sort: ["title", "price", "weight", "stock", "urgent", "sealed", "sent_at"], search: ["title"], filter: ["urgent", "sealed"])'
     assert_includes controller, "admin_page 'PagedThing', title: :title, detail: :price, change: [:urgent]"
     assert_includes controller, 'post :change_many do'
     assert_empty Padrino::Admin::Generators::PageModel.new('paged_thing', :mongoid, admin_model: 'paged_thing').change_columns, 'the accounts'

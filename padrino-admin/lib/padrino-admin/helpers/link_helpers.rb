@@ -35,10 +35,9 @@ module Padrino
         #
         def admin_link_children(record)
           admin_info(record.class).children.filter_map do |children|
-            next unless settings.admin_pages.key?(children.model.name)
-
             key = admin_record_key(record)
-            path = admin_link_path(children.model, :index, filter: { children.column => key.to_s })
+            path = settings.admin_pages_for(children.model).lazy.select { |page| page[:model] == children.model.name }
+                           .filter_map { |page| admin_page_path(page, :index, filter: { children.column => key.to_s }) }.first
             next unless path
 
             records = Records.of(children.model).where(children.column => key)
@@ -75,19 +74,17 @@ module Padrino
         #   of its list, which is nil when the account may not open it.
         #
         def admin_requested_page
-          controller = request.path_info.split('/')[1]
-          model, page = settings.admin_pages.find { |_, candidate| candidate[:controller].to_s == controller }
+          page = settings.admin_pages[request.controller] || settings.admin_pages[request.path_info.split('/')[1]]
           return unless page
 
-          path = url(page[:controller], :index)
-          { name: Padrino::Inflections.humanize(controller), word: admin_model_word(model), several: admin_model_word(model, 2),
-            path: (path if admin_link_allowed?(path)) }
+          { name: Padrino::Inflections.humanize(page[:controller]), word: admin_model_word(page[:model]), several: admin_model_word(page[:model], 2),
+            path: admin_page_path(page, :index) }
         end
 
         private
 
         def admin_link_child(model, record)
-          state = settings.admin_page_for(model)[:detail]
+          state = admin_linked_page(model)[:detail]
           state = nil unless state && admin_info(model).kind(state) == :enum && record.public_send(state)
           { name: admin_linked_label(record), path: admin_link_path(model, :show, id: admin_record_key(record)),
             detail: (admin_value(record, state) if state), time: (record.created_at if record.respond_to?(:created_at)) }
@@ -114,9 +111,12 @@ module Padrino
 
         # The path of a page of +model+, or nil without one that the account may open.
         def admin_link_path(model, action, params = {})
-          page = settings.admin_page_for(model)
-          return unless page
+          page = admin_linked_page(model)
+          admin_page_path(page, action, params) if page
+        end
 
+        # The path of an +action+ of +page+, one of {Pages#admin_pages}, or nil when there is none that the account may open.
+        def admin_page_path(page, action, params = {})
           path = url(page[:controller], action, params)
           path if admin_link_allowed?(path)
         rescue Padrino::Routing::UnrecognizedException

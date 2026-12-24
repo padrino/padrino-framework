@@ -5,8 +5,8 @@ describe 'What an account may see and set' do
   def send_form(path, params, role = 'admin')
     token = visit('/admin/profile', role).at_css('[name=authenticity_token]')['value']
     params = URI.encode_www_form(params) unless params.is_a?(String)
-    method = path.include?('/create') ? '' : '&_method=put'
-    browser(role).post(path, "#{params}#{method}&authenticity_token=#{CGI.escape(token)}").status
+    method = path.end_with?('/create', '/change_many') ? 'post' : 'put'
+    browser(role).post(path, "#{params}&_method=#{method}&authenticity_token=#{CGI.escape(token)}").status
   end
 
   def logged
@@ -20,6 +20,15 @@ describe 'What an account may see and set' do
 
   def accounts
     stored('SELECT id, role FROM accounts ORDER BY id')
+  end
+
+  # Has other pages until the end of the block: +pages+ by their controller, before or after the rest.
+  def with_pages(pages, first: false)
+    before = ADMIN.admin_pages.dup
+    ADMIN.admin_pages.replace((first ? pages.merge(before) : before).merge(pages))
+    yield
+  ensure
+    ADMIN.admin_pages.replace(before)
   end
 
   describe 'with the page of buyers closed' do
@@ -73,7 +82,7 @@ describe 'What an account may see and set' do
     add :buyers, { name: 'A', api_token: 'old' }, { name: 'B' }
     lines = logged { assert_equal 302, send_form('/admin/buyers/update/1', 'buyer[name]' => 'New', 'buyer[id]' => '77', 'buyer[api_token]' => 'x', 'buyer[nope]' => '1', 'buyer[letter_ids][]' => '1') }
     assert_equal [[1, 'New', 'old'], [2, 'B', nil]], stored('SELECT id, name, api_token FROM buyers ORDER BY id')
-    assert_equal ["The form of Buyer sent id, api_token, nope, letter_ids: [], which isn't saved: `fields` of its admin_page doesn't have it"], lines
+    assert_equal ["The form of Buyer sent id, api_token, nope, letter_ids: [], which isn't saved: `fields` of admin_page doesn't have it"], lines
     assert_empty(logged { save('/admin/buyers/edit/1', 'buyer[name]' => 'Newer') })
     send_form('/admin/buyers/create', 'buyer[name]' => 'C', 'buyer[id]' => '77', 'buyer[attributes][api_token]' => 'x')
     assert_equal [[3, 'C', nil]], stored('SELECT id, name, api_token FROM buyers WHERE id > 2')
@@ -83,24 +92,118 @@ describe 'What an account may see and set' do
     assert_equal [['V', 'viewer', 'hashed:password123']], stored("SELECT name, role, crypted_password FROM accounts WHERE id = #{account_id('viewer')}")
   end
 
-  it 'keeps the key of a saved record that people type for a new one' do
-    skip 'only the forms for Sequel have a field for it' unless ON_SEQUEL
-    save('/admin/countries/new', 'country[code]' => 'no', 'country[name]' => 'Norge')
-    assert_equal 302, send_form('/admin/countries/update/no', 'country[code]' => 'se', 'country[name]' => 'Norway')
-    assert_equal [%w[no Norway]], stored('SELECT code, name FROM countries')
+  it 'keeps the key of a saved record, also when the page has a field for the key of a new one' do
+    add :countries, code: 'no', name: 'Norge'
+    with_pages({ 'countries' => ADMIN.admin_pages['countries'].merge(fields: %i[code name]) }) do
+      lines = logged { assert_equal 302, send_form('/admin/countries/update/no', 'country[code]' => 'se', 'country[name]' => 'Norway') }
+      assert_equal [[%w[no Norway]], true], [stored('SELECT code, name FROM countries'), lines[0].start_with?('The form of Country sent code,')]
+      assert_equal 302, send_form('/admin/countries/create', 'country[code]' => 'se', 'country[name]' => 'Sverige')
+      assert_equal [%w[no Norway], %w[se Sverige]], stored('SELECT code, name FROM countries ORDER BY code')
+    end
+  end
+
+  [true, false].each do |first|
+    describe "with two pages for one model, the other one declared #{first ? 'first' : 'last'}" do
+      def sales
+        stored('SELECT total, team_id, remarks, spare FROM sales').flatten
+      end
+
+      before { add :sales, number: 'S1', stage: 'packed', total: 5, team_id: 1, remarks: 'old', spare: 'old', status: 0 }
+
+      it 'goes by the one that is open: what it can set, what names a record and where links go' do
+        with_pages(MORE_PAGES, first: first) do
+          sent = { 'sale[total]' => '0.01', 'sale[team_id]' => '9', 'sale[remarks]' => 'new', 'sale[spare]' => 'new' }
+          logged { assert_equal 200, send_form('/admin/dispatch/update/1', sent, 'editor') }
+          assert_equal ['/admin/dispatch/show/1', [5, 1, 'new', 'old']], [browser('editor').last_response.body, sales]
+          assert_equal [403, 302], [send_form('/admin/sales/update/1', sent, 'editor'), send_form('/admin/sales/update/1', 'sale[total]' => '7')]
+          assert_equal 7, sales[0]
+          assert_equal ['Sale #1', 'S1'], [browser.get('/admin/dispatch').body, names(visit('/admin/sales'))[0]]
+
+          logged { send_form('/admin/dispatch/update/1', 'sale[remarks]' => 'newer') }
+          assert_equal '/admin/dispatch/show/1', browser.last_response.body, 'the page that is open, also when the other one is too'
+
+          changed = { 'status' => 'paid', 'urgent' => 'true' }.map do |column, value|
+            send_form('/admin/dispatch/change_many', { 'column' => column, 'value' => value, 'ids[]' => '1' }, 'editor')
+            browser('editor').last_response.body
+          end
+          assert_equal [%w[refused changed], [[0]]], [changed, stored('SELECT status FROM sales')]
+        end
+      end
+
+      it 'links to one that the account may open' do
+        add :buyers, name: 'Ada'
+        run_sql 'UPDATE sales SET buyer_id = 1'
+        with_pages(MORE_PAGES, first: first) do
+          { 'admin' => first ? 'dispatch' : 'sales', 'editor' => 'dispatch' }.each do |role, name|
+            page = visit('/admin/buyers/show/1', role)
+            assert_equal ["/admin/#{name}/show/1"], page.css('.admin-feed a.gap-2').map { |link| link['href'] }.uniq, role
+            assert_equal "/admin/#{name}?filter[buyer_id]=1", address(page.at_css('.admin-feed a:not(.gap-2)')['href']), role
+          end
+        end
+      end
+
+      it 'shows each on the first page' do
+        with_pages(MORE_PAGES, first: first) do
+          page = visit('/admin/')
+          links = page.css('.admin-standing a').map { |link| address(link['href']) }
+          assert_includes links, '/admin/dispatch?filter[stage]=packed'
+          assert_includes page.css('main a').map { |link| link['href'] }, '/admin/dispatch/new'
+          titles = visit('/admin/', 'editor').css('main .admin-stated h2 a, main .admin-stated h3 a')
+          assert_equal(%w[/admin/dispatch], titles.map { |link| link['href'] })
+        end
+      end
+
+      it 'knows a controller by its whole name, wherever its routes are and after another one passes' do
+        with_pages(MORE_PAGES, first: first) do
+          logged { assert_equal 200, send_form('/admin/papers/1', 'sale[total]' => '1', 'sale[spare]' => 'new', 'sale[remarks]' => 'new') }
+          assert_equal ['true', [5, 1, 'old', 'new']], [browser.last_response.body, sales]
+        end
+      end
+    end
+
+    it "goes by the page that is open for a record of a class with a page of its own, declared #{first ? 'first' : 'last'}" do
+      add :letters, title: 'L', type: 'Reminder', buyer_id: 1
+      letters = -> { stored('SELECT title, buyer_id FROM letters').flatten }
+      with_pages(MORE_PAGES.merge('letters' => ADMIN.admin_pages['letters'].merge(fields: [:title], title: :id)), first: first) do
+        %w[admin editor].each { |role| logged { assert_equal 302, send_form('/admin/letters/update/1', { 'letter[title]' => role, 'letter[buyer_id]' => '9' }, role) } }
+        assert_equal ['editor', 1], letters.call
+        assert_includes visit('/admin/letters').at_css('.alert-success').text, 'Reminder #1'
+        assert_equal 200, send_form('/admin/reminders/update/1', 'reminder[buyer_id]' => '2')
+        assert_equal ['/admin/reminders/show/1', ['editor', 2]], [browser.last_response.body, letters.call]
+      end
+    end
+  end
+
+  it 'shows a new record of two pages once on the first page' do
+    add :buyers, name: 'Ada', created_at: '2026-01-01 00:00:00'
+    with_pages({ 'dispatch' => ADMIN.admin_pages['buyers'].merge(controller: :dispatch) }) do
+      assert_equal ['/admin/buyers/show/1'], visit('/admin/').css('.admin-feed a').map { |link| link['href'] }.grep(/show/)
+    end
+  end
+
+  it 'refuses to save a form for a model without a page, unless it is told the fields' do
+    assert_equal 500, send_form('/admin/raw/create', 'team[title]' => 'Core')
+    assert_match(/\Aadmin_save can't tell what a form may set of Team/, browser.last_request.env['sinatra.error'].message)
+    assert_empty stored('SELECT id FROM teams')
+    logged { assert_equal 200, send_form('/admin/raw/named/create', 'team[title]' => 'Core', 'team[id]' => '5') }
+    assert_equal [[1, 'Core']], stored('SELECT id, title FROM teams')
+  end
+
+  it 'sets the class of a record nowhere, as a wrong word there breaks its page' do
+    add :letters, title: 'L', type: 'Reminder'
+    assert_nil visit('/admin/letters/edit/1').at_css("[name='letter[type]']")
+    assert_equal(['Reminder'], rows(visit('/admin/letters')).map { |row| row['Type'].text.strip })
+    logged { assert_equal 302, send_form('/admin/letters/update/1', 'letter[type]' => 'Nope', 'letter[title]' => 'M') }
+    assert_equal [%w[M Reminder]], stored('SELECT title, type FROM letters')
   end
 
   it 'takes a list only for a field that is named as one' do
     add :buyers, name: 'A'
-    page = ADMIN.admin_pages['Buyer']
-    ADMIN.admin_pages['Buyer'] = page.merge(fields: [:name, { names: [] }])
-    assert_empty(logged { send_form('/admin/buyers/update/1', 'buyer[names][]' => 'B') })
+    page = ADMIN.admin_pages['buyers']
+    with_pages({ 'buyers' => page.merge(fields: [:name, { names: [] }]) }) { assert_empty(logged { send_form('/admin/buyers/update/1', 'buyer[names][]' => 'B') }) }
     assert_equal [['B']], stored('SELECT name FROM buyers')
-    ADMIN.admin_pages['Buyer'] = page.merge(fields: [])
-    logged { assert_equal 302, send_form('/admin/buyers/update/1', 'buyer[name]' => 'C') }
+    with_pages({ 'buyers' => page.merge(fields: []) }) { logged { assert_equal 302, send_form('/admin/buyers/update/1', 'buyer[name]' => 'C') } }
     assert_equal [['B']], stored('SELECT name FROM buyers')
-  ensure
-    ADMIN.admin_pages['Buyer'] = page
   end
 
   it 'refuses a list or a hash for any other field' do
@@ -203,14 +306,15 @@ describe 'What an account may see and set' do
       assert_empty viewer.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/)
     end
 
-    it 'keeps everyone signed in without the setting, or on a model without that column' do
-      %i[gone_column nil].each do |column|
-        ADMIN.set :admin_password_column, (column unless column == :nil)
-        viewer = sign_in('password123')
-        run_sql "UPDATE accounts SET crypted_password = 'hashed:other' WHERE role = 'viewer'"
-        assert_equal 200, viewer.get('/admin/profile').status
-        run_sql "UPDATE accounts SET crypted_password = 'hashed:password123' WHERE role = 'viewer'"
-      end
+    it 'keeps everyone signed in without the setting, and names it for a column that the account has not' do
+      ADMIN.set :admin_password_column, nil
+      viewer = sign_in('password123')
+      run_sql "UPDATE accounts SET crypted_password = 'hashed:other' WHERE role = 'viewer'"
+      assert_equal 200, viewer.get('/admin/profile').status
+      ADMIN.set :admin_password_column, :gone_column
+      error = assert_raises(Padrino::Admin::AccessControlError) { ADMIN.new!.send(:admin_password_mark, Account.find_by_id(1)) }
+      assert_equal "The setting admin_password_column is gone_column, which Account doesn't have", error.message
+      assert_equal 500, viewer.get('/admin/profile').status
     ensure
       ADMIN.set :admin_password_column, :crypted_password
     end

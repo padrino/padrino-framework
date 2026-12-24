@@ -500,9 +500,9 @@ describe 'AdminPageGenerator' do
       end
 
       it 'should match the Mongoid field type, keeping a text field for times, which carry an offset' do
-        types = [String, Integer, Float, BigDecimal, Date, DateTime, Time, named_class('ActiveSupport::TimeWithZone'),
+        types = [String, Integer, Float, BigDecimal, named_class('BSON::Decimal128'), Date, DateTime, Time, named_class('ActiveSupport::TimeWithZone'),
                  named_class('Mongoid::Boolean'), Object]
-        expected = [[:text_field], [:number_field], [:number_field, 'any'], [:number_field, 'any'], [:date_field],
+        expected = [[:text_field], [:number_field], *([[:number_field, 'any']] * 3), [:date_field],
                     [:text_field], [:text_field], [:text_field], [:check_box], [:text_field]]
         assert_equal expected, form_fields(:mongoid, types)
       end

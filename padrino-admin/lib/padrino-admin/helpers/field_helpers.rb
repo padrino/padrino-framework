@@ -108,7 +108,7 @@ module Padrino
         #   +fields+, to show instead of its errors.
         # @return [Padrino::SafeBuffer]
         #
-        def admin_field_error_summary(form, model, fields = admin_page_fields(form.object.class) || [], messages = {})
+        def admin_field_error_summary(form, model, fields = admin_page_of(form.object.class)&.fetch(:fields) || [], messages = {})
           response['Cache-Control'] ||= 'no-cache'
           record = form.object
           fields = fields.flat_map { |field| field.is_a?(Hash) ? field.keys : field }
@@ -150,7 +150,7 @@ module Padrino
           key = form.object.public_send(column).to_s
           target = info.link(column)
           if !admin_names_open?(target)
-            hints = [pat(:cannot_open, page: Padrino::Inflections.humanize(settings.admin_page_for(target)[:controller]))]
+            hints = [pat(:cannot_open, page: Padrino::Inflections.humanize(admin_linked_page(target)[:controller]))]
           else
             hints = [pat(:association_id_hint, limit: LinkHelpers::MENU_LIMIT)]
             if !key.empty? && admin_field_errors(form.object, column).empty? && (linked = admin_link_records(target, [key])[key])

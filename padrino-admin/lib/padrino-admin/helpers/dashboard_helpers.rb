@@ -30,21 +30,21 @@ module Padrino
         #   {Pages#admin_page}).
         #
         def admin_dashboard
-          models = settings.admin_pages.to_h { |model, page| [page[:controller].to_s, model] }
-          pages = project_modules.map { |mod| [mod.human_name, url(mod.app_path), models.delete(mod.name.to_s)] }
-          models.each do |controller, model|
-            path = url(controller.to_sym, :index)
-            pages << [Padrino::Inflections.humanize(controller), path, model] if admin_link_allowed?(path)
+          declared = settings.admin_pages.values.to_h { |page| [page[:controller].to_s, page] }
+          pages = project_modules.map { |mod| [mod.human_name, url(mod.app_path), declared.delete(mod.name.to_s)] }
+          declared.each do |controller, page|
+            path = url(page[:controller], :index)
+            pages << [Padrino::Inflections.humanize(controller), path, page] if admin_link_allowed?(path)
           end
 
-          dated = pages.map(&:last).select { |model| model && admin_dashboard_dated?(model) }
+          dated = pages.map(&:last).select { |page| page && admin_dashboard_dated?(page[:model]) }
           many = pages.size > DASHBOARD_PAGES
-          pages.map! do |name, path, model|
-            limit = if dated.include?(model) then many ? 2 : 5
+          pages.map! do |name, path, declaration|
+            limit = if dated.include?(declaration) then many ? 2 : 5
                     elsif dated.empty? && !many then 3
                     end
             page = { name: name, path: path }
-            model ? page.merge(admin_dashboard_model(model, limit, dated.any?)) : page
+            declaration ? page.merge(admin_dashboard_model(declaration, limit, dated.any?)) : page
           end
           { pages: pages, many: many, recent: (admin_dashboard_recent(pages) if dated.any?) }
         end
@@ -83,7 +83,7 @@ module Padrino
         # @return [Boolean]
         #
         def admin_new_project?
-          (settings.admin_pages.keys - [settings.admin_model.to_s]).empty? && project_modules.size < 2
+          (settings.admin_pages.values.map { |page| page[:model] } - [settings.admin_model.to_s]).empty? && project_modules.size < 2
         end
 
         private
@@ -94,38 +94,39 @@ module Padrino
           false
         end
 
-        def admin_dashboard_model(name, limit, dated)
-          model = Padrino::Inflections.constantize(name)
+        def admin_dashboard_model(page, limit, dated)
+          model = Padrino::Inflections.constantize(page[:model])
           all = Records.of(model)
           records = all.order_by(nil, :desc).first(limit) if limit
-          state = settings.admin_page_for(model)[:detail]
+          state = page[:detail]
           names = all.info.state_names(state)
           found = all.count_by(state) if names.any? && records != []
           count = if found then Records.cap(found[:all])
                   else limit && records.size < limit ? [records.size, false] : all.count
                   end
-          { new_path: admin_link_path(model, :new), word: admin_model_word(model), count: admin_count(count), states: admin_dashboard_standing(model, state, names, found),
-            newest: records&.map { |record| dated ? [model, record, record.created_at] : admin_dashboard_record(model, record) } }
+          { new_path: admin_page_path(page, :new), word: admin_model_word(model), count: admin_count(count), states: admin_dashboard_standing(page, model, names, found),
+            newest: records&.map { |record| dated ? [page, record, record.created_at] : admin_dashboard_record(page, record) } }
         # A model or a table that is missing, or a database that doesn't answer, is no reason to lose the other pages.
         rescue StandardError => e
-          admin_dashboard_warn(name, e)
+          admin_dashboard_warn(page[:model], e)
           { new_path: nil, count: admin_no_value(pat(:not_counted)) }
         end
 
-        def admin_dashboard_standing(model, state, names, found)
+        def admin_dashboard_standing(page, model, names, found)
           return unless found
 
+          state = page[:detail]
           choices = admin_choices(:enum, names)
           choices << [pat(:not_set), nil] if admin_info(model).nullable?(state)
           choices.reject { |_, value| found[value]&.zero? }.map do |name, value|
-            { name: name, count: (number_with_delimiter(found[value]) if found[value]), path: admin_link_path(model, :index, filter: { state => value || List::NOT_SET }) }
+            { name: name, count: (number_with_delimiter(found[value]) if found[value]), path: admin_page_path(page, :index, filter: { state => value || List::NOT_SET }) }
           end
         end
 
-        def admin_dashboard_record(model, record, enum_only: false)
-          title, detail = settings.admin_page_for(model).values_at(:title, :detail)
-          detail = nil if detail && enum_only && admin_info(model).kind(detail) != :enum
-          { name: admin_record_label(record, title), path: admin_link_path(model, :show, id: admin_record_key(record)),
+        def admin_dashboard_record(page, record, enum_only: false)
+          title, detail = page.values_at(:title, :detail)
+          detail = nil if detail && enum_only && admin_info(record.class).kind(detail) != :enum
+          { name: admin_record_label(record, title), path: admin_page_path(page, :show, id: admin_record_key(record)),
             detail: (admin_value(record, detail) unless detail.nil? || record.public_send(detail).nil?) }
         end
 
@@ -136,11 +137,12 @@ module Padrino
 
         def admin_dashboard_recent(pages)
           rows = pages.flat_map { |page| (page.delete(:newest) || []).map { |row| [page, *row] } }.select { |row| row.last.respond_to?(:strftime) }
-          rows = rows.sort_by.with_index { |(*, time), index| [-time.to_time.to_f, index] }.lazy.filter_map do |page, model, record, time|
-            found = admin_dashboard_record(model, record, enum_only: true)
+          rows.uniq! { |_, _, record, _| [record.class, admin_record_key(record)] } # of two pages for one model
+          rows = rows.sort_by.with_index { |(*, time), index| [-time.to_time.to_f, index] }.lazy.filter_map do |page, declaration, record, time|
+            found = admin_dashboard_record(declaration, record, enum_only: true)
             found.merge(model: Padrino::Inflections.humanize(page[:word]), path: found[:path] || page[:path], time: time)
           rescue StandardError => e
-            admin_dashboard_warn(model, e)
+            admin_dashboard_warn(declaration[:model], e)
           end
           rows.first(DASHBOARD_RECORDS)
         end

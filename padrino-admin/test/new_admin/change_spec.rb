@@ -65,17 +65,17 @@ describe 'Change selected' do
     add :titles, name: 'A'
     assert_empty visit('/admin/titles').css('.admin-change, button[formmethod]')
     add :jobs, title: 'A', state: 0
-    page = ADMIN.admin_pages['Job']
+    page = ADMIN.admin_pages['jobs']
     begin
-      ADMIN.admin_pages['Job'] = page.merge(change: [])
+      ADMIN.admin_pages['jobs'] = page.merge(change: [])
       assert_equal [0, 1, 2], [visit('/admin/jobs').css('.admin-change').size, shown.css('[data-bulk]').size, shown.css('thead, tbody').size]
       send_change('column' => 'state', 'value' => 'done', 'ids' => ['1'])
       assert_equal({ 'danger' => ['Nothing was changed.'] }, messages)
       # Named by hand, columns that a menu can't have.
-      ADMIN.admin_pages['Job'] = page.merge(change: %w[title signed gone rush])
+      ADMIN.admin_pages['jobs'] = page.merge(change: %w[title signed gone rush])
       assert_equal %w[Rush], menu(visit('/admin/jobs')).map(&:first)
     ensure
-      ADMIN.admin_pages['Job'] = page
+      ADMIN.admin_pages['jobs'] = page
     end
     with_constant(Padrino::Admin::Helpers::ChangeHelpers, :CHANGE_LIMIT, 0) { assert_empty visit('/admin/jobs').css('.admin-change') }
   end
@@ -148,8 +148,8 @@ describe 'Change selected' do
     assert_equal [0, 0], column('state')
     assert_equal 404, send_change({ 'column' => 'role', 'value' => 'admin', 'ids' => ['2'] }, 'admin', 'accounts').status
     # Also when a page of the accounts is changed to say it can.
-    page = ADMIN.admin_pages['Account']
-    ADMIN.admin_pages['Account'] = page.merge(change: [:role])
+    page = ADMIN.admin_pages['accounts']
+    ADMIN.admin_pages['accounts'] = page.merge(change: [:role])
     Padrino::Admin::ModelInfo.any_instance.stubs(:kind).returns(:boolean)
     app = ADMIN.new!
     app.instance_variable_set(:@request, browser.last_request)
@@ -158,7 +158,7 @@ describe 'Change selected' do
     send_change(good.merge('ids' => ['1', '1', "2\0", 'x', "\xFF"]))
     assert_equal [['1 job was changed. State: Done'], "This job doesn't exist"], [messages['success'], shown.css('.alert-danger > div').map { |line| line.text[/changed\. (.*)/, 1] }.uniq.join]
   ensure
-    ADMIN.admin_pages['Account'] = page if page
+    ADMIN.admin_pages['accounts'] = page if page
   end
 
   it 'has a link beside each box, in the header too, to the first thing that can be done with the ticked ones' do

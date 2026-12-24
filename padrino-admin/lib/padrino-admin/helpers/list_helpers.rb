@@ -24,7 +24,7 @@ module Padrino
         #
         def admin_list(scope, sort: nil, search: nil, filter: nil, per_page: List::PER_PAGE)
           records = Records.of(scope)
-          state = settings.admin_page_for(records.model)&.fetch(:detail)
+          state = admin_page_of(records.model)&.fetch(:detail)
           @_admin_list = List.new(records, request.GET, sort: sort, search: search, filter: filter, state: state, per_page: per_page)
         end
 
@@ -229,7 +229,7 @@ module Padrino
           record = admin_list_sample(column)
           return if !record || admin_info(record.class).kind(column)
 
-          case record.public_send(column)
+          case admin_read(record, column)
           when Numeric then 'number'
           when Date, Time then 'date'
           when String then 'text'

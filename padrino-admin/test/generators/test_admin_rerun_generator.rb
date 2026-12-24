@@ -145,6 +145,16 @@ describe 'AdminRerun' do
         capture_io { with_stdin("y\n") { with_answers(*['y'] * 50) { generate(:admin_app, "--root=#{@project}") } } }
         assert_match_in_file(/def self\.authenticate/, "#{@project}/models/account.rb")
       end
+
+      it 'should name the column of that model that has the digest of the password, in the settings of the admin' do
+        columns = { 'has_secure_password' => :password_digest, 'plugin :secure_password, digest_column: :secret_word' => :secret_word,
+                    'def has_password?(typed) = password_hash == typed' => :password_hash, '' => :crypted_password }
+        columns.each_with_index do |(line, column), index|
+          File.write("#{@project}/models/account.rb", "class Account\n  #{line}\n  def self.authenticate(email, password); end\nend\n")
+          capture_io { with_answers { generate(:admin_app, "--root=#{@project}", "-a=desk#{index}") } }
+          assert_match_in_file(/^    set :admin_password_column, :#{column}$/, "#{@project}/desk#{index}/app.rb")
+        end
+      end
     end
 
     describe "with #{orm} and an admin app that only partly exists" do

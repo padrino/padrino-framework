@@ -1,11 +1,13 @@
 module Padrino
   module Admin
     ##
-    # Lets a page of the admin say which model it shows, so that other pages can link to its records.
+    # Lets a page of the admin say which model it shows, so that other pages can link to its records. Several pages can have
+    # the same model, each for other accounts or with other fields.
     #
     module Pages
       ##
-      # Declares, inside a controller, that it holds the pages of +model+.
+      # Declares, inside a controller, that it holds the pages of +model+. What is declared holds for this controller, and
+      # for the records of a model that inherits from +model+ when it is this controller that shows or saves them.
       #
       # @param [String] model
       #   The name of the model.
@@ -17,8 +19,9 @@ module Padrino
       # @param [Array<Symbol, String>] change
       #   The enum and yes/no columns that a list can set for the selected records.
       # @param [Array<Symbol, Hash>] fields
-      #   The attributes that a form can set (see {Helpers::SaveHelpers#admin_save}); no form sets another one. An attribute
-      #   that takes a list, a hash or a file goes last, as a key: <tt>fields: [:name, :sku, { tags: [], photo: {} }]</tt>.
+      #   The attributes that a form of this controller can set (see {Helpers::SaveHelpers#admin_save}): no others, also
+      #   when another page of the model has more, and none without +fields+. An attribute that takes a list, a hash or a
+      #   file goes last, as a key: <tt>fields: [:name, :sku, { tags: [], photo: {} }]</tt>.
       #
       # @example
       #   Admin.controllers :orders do
@@ -26,20 +29,20 @@ module Padrino
       #   end
       #
       def admin_page(model, title: nil, detail: nil, change: [], fields: [])
-        admin_pages[model] = { controller: @_controller.first, title: title, detail: detail, change: change, fields: fields }
+        admin_pages[@_controller.join('/')] = { controller: @_controller.join('_').to_sym, model: model, title: title, detail: detail, change: change, fields: fields }
       end
 
-      # The pages declared, by the name of their model.
+      # The pages declared, by the name that the request has for their controller.
       # @api private
       def admin_pages
         @admin_pages ||= {}
       end
 
-      # The page of +model+, else that of the model it inherits from, or nil.
+      # The pages of +model+, then those of the models it inherits from, the nearest first.
       # @api private
-      def admin_page_for(model)
-        model = model.superclass until model.nil? || admin_pages.key?(model.name)
-        admin_pages[model.name] if model
+      def admin_pages_for(model)
+        pages = admin_pages.values.group_by { |page| page[:model] }
+        model.ancestors.grep(Class).flat_map { |ancestor| pages.fetch(ancestor.name, []) }
       end
     end
   end
