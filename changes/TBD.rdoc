@@ -1,0 +1,1 @@
+- FIX #TBD `partial` with `collection:` passes `nil` and `false` items to their own row instead of repeating the previous item (@nesquena)

@@ -327,6 +327,33 @@ describe 'RenderHelpers' do
       get '/'
       assert_equal '[]', body
     end
+
+    it 'should pass nil and false collection items to their own rows instead of repeating the previous item' do
+      create_template('_row', '<%= row.inspect %>,')
+      mock_app do
+        get('/mixed') { partial 'row', collection: [1, 'b', nil, false] }
+        get('/leading') { partial 'row', collection: [nil, false, 1] }
+        get('/frozen_locals') { partial 'row', collection: [nil, false], locals: { extra: 1 }.freeze }
+      end
+      get '/mixed'
+      assert_equal '1,&quot;b&quot;,nil,false,', body
+      get '/leading'
+      assert_equal 'nil,false,1,', body
+      get '/frozen_locals'
+      assert_equal 'nil,false,', body
+    end
+
+    it 'should keep locals precedence and defined? behaviour when called without collection or object' do
+      create_template('_row', '<%= defined?(row) ? row.inspect : "undef" %>')
+      mock_app do
+        get('/with_local') { partial 'row', locals: { row: 'from-locals' } }
+        get('/without_local') { partial 'row' }
+      end
+      get '/with_local'
+      assert_equal '&quot;from-locals&quot;', body
+      get '/without_local'
+      assert_equal 'undef', body
+    end
   end
 
   describe 'partial in an application with layout' do

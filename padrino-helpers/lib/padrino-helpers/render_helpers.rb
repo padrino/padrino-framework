@@ -45,7 +45,7 @@ module Padrino
             [[options.delete(:object)], nil]
           end
 
-        locals = options.delete(:locals) || {}
+        locals = (options.delete(:locals) || {}).dup
         # Look the template up once for the whole collection, on the first item (an empty collection
         # looks nothing up), with the content type and locale in effect then; when render is
         # Padrino::Rendering's own: a render that wraps it (a mailer's, which sets its views) gets
@@ -65,7 +65,7 @@ module Padrino
             resolved_path, resolved_engine = resolve_template(template_path, options)
             template_path, explicit_engine = resolved_path, resolved_engine if resolved_path
           end
-          locals[item_name] = item if item
+          locals[item_name] = item if counter || item
           locals["#{item_name}_counter".to_sym] = counter += 1 if counter
           content =
             if block_given?
