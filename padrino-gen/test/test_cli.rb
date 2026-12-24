@@ -228,7 +228,7 @@ describe 'Cli' do
       edited = %w[config/apps.rb app/app.rb].map { |file| "#{project}/#{file}" }
       edited.each { |file| File.binwrite(file, comment + File.binread(file)) }
 
-      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__), 'RUBYOPT' => '-EISO-8859-1' }
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__), 'RUBYOPT' => "#{ENV['RUBYOPT']} -EISO-8859-1" }
       out, status = Open3.capture2e(env, RbConfig.ruby, File.expand_path('../bin/padrino-gen', __dir__), 'app', 'blog', chdir: project)
       assert status.success?, out
       edited.each { |file| assert File.binread(file).start_with?(comment), file }
