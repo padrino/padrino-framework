@@ -749,6 +749,33 @@ describe 'Rendering' do
     end
   end
 
+  describe 'with templates of different engines' do
+    helper = { haml: "= content_tag(:u) do\n  = '<'", slim: "= content_tag(:u) do\n  = '<'", erb: "<% content_tag(:u) do %><%= '<' %><% end %>" }
+    wrapper = { haml: "= content_tag(:i) do\n  = yield_content :side\n  = yield",
+                slim: "= content_tag(:i) do\n  = yield_content :side\n  = yield",
+                erb: '<% content_tag(:i) do %><%= yield_content :side %><%= yield %><% end %>' }
+    with_block = { haml: ->(call, inner) { "#{call} do\n  b\n#{inner.gsub(/^/, '  ')}" },
+                   slim: ->(call, inner) { "#{call} do\n  | b\n#{inner.gsub(/^/, '  ')}" },
+                   erb: ->(call, inner) { "<% #{call.delete_prefix('- ').delete_prefix('= ')} do %>b#{inner}<% end %>" } }
+
+    helper.keys.product(helper.keys).each do |view, other|
+      it "should run the blocks of a #{view} view in a #{other} layout and a #{other} partial" do
+        create_layout :around, wrapper[other], format: other
+        create_view '_around', wrapper[other], format: other
+        content = with_block[view].call('- content_for(:side)', helper[view])
+        partial = with_block[view].call("= partial('around')", helper[view])
+        mock_app do
+          set :views, "#{__dir__}/views"
+          get('/layout') { render view, "#{content}\n#{helper[view]}", layout: :around }
+          get('/partial') { render view, partial, layout: false }
+        end
+
+        assert_equal '<i>b<u>&lt;</u><u>&lt;</u></i>', get('/layout').body.delete("\n")
+        assert_equal '<i>b<u>&lt;</u></i>', get('/partial').body.delete("\n")
+      end
+    end
+  end
+
   describe 'standalone Sinatra usage of Rendering' do
     before do
       Sinatra::Request.class_eval { alias_method :monkey_controller, :controller; undef :controller }

@@ -216,10 +216,14 @@ module Padrino
         # compile and render template
         begin
           layout_was      = @default_layout
+          engine_was      = @current_engine
           @default_layout = false
+          # Helpers ask for the engine; a layout's can differ from its view's.
+          @current_engine = engine
           template        = compile_template(engine, data, options, views)
           output          = template.render(scope, locals, &block)
         ensure
+          @current_engine = engine_was
           @default_layout = layout_was
         end
 
@@ -261,13 +265,11 @@ module Padrino
         ensure_rendering_engine(engine) || (options[:layout] ||= @layout || false)
 
         # Cleanup the template.
-        @current_engine, engine_was = engine, @current_engine
         @_out_buf, buf_was = SafeBuffer.new, @_out_buf
 
         # Pass arguments to Sinatra render method.
         render_like_sinatra(engine, data, with_layout(options), locals, &block)
       ensure
-        @current_engine = engine_was
         @_out_buf = buf_was
       end
 

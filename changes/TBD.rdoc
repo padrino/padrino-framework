@@ -1,0 +1,1 @@
+- FIX #TBD Block helpers (`content_tag`, `form_for` and others) work where templates of different engines meet: an ERB layout that uses one around a Haml or Slim view rendered an empty page, and an ERB block given to a Haml or Slim partial lost its text up to the first helper (@nesquena)

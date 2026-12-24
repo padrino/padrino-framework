@@ -59,11 +59,17 @@ module Padrino
       #   # => "<foo>"
       #
       def capture_html(*args, &block)
+        # The block can be from another template than the one being rendered: a view's content_for
+        # runs in the layout, and the block given to a partial in the partial.
+        engine_was = @current_engine
+        @current_engine = template_engine(block) || engine_was
         if (handler = find_proper_handler)
           handler.capture_from_template(*args, &block)
         else
           yield(*args)
         end
+      ensure
+        @current_engine = engine_was
       end
       alias capture capture_html
 
@@ -204,6 +210,15 @@ module Padrino
       #
       def find_proper_handler
         OutputHelpers.handlers[current_engine]&.new(self)
+      end
+
+      ##
+      # Returns the engine of the template a block is written in, or nil for a block of Ruby code.
+      #
+      def template_engine(block)
+        return current_engine if block.nil? || block_is_template?(block)
+        engine, = OutputHelpers.handlers.find { |_, handler| handler.new(self).engine_matches?(block) }
+        engine
       end
 
       ##
