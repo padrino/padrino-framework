@@ -33,7 +33,7 @@ div class="tabs-content"
     tbody
       -@<%= @orm.name_plural %>.each do |<%= @orm.name_singular %>|
         tr class='list-row'
-          td class='list-column list-selectable' = check_box_tag '<%= @orm.name_singular %>_ids[]', value: <%= @orm.name_singular %>.id, class: 'list-selectable-checkbox'
+          td class='list-column list-selectable' = check_box_tag '<%= @orm.name_singular %>_ids[]', value: <%= @orm.name_singular %>.<%= @orm.key_name %>, class: 'list-selectable-checkbox'
           <%- @orm.columns.each_with_index do |column, i| -%>
           <%- if column.name == 'created_at' || column.name == 'updated_at' -%>
           td class='list-column' = time_ago_in_words <%= @orm.name_singular %>.<%= column.name %>
@@ -47,12 +47,12 @@ div class="tabs-content"
           <%- end -%>
           td class='list-column list-row-action'
             div class='list-row-action-wrapper'
-              = link_to tag_icon(:edit), url(:<%= @orm.name_plural %>, :edit, id: <%= @orm.name_singular %>.id), rel: :tooltip, title: "#{pat(:edit)} <%= @orm.name_singular %>", class: 'list-row-action-wrapper-link'
+              = link_to tag_icon(:edit), url(:<%= @orm.name_plural %>, :edit, id: <%= @orm.name_singular %>.<%= @orm.key_name %>), rel: :tooltip, title: "#{pat(:edit)} <%= @orm.name_singular %>", class: 'list-row-action-wrapper-link'
               = link_to tag_icon('trash-o'), rel: :tooltip, title: "#{pat(:delete)} <%= @orm.name_singular %>", class: 'list-row-action-delete-one list-row-action-wrapper-link'
               div class='popover list-row-action-popover-delete-one left'
                 div class='arrow'
                 h3 class='popover-title' = pat(:delete, model: "<%= @orm.name_singular %>")
                 div class='popover-content'
-                  = form_tag url(:<%= @orm.name_plural %>, :destroy, id: <%= @orm.name_singular %>.id), method: :delete do
+                  = form_tag url(:<%= @orm.name_plural %>, :destroy, id: <%= @orm.name_singular %>.<%= @orm.key_name %>), method: :delete do
                     = submit_tag pat(:delete), class: 'list-row-action-popover-delete-one-btn btn btn-danger btn-small'
                     div class='btn btn-default btn-small cancel' = pat(:cancel)

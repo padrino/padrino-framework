@@ -1,9 +1,9 @@
-<%- @orm.column_fields.each_with_index do |column, index| -%>
+<%- @orm.form_columns.each_with_index do |column, index| -%>
 - error = <%= @orm.has_error(column[:name]) %>
 %fieldset.control-group{class: error ? 'has-error' : ''}
   =f.label :<%= column[:name] %>, class: 'control-label'
   .controls
-    <% if column[:field_type] == :text_area %>~<% else %>=<% end %>f.<%= column[:field_type] %> :<%= column[:name] %>, class: 'form-control input-large input-with-feedback'<%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if (index == 0) -%>, autofocus: true<%- end -%>
+    <% if column[:field_type] == :text_area %>~<% else %>=<% end %>f.<%= column[:field_type] %> :<%= column[:name] %>, class: 'form-control input-large input-with-feedback'<%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:key] -%>, disabled: !f.object.new?<%- end -%><%- if (index == 0) -%>, autofocus: true<%- end -%>
 
     %span.help-inline=f.error_message_on(:<%= column[:name] %>, class: 'text-error')
 <%- end -%>

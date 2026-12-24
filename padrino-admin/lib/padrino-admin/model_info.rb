@@ -1,0 +1,457 @@
+module Padrino
+  module Admin
+    ##
+    # What a model says about its columns, its links to other models and its validations, on Active Record, Sequel
+    # and Mongoid alike. A model that can't describe something counts as not having it, and so does a class of none
+    # of them, whose +orm+ is nil.
+    #
+    # @api private
+    #
+    class ModelInfo
+      # What a has_many can set and still give every record that points at its owner.
+      UNFILTERED_SCOPE = %i[order includes preload].freeze
+      FILTERING_OPTIONS = %i[conditions dataset limit].freeze
+      # What makes a validation apply only sometimes.
+      CONDITIONS = %i[if unless on except_on allow_nil allow_blank allow_missing].freeze
+      UUID = /\A\h{8}(-\h{4}){3}-\h{12}\z/.freeze
+      # The end of the name of a column whose numbers aren't amounts, such as customer_id, zip_code or year.
+      PLAIN_NUMBER = /(?:(?:\A|_)(?:id|year|zip|number|position|phone)|code)\z/i.freeze
+      # How many bytes a text of MySQL keeps. Its other types, and those of other databases, count characters.
+      MYSQL_TEXTS = { 'tinytext' => 255, 'text' => 65_535, 'mediumtext' => 16_777_215 }.freeze
+      # The types of the columns that hold a date, a time or both.
+      TIMES = %w[date datetime time timestamp timestamptz timewithzone].freeze
+      NUMBERS = %w[integer decimal bigdecimal float].freeze
+      # A date, a time or both, as the fields of a form send them. The ORMs read a date out of "2026-01-15 or so" too.
+      TIME_TEXT = /\A(?:\d{4}-\d\d?-\d\d?)?(?:(?:\A|[T ])\d\d?:\d\d(?::\d\d(?:\.\d+)?)?(?: ?(?:Z|UTC|[+-]\d\d:?\d\d))?)?\z/.freeze
+      private_constant :UNFILTERED_SCOPE, :FILTERING_OPTIONS, :CONDITIONS, :UUID, :MYSQL_TEXTS, :TIMES, :NUMBERS, :TIME_TEXT
+
+      # The records of +model+ whose +column+ points at the owner of the association +name+.
+      Children = Struct.new(:name, :model, :column)
+      # The records of +model+ that point at an owner through its has_many +name+, and what deleting the owner does
+      # to them (+effect+): :keeps, :deletes, :unlinks or :blocks. They hold the owner's +owner_key+ in +column+ and,
+      # when they can point at several kinds of records, its kind as +type+ says.
+      Dependents = Struct.new(:name, :model, :column, :type, :owner_key, :effect)
+
+      # The ORM of +model+: :activerecord, :sequel, :mongoid or nil.
+      def self.orm(model)
+        if defined?(ActiveRecord::Base) && model < ActiveRecord::Base
+          :activerecord
+        elsif defined?(Sequel::Model) && model < Sequel::Model
+          :sequel
+        elsif defined?(Mongoid::Document) && model.include?(Mongoid::Document)
+          :mongoid
+        end
+      end
+
+      attr_reader :model, :orm
+
+      def initialize(model)
+        @model = model
+        @orm = ModelInfo.orm(model)
+        @kinds = {}
+        @links = {}
+      end
+
+      # The name of the column that holds the key of a record, a list of names, or nil without a key.
+      def key
+        return '_id' if orm == :mongoid
+        return 'id' if orm.nil?
+
+        key = model.primary_key
+        key.is_a?(Array) ? key.map(&:to_s) : key&.to_s
+      end
+
+      # What the values of +column+ are when they don't say it themselves: an :enum, a :boolean, a :link to a record,
+      # a time of day (:clock), or nil.
+      def kind(column)
+        @kinds.fetch(column.to_s) do |name|
+          @kinds[name] = if enum?(name) then :enum
+                         elsif type_name(name) == 'boolean' then :boolean
+                         elsif link(name) then :link
+                         elsif clock?(name) then :clock
+                         end
+        end
+      end
+
+      ##
+      # Whether the model maps the column's values to names: an Active Record enum, or a Sequel
+      # enum plugin column whose reader returns the name.
+      #
+      def enum?(column)
+        case orm
+        when :activerecord then model.respond_to?(:defined_enums) && model.defined_enums.key?(column.to_s)
+        when :sequel then !sequel_enum_methods(column).nil?
+        else false
+        end
+      end
+
+      ##
+      # The names of the values of an enum column, each with the value a query finds it by; none for another column.
+      #
+      def enum_values(column)
+        return {} unless enum?(column)
+        return model.defined_enums[column.to_s].keys.to_h { |name| [name, name] } if orm == :activerecord
+
+        # The plugin keeps no list, but defines a method for each name that sets its value, such as "paid!".
+        methods = sequel_enum_methods(column)
+        pairs = methods.instance_methods(false).grep(/!\z/).map do |setter|
+          record = model.call({})
+          methods.instance_method(setter).bind_call(record)
+          [record.public_send(column).to_s, record[column.to_sym]]
+        end
+        pairs.reject { |_, value| value.nil? }.sort { |(_, one), (_, other)| (one <=> other) || 0 }.to_h
+      end
+
+      def nullable?(column)
+        case orm
+        when :activerecord then model.columns_hash[column.to_s]&.null != false
+        when :sequel then model.db_schema.dig(column.to_sym, :allow_null) != false
+        else true
+        end
+      end
+
+      ##
+      # Whether the model refuses a blank +column+ in every case. A validation written as a method, or with a
+      # condition, doesn't count.
+      #
+      def required?(column)
+        names = error_names(column)
+        rules = if model.respond_to?(:validators_on)
+                  model.validators_on(*names).map { |validator| [validator.kind, validator.options] }
+                elsif model.respond_to?(:validation_reflections) # Sequel's validation_class_methods plugin
+                  model.validation_reflections.values_at(*names).compact.flatten(1)
+                else
+                  []
+                end
+        rules.any? do |kind, options|
+          # Active Record's own check of a required link has a condition that a blank one always meets.
+          %i[presence numericality].include?(kind) && (options[:message] == :required || CONDITIONS.none? { |condition| options[condition] })
+        end
+      end
+
+      # Whether the model says when a record was created, and gives its keys in that order.
+      def dated?
+        key.is_a?(String) && %w[integer objectid].include?(type_name(key)) && TIMES.include?(type_name('created_at'))
+      end
+
+      # The name of the time zone that the ORM reads a text for +column+ in, or nil for a column without one.
+      def time_zone(column)
+        now = Time.now.strftime('%Y-%m-%dT%H:%M:%S')
+        time = orm == :mongoid ? (Time.zone if Time.respond_to?(:zone))&.now || Time.now : read(column, now)
+        time.respond_to?(:time_zone) ? time.time_zone.name : (time.strftime('%Z') if time.respond_to?(:strftime))
+      end
+
+      # How many digits the column keeps, and how many of them are decimals; nil for what it says nothing about.
+      def size(column)
+        case orm
+        when :activerecord then model.columns_hash[column.to_s]&.then { |found| [found.precision, found.scale] }
+        when :sequel then db_type(column)[/\(\s*(\d+(\s*,\s*\d+)?)\s*\)/, 1]&.split(',')&.map(&:to_i)
+        end || []
+      end
+
+      # The kind of the column's values in lower case, such as "integer": Mongoid's types are classes.
+      def type_name(column)
+        type = case orm
+               when :activerecord then model.type_for_attribute(column.to_s).type
+               when :sequel then model.db_schema.dig(column.to_sym, :type)
+               when :mongoid then model.fields[column.to_s]&.type
+               end
+        Padrino::Inflections.demodulize(type).downcase
+      end
+
+      # Whether the column is for numbers or dates.
+      def measure?(column)
+        (NUMBERS + TIMES).include?(type_name(column))
+      end
+
+      ##
+      # Whether a column for numbers or dates can hold what +text+ says; any other column can. An ORM may read
+      # "12a" as 12 and 31 February as nothing or 3 March, and a database can refuse what is too large.
+      # ceiling: of a FLOAT(4) and a TIMESTAMP of MySQL it takes more than they hold, and the database raises.
+      #
+      def holds?(column, text)
+        case type_name(column)
+        when 'integer' then holds_integer?(column, Integer(text, 10))
+        when 'decimal', 'bigdecimal' then holds_decimal?(BigDecimal(text), *size(column)) && !read(column, text).nil?
+        when 'float' then BigDecimal(text).to_f.finite?
+        when *TIMES
+          value = read(column, text)
+          day = Date._parse(text).values_at(:year, :mon, :mday)
+          TIME_TEXT.match?(text) && !value.nil? && (day.include?(nil) || Date.valid_date?(*day)) && (!value.respond_to?(:year) || value.year.between?(1, 9999))
+        else true
+        end
+      rescue ArgumentError, TypeError, RangeError, EncodingError
+        false
+      end
+
+      ##
+      # How many characters of +value+ the column holds, or nil when it holds them all. A database drops spaces at
+      # the end that don't fit, without an error.
+      #
+      def max_length(column, value)
+        return if !value.is_a?(String) || enum?(column)
+
+        type = db_type(column)
+        max = type[/char[a-z ]*\((\d+)\)\z/, 1]&.to_i
+        bytes = MYSQL_TEXTS[type]
+        max = value.byteslice(0, bytes).scrub('').size if bytes && value.bytesize > bytes && mysql?
+        max if max && !value[max..].to_s.delete(' ').empty?
+      end
+
+      ##
+      # The value that +text+ stands for in a column that holds a key, or nil for a text that isn't exactly
+      # one: a database, or its ORM, may read "58abc" as 58, or refuse to compare it.
+      #
+      def cast(column, text)
+        return if orm == :sequel && db_type(column) == 'uuid' && !UUID.match?(text)
+
+        value = read(column, text)
+        return if value.is_a?(Integer) && value.bit_length > 63
+
+        value if value.to_s.casecmp?(text)
+      rescue StandardError
+        nil
+      end
+
+      ##
+      # The model that +column+ links to by its key, or nil: also for a link that is polymorphic, has several columns,
+      # points at another column than the key, or names no model.
+      #
+      def link(column)
+        @links.fetch(column.to_s) { |name| @links[name] = find_link(name) }
+      end
+
+      # The columns that hold a link to one other record, by the name of the association.
+      # ceiling: leaves out links of several columns or to several kinds of records; they need the type beside the id.
+      def link_columns
+        @link_columns ||= belongs_to.to_h { |reflection| [(orm == :sequel ? reflection[:name] : reflection.name).to_sym, single_key(reflection)] }.compact
+      end
+
+      # Every column of the links to other records, also those {#link} leaves out and the type of a polymorphic one.
+      def foreign_keys
+        @foreign_keys ||= all_belongs_to.flat_map do |reflection|
+          next reflection[:key] if orm == :sequel
+
+          type = orm == :mongoid ? reflection.inverse_type : reflection.foreign_type if reflection.polymorphic?
+          [reflection.foreign_key, type]
+        rescue StandardError # one that can't be described
+          nil
+        end.flatten.compact.map(&:to_s)
+      end
+
+      # Whether a form can offer the column's values in a menu: the names of an enum, or the keys of a link when each
+      # has one text form and a blank is none.
+      def menu?(column)
+        case kind(column)
+        when :enum then true
+        when :link
+          target = ModelInfo.new(link(column))
+          %w[integer uuid objectid].include?(target.type_name(target.key))
+        else false
+        end
+      end
+
+      # The names that errors and validations of +column+ can have: its own, and those of the links it holds.
+      def error_names(column)
+        [column.to_sym, *link_columns.select { |_, key| key == column.to_s }.keys].uniq
+      end
+
+      ##
+      # The has_many and one_to_many associations of the model that a list of the other model can show,
+      # filtered by one column: not one through another, polymorphic, or with conditions of its own.
+      #
+      def children
+        return [] unless key.is_a?(String)
+
+        found = has_many.filter_map do |name, reflection|
+          target = target_of(reflection)
+          column = single_key(reflection)
+          next unless column && points_at?(reflection, key) && whole?(reflection) && ModelInfo.new(target).link(column)
+
+          Children.new(name.to_s, target, column)
+        rescue StandardError
+          nil
+        end
+        found.uniq { |children| [children.model, children.column] }
+      end
+
+      ##
+      # The Dependents of each has_many and one_to_many of the model.
+      # ceiling: not one through another, or with conditions of its own; those need the ORM's own query for them.
+      #
+      def dependents
+        found = has_many.filter_map do |name, reflection|
+          target = target_of(reflection)
+          column = single_key(reflection)
+          next unless target && column && whole?(reflection)
+
+          owner_key = orm == :activerecord ? reflection.active_record_primary_key : reflection.primary_key
+          next if owner_key.is_a?(Array)
+
+          type = { reflection.type.to_s => orm == :activerecord ? model.polymorphic_name : model.name } if orm != :sequel && reflection.options[:as]
+          effect = delete_effect(reflection)
+          effect = foreign_key_effect(target, column) || effect if effect == :keeps
+          Dependents.new(name.to_s, target, column, type, owner_key.to_s, effect)
+        rescue StandardError
+          nil
+        end
+        found.uniq { |dependents| [dependents.model, dependents.column, dependents.type] }
+      end
+
+      private
+
+      # Whether the column holds a time of day, which the ORM can give with a date that means nothing.
+      def clock?(column)
+        orm != :mongoid && type_name(column) == 'time'
+      end
+
+      # The database's own name for the column's type, such as "character varying(20)".
+      def db_type(column)
+        case orm
+        when :activerecord then model.columns_hash[column.to_s]&.sql_type
+        when :sequel then model.db_schema.dig(column.to_sym, :db_type)
+        end.to_s.downcase
+      end
+
+      def mysql?
+        orm == :sequel ? model.db.database_type == :mysql : model.connection.adapter_name.match?(/mysql|trilogy/i)
+      end
+
+      # What the ORM makes of +text+ for the column, or nil when it raises.
+      def read(column, text)
+        case orm
+        when :activerecord then model.type_for_attribute(column.to_s).cast(text)
+        when :sequel then model.db.typecast_value(model.db_schema.dig(column.to_sym, :type), text)
+        when :mongoid then model.fields[column.to_s].mongoize(text)
+        end
+      rescue StandardError
+        nil
+      end
+
+      def holds_integer?(column, number)
+        # Active Record raises for one out of the column's range.
+        model.type_for_attribute(column.to_s).serialize(number) if orm == :activerecord
+        limits = orm == :sequel ? model.db_schema[column.to_sym] : {}
+        number.between?(limits[:min_value] || -2**63, limits[:max_value] || (2**63) - 1)
+      end
+
+      # MongoDB keeps 34 digits; so does, here, a column that doesn't say how many it keeps.
+      def holds_decimal?(number, precision = nil, scale = nil)
+        return false unless number.finite? && number.exponent.abs <= 34
+        return number.split[1].length <= 34 unless precision
+
+        number.round(scale.to_i).abs < 10**(precision - scale.to_i)
+      end
+
+      # ceiling: Sequel's plugin keeps no public list of its columns, so this reads the module it
+      # defines the readers in; if that changes, enum columns get number inputs again.
+      def sequel_enum_methods(column)
+        model.ancestors.each do |ancestor|
+          methods = ancestor.instance_variable_get(:@enum_methods) if ancestor.is_a?(Class)
+          return methods if methods&.method_defined?(column)
+        end
+        nil
+      end
+
+      def find_link(column)
+        reflection = belongs_to.find { |candidate| single_key(candidate) == column }
+        target = reflection && target_of(reflection)
+        return if target.nil? || target.name.nil?
+
+        info = ModelInfo.new(target)
+        target if info.orm == orm && info.key.is_a?(String) && points_at?(reflection, info.key)
+      rescue StandardError
+        nil
+      end
+
+      def belongs_to
+        all_belongs_to.reject { |reflection| orm != :sequel && reflection.polymorphic? }
+      end
+
+      def all_belongs_to
+        case orm
+        when :activerecord then model.reflect_on_all_associations(:belongs_to)
+        when :sequel then model.association_reflections.values.select { |reflection| reflection[:type] == :many_to_one }
+        when :mongoid then model.relations.values.select { |relation| relation.class.name.to_s.end_with?('BelongsTo') }
+        else []
+        end
+      end
+
+      def has_many
+        case orm
+        when :activerecord then model.reflect_on_all_associations(:has_many).to_h { |ref| [ref.name, ref] }
+        when :sequel then model.association_reflections.select { |_, ref| ref[:type] == :one_to_many }
+        when :mongoid then model.relations.select { |_, rel| rel.class.name.to_s.end_with?('HasMany') }
+        else {}
+        end
+      end
+
+      def target_of(reflection)
+        target = orm == :sequel ? reflection.associated_class : reflection.klass
+        target if target.is_a?(Class)
+      end
+
+      def single_key(reflection)
+        key = orm == :sequel ? reflection[:key] : reflection.foreign_key
+        key.to_s unless key.nil? || key.is_a?(Array)
+      rescue StandardError
+        nil
+      end
+
+      def points_at?(reflection, primary_key)
+        key = orm == :activerecord ? reflection.options[:primary_key] : (reflection.primary_key if reflection.respond_to?(:primary_key))
+        return orm != :sequel if key.nil?
+
+        !key.is_a?(Array) && key.to_s == primary_key
+      end
+
+      def delete_effect(reflection)
+        if orm == :sequel
+          actions = model.respond_to?(:association_dependencies) ? model.association_dependencies : {}
+          return :deletes if actions.values_at(:before_delete, :before_destroy).compact.flatten.include?(reflection[:dataset_method])
+
+          return actions[:before_nullify].to_a.flatten.include?(reflection[:remove_all_method]) ? :unlinks : :keeps
+        end
+
+        case reflection.options[:dependent].to_s
+        when /\A(?:destroy|delete)/ then :deletes
+        when 'nullify' then :unlinks
+        when /\Arestrict/ then :blocks
+        else :keeps
+        end
+      end
+
+      # What the database does to the records of +target+ whose +column+ points at a deleted one, when a foreign key
+      # says so.
+      # ceiling: on MySQL Sequel doesn't say what the key does; that needs information_schema.
+      def foreign_key_effect(target, column)
+        case orm
+        when :activerecord
+          key = target.connection.foreign_keys(target.table_name).find { |one| one.column.to_s == column }
+          rule = key.on_delete || :restrict if key
+        when :sequel
+          key = target.db.foreign_key_list(target.table_name).find { |one| one[:columns] == [column.to_sym] }
+          rule = key[:on_delete] if key
+        end
+        { cascade: :deletes, nullify: :unlinks, set_null: :unlinks, restrict: :blocks, no_action: :blocks }[rule]
+      rescue StandardError, NotImplementedError # a database that can't list them
+        nil
+      end
+
+      # Whether a has_many gives every record that points at its owner, whatever its order.
+      def whole?(reflection)
+        case orm
+        when :activerecord
+          return false if reflection.options[:through]
+
+          scope = reflection.scope
+          scope.nil? || (scope.arity.zero? && (reflection.klass.unscoped.instance_exec(&scope).values.keys - UNFILTERED_SCOPE).empty?)
+        when :sequel
+          reflection[:block].nil? && (reflection[:orig_opts].keys & FILTERING_OPTIONS).empty?
+        when :mongoid
+          !reflection.options[:scope]
+        end
+      end
+    end
+  end
+end

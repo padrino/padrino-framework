@@ -36,4 +36,11 @@ describe 'Filters' do
       end
     end
   end
+
+  it 'should write a month in Chinese once' do
+    date = Date.new(2026, 3, 4)
+    assert_equal "2026\u5E743\u670804\u65E5", I18n.localize(date, format: :long, locale: :zh_cn)
+    assert_equal "3\u670804\u65E5", I18n.localize(date, format: :short, locale: :zh_cn)
+    assert_equal "3\u670804\u65E5 05:06", I18n.localize(Time.utc(2026, 3, 4, 5, 6), format: :short, locale: :zh_cn)
+  end
 end

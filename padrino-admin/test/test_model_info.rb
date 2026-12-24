@@ -1,0 +1,113 @@
+require_relative 'helper'
+require 'bigdecimal'
+
+# What the new admin asks a model on MongoDB, which has no server here. The rest is in new_admin/.
+describe 'ModelInfo' do
+  def info(model)
+    Padrino::Admin::ModelInfo.new(model)
+  end
+
+  # Mongoid's own classes are stood in for by the few methods the admin calls.
+  describe 'with Mongoid' do
+    field = Struct.new(:type) do
+      def mongoize(text)
+        type == Integer ? Integer(text, 10) : text
+      end
+    end
+    relation = Struct.new(:type, :klass, :foreign_key, :options, :polymorphic) do
+      def class; Struct.new(:name).new("Mongoid::Association::Referenced::#{type}"); end
+      def polymorphic?; !!polymorphic; end
+      def primary_key; '_id'; end
+    end
+    object_id_type = Class.new { def self.to_s; 'BSON::ObjectId'; end }
+
+    before do
+      skip 'mongoid is loaded' if Object.const_defined?(:Mongoid, false)
+      @document = Module.new
+      Object.const_set(:Mongoid, Module.new).const_set(:Document, @document)
+    end
+
+    after do
+      %i[MongoAuthor MongoTicket Mongoid].each { |name| Object.send(:remove_const, name) if @document && Object.const_defined?(name, false) }
+    end
+
+    def model(name, fields: {}, relations: {})
+      Object.const_set(name, Class.new).tap do |klass|
+        klass.include(@document)
+        klass.define_singleton_method(:fields) { fields }
+        klass.define_singleton_method(:relations) { relations }
+      end
+    end
+
+    it 'should know links, check boxes, enums and what points at a record' do
+      tickets = {}
+      author = model(:MongoAuthor, fields: { '_id' => field.new(Integer) }, relations: tickets)
+      ticket = model(:MongoTicket, fields: { '_id' => field.new(String), 'author_id' => field.new(Integer), 'urgent' => field.new('Mongoid::Boolean'), 'title' => field.new(String) },
+                                   relations: { 'author' => relation.new('BelongsTo', author, 'author_id', {}), 'subject' => relation.new('BelongsTo', nil, 'subject_id', {}, true) })
+      tickets['tickets'] = relation.new('HasMany', ticket, 'author_id', {})
+      tickets['about'] = relation.new('HasMany', ticket, 'subject_id', { as: :subject })
+
+      assert_equal author, info(ticket).link('author_id')
+      assert_nil info(ticket).link('subject_id')
+      assert_equal([:link, :boolean, nil], %w[author_id urgent title].map { |column| info(ticket).kind(column) })
+      assert_equal [12, nil, nil], ['12', '12x', '9' * 40].map { |text| info(ticket).cast('author_id', text) }, 'one is more than MongoDB holds'
+      assert_equal([['tickets', ticket, 'author_id']], info(author).children.map(&:to_a))
+    end
+
+    it 'should know what deleting a record does to those that point at it' do
+      letter = model(:MongoTicket)
+      options = { 'kept' => {}, 'destroyed' => { dependent: :destroy }, 'dropped' => { dependent: :delete_all }, 'unlinked' => { dependent: :nullify },
+                  'blocking' => { dependent: :restrict_with_error }, 'about' => { as: :subject }, 'some' => { scope: -> {} } }
+      many = Class.new(relation) { def type; 'subject_type'; end; def class; Struct.new(:name).new('Mongoid::Association::Referenced::HasMany'); end }
+      author = model(:MongoAuthor, relations: options.to_h { |name, chosen| [name, many.new(nil, letter, "#{name}_id", chosen)] })
+
+      found = info(author).dependents
+      assert_equal({ 'kept' => :keeps, 'destroyed' => :deletes, 'dropped' => :deletes, 'unlinked' => :unlinks, 'blocking' => :blocks, 'about' => :keeps },
+                   found.to_h { |dependents| [dependents.name, dependents.effect] })
+      about = found.find { |dependents| dependents.name == 'about' }
+      assert_equal [letter, 'about_id', { 'subject_type' => 'MongoAuthor' }], [about.model, about.column, about.type]
+    end
+
+    it 'should tell when a record was made only when its keys are in that order too' do
+      fields = {}
+      ticket = model(:MongoTicket, fields: fields)
+      dated = ->(key, time) { fields.replace({ '_id' => field.new(key), 'created_at' => (field.new(time) if time) }.compact) && info(ticket).dated? }
+      assert dated.call(object_id_type, Time)
+      refute dated.call(object_id_type, nil)
+      refute dated.call(object_id_type, String)
+      refute dated.call(String, Time)
+    end
+
+    it 'should know which numbers and dates MongoDB holds as they were typed' do
+      # Mongoid reads 31 February as 3 March, and a text that is no date as nothing.
+      day = Class.new(field) do
+        def mongoize(text)
+          year, month, day = text.scan(/\d+/).map(&:to_i)
+          Date.new(year, month) + day - 1 if day
+        end
+      end
+      # BSON has its own idea of a number.
+      decimal = Class.new(field) do
+        def mongoize(text)
+          text.match?(/\A[-+.\de]+\z/i) ? BigDecimal(text) : raise(ArgumentError, 'invalid decimal')
+        end
+      end
+      ticket = info(model(:MongoTicket, fields: { 'count' => field.new(Integer), 'price' => decimal.new(BigDecimal), 'due' => day.new(Date), 'title' => field.new(String) }))
+      held = ->(column, *texts) { texts.select { |text| ticket.holds?(column, text) } }
+      assert_equal ['12', "-#{'9' * 18}"], held.call('count', '12', "-#{'9' * 18}", '9' * 20, '1.5')
+      assert_equal ['12.50', "#{'9' * 32}.99"], held.call('price', '12.50', "#{'9' * 32}.99", "#{'9' * 35}.99", 'not-a-number', '1_000.50')
+      assert_equal %w[2028-02-29 2026-12-31], held.call('due', '2028-02-29', '2026-12-31', '2026-02-31', '999999-01-01', 'soon', '2026-01-15 or so')
+      assert_equal %w[2026-02-31], held.call('title', '2026-02-31')
+      assert_equal %w[x], held.call('gone', 'x')
+      assert_nil ticket.max_length('title', 'x' * 300)
+    end
+  end
+
+  it 'should take only a whole UUID for a Sequel column of that type, which has no other type' do
+    model = Class.new(Sequel::Model(Sequel.mock(host: :postgres)[:things]))
+    model.instance_variable_set(:@db_schema, owner_id: { type: nil, db_type: 'uuid' }, code: { type: :string, db_type: 'text' })
+    uuid = SecureRandom.uuid
+    assert_equal([uuid, nil, nil], [uuid, 'zz', uuid[0, 35]].map { |text| info(model).cast('owner_id', text) })
+    assert_equal 'zz', info(model).cast('code', 'zz')
+  end
+end

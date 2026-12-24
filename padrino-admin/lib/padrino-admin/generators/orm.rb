@@ -20,6 +20,14 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
+        # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
+        # arrays a type only with the extension that converts them; without it they are plain text.
+        UNEDITABLE_TYPES = {
+          activerecord: /\A(binary|jsonb?|hstore)\z/,
+          sequel: /\A(blob|jsonb?|hstore|\w+_array)\z/,
+          mongoid: /\A(BSON::Binary|Hash|Array|Set)\z/
+        }.freeze
+
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
 
         def initialize(name, orm, columns = nil, column_fields = nil)
@@ -31,6 +39,7 @@ module Padrino
           @name_plural    = @name_singular.pluralize
           @orm            = orm.to_sym
           @columns        = columns
+          @given_columns  = !columns.nil?
           @column_fields  = column_fields
         end
 
@@ -51,6 +60,26 @@ module Padrino
           orm == :activerecord
         end
 
+        # The method that returns a record's key. The id of a Sequel model is nil when its key has another name.
+        def key_name
+          key = klass.primary_key if orm == :sequel && klass.respond_to?(:primary_key)
+          key.is_a?(Symbol) ? key.to_s : 'id'
+        end
+
+        # What gives a new record its key: the :database, the :form, or the :model when Sequel would refuse the form's.
+        def key_source
+          return :database if key_name == 'id'
+
+          typed = !klass.restrict_primary_key?
+          schema = klass.db_schema.fetch(key_name.to_sym, {})
+          if (schema[:auto_increment] || schema[:default]) && !info.foreign_keys.include?(key_name)
+            # SQLite numbers any whole-number key left blank, so it can't tell which ones a person types.
+            return typed && schema[:auto_increment] && klass.db.database_type == :sqlite ? :form : :database
+          end
+
+          typed ? :form : :model
+        end
+
         def field_type(type)
           case type_name(type)
           when :integer, *FRACTIONAL_TYPES  then :number_field
@@ -67,27 +96,39 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
+        # Whether a text field can hold what the column does.
+        def text_editable?(name)
+          column = columns.find { |candidate| candidate.name.to_s == name.to_s }
+          return true if column.nil?
+
+          uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
+          # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
+          return !uneditable if orm != :activerecord || @given_columns
+
+          # The model can read a text column as a list, or a JSON column as a string.
+          type = @klass.type_for_attribute(name.to_s)
+          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) # a PostgreSQL array
+
+          !uneditable || %i[string text].include?(type.type)
+        end
+
+        # The columns a generated form has fields for.
+        def form_columns
+          column_fields.select { |column| text_editable?(column[:name]) }
+        end
+
         def columns
           @columns ||=
             case orm
             when :activerecord then @klass.columns
             when :mongoid      then @klass.fields.values.reject { |col| %w[_id _type].include?(col.name) }
-            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i; Column.new(k, v[:type]) }
+            when :sequel       then @klass.db_schema.map { |k, v| Column.new(k, v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/ ? :text : v[:type]) }
             else raise OrmError, "Adapter #{orm} is not yet supported!"
             end
         end
 
         def column_fields
-          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : 'id')
-          column_fields    = columns.dup
-          column_fields.reject! { |column| excluded_columns.include?(column.name.to_s) }
-          @column_fields ||= column_fields.map do |column|
-            # An enum reads back as its name, which a number input can't hold.
-            input = enum?(column.name) ? :text_field : field_type(column.type)
-            # A number input takes only whole numbers unless its step allows fractions.
-            step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
-            { name: column.name, field_type: input, step: step }
-          end
+          @column_fields ||= columns.reject { |column| excluded_columns.include?(column.name.to_s) }.flat_map { |column| fields_of(column) }
         end
 
         def all
@@ -161,23 +202,31 @@ module Padrino
 
         private
 
-        # Whether the model maps the column's values to names: an Active Record enum, or a Sequel
-        # enum plugin column whose reader returns the name.
-        # ceiling: Sequel's plugin keeps no public list of its columns, so this reads the module it
-        # defines the readers in; if that changes, enum columns get number inputs again.
-        def enum?(column_name)
-          return false unless @klass
+        # What the model says about itself, or nil without one.
+        def info
+          @info ||= (ModelInfo.new(@klass) if @klass)
+        end
 
-          case orm
-          when :activerecord
-            @klass.respond_to?(:defined_enums) && @klass.defined_enums.key?(column_name.to_s)
-          when :sequel
-            @klass.ancestors.any? do |ancestor|
-              readers = ancestor.instance_variable_get(:@enum_methods) if ancestor.is_a?(Class)
-              readers&.method_defined?(column_name)
-            end
-          else false
-          end
+        # The fields a form has for the column.
+        def fields_of(column)
+          # An enum reads back as its name, which a number input can't hold.
+          input = enum?(column.name) ? :text_field : field_type(column.type)
+          # A number input takes only whole numbers unless its step allows fractions.
+          step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
+          [{ name: column.name, field_type: input, step: step, key: column.name.to_s == key_name }]
+        end
+
+        def excluded_columns
+          names = ['created_at', 'updated_at', orm == :mongoid ? '_id' : 'id']
+          key_source == :form ? names : names << key_name
+        end
+
+        def uneditable_type?(type)
+          UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
+        end
+
+        def enum?(column_name)
+          !info.nil? && info.enum?(column_name)
         end
 
         # A column's type as a lowercase symbol: Active Record and Sequel give a symbol, Mongoid a
