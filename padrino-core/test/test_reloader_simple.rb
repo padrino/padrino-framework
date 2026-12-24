@@ -294,6 +294,29 @@ describe 'SimpleReloader' do
       refute ReloaderLabeled.method_defined?(:removed), 'ReloaderLabeled was not reloaded'
     end
 
+    it 'should unload a project class whose methods all come from a gem, as a model with only macros' do
+      @constants.concat(%i[ReloaderMacros ReloaderMacroModel])
+      Dir.mktmpdir do |gem_dir|
+        File.write("#{gem_dir}/macros.rb", <<-RUBY)
+          module ReloaderMacros
+            def states(*names)
+              names.each do |name|
+                raise ArgumentError, "\#{name} is already defined" if method_defined?(name)
+                define_method(name) { name }
+              end
+            end
+          end
+        RUBY
+        load "#{gem_dir}/macros.rb"
+      end
+      file = write('models/macro.rb', "class ReloaderMacroModel\n  extend ReloaderMacros\n  states :paid\nend\n")
+      Padrino::Reloader.safe_load(file)
+
+      File.write(file, "class ReloaderMacroModel\n  extend ReloaderMacros\n  states :paid, :sent\nend\n")
+      Padrino::Reloader.safe_load(file, force: true)
+      assert_equal %i[paid sent], ReloaderMacroModel.instance_methods(false).sort
+    end
+
     it 'should keep the Struct and aliasing classes of an excluded folder that a reloaded project file requires' do
       @constants.concat(%i[ReloaderSettings ReloaderSettingsLabel])
       excluded = write('excluded/settings.rb', <<-RUBY)

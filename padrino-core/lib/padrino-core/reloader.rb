@@ -616,19 +616,20 @@ module Padrino
     # as untracked wherever it runs. A kept class keeps its superclass, so a project file that
     # gives it one that was reloaded raises a superclass mismatch until the app restarts.
     #
-    # Otherwise a constant with a method that has no Ruby source (Struct and Data members,
-    # an alias of a built-in method) is removed, unless its name has no Ruby source line
-    # (C or Java code defined it).
-    # Any other constant is kept only when it has methods and all of them were defined in
-    # untracked code.
+    # A constant whose name was first defined in tracked code is removed, wherever its methods
+    # come from: a model that only calls enum or validates has none of its own. A constant
+    # from a C extension is kept.
+    #
+    # When Ruby doesn't know where the name was defined, the constant is kept when C or Java
+    # code defined one of its methods, or when it has methods and all are from untracked code.
     #
     def external_constant?(const)
       file, line = constant_location(const)
-      return true if file && untracked_source?(file)
-      sources = object_sources(const)
       # C extensions define their constants at line 0 of the library file.
-      return line.to_i < 1 if sources.delete?(nil)
-      # consider methodless constants named in tracked code, or of unknown origin, not external
+      return line < 1 || untracked_source?(file) if file
+      sources = object_sources(const)
+      return true if sources.include?(nil)
+      # consider methodless constants of unknown origin not external
       return false if sources.empty?
       sources.all? { |source| untracked_source?(source) }
     end

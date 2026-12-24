@@ -1,0 +1,1 @@
+- FIX #TBD Editing a model that defines no methods of its own works again without a restart in development: one with an Active Record `enum` no longer answers 500 ("You tried to define an enum named ..."), and validations and callbacks aren't added twice (@nesquena)
