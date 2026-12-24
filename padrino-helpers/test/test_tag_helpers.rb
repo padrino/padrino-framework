@@ -606,6 +606,7 @@ describe 'TagHelpers' do
       assert_equal '<b></b>', content_tag(:b, nothing)
       assert_equal "<ul>a\n\n</ul>", content_tag(:ul, ['a', nothing])
       assert_equal '<b>a&lt;b</b>', content_tag(:b, Class.new { def to_s; :'a<b'; end }.new)
+      assert_equal '<b>&lt;i&gt;</b>', content_tag(:b, Class.new { def html_safe?; true; end; def to_s; '<i>'; end }.new)
     end
 
     it 'should call the methods an app can override' do

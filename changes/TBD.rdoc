@@ -1,1 +1,1 @@
-- NEW #TBD `link_to` and `content_tag` take less time, 15 to 20% less on a page of links and tables, with the same output (@nesquena)
+- NEW #TBD `link_to` and `content_tag` take less time, 15 to 20% less on a page of links and tables, with the same output. An app that changes how `Padrino::SafeBuffer#concat` escapes text no longer changes the content of tags with it (@nesquena)
