@@ -29,7 +29,7 @@ module Padrino
         #
         def admin_find_all(model, keys)
           info = admin_info(model)
-          keys = [keys].flatten.grep(String).map { |key| info.cast(info.key, key.scrub) }.compact.uniq
+          keys = [keys].flatten.grep(String).map { |key| info.cast(info.key, key) }.compact.uniq
           keys.empty? ? [] : Records.of(model).where(info.key => keys).to_a
         end
 

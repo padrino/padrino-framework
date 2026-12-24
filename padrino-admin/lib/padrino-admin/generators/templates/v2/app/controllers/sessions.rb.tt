@@ -7,7 +7,8 @@
   end
 
   post :create do
-    if account = <%= @model_name %>.authenticate(params[:email], params[:password])
+    email, password = %i[email password].map { |name| params[name].to_s.scrub.delete("\0") }
+    if account = <%= @model_name %>.authenticate(email, password)
       set_current_account(account)
       redirect_back_or_default url(:base, :index)
     else

@@ -196,18 +196,24 @@ module Padrino
         Records.cap(found)
       end
 
-      # How many have each name of the enum +column+; nil is for those without a value, and false for the values the
-      # model has no name for. Nil when the database can't tell. MongoDB has no enums.
+      # How many there are in +:all+ and with each name of the enum +column+; nil is for those without a value, and false
+      # for the values the model has no name for. Past {COUNT_CAP} only +:all+ is known: the others are nil, as counting
+      # them would read the whole table. Nil when the database can't tell. MongoDB has no enums.
       def count_by(column)
+        limit = COUNT_CAP + 1
         # Under a name of its own, as Active Record gives nil for a value of the column that has no name.
         rows = case @orm
                when :activerecord
-                 held = @model.arel_table[column]
-                 @scope.except(:order, :limit, :offset, :includes).group(held).pluck(held.as('admin_value'), Arel.sql('COUNT(*)'))
+                 held = @scope.except(:order, :limit, :offset, :includes).select(@model.arel_table[column].as('admin_value')).limit(limit)
+                 @model.base_class.unscoped.from(held, :admin_states).group(:admin_value).pluck(:admin_value, Arel.sql('COUNT(*)'))
                when :sequel
-                 @scope.unordered.naked.group(column.to_sym).select_map([Sequel[column.to_sym].as(:admin_value), Sequel.function(:count).*.as(:admin_count)])
+                 held = @scope.unordered.naked.select(Sequel[column.to_sym].as(:admin_value)).limit(limit)
+                 held.from_self.group(:admin_value).select_map([:admin_value, Sequel.function(:count).*.as(:admin_count)])
                end
-        rows.each_with_object(Hash.new(0)) { |(value, count), found| found[value.nil? ? nil : @info.enum_name(column, value) || false] += count }
+        all = rows.sum(&:last)
+        return { all: all } if all > COUNT_CAP
+
+        rows.each_with_object(Hash.new(0).merge(all: all)) { |(value, count), found| found[value.nil? ? nil : @info.enum_name(column, value) || false] += count }
       rescue StandardError => e
         Padrino.logger&.error("Counting by #{column} failed: #{e.message.dup.force_encoding(Encoding::UTF_8).scrub}")
         nil

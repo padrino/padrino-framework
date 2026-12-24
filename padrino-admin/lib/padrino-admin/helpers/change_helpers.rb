@@ -67,7 +67,7 @@ module Padrino
           column = params[:column]
           value = params[:value] || (params[:change][column] if params[:change].is_a?(Hash) && column.is_a?(String))
           choice = admin_change_columns(model)[column]&.rassoc(value)
-          keys = [params[:ids]].flatten.grep(String).uniq
+          keys = [params[:ids]].flatten.grep(String).map(&:scrub).uniq
           return { error: pat(:nothing_changed) } if choice.nil? || keys.empty? || keys.size > CHANGE_LIMIT
 
           refused = keys.map { |key| [key, admin_change_one(model, key, column, value)] }.reject { |_, message| message.nil? }
@@ -102,7 +102,10 @@ module Padrino
           return admin_change_refusal(model, key, pat(:missing_record, model: admin_model_word(model))) unless record
           return if admin_save(record, column => value)
 
-          admin_change_refusal(model, key, admin_other_errors(record, admin_model_key(model), []).join(' '), record)
+          reason = admin_other_errors(record, admin_model_key(model), []).join(' ')
+          raise 'its model stopped the save without a message' if reason.empty?
+
+          admin_change_refusal(model, key, reason, record)
         rescue StandardError => e # one that can't be saved is no reason to stop
           Padrino.logger&.error("#{model} #{admin_short_text(key)} couldn't be changed: #{e.class}: #{e.message.dup.force_encoding(Encoding::UTF_8).scrub}")
           admin_change_refusal(model, key, pat(:broken), record)
@@ -119,11 +122,12 @@ module Padrino
           "#{text} #{admin_column_name(admin_model_key(model), column)}: #{label}"
         end
 
-        # The first messages, and how many more there are.
+        # The first messages, how many more there are, and what to do about those whose reason is only in the log.
         def admin_change_refusals(messages)
           size = 0
           named = messages.first(NAMED_REFUSALS).take_while.with_index { |message, index| (size += message.values.join.bytesize) <= FLASH_BYTES || index.zero? }
           named << pat(:and_more, count: messages.size - named.size) if named.size < messages.size
+          named << pat(:broken_hint) if messages.any? { |message| message['text'].end_with?(pat(:broken)) }
           named
         end
       end

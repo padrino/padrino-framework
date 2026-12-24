@@ -18,6 +18,8 @@ module BCrypt
     end
 
     def ==(other)
+      raise ArgumentError, 'string contains null byte' if other.include?("\0")
+
       to_s == "hashed:#{other}"
     end
     alias is_password? ==

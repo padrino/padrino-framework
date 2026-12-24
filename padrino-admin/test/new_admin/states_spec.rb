@@ -15,12 +15,17 @@ describe 'The states of a list' do
     [0, 0, 1, 9, nil].each_with_index { |state, index| add :jobs, title: "J#{index}", state: state, rush: index.odd?, size: 'xs' }
   end
 
-  def with_page(options)
-    page = ADMIN.admin_pages['Job']
-    ADMIN.admin_pages['Job'] = page.merge(options)
+  def with_page(options, model = 'Job')
+    page = ADMIN.admin_pages[model]
+    ADMIN.admin_pages[model] = page.merge(options)
     yield
   ensure
-    ADMIN.admin_pages['Job'] = page
+    ADMIN.admin_pages[model] = page
+  end
+
+  # What the first page has of a model.
+  def standing(name, page = shown)
+    page.xpath("//*[contains(@class, 'admin-standing')][..//a[text()='#{name}']]").css('a').map { |link| [link.text, address(link['href'])] }
   end
 
   it 'has a link for each, also for one without records, and counts them' do
@@ -72,12 +77,12 @@ describe 'The states of a list' do
     add_jobs
     visit '/admin/jobs?filter[state]=queued&page=2'
     assert_equal [1, 2], [queries('jobs').grep(/GROUP BY/).size, queries('jobs').grep_v(/GROUP BY/).size], 'a page past the last one reads the last one too'
-    assert_empty queries('jobs').grep(/LIMIT \(?10001/)
+    assert_empty queries('jobs').grep_v(/GROUP BY/).grep(/COUNT\(/i)
     add :jobs, *Array.new(26) { |index| { title: "K#{index}", state: 0 } }
     assert_equal 3, names(visit('/admin/jobs?filter[state]=queued&page=2')).size
     assert_equal ['All 31', ''], states.first, 'from the first page on'
     Padrino::Admin::Records.of(Job.order(:title)).count_by('state')
-    assert_empty queries('jobs').grep(/GROUP BY.*ORDER/), 'PostgreSQL refuses an order by another column than the one that is grouped'
+    assert_empty queries('jobs').grep(/GROUP BY/).grep(/ORDER/), 'the database would sort the whole table first'
     run_sql 'DELETE FROM jobs'
     visit '/admin/', 'mover'
     assert_equal 1, queries('jobs').size, 'an empty table has nothing to count'
@@ -97,43 +102,56 @@ describe 'The states of a list' do
 
   it 'has none for an enum with more than six values, for another column, or for one that no filter has' do
     add_jobs
-    with_page(detail: :size) { assert_empty states(visit('/admin/jobs')) }
-    with_page(detail: :made_on) { assert_empty states(visit('/admin/jobs')) }
-    with_page(detail: nil) { assert_empty states(visit('/admin/jobs')) }
+    with_page({ detail: :size }) { assert_empty states(visit('/admin/jobs')) }
+    with_page({ detail: :made_on }) { assert_empty states(visit('/admin/jobs')) }
+    with_page({ detail: nil }) { assert_empty states(visit('/admin/jobs')) }
     Padrino::Admin::List.any_instance.stubs(:filters).returns([])
     assert_equal %w[J4 J3 J2 J1 J0], names(visit('/admin/jobs'))
   end
 
-  it 'says where counting stopped' do
+  # A database without an index on the state would read all of a large table for the numbers.
+  it 'has no numbers past where counting stops' do
     add_jobs
-    with_constant(Padrino::Admin::Records, :COUNT_CAP, 1) { assert_equal ['All 1+', 'Queued 1+', 'Running 1', 'Done 0', 'Not set 1'], states(visit('/admin/jobs')).map(&:first) }
+    add :jobs, *Array.new(26) { |index| { title: "K#{index}", state: 0 } }
+    with_constant(Padrino::Admin::Records, :COUNT_CAP, 29) do
+      assert_equal({ all: 30 }, Padrino::Admin::Records.of(Job).count_by('state'), 'there are 31')
+      assert_equal [['All 29+', '', 'true'], ['Queued', '?filter[state]=queued'], ['Running', '?filter[state]=running'], ['Done', '?filter[state]=done'],
+                    ['Not set', '?filter[state]=__null__']], states(visit('/admin/jobs'))
+      assert_equal ["1\u201325 of 29+", ['29+']], [shown.at_css('.card-footer > span').text, shown.css('nav.admin-states span').map(&:text)]
+      assert_equal 3, names(visit('/admin/jobs?filter[state]=queued&page=2')).size
+      assert_equal ["26\u201328 of 28", ['Queued', '?filter[state]=queued', 'true']], [shown.at_css('.card-footer > span').text, states[1]]
+      assert_equal ['All 5', 'Queued 2', 'Running 1', 'Done 0', 'Not set 1'], states(visit('/admin/jobs?q=J')).map(&:first), 'of those that the search leaves'
+      expected = [['Queued', '/admin/jobs?filter[state]=queued'], ['Running', '/admin/jobs?filter[state]=running'], ['Done', '/admin/jobs?filter[state]=done'],
+                  ['Not set', '/admin/jobs?filter[state]=__null__']]
+      assert_equal [expected, '29+'], [standing('Jobs', visit('/admin/')), shown.at_xpath("//a[text()='Jobs'][@href='/admin/jobs'][not(ancestor::nav)]/following-sibling::span").text]
+      add :sales, *Array.new(30) { { stage: 'packed' } }
+      with_page({ detail: :stage }, 'Sale') do
+        assert_equal ['In transit', 'Packed'], visit('/admin/sales').css('nav.admin-states a').map { |link| link.text.strip }.drop(1).sort, 'a column that always has a value'
+        assert_equal ['In transit', 'Packed'], standing('Sales', visit('/admin/')).map(&:first).sort
+      end
+    end
   end
 
   it 'counts enums that hold a yes or no, or a text' do
     add :texts, { title: 'A', answer: true, mood: 'warm' }, { title: 'B', answer: false, mood: 'cold' }, { title: 'C', answer: true, mood: 'cold' }
-    page = ADMIN.admin_pages['Text']
     counted = %i[answer mood].to_h do |detail|
-      ADMIN.admin_pages['Text'] = page.merge(detail: detail)
-      [detail, visit('/admin/texts').css('nav.admin-states a').map { |link| link.text.squeeze(' ').strip }]
+      [detail, with_page({ detail: detail }, 'Text') { visit('/admin/texts').css('nav.admin-states a').map { |link| link.text.squeeze(' ').strip } }]
     end
     assert_equal({ answer: ['All 3', 'Negative 1', 'Positive 2'], mood: ['All 3', 'Cold 2', 'Warm 1'] }, counted.transform_values(&:sort))
     assert_equal %w[A], names(visit('/admin/texts?filter[mood]=warm'))
-  ensure
-    ADMIN.admin_pages['Text'] = page
   end
 
   it 'has those of each page on the first page, each a link to its list' do
     add_jobs
-    standing = ->(page) { page.xpath("//*[contains(@class, 'admin-standing')][..//a[text()='Jobs']]").css('a').map { |link| [link.text, address(link['href'])] } }
     expected = [['2 Queued', '/admin/jobs?filter[state]=queued'], ['1 Running', '/admin/jobs?filter[state]=running'], ['1 Not set', '/admin/jobs?filter[state]=__null__']]
     page = visit('/admin/')
-    assert_equal expected, standing.call(page)
+    assert_equal expected, standing('Jobs', page)
     assert_equal 'Totals', page.xpath("//h2[..//a[text()='Jobs']]").text
     assert_equal 1, queries('jobs').grep(/count\(/i).size
     run_sql 'DELETE FROM jobs'
-    assert_empty standing.call(visit('/admin/'))
+    assert_empty standing('Jobs', visit('/admin/'))
     # Someone who sees no model with a time gets a card for each page.
     add_jobs
-    assert_equal expected, standing.call(visit('/admin/', 'mover'))
+    assert_equal expected, standing('Jobs', visit('/admin/', 'mover'))
   end
 end

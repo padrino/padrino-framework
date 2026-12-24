@@ -16,8 +16,8 @@ module Padrino
         #
         # - a link to a record that doesn't exist, unless the record already had that link;
         # - an enum value that the model has no name for, unless the record already held it;
-        # - a number or a date that isn't one, or that the column can't hold. The record keeps the value it had. A
-        #   column whose setter the model defines itself takes any text;
+        # - bytes that aren't text, and a number or a date that isn't one, or that the column can't hold. The record
+        #   keeps the value it had. A column whose setter the model defines itself takes any text;
         # - a text that is longer than its column holds, unless the record already held it;
         # - a value that must be unique and that only the database refused.
         #
@@ -27,9 +27,11 @@ module Padrino
         #   An Active Record, Sequel or Mongoid record.
         # @param [Hash, nil] values
         #   The form's part of +params+, such as <tt>params[:post]</tt>.
+        # @param [Boolean] ready
+        #   False for a form with a mistake that the page found: the record then only says what else is wrong.
         # @return [Boolean]
         #
-        def admin_save(record, values)
+        def admin_save(record, values, ready = true)
           links = admin_info(record.class).link_columns.select { |_, column| record.respond_to?(column) }
           linked = links.transform_values { |column| record.public_send(column).to_s }
           problems = {}
@@ -39,7 +41,7 @@ module Padrino
 
           broken = links.select { |link, column| admin_save_broken?(record, link, column, values[column].to_s.strip, linked[link]) }
           problems.update(broken.values.to_h { |column| [column, pat(:link_missing)] }, admin_save_too_long(record, held))
-          saved = problems.empty? ? Records.save(record) : admin_save_refuse(record, problems)
+          saved = ready && problems.empty? ? Records.save(record) : admin_save_refuse(record, problems)
           @_admin_refused = !saved
           saved
         rescue StandardError => e
@@ -77,14 +79,18 @@ module Padrino
             return :keep
           end
 
-          # A setter of the model's own can take other texts; those of the ORMs are in a module.
-          return typed if !typed.is_a?(String) || !info.measure?(column) || record.method("#{column}=").owner.is_a?(Class)
+          return typed unless typed.is_a?(String)
 
-          text = typed.valid_encoding? ? typed.gsub(/\A[[:space:]]+|[[:space:]]+\z/, '') : typed
-          return text if text.empty? || info.link_columns.value?(column) || info.holds?(column, text)
+          if ModelInfo.text?(typed)
+            # A setter of the model's own can take other texts; those of the ORMs are in a module.
+            return typed if !info.measure?(column) || record.method("#{column}=").owner.is_a?(Class)
+
+            text = typed.gsub(/\A[[:space:]]+|[[:space:]]+\z/, '')
+            return text if text.empty? || info.link_columns.value?(column) || info.holds?(column, text)
+          end
 
           problems[column] = pat(:not_valid)
-          ((@_admin_typed ||= {}.compare_by_identity)[record] ||= {})[column] = typed
+          ((@_admin_typed ||= {}.compare_by_identity)[record] ||= {})[column] = admin_safe_text(typed)
           :keep
         end
 

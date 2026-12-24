@@ -45,6 +45,11 @@ module Padrino
         end
       end
 
+      # Whether every database can hold +text+: most refuse bytes that aren't UTF-8, and some a null character.
+      def self.text?(text)
+        text.valid_encoding? && !text.include?("\0")
+      end
+
       attr_reader :model, :orm
 
       def initialize(model)
@@ -226,7 +231,7 @@ module Padrino
       # one: a database, or its ORM, may read "58abc" as 58, or refuse to compare it.
       #
       def cast(column, text)
-        return if orm == :sequel && db_type(column) == 'uuid' && !UUID.match?(text)
+        return if !ModelInfo.text?(text) || (orm == :sequel && db_type(column) == 'uuid' && !UUID.match?(text))
 
         value = read(column, text)
         return if value.is_a?(Integer) && value.bit_length > 63

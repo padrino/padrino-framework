@@ -41,6 +41,7 @@ describe 'Signing in' do
     assert_match %r{\A(http://example\.org)?/admin/}, sign_in(:third)['Location']
     browser(guest(:fourth)).get('/admin/sessions/create')
     assert_equal '/admin/sessions/new', address(browser(:fourth).last_response['Location'])
+    ["a\xFF", "a\0b"].each { |typed| assert_equal [200, 200], [sign_in(:fourth, email: typed).status, sign_in(:fourth, typed).status], typed }
   end
 
   it 'says so when the session ended or the page is too old, and saves nothing' do
@@ -182,6 +183,15 @@ describe 'The menu and the account' do
     ['', '   '].each do |blank|
       change({ password: blank, password_confirmation: 'x', current_password: 'password123' })
       assert_includes problems('viewer').map(&:last), '#account_password'
+    end
+    ["a\xFF", "a\0b"].each do |typed|
+      { { name: typed } => 'name', { email: typed, current_password: 'password123' } => 'email', { email: typed } => 'email',
+        { password: typed, password_confirmation: typed, current_password: 'password123' } => 'password' }.each do |sent, field|
+        assert_equal 200, change(sent).status, sent
+        assert_includes problems('viewer'), ["#{field.capitalize} isn't valid", "#account_#{field}"]
+      end
+      change({ email: 'new@example.com', current_password: typed })
+      assert_equal [['Current password is not correct.', '#current_password']], problems('viewer')
     end
     assert_equal before, account
 

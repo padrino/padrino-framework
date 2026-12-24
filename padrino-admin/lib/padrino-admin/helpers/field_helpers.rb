@@ -150,7 +150,7 @@ module Padrino
           options = { class: 'form-control', 'aria-describedby' => admin_field_id(form, column, 'hint') }.merge(options)
           # The ORM can drop what was typed, such as text for a UUID.
           typed = params[form.model_name.to_s]
-          options[:value] = typed[column.to_s] if typed.is_a?(Hash) && typed[column.to_s].is_a?(String)
+          options[:value] = admin_safe_text(typed[column.to_s]) if typed.is_a?(Hash) && typed[column.to_s].is_a?(String)
           input = form.public_send(info.type_name(column) == 'integer' ? :number_field : :text_field, column, admin_field_options(form, column, options))
           input + content_tag(:div, hints.join(" \u2014 "), id: admin_field_id(form, column, 'hint'), class: 'form-text')
         end

@@ -58,13 +58,14 @@ module Padrino
         end
 
         ##
-        # Returns the links above a list to the records in each state, with their counts: "All 340", "Pending 83". There
-        # are none unless the +detail+ of {Pages#admin_page} is an enum with few values that the list has a filter for.
+        # Returns the links above a list to the records in each state, with their counts: "All 340", "Pending 83". Past
+        # {Records::COUNT_CAP} records the states have none: "All 10,000+", "Pending". There are no links unless the
+        # +detail+ of {Pages#admin_page} is an enum with few values that the list has a filter for.
         #
         # @param [Padrino::Admin::List] list
         # @return [Array<Hash>]
-        #   each with its +:name+, its +:count+ as text, the +:params+ of the list it leads to, and whether it is the
-        #   +:current+ one.
+        #   each with its +:name+, its +:count+ as text or nil, the +:params+ of the list it leads to, and whether it is
+        #   the +:current+ one.
         #
         def admin_list_states(list)
           counts = list.state_counts
@@ -73,9 +74,9 @@ module Padrino
           state = list.state
           filters = list.applied_filters.to_h { |filter| [filter.column, filter.text] }
           choices = [[pat(:all), nil], *admin_choices(state.kind, state.names)]
-          choices << [pat(:not_set), List::NOT_SET] if counts[List::NOT_SET].positive? || state.text == List::NOT_SET
+          choices << [pat(:not_set), List::NOT_SET] if state.text == List::NOT_SET || (state.nullable && !counts[List::NOT_SET]&.zero?)
           choices.map do |name, text|
-            { name: name, count: admin_count(Records.cap(counts[text])), current: state.text == text,
+            { name: name, count: (admin_count(Records.cap(counts[text])) if counts[text]), current: state.text == text,
               params: admin_list_params(page: nil, filter: filters.merge(state.column => text).compact) }
           end
         end

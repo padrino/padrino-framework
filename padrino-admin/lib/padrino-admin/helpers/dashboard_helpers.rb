@@ -21,7 +21,8 @@ module Padrino
         #   with +:pages+, each with a +:name+ and a +:path+. That of a model also has the +:new_path+ of its form and the
         #   +:word+ for one of its records, and its +:count+ as text, which is a dash in HTML when the database couldn't tell.
         #   When the enum that says where a record stands has few values (see {Pages#admin_page}), it has the +:states+ its
-        #   records are in, each with its +:name+, its +:count+ as text and the +:path+ of the list of those.
+        #   records are in, each with its +:name+, its +:count+ as text and the +:path+ of the list of those. Past
+        #   {Records::COUNT_CAP} records it has every state that they can be in, with nil for the count.
         #   +:many+ says whether they are more than {DASHBOARD_PAGES}. +:recent+ has the records added last, of all pages:
         #   each with the name of its +:model+, its own +:name+, a +:path+, its enum as +:detail+ in HTML, and its +:time+.
         #   It is nil when no model has a +created_at+ and keys in that order. Then, unless there are too many of them,
@@ -70,7 +71,9 @@ module Padrino
         # @return [Padrino::SafeBuffer, nil]
         #
         def admin_dashboard_states(page)
-          links = (page[:states] || []).map { |state| link_to(content_tag(:b, state[:count]) + " #{state[:name]}", state[:path]) }
+          links = (page[:states] || []).map do |state|
+            link_to(state[:count] ? content_tag(:b, state[:count]) + " #{state[:name]}" : state[:name], state[:path])
+          end
           content_tag(:span, links.join.html_safe, class: 'admin-standing w-100') if links.any?
         end
 
@@ -98,7 +101,7 @@ module Padrino
           state = settings.admin_page_for(model)[:detail]
           names = all.info.state_names(state)
           found = all.count_by(state) if names.any? && records != []
-          count = if found then Records.cap(found.values.sum)
+          count = if found then Records.cap(found[:all])
                   else limit && records.size < limit ? [records.size, false] : all.count
                   end
           { new_path: admin_link_path(model, :new), word: admin_model_word(model), count: admin_count(count), states: admin_dashboard_standing(model, state, names, found),
@@ -112,9 +115,10 @@ module Padrino
         def admin_dashboard_standing(model, state, names, found)
           return unless found
 
-          choices = admin_choices(:enum, names) << [pat(:not_set), nil]
-          choices.reject { |_, value| found[value].zero? }.map do |name, value|
-            { name: name, count: admin_count(Records.cap(found[value])), path: admin_link_path(model, :index, filter: { state => value || List::NOT_SET }) }
+          choices = admin_choices(:enum, names)
+          choices << [pat(:not_set), nil] if admin_info(model).nullable?(state)
+          choices.reject { |_, value| found[value]&.zero? }.map do |name, value|
+            { name: name, count: (number_with_delimiter(found[value]) if found[value]), path: admin_link_path(model, :index, filter: { state => value || List::NOT_SET }) }
           end
         end
 

@@ -30,7 +30,7 @@
 <% elsif column[:field_type] == :password_field -%>
     <div class="mb-3<%= " #{width}" if width %>">
       <%%= <%= label %>, class: 'form-label' %>
-      <%%= f.password_field <%= name %>, admin_field_options(f, <%= name %>, class: 'form-control', autocomplete: 'new-password', 'aria-describedby' => f.object.id && '<%= @orm.name_param %>_password_hint'<%= autofocus %>) %>
+      <%%= f.password_field <%= name %>, admin_field_options(f, <%= name %>, value: nil, class: 'form-control', autocomplete: 'new-password', 'aria-describedby' => f.object.id && '<%= @orm.name_param %>_password_hint'<%= autofocus %>) %>
       <%%= admin_field_error(f, <%= name %>) %>
 <% if column[:name].to_sym == :password -%>
       <%% if f.object.id %>

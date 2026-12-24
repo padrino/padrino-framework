@@ -128,6 +128,29 @@ describe 'A form' do
     assert_equal 1, row('pages', 1)['state']
   end
 
+  # The databases take each of these in their own way, or not at all.
+  ["a\xFF", "a\0b"].each do |typed|
+    it "refuses #{typed.inspect}, which isn't text, in any field and keeps what the record had" do
+      add :countries, code: 'no', name: 'Norge'
+      add :buyers, name: 'A', country_code: 'no', manager_id: 1, vip: true
+      add :parcels, title: 'P', units: 5, boxes: 1, code: 'c'
+      add :teams, title: 'Core'
+      add :pages, title: 'A', slug: 'a', body: 'x', author_name: 'A', team_id: 1
+      { 'buyers' => %w[name country_code manager_id vip], 'parcels' => %w[title units boxes code], 'pages' => %w[body author_name team_id] }.each do |table, columns|
+        before = row(table, 1)
+        columns.each do |column|
+          name = "#{table.chomp('s')}[#{column}]"
+          assert_equal 200, save("/admin/#{table}/edit/1", name => typed).status, name
+          assert_match(/ isn't valid\z/, problems.first.first, name)
+          assert_equal ['true', 1], [shown.at_css("[name='#{name}']:not([type=hidden])")['aria-invalid'], problems.size], name
+        end
+        assert_equal before, row(table, 1)
+        assert_equal 200, save("/admin/#{table}/new", "#{table.chomp('s')}[#{columns.first}]" => typed).status
+      end
+      assert_equal [404, 302], [browser.get("/admin/countries/show/#{CGI.escape(typed)}").status, browser.get("/admin/countries/delete?ids[]=#{CGI.escape(typed)}").status]
+    end
+  end
+
   it 'lets the model change what was typed before looking at it' do
     save('/admin/parcels/new', 'parcel[code]' => '  1234567890  ', 'parcel[boxes]' => 'a dozen')
     assert_equal ['1234567890', 12], row('parcels', 1).values_at('code', 'boxes')
@@ -194,6 +217,8 @@ describe 'A form' do
                  [field('page[team_id]'), shown.at_css('[name="page[team_id]"]')['type'], queries('teams').size]
     visit('/admin/pages/edit/1')
     assert_equal 1, queries('teams').size, 'the name of the one it has'
+    save('/admin/pages/edit/1', 'page[team_id]' => "2\0")
+    assert_equal ["2\uFFFD", ["Team isn't valid"]], [field('page[team_id]').first, problems.map(&:first)]
     run_sql 'DELETE FROM teams WHERE id > 2'
     links = Padrino::Admin::Helpers::LinkHelpers
     links.large_tables = links.large_tables.transform_values { |seen| seen - links::LARGE_TABLE_RECHECK }.freeze
@@ -230,6 +255,9 @@ describe 'A form' do
     assert_equal 'hashed:new password', row('accounts', 2)['crypted_password']
     save('/admin/accounts/edit/2', 'account[password]' => 'another one', 'account[password_confirmation]' => 'typo')
     assert_equal ["Password confirmation #{ON_SEQUEL ? 'must confirm password' : "doesn't match Password"}"], problems.map(&:first)
+    assert_equal([nil, nil], shown.css('main [type=password]').map { |input| input['value'] })
+    save('/admin/accounts/new', 'account[name]' => 'Kept', 'account[password]' => 'another one', 'account[password_confirmation]' => 'another one')
+    assert_equal(['Kept', nil, nil], shown.css('#account_name, main [type=password]').map { |input| input['value'] })
   end
 
   # SQLite keeps any text, so these types are as MySQL and PostgreSQL name them.

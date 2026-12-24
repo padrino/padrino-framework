@@ -158,7 +158,7 @@ module Padrino
         end
 
         ##
-        # Returns +value+ as text any page can show, with a mark for each byte that isn't text.
+        # Returns +value+ as text any page can show, with a mark for each byte that isn't text and for each null character.
         #
         # @param [Object] value
         # @return [String]
@@ -167,7 +167,7 @@ module Padrino
           raw = value.to_s
           # A string of raw bytes gives ASCII text: any other would clash with those bytes in a form field.
           mark = raw.encoding == Encoding::BINARY ? '?' : "\uFFFD"
-          raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: mark).scrub
+          raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: mark).scrub.tr("\0", mark)
         end
 
         ##

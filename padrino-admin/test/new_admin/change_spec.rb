@@ -102,13 +102,15 @@ describe 'Change selected' do
     with_constant(Padrino::Admin::Helpers::ChangeHelpers, :NAMED_REFUSALS, 9) { change(:state, 'running', [*1..9]) }
     found = messages
     assert_equal ['3 jobs were changed. State: Running'], found['success']
-    assert_equal ["#7 wasn't changed. This job doesn't exist", "Saved elsewhere wasn't changed. Something went wrong", "Stops wasn't changed.", "Raises wasn't changed. Something went wrong",
-                  "3 wasn't changed. Title can't be blank", "Done before wasn't changed. State can't change once it is done"], found['danger']
+    assert_equal ["#7 wasn't changed. This job doesn't exist", "Saved elsewhere wasn't changed. Something went wrong", "Stops wasn't changed. Something went wrong",
+                  "Raises wasn't changed. Something went wrong", "3 wasn't changed. Title can't be blank", "Done before wasn't changed. State can't change once it is done",
+                  'The error is in the log. Go back and try again; if it happens twice, tell whoever runs this site.'], found['danger']
     assert_equal [2, 3, 4, 5, 6], ticked.sort
     links = shown.css('.alert-danger a').map { |link| [link.text, link['href']] }
     assert_equal [['Saved elsewhere', '#row-6'], ['Stops', '#row-5'], ['Raises', '#row-4'], ['3', '#row-3'], ['Done before', '#row-2']], links
     assert_equal [1, 2, 0, 0, 0, 0, 1, 1], column('state')
-    assert_equal 2, logged.size
+    assert_equal ['Job 4', 'Job 5', 'Job 6'], logged.map { |line| line[/\AJob \d+/] }.sort
+    assert_includes logged.join("\n"), "Job 5 couldn't be changed: RuntimeError: its model stopped the save without a message"
     refute_includes browser.last_response.body, 'secret details'
     assert_empty visit('/admin/jobs').css('main > .alert, tbody input[checked]'), 'they are there once'
     assert_match(/\AError: /, change(:state, 'running', [2]).then { browser.follow_redirect! && shown.at_css('title').text })
@@ -118,7 +120,7 @@ describe 'Change selected' do
   it 'names five, and keeps what it says small enough for a cookie' do
     12.times { |index| add :jobs, title: "J#{index}", state: 2 }
     change(:state, 'running', [*1..12])
-    assert_equal ["J11 wasn't changed. State can't change once it is done", 'and 7 more'], messages['danger'].values_at(0, 5)
+    assert_equal ["J11 wasn't changed. State can't change once it is done", 'and 7 more', nil], messages['danger'].values_at(0, 5, 6)
     assert_equal [*1..12], ticked.sort
     run_sql "UPDATE jobs SET title = '#{"\u{1F469}" * 200}'"
     change(:state, 'running', [*1..12])
@@ -154,7 +156,7 @@ describe 'Change selected' do
     assert_equal({ error: 'Nothing was changed.' }, app.admin_change(Account, column: 'role', value: 'true', ids: ['2']))
     Padrino::Admin::ModelInfo.any_instance.unstub(:kind)
     send_change(good.merge('ids' => ['1', '1', "2\0", 'x', "\xFF"]))
-    assert_equal ['1 job was changed. State: Done'], messages['success']
+    assert_equal [['1 job was changed. State: Done'], "This job doesn't exist"], [messages['success'], shown.css('.alert-danger > div').map { |line| line.text[/changed\. (.*)/, 1] }.uniq.join]
   ensure
     ADMIN.admin_pages['Account'] = page if page
   end

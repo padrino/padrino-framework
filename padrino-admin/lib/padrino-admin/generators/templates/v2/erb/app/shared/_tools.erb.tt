@@ -51,7 +51,7 @@
   <%% if states.any? %>
     <nav class="nav nav-underline admin-states" aria-label="<%%= h(admin_column_name(model, list.state.column)) %>">
       <%% states.each do |state| %>
-        <a class="nav-link<%%= ' active' if state[:current] %>"<%%= ' aria-current="true"'.html_safe if state[:current] %> href="<%%= url(route, :index, state[:params]) %>"><%%= h(state[:name]) %> <span><%%= state[:count] %></span></a>
+        <a class="nav-link<%%= ' active' if state[:current] %>"<%%= ' aria-current="true"'.html_safe if state[:current] %> href="<%%= url(route, :index, state[:params]) %>"><%%= h(state[:name]) %><%%= h(' ') + content_tag(:span, state[:count]) if state[:count] %></a>
       <%% end %>
     </nav>
   <%% end %>

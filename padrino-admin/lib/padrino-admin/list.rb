@@ -73,8 +73,9 @@ module Padrino
       attr_reader :searchable_columns
       # @return [Filter, nil] The enum that says where a record stands, when a filter has it and it has few values.
       attr_reader :state
-      # @return [Hash{String, nil => Integer}, nil] How many records the search and the other filters leave with each
-      #   value of {#state}, by its text in the address, and in all under nil; nil when the database couldn't tell.
+      # @return [Hash{String, nil => Integer, nil}, nil] How many records the search and the other filters leave with
+      #   each value of {#state}, by its text in the address, and in all under nil. When those are more than are counted,
+      #   each value has nil. Nil when the database couldn't tell.
       attr_reader :state_counts
 
       # @api private
@@ -258,7 +259,7 @@ module Padrino
       end
 
       # Shows page +number+, or the last one when it is past that. A single page needs no count, and the counts by state
-      # have it.
+      # have it up to where counting stops.
       def fetch(filtered, number)
         @state_counts = state_counts_of(filtered.count_by(@state.column)) if @state
         return if @state&.impossible?
@@ -267,7 +268,8 @@ module Padrino
         rows = rows_of(filtered, number)
         return show(rows) if number == 1 && rows.size <= @per_page
 
-        count, capped = @state_counts ? Records.cap(@state_counts[@state.text]) : filtered.count
+        known = @state_counts && @state_counts[@state.text]
+        count, capped = known ? Records.cap(known) : filtered.count
         if rows.empty? && count.positive?
           number = capped ? 1 : pages(count)
           rows = rows_of(filtered, number)
@@ -278,7 +280,7 @@ module Padrino
       def state_counts_of(found)
         return unless @state && found
 
-        { nil => found.values.sum, NOT_SET => found[nil] }.merge(@state.names.to_h { |name| [name, found[name]] })
+        { nil => found[:all], NOT_SET => found[nil] }.merge(@state.names.to_h { |name| [name, found[name]] })
       end
 
       def show(rows, number = 1, count = rows.size, capped = false)

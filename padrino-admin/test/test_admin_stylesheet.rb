@@ -29,6 +29,12 @@ describe 'The style sheet of the new admin' do
     images.each { |image| assert_path_exists File.expand_path(image, @folder) }
   end
 
+  it 'should keep apart the parts of a link or a button that it puts side by side for a finger' do
+    rules = @application[/^@media \(pointer: coarse\).*?^\}/m].scan(/\{[^{}]*display: (?:inline-)?flex;[^{}]*\}/)
+    refute_empty rules
+    assert_empty rules.grep_v(/ gap: /), 'the space between two parts is not shown there'
+  end
+
   it 'should give fields a border of at least 3:1 against the card in both themes' do
     luminance = lambda do |color|
       digits = color.length == 3 ? color.gsub(/./) { |digit| digit * 2 } : color

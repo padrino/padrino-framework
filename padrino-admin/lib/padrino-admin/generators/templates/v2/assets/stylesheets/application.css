@@ -327,7 +327,7 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item { min-height: 2.75rem; }
   .btn, .page-link, .admin-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
   .nav-link, .dropdown-item { display: flex; align-items: center; gap: 0.25rem; }
-  .admin-standing a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .admin-standing a { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; }
   .form-control, .form-select { font-size: 1rem; }
   .form-check-input { width: 1.25rem; height: 1.25rem; margin-top: 0; }
   .form-check { padding-left: 1.75rem; }
