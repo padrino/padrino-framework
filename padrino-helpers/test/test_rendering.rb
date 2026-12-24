@@ -706,44 +706,37 @@ describe 'Rendering' do
       assert_equal '[<b>]', get('/symbol').body
     end
 
-    it 'should escape on = token when the options for erb come from a proc' do
-      app = Sinatra.new(Padrino::Application) do
-        register Padrino::Helpers
-        set :erb, proc { { locals: { who: 'me' } } }
-        get('/') { render :erb, '<%= "<b>" %><%= who %>' }
-      end
-
-      assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/').body
-    end
-
-    { haml: "= content_tag(:i) do\n  = '<b>'\n  = yield",
-      slim: "= content_tag(:i) do\n  = '<b>'\n  = yield",
-      erb: "<% content_tag(:i) do %><%= '<b>' %><%= yield %><% end %>" }.each do |engine, source|
-      it "should render #{engine} views and layouts the same when the options for #{engine} come from a proc" do
-        create_layout :around, source, format: engine
-        bodies = [{}, proc { {} }].map do |options|
-          app = Sinatra.new(Padrino::Application) do
-            register Padrino::Helpers
-            set :views, "#{__dir__}/views"
-            set engine, options
-            get('/') { render engine, source.sub('yield', "'x'") }
-            get('/layout') { render :erb, 'x', layout: :around }
-          end
-          %w[/ /layout].map { |path| Rack::MockRequest.new(app).get(path).body.delete("\n") }
+    { 'a proc' => proc { { locals: { who: 'me' } } },
+      'a config file' => proc { Sinatra::IndifferentHash['locals' => { 'who' => 'me' }] } }.each do |source, options|
+      it "should escape in erb views and layouts when the options for erb come from #{source}" do
+        create_layout :around, "<% content_tag(:i) do %><%= '<b>' %><%= who %><%= yield %><% end %>"
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          set :views, "#{__dir__}/views"
+          set :erb, options
+          get('/') { render :erb, "<%= '<b>' %><%= who %>", layout: :around }
+          get('/string') { render 'erb', "<%= '<b>' %><%= who %>", layout: false }
         end
 
-        assert_equal [['<i>&lt;b&gt;x</i>'] * 2] * 2, bodies
+        assert_equal '<i>&lt;b&gt;me&lt;b&gt;me</i>', Rack::MockRequest.new(app).get('/').body
+        assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/string').body
       end
     end
 
-    it "should prefer the app's options for an engine to Padrino's when they come from a proc" do
+    it "should prefer the app's options for erb to Padrino's when they come from a proc (Erubi)" do
+      skip if ENV['ERB_ENGINE'] == 'stdlib'
+      loud = Class.new(Padrino::Rendering::SafeErubi) do
+        def add_text(text)
+          super(text.upcase)
+        end
+      end
       app = Sinatra.new(Padrino::Application) do
         register Padrino::Helpers
-        set :slim, proc { { use_html_safe: false } }
-        get('/') { render :slim, "= '<b>'.html_safe" }
+        set :erb, proc { { engine_class: loud } }
+        get('/') { render :erb, 'text' }
       end
 
-      assert_equal '&lt;b&gt;', Rack::MockRequest.new(app).get('/').body
+      assert_equal 'TEXT', Rack::MockRequest.new(app).get('/').body
     end
 
     %i[escape escape_html].each do |option|

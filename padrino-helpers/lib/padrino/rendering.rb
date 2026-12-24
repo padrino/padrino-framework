@@ -192,8 +192,10 @@ module Padrino
 
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
-        engine_options = engine_options_for(engine)
+        engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
         options = engine_options.merge(options)
+        # ERB escapes only with Padrino's own options, which a proc or a method for the app's would replace.
+        options = options.merge(Padrino::Rendering.engine_configurations[:erb]) { |_, given, _| given } if engine.to_s == 'erb'
 
         # extract generic options
         locals          = options.delete(:locals) || locals         || {}
@@ -225,7 +227,8 @@ module Padrino
 
         # render layout
         if layout
-          options = { views: views, layout: false, eat_errors: eat_errors, scope: scope }.merge(layout_options)
+          layout_engine_options = settings.respond_to?(layout_engine) ? settings.send(layout_engine).dup : {}
+          options = layout_engine_options.update(views: views, layout: false, eat_errors: eat_errors, scope: scope).update(layout_options)
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
@@ -257,7 +260,7 @@ module Padrino
         # This means that no engine was explicitly defined
         data, engine = resolve_template(engine, options) if data.nil?
 
-        options[:layout] ||= @layout || false unless engine == :erb || settings.respond_to?(engine)
+        ensure_rendering_engine(engine) || (options[:layout] ||= @layout || false)
 
         # Cleanup the template.
         @current_engine, engine_was = engine, @current_engine
@@ -391,10 +394,10 @@ module Padrino
         [path.to_sym, engine.to_sym]
       end
 
-      # Padrino's options for an engine, which make it escape, with the app's own on top.
-      def engine_options_for(engine)
-        options = Padrino::Rendering.engine_configurations.fetch(engine.to_sym, {})
-        settings.respond_to?(engine) ? options.merge(settings.send(engine)) : options
+      def ensure_rendering_engine(engine)
+        return true if settings.respond_to?(engine)
+        return nil unless engine == :erb
+        settings.set :erb, Padrino::Rendering.engine_configurations[:erb]
       end
 
       def content_type_symbol(type)
@@ -438,7 +441,7 @@ unless defined? Padrino::Rendering::SlimTemplate
   end
 end
 
-unless defined?(Padrino::Rendering::ErubiTemplate) || defined?(Padrino::Rendering::ERBTemplate)
+unless defined? Padrino::Rendering::ErubiTemplate
   begin
     require 'erubi'
   rescue LoadError
