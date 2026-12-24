@@ -36,8 +36,6 @@ module Padrino
         INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, /[\p{Cc}\p{Noncharacter_Code_Point}]/u
       ).freeze
       private_constant :INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, :INVALID_ATTRIBUTE_NAME_CHARACTER
-      @tag_names = {}
-      @attribute_names = {}
 
       BOOLEAN_ATTRIBUTES = %i[
         autoplay
@@ -236,8 +234,8 @@ module Padrino
 
         options    = parse_data_options(name, options)
         attributes = tag_attributes(options)
-        name       = TagHelpers.checked_tag_name(name)
-        output     = "<#{name}#{attributes}>"
+        name       = TagHelpers.html_tag_name(name)
+        output     = +"<#{name}#{attributes}>"
         if content.respond_to?(:each) && !content.is_a?(String)
           content.each { |item| output << TagHelpers.content_text(item) << "\n" }
         else
@@ -348,7 +346,7 @@ module Padrino
       def tag(name, options = nil, open = false)
         options = parse_data_options(name, options)
         attributes = tag_attributes(options)
-        "<#{TagHelpers.checked_tag_name(name)}#{attributes}#{open ? '>' : ' />'}".html_safe
+        "<#{TagHelpers.html_tag_name(name)}#{attributes}#{open ? '>' : ' />'}".html_safe
       end
 
       ##
@@ -377,28 +375,6 @@ module Padrino
           end
         name.match?(invalid) ? name.gsub(invalid, '_') : name
       end
-
-      ##
-      # The same two for the helpers here, checking each symbol once: names given as symbols
-      # come from the code, so there are few. The strings returned are frozen when remembered.
-      #
-      # @api private
-      def self.checked_tag_name(name)
-        @tag_names[name] || html_tag_name(name).tap { |text| @tag_names = remember_name(@tag_names, name, text) }
-      end
-
-      # @api private
-      def self.checked_attribute_name(name)
-        @attribute_names[name] || html_attribute_name(name).tap { |text| @attribute_names = remember_name(@attribute_names, name, text) }
-      end
-
-      # Returns a new Hash instead of changing the one other threads may be reading.
-      def self.remember_name(names, name, text)
-        return names unless name.is_a?(Symbol) && names.size < 256
-
-        names.merge(name => text.dup.freeze)
-      end
-      private_class_method :remember_name
 
       ##
       # Returns the content of a tag as text, escaped unless it's marked as safe.
@@ -504,9 +480,9 @@ module Padrino
       #   # => '#'
       #
       def escape_link(link)
-        return '#' if unsafe_uri_scheme?(link)
+        return link.gsub(' ', '%20') unless unsafe_uri_scheme?(link)
 
-        link.include?(' ') ? link.gsub(' ', '%20') : String.new(link)
+        '#'
       end
 
       ##
@@ -545,7 +521,7 @@ module Padrino
           end
           next unless value
 
-          name = TagHelpers.checked_attribute_name(key)
+          name = TagHelpers.html_attribute_name(key)
           name = '_' if name.empty?
           if value.is_a?(Hash)
             nested = nested_values(name, value)
@@ -581,9 +557,10 @@ module Padrino
       #
       def escape_value(string)
         string = string.collect { |item| TagHelpers.value_to_s(item) }.join(' ') if string.is_a?(Array)
-        string = TagHelpers.valid_text(TagHelpers.value_to_s(string)) unless string.is_a?(String) && string.valid_encoding?
+        string = TagHelpers.valid_text(TagHelpers.value_to_s(string))
         return string unless string.match?(ESCAPE_REGEXP)
 
+        # An attribute keeps its single quotes, which CGI.escapeHTML would escape.
         string.include?("'") ? string.gsub(ESCAPE_REGEXP, ESCAPE_VALUES) : CGI.escapeHTML(string)
       end
 

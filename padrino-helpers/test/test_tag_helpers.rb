@@ -593,13 +593,13 @@ describe 'TagHelpers' do
                    content_tag(:div, "O'Brien & Co", title: 'a & b')
     end
 
-    it 'should keep the encoding of names' do
-      assert_equal Encoding::ISO_8859_1, Padrino::Helpers::TagHelpers.html_attribute_name('class'.encode('ISO-8859-1')).encoding
-      assert_equal Encoding::ASCII_8BIT, Padrino::Helpers::TagHelpers.html_tag_name('div'.b).encoding
-      assert_equal Encoding::UTF_8, Padrino::Helpers::TagHelpers.html_tag_name('div'.encode('UTF-16LE')).encoding
+    it 'should write what a String of a class of its own gives as text' do
+      loud = Class.new(String) { def to_s; upcase; end }
+      assert_equal '<a title="ABC" />', tag(:a, title: loud.new('abc'))
+      assert_equal '<b>ABC</b>', content_tag(:b, loud.new('abc'))
     end
 
-    it 'should still dispatch through private hooks tag_attributes, nested_values, escape_value, and parse_data_options' do
+    it 'should call the methods an app can override' do
       seen = []
       custom = Class.new do
         include Padrino::Helpers

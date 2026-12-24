@@ -205,7 +205,7 @@ describe 'AssetTagHelpers' do
       refute_match('<script', actual_link)
     end
 
-    it 'should normalize case-insensitive href option order and pass escaped href to parse_conditions' do
+    it 'should take the last href option in any letter case and give the escaped one to parse_conditions' do
       assert_equal '<a href="/upper" class="c">Go</a>', link_to('Go', '/base', 'HREF' => '/upper', href: '/sym', class: 'c')
       assert_equal '<a href="/upper" class="c">Go</a>', link_to('Go', '/base', href: '/sym', 'HREF' => '/upper', class: 'c')
       assert_equal '<a href="#">Bad</a>', link_to('Bad', '/safe', 'HREF' => 'javascript:alert(1)')
