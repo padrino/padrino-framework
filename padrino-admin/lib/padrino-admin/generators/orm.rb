@@ -82,11 +82,13 @@ module Padrino
           column_fields    = columns.dup
           column_fields.reject! { |column| excluded_columns.include?(column.name.to_s) }
           @column_fields ||= column_fields.map do |column|
-            # An enum reads back as its name, which a number input can't hold. Active Record takes the
-            # name back; Sequel doesn't, so its form holds the stored value.
-            stored = orm == :sequel && enum?(column.name)
-            input = enum?(column.name) && !stored ? :text_field : field_type(column.type)
-            value = input == :check_box ? "checked: f.object[:#{column.name}] == true" : "value: f.object[:#{column.name}].to_s" if stored
+            input = field_type(column.type)
+            if enum?(column.name)
+              # An enum reads back as its name. Active Record takes the name back; Sequel doesn't, so its form
+              # holds the stored value. A number input can't hold a name, nor a check box an unset value.
+              value = "value: f.object[:#{column.name}].to_s" if orm == :sequel
+              input = :text_field unless value && input == :number_field
+            end
             # A number input takes only whole numbers unless its step allows fractions.
             step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
             { name: column.name, field_type: input, step: step, value: value }
