@@ -1,0 +1,1 @@
+- FIX #TBD In ERB templates rendered with Erubi, `<%== value %>` prints a value that isn't a string as `<%= value %>` does: nil prints nothing instead of raising TypeError, and `<%== 5 %>` prints 5 instead of a control character (@nesquena)

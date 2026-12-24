@@ -7,7 +7,7 @@ module Padrino
         end
 
         def add_expression_result_escaped(code)
-          @src << " #{bufvar}.safe_concat (" << code << ');'
+          @src << " #{bufvar}.safe_concat((" << code << ').to_s);'
         end
 
         def add_text(text)

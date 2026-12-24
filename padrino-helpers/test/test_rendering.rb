@@ -693,6 +693,19 @@ describe 'Rendering' do
       assert_equal '<script></script>', body
     end
 
+    it 'should render values that are not strings on == token (Erubi)' do
+      skip if ENV['ERB_ENGINE'] == 'stdlib'
+      mock_app do
+        get('/nil') { render :erb, '[<%== nil %>]' }
+        get('/number') { render :erb, '[<%== 5 %>]' }
+        get('/symbol') { render :erb, '[<%== :"<b>" if true %>]' }
+      end
+
+      assert_equal '[]', get('/nil').body
+      assert_equal '[5]', get('/number').body
+      assert_equal '[<b>]', get('/symbol').body
+    end
+
     it 'should render haml to a SafeBuffer' do
       mock_app do
         layout do
