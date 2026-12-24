@@ -26,13 +26,14 @@ module Padrino
       #       end
       #
       #       get '/post/:id' do
-      #         cache_key :my_name
+      #         cache_key { "post-#{params[:id]}" }
       #         @post = Post.find(params[:id])
+      #         render 'posts/show'
       #       end
       #     end
       #   end
       #
-      # You can manually expire cache with CachedApp.cache.delete(:my_name)
+      # You can manually expire cache with CachedApp.cache.delete("post-#{post.id}")
       #
       # Note that the "latest" method call to <tt>expires</tt> determines its value: if
       # called within a route, as opposed to a controller definition, the route's
@@ -77,17 +78,17 @@ module Padrino
         #   controller '/blog', cache: true do
         #
         #     get '/post/:id' do
-        #       cache_key :my_name
+        #       cache_key { "post-#{params[:id]}" }
         #       @post = Post.find(params[:id])
+        #       render 'posts/show'
         #     end
         #   end
         #
         # @example
         #     get '/foo', cache: true do
-        #       cache_key { param[:id] }
-        #       "My id is #{param[:id}"
+        #       cache_key { params[:id] }
+        #       "My id is #{params[:id]}"
         #     end
-        #   end
         #
         def cache_key(name = nil, &block)
           raise 'Can not provide both cache_key and a block' if name && block

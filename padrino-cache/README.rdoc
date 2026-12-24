@@ -67,16 +67,18 @@ You can also cache on a controller-wide basis:
 You can also provide a custom <tt>cache_key</tt> in any route:
 
   class SimpleApp < Padrino::Application
+    register Padrino::Helpers
     register Padrino::Cache
     enable :caching
 
     get '/post/:id', cache: true do
       @post = Post.find(params[:id])
-      cache_key :my_name
+      cache_key { "post-#{params[:id]}" }
+      render 'posts/show'
     end
   end
 
-In this way you can manually expire cache with CachedApp.cache.delete(:my_name)
+In this way you can manually expire a post's page with <tt>SimpleApp.cache.delete("post-#{post.id}")</tt>,
 for example from the Post model after an update.
 
 If you specify <tt>cache: true</tt> but do not invoke <tt>expires</tt>,
@@ -162,6 +164,7 @@ to be cached. It can be used in within a route:
 
   # Caching a fragment
   class MyTweets < Padrino::Application
+    register Padrino::Helpers
     register Padrino::Cache  # includes helpers
     enable :caching          # turns on caching
 
@@ -171,7 +174,7 @@ to be cached. It can be used in within a route:
 
         @feed = cache("feed_for_#{username}", expires: 3) do
           @tweets = Tweet.all(username: username)
-          render 'partials/feedcontent'
+          render 'partials/feedcontent', layout: false
         end
 
         # Below outputs @feed somewhere in its markup
@@ -189,6 +192,7 @@ Note that any other action will reference the same content if it uses the same k
 
   # Multiple routes sharing the same cached fragment
   class MyTweets < Padrino::Application
+    register Padrino::Helpers
     register Padrino::Cache  # includes helpers
     enable :caching          # turns on caching
 
@@ -198,19 +202,19 @@ Note that any other action will reference the same content if it uses the same k
 
         @feed = cache("feed_for_#{username}", expires: 3) do
           @tweets = Tweet.all(username: username)
-          render 'partials/feedcontent'
+          render 'partials/feedcontent', layout: false
         end
 
         # Below outputs @feed somewhere in its markup
         render 'feeds/show'
       end
 
-      get :mobile_feed, map: '/:username.iphone' do
+      get :mobile_feed, map: '/:username/iphone' do
         username = params[:username]
 
         @feed = cache("feed_for_#{username}", expires: 3) do
           @tweets = Tweet.all(username: username)
-          render 'partials/feedcontent'
+          render 'partials/feedcontent', layout: false
         end
 
         render 'feeds/show.iphone'
@@ -225,6 +229,7 @@ Finally, to DRY up things a bit, we might do:
 
   # Multiple routes sharing the same cached fragment
   class MyTweets < Padrino::Application
+    register Padrino::Helpers
     register Padrino::Cache  # includes helpers
     enable :caching          # turns on caching
 
@@ -233,7 +238,7 @@ Finally, to DRY up things a bit, we might do:
       before do
         @feed = cache("feed_for_#{params[:username]}", expires: 3) do
           @tweets = Tweet.all(username: params[:username])
-          render 'partials/feedcontent'
+          render 'partials/feedcontent', layout: false
         end
       end
 
@@ -241,7 +246,7 @@ Finally, to DRY up things a bit, we might do:
         render 'feeds/show'
       end
 
-      get :mobile_feed, map: '/:username.iphone' do
+      get :mobile_feed, map: '/:username/iphone' do
         render 'feeds/show.iphone'
       end
     end
@@ -254,12 +259,13 @@ are shared between all code which accesses the cache using the same key.
 
 == Caching Store
 
-You can set a global caching option or a per app caching options.
+<tt>Padrino.cache</tt> is one store for the whole project that you read and write yourself. The page and
+fragment helpers above use the store of their app.
 
 === Global Caching Options
 
   Padrino.cache = Padrino::Cache.new(:LRUHash) # default choice
-  Padrino.cache = Padrino::Cache.new(:File, dir: Padrino.root('tmp', app_name.to_s, 'cache')) # Keeps cached values in file
+  Padrino.cache = Padrino::Cache.new(:File, dir: Padrino.root('tmp', 'cache')) # Keeps cached values in file
   Padrino.cache = Padrino::Cache.new(:Memcached) # Uses default server at localhost
   Padrino.cache = Padrino::Cache.new(:Memcached, server: '127.0.0.1:11211', exception_retry_limit: 1)
   Padrino.cache = Padrino::Cache.new(:Memcached, backend: memcached_or_dalli_instance)
@@ -310,11 +316,12 @@ do our user a favor and instantly re-render the feed.
 
   # Expiring fragment-level cached content
   class MyTweets < Padrino::Application
+    register Padrino::Helpers
     register Padrino::Cache # includes helpers
     enable :caching         # turns on caching
-    enable :session         # we'll use this to store last time visited
+    enable :sessions        # we'll use this to store last time visited
 
-    COMPANY_FOUNDING = Time.utc( 2010, "April" )
+    COMPANY_FOUNDING = Time.utc(2010, 4)
 
     controller :tweets do
       get :feed, map: '/:username' do
@@ -328,7 +335,7 @@ do our user a favor and instantly re-render the feed.
         session[:last_visit] = Time.now
         @feed = cache("feed since #{last_visit}", expires: 60) do
           @tweets = @tweets.find_all { |t| !t.deleted? }
-          render 'partials/feedcontent'
+          render 'partials/feedcontent', layout: false
         end
 
         render 'feeds/show'

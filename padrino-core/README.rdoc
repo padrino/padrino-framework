@@ -79,8 +79,9 @@ These classes can be extended in order to create a Sinatra web application. Thes
 functionality afforded by Sinatra.
 
 Padrino has support for an enhanced base application class <tt>Padrino::Application</tt>. <tt>Padrino::Application</tt>
-expands the capabilities of Sinatra::Application and automatically provides the resulting application access to all of
-the padrino framework's functionalities.
+expands the capabilities of Sinatra::Application with Padrino's routing and controllers. An application registers the
+other components it uses, such as <tt>Padrino::Helpers</tt> (which includes rendering), <tt>Padrino::Mailer</tt> or
+<tt>Padrino::Cache</tt>.
 
 === Simple Application Definition
 
@@ -92,6 +93,8 @@ Let us first take a look at the simplest possible Padrino application:
   Padrino.load!
 
   class SimpleApp < Padrino::Application
+    register Padrino::Helpers
+
     get '/' do
       'Hello world'
     end
@@ -142,7 +145,7 @@ as well as mapping the route aliases to an explicit url:
     end
 
     get :account, map: '/the/accounts/:name/and/:id' do
-      # access params[:name] and params[:index]
+      # access params[:name] and params[:id]
     end
   end
 
@@ -156,8 +159,8 @@ and even configure the +provides+ for each route:
 
     get :other, with: [:id, :name], provides: [:html, :json] do
       case content_type
-        when :js    then ... end
-        when :json  then ... end
+        when :html then '<p>Other</p>'
+        when :json then '{"page": "other"}'
       end
     end
   end
@@ -185,25 +188,29 @@ Unlike Sinatra, Padrino supports automatic template lookups such as:
   render 'account/index'
 
 This render does not require any template engine to be specified and will choose the first one that is discovered.
-The existing render function works as well if an engine type should be specified:
+The existing render function works as well if an engine type should be specified. When you do, name the template with a
+symbol, because a string is rendered as the template itself:
 
-# example.haml
-render :haml, 'account/index'
+  # account/index.haml
+  render :haml, :'account/index'
 
 For a complete overview of the Padrino rendering system, check out the
 {Routing and Controller guide}[http://padrinorb.com/guides/controllers/rendering/].
 
 === Layout
 
-With Padrino you can (like rails do) use for your custom layout, disable it
+With Padrino you can (like rails do) use your custom layout:
 
   class SimpleApp < Padrino::Application
-
-    # Disable layouts
-    disable layout
+    register Padrino::Helpers
 
     # Use the layout located in views/layouts/custom.haml
     layout :custom
+  end
+
+or render a template without one:
+
+  render 'account/index', layout: false
 
 For a complete overview of the layout functionality,
 check out the {Routing and Controller guide}[http://padrinorb.com/guides/controllers/layouts/].
@@ -236,8 +243,8 @@ check out the {Padrino Development Guide}[http://padrinorb.com/guides/features/d
 === Application Logging
 
 Padrino also supports robust logging capabilities. By default, logging information will
-go to the STDOUT in development (for use in a console) and in an environment-specific log file <tt>log/development.log</tt>
-in test and production environments.
+go to the STDOUT in development (for use in a console) and to the log file <tt>log/production.log</tt> in production.
+In the test environment it is discarded.
 
 To use the logger within a Padrino application, simply refer to the <tt>logger</tt> method accessible
 within your app and any controller or views:

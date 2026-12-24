@@ -15,27 +15,25 @@ three output helpers worth mentioning: <tt>content_for</tt>, <tt>capture_html</t
 The content_for functionality supports capturing content and then rendering this into a different place
 such as within a layout. One such popular example is including assets onto the layout from a template:
 
-  # app/views/site/index.erb
-  ...
+  <%# app/views/site/index.erb %>
+  <%# ... %>
   <% content_for :assets do %>
     <%= stylesheet_link_tag 'index', 'custom' %>
   <% end %>
-  ...
+  <%# ... %>
 
 Added to a template, this will capture the includes from the block and allow them to be yielded into the layout:
 
-  # app/views/layout.erb
-  ...
+  <%# app/views/layout.erb %>
   <head>
     <title>Example</title>
     <%= stylesheet_link_tag 'style' %>
     <%= yield_content :assets %>
   </head>
-  ...
 
 This will automatically insert the contents of the block (in this case a stylesheet include) into the
 location the content is yielded within the layout. You can also check if content exists for a block using
-<tt>content_for?(true)</tt> which returns true if content exists.
+<tt>content_for?(:assets)</tt> which returns true if content exists.
 
 The capture_html and the concat_content methods allow content to be manipulated and stored for use in building
 additional helpers accepting blocks or displaying information in a template. One example is the use of
@@ -87,15 +85,15 @@ Asset helpers are intended to help insert useful html onto a view template such 
 hyperlinks, mail_to links, images, stylesheets, javascript, import maps and preload links. An example
 of their uses would be on a simple view template:
 
-  # app/views/example.haml
-  ...
+  -# app/views/example.haml
+  -# ...
   %head
     = stylesheet_link_tag 'layout'
     = javascript_include_tag 'application'
     = preload_link_tag '/fonts/inter.woff2'
     = javascript_importmap_tag 'app', imports: { 'app' => 'app', 'chart' => 'https://cdn.example.com/chart.js' }
   %body
-    ...
+    -# ...
     = flash_tag :notice
     %p= link_to 'Blog', '/blog', class: 'example'
     %p Mail me at #{mail_to 'fake@faker.com', "Fake Email Link", cc: "test@demo.com"}
@@ -223,11 +221,11 @@ This plugin also has support for useful additions such as partials (with support
 
 Using render plugin helpers is extremely simple. If you want to render an erb template in your view path:
 
-  render :erb, 'path/to/erb/template'
+  render :erb, :'path/to/erb/template'
 
 or using haml templates works just as well:
 
-  render :haml, 'path/to/haml/template'
+  render :haml, :'path/to/haml/template'
 
 There is also a method which renders the first view matching the path and removes the need to define an engine:
 
@@ -235,8 +233,8 @@ There is also a method which renders the first view matching the path and remove
 
 Finally, we have the all-important partials support for rendering mini-templates onto a page:
 
-  partial 'photo/_item', object: @photo, locals: { foo: 'bar' }
-  partial 'photo/_item', collection: @photos
+  partial 'photo/item', object: @photo, locals: { foo: 'bar' }
+  partial 'photo/item', collection: @photos
 
 For more information on using the render and partial helpers, check out the guide for
 {Padrino Helpers}[http://padrinorb.com/guides/application-helpers/render-helpers/].
