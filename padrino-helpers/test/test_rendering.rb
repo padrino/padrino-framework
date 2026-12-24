@@ -706,6 +706,16 @@ describe 'Rendering' do
       assert_equal '[<b>]', get('/symbol').body
     end
 
+    it 'should escape on = token when the options for erb come from a proc' do
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set :erb, proc { { locals: { who: 'me' } } }
+        get('/') { render :erb, '<%= "<b>" %><%= who %>' }
+      end
+
+      assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/').body
+    end
+
     %i[escape escape_html].each do |option|
       it "should escape on = token and not on == token with the #{option} option (Erubi)" do
         skip if ENV['ERB_ENGINE'] == 'stdlib'
@@ -916,14 +926,15 @@ describe 'Rendering' do
     end
 
     # Loads padrino-helpers in a subprocess with stub libraries on the load path (a stub that
-    # raises LoadError hides a gem the bundle has) after running prelude, renders ERB, runs check
-    # and returns the body.
-    def render_erb_with(stubs, prelude: '', check: '', core_first: true, setting: '')
+    # raises LoadError hides a gem the bundle has) after running prelude, runs first, renders ERB,
+    # runs check and returns the body.
+    def render_erb_with(stubs, prelude: '', check: '', first: '', core_first: true, setting: '')
       script = <<~RUBY
         #{prelude}
         #{"require 'padrino-core'" if core_first}
         require 'padrino-helpers'
         require 'padrino-core'
+        #{first}
         app = Sinatra.new(Padrino::Application) do
           register Padrino::Helpers
           #{setting}
@@ -950,9 +961,49 @@ describe 'Rendering' do
     end
 
     it "should escape erb with Ruby's ERB when the app sets erb options and erubi is missing" do
-      ["set :erb, trim: '-'", 'set :erb, layout: false'].each do |setting|
-        assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, setting: setting)
+      check = <<~'RUBY'
+        body = ->(rack_app) { Rack::MockRequest.new(rack_app).get('/').body }
+        options = { trim: '-', locals: { who: 'me' } }
+        { hash: options, proc: proc { options } }.each do |kind, value|
+          app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set :erb, value
+            get('/') { render :erb, "<% if true -%>\nx<%= '<b>' %><%= who %>\n<% end -%>" }
+          end
+          abort "#{kind}: #{body[app]}" unless body[app] == "x&lt;b&gt;me\n"
+        end
+      RUBY
+      ["set :erb, trim: '-'", 'set :erb, layout: false', 'set(:erb) { { layout: false } }'].each do |setting|
+        assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, setting: setting, check: check)
       end
+    end
+
+    it "should escape in an erb layout around a haml view with Ruby's ERB, whatever rendered first" do
+      check = <<~'RUBY'
+        Dir.mkdir('views') unless Dir.exist?('views')
+        File.write('views/around.erb', '<%= "<i>" %><%= yield %>')
+        make = lambda do |options|
+          Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set :erb, options if options
+            set :views, File.expand_path('views')
+            get('/') { render :haml, '%p= "<b>"', layout: 'around' }
+          end
+        end
+        bodies = [nil, { trim: '-' }].map { |options| Rack::MockRequest.new(make[options]).get('/').body }
+        abort bodies.inspect unless bodies == ["&lt;i&gt;<p>&lt;b&gt;</p>\n"] * 2
+      RUBY
+      render_erb_with({ 'erubi' => hidden }, check: check)
+      render_erb_with({ 'erubi' => hidden }, first: check)
+    end
+
+    it "should leave the erb templates of other libraries alone with Ruby's ERB" do
+      check = <<~'RUBY'
+        other = Sinatra.new { get('/') { erb '<%= "<b>" %>' } }
+        bodies = [Rack::MockRequest.new(other).get('/').body, Tilt['erb'].new { '<%= "<b>" %>' }.render]
+        abort bodies.inspect unless bodies == ['<b>', '<b>']
+      RUBY
+      render_erb_with({ 'erubi' => hidden }, first: check, check: check)
     end
 
     it "should render erb with Ruby's ERB when the app loads the erubis gem and erubi is missing" do

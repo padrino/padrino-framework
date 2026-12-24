@@ -192,7 +192,7 @@ module Padrino
 
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
-        engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
+        engine_options = engine_options_for(engine)
         options = engine_options.merge(options)
 
         # extract generic options
@@ -225,8 +225,7 @@ module Padrino
 
         # render layout
         if layout
-          layout_engine_options = settings.respond_to?(layout_engine) ? settings.send(layout_engine).dup : {}
-          options = layout_engine_options.update(views: views, layout: false, eat_errors: eat_errors, scope: scope).update(layout_options)
+          options = engine_options_for(layout_engine).merge(views: views, layout: false, eat_errors: eat_errors, scope: scope).merge(layout_options)
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
@@ -258,7 +257,7 @@ module Padrino
         # This means that no engine was explicitly defined
         data, engine = resolve_template(engine, options) if data.nil?
 
-        ensure_rendering_engine(engine) || (options[:layout] ||= @layout || false)
+        options[:layout] ||= @layout || false unless settings.respond_to?(engine)
 
         # Cleanup the template.
         @current_engine, engine_was = engine, @current_engine
@@ -392,20 +391,11 @@ module Padrino
         [path.to_sym, engine.to_sym]
       end
 
-      def ensure_rendering_engine(engine)
-        return true if settings.respond_to?(engine) && (engine != :erb || erb_configured?)
-        return nil unless engine == :erb
-        require 'erb'
-      rescue LoadError
-        # do nothing since erb is not available
-      else
-        require 'padrino/rendering/erb_template'
-        settings.set :erb, Padrino::Rendering.engine_configurations[:erb]
-      end
-
-      # Without Erubi, `set :erb` in the app doesn't mean that Padrino's own ERB template is loaded.
-      def erb_configured?
-        defined?(Padrino::Rendering::ErubiTemplate) || settings.erb[:safe_buffer]
+      # The app's options for an engine on top of Padrino's, which a proc or a method for the
+      # app's options would otherwise replace.
+      def engine_options_for(engine)
+        return {} unless settings.respond_to?(engine)
+        Padrino::Rendering.engine_configurations.fetch(engine, {}).merge(settings.send(engine))
       end
 
       def content_type_symbol(type)
@@ -449,11 +439,11 @@ unless defined? Padrino::Rendering::SlimTemplate
   end
 end
 
-unless defined? Padrino::Rendering::ErubiTemplate
+unless defined?(Padrino::Rendering::ErubiTemplate) || defined?(Padrino::Rendering::ERBTemplate)
   begin
     require 'erubi'
   rescue LoadError
-    # do nothing since erubi is not available
+    require 'padrino/rendering/erb_template'
   else
     require 'padrino/rendering/erubi_template'
   end
