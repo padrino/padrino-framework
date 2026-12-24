@@ -333,14 +333,14 @@ describe 'RenderHelpers' do
       mock_app do
         get('/mixed') { partial 'row', collection: [1, 'b', nil, false] }
         get('/leading') { partial 'row', collection: [nil, false, 1] }
-        get('/frozen_locals') { partial 'row', collection: [nil, false], locals: { extra: 1 }.freeze }
+        get('/same_local') { partial 'row', collection: [nil, 1], locals: { row: 'from-locals' } }
       end
       get '/mixed'
       assert_equal '1,&quot;b&quot;,nil,false,', body
       get '/leading'
       assert_equal 'nil,false,1,', body
-      get '/frozen_locals'
-      assert_equal 'nil,false,', body
+      get '/same_local'
+      assert_equal 'nil,1,', body
     end
 
     it 'should keep locals precedence and defined? behaviour when called without collection or object' do
