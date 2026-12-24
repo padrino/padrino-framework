@@ -1,0 +1,261 @@
+require_relative 'helper'
+require 'bigdecimal'
+require 'nokogiri'
+
+# The pages of the new admin are tested whole in new_admin/. Here are the cases that no record of theirs has.
+describe 'The helpers of the new admin' do
+  let(:view) do
+    Object.new.extend(Padrino::Helpers::OutputHelpers, Padrino::Helpers::TagHelpers, Padrino::Helpers::AssetTagHelpers, Padrino::Helpers::FormatHelpers,
+                      Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers,
+                      *%i[View Record Value Field Link Save Delete List].map { |name| Padrino::Admin::Helpers.const_get("#{name}Helpers") }).tap do |object|
+      object.stubs(current_account: nil, settings: stub(admin_page_for: { title: :title }))
+    end
+  end
+
+  def record(**values)
+    Struct.new(*values.keys).new(*values.values)
+  end
+
+  describe 'admin_record_label' do
+    def label(title, **options)
+      view.admin_record_label(record(id: 7, title: title), :title, **options)
+    end
+
+    it 'should use the value on one line, and the id without one' do
+      assert_equal 'Hello wide world', label("  Hello \n wide\tworld ")
+      assert_equal '42', label(42)
+      [nil, '', " \n", "\u00a0\u3000"].each { |blank| assert_equal '7', label(blank) }
+      assert_equal(%w[7 7], [nil, :title].map { |attribute| view.admin_record_label(record(id: 7), attribute) })
+    end
+
+    it "should use the key of a Sequel model that isn't its id" do
+      item = lambda do |&key|
+        model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id code title])[:items]), &key)
+        view.admin_record_label(model.load(id: 5, code: 'sku-1', title: ''), :title)
+      end
+      assert_equal('sku-1', item.call { set_primary_key :code })
+      assert_equal('', item.call { no_primary_key })
+    end
+
+    it 'should shorten a long value between whole characters' do
+      assert_equal 'a' * 60, label('a' * 60)
+      assert_equal "#{'a' * 59}\u2026", label('a' * 61)
+      assert_equal "ab\u2026", label("abe\u0301de", limit: 4)
+      assert_equal "a\u2026", label("a\u{1F468}\u200D\u{1F469}\u200D\u{1F467}bcd", limit: 4)
+    end
+
+    it 'should give text that joins other text for invalid, binary and other encodings' do
+      values = ["caf\xE9", "caf\xE9".b, "caf\xE9 #{'x' * 80}".dup.force_encoding('ISO-8859-1'), "caf\u00e9 #{'x' * 80}".encode('UTF-16LE'), "\xFF\xD8\xFF\xE0\x00".b * 40]
+      values.each do |value|
+        encoding = value.encoding
+        text = label(value.freeze)
+        assert_predicate "\u00dcber #{text}", :valid_encoding?
+        assert_operator text.length, :<=, 60
+        assert_equal encoding, value.encoding
+      end
+      assert_equal ["caf\uFFFD", 'caf??', "caf#{'?' * 54}..."], ["caf\xE9", "caf\u00e9".b, "caf\u00e9#{"\u00e9" * 80}".b].map(&method(:label))
+    end
+  end
+
+  it 'should call a linked record by its name and surname, then by its other names, then by its key' do
+    label = ->(linked) { view.send(:admin_linked_label, linked) }
+    assert_equal 'Ada Lovelace', label.call(record(id: 1, name: 'Ada', surname: 'Lovelace'))
+    assert_equal 60, label.call(record(id: 1, name: 'x' * 500, surname: 'y' * 500)).length
+    assert_equal 'One two', label.call(record(id: 1, name: " One\n\ntwo ", email: 'one@example.com'))
+    assert_equal 'one@example.com', label.call(record(id: 1, name: '', email: 'one@example.com'))
+    assert_equal '#7', label.call(Class.new { def id; 7; end; def name; raise 'no name'; end }.new)
+  end
+
+  it 'should show a message as text around the link to its record' do
+    view.stubs(uri: nil)
+    assert_equal 'A &lt;b&gt; <a href="/x" class="alert-link" dir="auto">C &amp; D</a> &amp; E',
+                 view.admin_flash('text' => 'A <b> %{record} & E', 'record' => 'C & D', 'path' => '/x').to_s
+    assert_equal 'A &lt;b&gt;', view.admin_flash('A <b>').to_s
+  end
+
+  describe 'admin_value' do
+    def shown(column, value)
+      view.admin_value(record(column => value), column).to_s
+    end
+
+    it 'should show amounts with the separators of the language, and decimals with two places or more' do
+      numbers = { 1_234_567 => '1,234,567', BigDecimal('-1200.50') => '-1,200.50', 1000.0 => '1,000', BigDecimal('45') => '45.00', BigDecimal('0.125') => '0.125', 1.5 => '1.5',
+                  Float::INFINITY => 'Infinity', Float::NAN => 'NaN', 1e30 => '1.0e+30', Rational(1, 3) => '1/3' }
+      numbers.each { |number, text| assert_equal text, shown(:total, number) }
+      I18n.with_locale(:de) { assert_equal '1.200,50', shown(:total, BigDecimal('1200.5')) }
+    end
+
+    it 'should show years, codes, keys and other numbers that are no amounts as they are' do
+      %i[id order_id year founded_year zip zipcode code number position phone].each { |column| assert_equal '12026', shown(column, 12_026), column.to_s }
+      %i[paid numbers_sold].each { |column| assert_equal '12,026', shown(column, 12_026), column.to_s }
+    end
+  end
+
+  it 'should show three columns of a list on a phone, five on a tablet and all on a wide screen' do
+    row = record(name: 'One', maker: 'Two')
+    cells = Array.new(8) { |position| Nokogiri::HTML.fragment(view.admin_list_cell(row, position.zero? ? :name : :maker, position, link: '/one')).children.first }
+    assert_equal %w[th td td td td td td td], cells.map(&:name)
+    assert_equal([nil, nil, nil, *(['d-none d-sm-table-cell'] * 2), *(['d-none d-xl-table-cell'] * 3)], cells.map { |cell| cell['class'] })
+    assert_equal ['row', '/one', 'One'], [cells[0]['scope'], cells[0].at_css('a')['href'], cells[0].text]
+  end
+
+  it 'should colour the words it knows, however they are written, and leave the others plain' do
+    look = ->(value) { Nokogiri::HTML.fragment(view.admin_badge(value)).children.first.then { |badge| [badge.text, badge['class'].split[1]] } }
+    assert_equal [%w[Paid text-success-emphasis], %w[Refunded text-danger-emphasis], %w[Archived text-body-secondary]], ['paid', 'Refunded', :archived].map(&look)
+    assert_equal [['In transit', nil], ['On hold <b>', nil]], ['in_transit', 'on hold <b>'].map(&look)
+    view.settings.stubs(admin_badges: { in_transit: 'success' })
+    assert_equal ['In transit', 'text-success-emphasis'], look.call('In transit')
+  end
+
+  it 'should keep the theme for the whole admin, also at the root of the site' do
+    view.extend(Padrino::Admin::Helpers::ThemeHelpers)
+    cookies = {}
+    response = Object.new.tap { |answer| answer.define_singleton_method(:set_cookie) { |name, options| cookies[name] = options } }
+    view.stubs(request: stub(ssl?: true), response: response, settings: stub(rebase_url: '/'))
+    view.admin_set_theme('dark')
+    assert_equal ['/', 'dark', true], cookies.values.first.values_at(:path, :value, :secure)
+  end
+
+  describe 'admin_time_ago' do
+    before do
+      view.stubs(:pat).with(:time_ago, anything).returns('%{time} ago')
+      view.stubs(:pat).with(:time_ago, has_entry(time: 'about 2 hours')).returns('about 2 hours ago')
+      view.stubs(:pat).with(:time_format, anything).returns('%-d %b %Y, %H:%M')
+      view.stubs(:pat).with(:date_format, anything).returns('%-d %b %Y')
+    end
+
+    def tag(time, **options)
+      Nokogiri::HTML.fragment(view.admin_time_ago(time, **options)).at_css('time')
+    end
+
+    it 'should say how long ago a time was, with the exact time' do
+      time = Time.now.utc - 7200
+      assert_equal ['about 2 hours ago', time.strftime('%Y-%m-%d %H:%M:%S UTC'), time.iso8601], [tag(time).text, tag(time)['title'], tag(time)['datetime']]
+      assert_equal ['', '&lt;b&gt;'], [view.admin_time_ago(nil), view.admin_time_ago('<b>')]
+    end
+
+    it 'should show an old time, one to come and a day as they are' do
+      old = Time.utc(2020, 1, 2, 3, 4, 5)
+      assert_equal ['2 Jan 2020, 03:04 UTC', '2020-01-02 03:04:05 UTC'], [tag(old).text, tag(old)['title']]
+      assert_equal ['2 Jan 2020', '2020-01-02 03:04:05 UTC'], [tag(old, day: true).text, tag(old, day: true)['title']]
+      later = Time.now.utc + 7200
+      assert_equal later.strftime('%-d %b %Y, %H:%M UTC'), tag(later).text
+      assert_equal Date.today.strftime('%-d %b %Y'), tag(Date.today).text
+    end
+
+    it 'should not say "ago" twice in a language whose words have it' do
+      view.stubs(:time_ago_in_words).returns('hace 2 horas')
+      view.stubs(:pat).with(:time_ago, anything).returns('hace ')
+      assert_equal 'hace 2 horas', tag(Time.now - 7200).text
+    end
+  end
+
+  # Stands for a Mongoid document that belongs to an author, as Mongoid isn't in the bundle.
+  describe 'with a Mongoid document' do
+    before do
+      skip 'mongoid is loaded' if Object.const_defined?(:Mongoid, false)
+      @load_path = I18n.load_path.dup
+      I18n.load_path |= [File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__)]
+      document = Module.new
+      Object.const_set(:Mongoid, @mongoid = Module.new).const_set(:Document, document)
+      link = Struct.new(:name, :foreign_key, :polymorphic?) do
+        def class; Struct.new(:name).new('Mongoid::Association::Referenced::BelongsTo'); end
+      end
+      @note = Class.new do
+        include document
+        attr_accessor :title, :author_id, :failure
+        attr_reader :errors, :saved
+
+        %i[name to_s].each { |said| define_singleton_method(said) { 'Note' } }
+        define_singleton_method(:fields) { {} }
+        define_singleton_method(:relations) { { 'author' => link.new(:author, 'author_id', false) } }
+        def initialize(title = nil); @title = title; @errors = Class.new(Hash) { def add(name, text); (self[name] ||= []) << text; end }.new; end
+        def assign_attributes(values); values.each { |name, value| public_send("#{name}=", value) }; end
+        def [](name); public_send(name); end
+        def _id; 1; end
+        def author; author_id if author_id == 'known'; end
+        def valid?; errors.clear; title.to_s.empty? ? !errors.add(:title, "can't be blank") : true; end
+        def save; raise failure if failure; @saved = valid?; end
+        def destroy; raise failure if failure; true; end
+      end
+    end
+
+    after do
+      Object.send(:remove_const, :Mongoid) if @mongoid
+      I18n.load_path = @load_path if @load_path
+    end
+
+    def error(name, message, code = nil)
+      Class.new(StandardError) do
+        define_singleton_method(:name) { name }
+        define_method(:code) { code }
+      end.new(message)
+    end
+
+    it 'should refuse a link to a missing one, and keep one that was there before' do
+      note = @note.new
+      refute view.admin_save(note, 'title' => '', 'author_id' => 'missing')
+      assert_equal({ title: ["can't be blank"], author_id: ['must match an existing record'] }, note.errors.to_h)
+      refute note.saved
+      # As PostgreSQL does for a text where it has UUIDs.
+      note.define_singleton_method(:author) { author_id == 'zz' ? raise(ArgumentError, 'invalid input syntax') : super() }
+      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz')
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known')
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')
+
+      note.author_id = 'gone'
+      assert view.admin_save(note, 'title' => 'Renamed', 'author_id' => 'gone')
+      assert_equal %w[Renamed gone], [note.title, note.author_id]
+      assert view.admin_save(note, nil)
+    end
+
+    # Also as PostgreSQL and MySQL say it.
+    it 'should name the field of a duplicate value where the database does' do
+      mongo = 'Mongo::Error::OperationFailure'
+      taken = { title: ['is already taken'] }
+      somewhere = { base: ['Another record already has one of these values.'] }
+      {
+        ['ActiveRecord::RecordNotUnique', 'SQLite3::ConstraintException: UNIQUE constraint failed: notes.title'] => taken,
+        ['ActiveRecord::RecordNotUnique', 'SQLite3::ConstraintException: UNIQUE constraint failed: notes.title, notes.author_id'] => somewhere,
+        ['Sequel::UniqueConstraintViolation', "PG::UniqueViolation: ERROR:  duplicate key value\nDETAIL:  Key (title)=(caf\xE9) already exists.".b] => taken,
+        ['Sequel::UniqueConstraintViolation', 'PG::UniqueViolation: DETAIL:  Key (title, author_id)=(a, 1) already exists.'] => somewhere,
+        ['Sequel::UniqueConstraintViolation', "Mysql2::Error: Duplicate entry 'a' for key 'notes.title'"] => somewhere,
+        ['ActiveRecord::RecordNotUnique', 'PG::UniqueViolation: DETAIL:  Key (hidden)=(a) already exists.'] => somewhere,
+        [mongo, '[11000]: E11000 duplicate key error collection: x.notes index: title_1 dup key: { title: "a" }', 11_000] => taken,
+        [mongo, '[11000]: E11000 duplicate key error dup key: { title: "a", author_id: 1 }', 11_000] => somewhere
+      }.each do |details, errors|
+        note = @note.new
+        note.failure = error(*details)
+        refute view.admin_save(note, 'title' => 'a')
+        assert_equal errors, note.errors.to_h, details[1]
+      end
+    end
+
+    it 'should raise the other errors of a database' do
+      note = @note.new
+      [error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: notes.title'), error('Mongo::Error::OperationFailure', '[13]: not authorized', 13)].each do |failure|
+        note.failure = failure
+        assert_same failure, assert_raises(StandardError) { view.admin_save(note, 'title' => 'a') }
+        assert_same failure, assert_raises(StandardError) { view.admin_destroy(note) }
+      end
+    end
+
+    # MongoDB has no transactions here, so the message says what is gone.
+    it 'should say which one refused to be deleted and why, and what was deleted before' do
+      a, b, c = %w[A B C].map { |title| @note.new(title) }
+      assert view.admin_destroy([a, c])
+      b.failure = error('Mongoid::Errors::DeleteRestriction', 'restricted')
+      refute view.admin_destroy(b)
+      assert_equal "Note B can't be deleted. Other records still use it.", view.admin_destroy_error
+      refute view.admin_destroy([a, b, c])
+      assert_equal "Note A was deleted. Note B can't be deleted. Other records still use it.", view.admin_destroy_error
+
+      b.define_singleton_method(:destroy) { !errors.add(:base, 'It is on its way') }
+      refute view.admin_destroy([b, c])
+      assert_equal "Nothing was deleted. Note B can't be deleted. It is on its way", view.admin_destroy_error
+      b.errors.define_singleton_method(:details) { { base: [{ error: :destroy_restrict_with_error_dependencies_exist }] } }
+      refute view.admin_destroy([a, c, b])
+      assert_equal "2 notes were deleted. Note B can't be deleted. Other records still use it.", view.admin_destroy_error
+    end
+  end
+end

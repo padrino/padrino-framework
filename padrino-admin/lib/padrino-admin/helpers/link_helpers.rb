@@ -1,0 +1,149 @@
+module Padrino
+  module Admin
+    module Helpers
+      ##
+      # Helpers of a new admin that connect pages: a linked record by its name, and the lists of the records that point
+      # at one. They link only to pages that exist and that the account may open.
+      #
+      module LinkHelpers
+        # With more records than this, a table is too large for a menu.
+        # @api private
+        MENU_LIMIT = 200
+        # How long, in seconds, a table that is too large for a menu goes without being looked at again.
+        # @api private
+        LARGE_TABLE_RECHECK = 600
+
+        class << self
+          # When each model was last seen with too many records for a menu. Replaced whole, never changed.
+          # @api private
+          attr_accessor :large_tables
+        end
+        self.large_tables = {}.freeze
+
+        ##
+        # Lists what points at +record+: each has_many of its model whose model has a page in this admin
+        # that the account may open.
+        #
+        # @param [Object] record
+        # @return [Array<Hash>]
+        #   with the +:name+ of the association, the +:count+ of its records as text and the +:path+ of their list.
+        #
+        def admin_link_children(record)
+          admin_info(record.class).children.filter_map do |children|
+            next unless settings.admin_pages.key?(children.model.name)
+
+            key = admin_record_key(record)
+            path = admin_link_path(children.model, :index, filter: { children.column => key.to_s })
+            next unless path
+
+            { name: children.name, count: admin_count(Records.of(children.model).where(children.column => key).count), path: path }
+          end
+        end
+
+        ##
+        # Returns a link of the menu, marked when it is the page that is open.
+        #
+        # @param [String] name
+        # @param [String] path
+        # @param [Boolean] current
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_menu_link(name, path, current)
+          link_to(name, path, class: "nav-link#{' active' if current}", 'aria-current' => ('page' if current))
+        end
+
+        ##
+        # Returns what a page that says something went wrong needs to know about the address that was opened, or nil when
+        # it belongs to no model of this admin.
+        #
+        # @return [Hash, nil]
+        #   with the +:name+ of the page, the +:word+ for one of its records and the word for +:several+, and the +:path+
+        #   of its list, which is nil when the account may not open it.
+        #
+        def admin_requested_page
+          controller = request.path_info.split('/')[1]
+          model, page = settings.admin_pages.find { |_, candidate| candidate[:controller].to_s == controller }
+          return unless page
+
+          path = url(page[:controller], :index)
+          { name: Padrino::Inflections.humanize(controller), word: admin_model_word(model), several: admin_model_word(model, 2),
+            path: (path if admin_link_allowed?(path)) }
+        end
+
+        private
+
+        # The name of the record of +target+ with +key+, as a link to its page. It is plain text without a page the
+        # account may open, and "#" with the key without a record. On a list, one query for each column loads the
+        # records that all its rows link to.
+        def admin_link_to_record(record, column, target)
+          key = record.public_send(column)
+          unless admin_link_known(target).key?(key.to_s)
+            rows = admin_listed&.records&.include?(record) ? admin_listed.records : [record]
+            admin_link_records(target, rows.map { |row| row.public_send(column) })
+          end
+          path = admin_link_path(target, :show, id: key) if admin_link_known(target)[key.to_s]
+          name = admin_link_name(target, key)
+          path ? link_to(name, path, dir: 'auto') : content_tag(:span, name, dir: 'auto')
+        end
+
+        def admin_link_name(target, key)
+          record = admin_link_records(target, [key])[key.to_s]
+          record ? admin_linked_label(record) : "##{admin_short_text(key)}"
+        end
+
+        # The path of a page of +model+, or nil without one that the account may open.
+        def admin_link_path(model, action, params = {})
+          page = settings.admin_page_for(model)
+          return unless page
+
+          path = url(page[:controller], action, params)
+          path if admin_link_allowed?(path)
+        rescue Padrino::Routing::UnrecognizedException
+          nil
+        end
+
+        # Access rules hold paths inside the app, without the path it is mounted at.
+        def admin_link_allowed?(path)
+          access_control.allowed?(current_account, "/#{path[/\A[^?]*/].delete_prefix(settings.rebase_url('/'))}")
+        end
+
+        # The records of +target+ by key, as text; one missing key or more takes one query.
+        def admin_link_records(target, keys)
+          known = admin_link_known(target)
+          missing = keys.compact.uniq.reject { |key| known.key?(key.to_s) }
+          return known if missing.empty? || @_admin_link_options&.fetch(target, nil) # a menu has them all
+
+          missing.each { |key| known[key.to_s] = nil }
+          admin_link_remember(target, Records.of(target).where(admin_info(target).key => missing).to_a)
+        # A key that the database can't compare, or a table that is missing.
+        rescue StandardError
+          known
+        end
+
+        # The +[label, key]+ pairs of a menu of every record of +target+, or nil when they are too many for one.
+        def admin_link_options(target)
+          (@_admin_link_options ||= {}).fetch(target) do
+            now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            seen = LinkHelpers.large_tables[target.name]
+            records = Records.of(target).then_by_key.first(MENU_LIMIT + 1) unless seen && now - seen < LARGE_TABLE_RECHECK
+            if records && records.size > MENU_LIMIT
+              LinkHelpers.large_tables = LinkHelpers.large_tables.merge(target.name => now).freeze
+              records = nil
+            end
+
+            admin_link_remember(target, records) if records
+            @_admin_link_options[target] = records&.map { |record| [admin_linked_label(record), admin_record_key(record).to_s] }
+          end
+        end
+
+        def admin_link_known(target)
+          (@_admin_link_known ||= {})[target] ||= {}
+        end
+
+        def admin_link_remember(target, records)
+          records.each_with_object(admin_link_known(target)) { |record, known| known[admin_record_key(record).to_s] = record }
+        end
+      end
+    end
+  end
+end

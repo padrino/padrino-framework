@@ -1,0 +1,205 @@
+module Padrino
+  module Admin
+    module Helpers
+      ##
+      # Helpers for the lists of a new admin: they load one, link to it with its page, order, search and filters, and
+      # write the cells and the page numbers of its table.
+      #
+      module ListHelpers
+        ##
+        # Loads the page of a list that the address asks for, with `page`, `sort`, `q` and `filter[column]`.
+        #
+        # @param [Object] scope
+        #   An Active Record relation or class, a Sequel dataset or class, or a Mongoid criteria or class: the records
+        #   of one table, filtered or ordered, without joins, groups, a limit or their own selected columns.
+        # @param [Array<String, Symbol>, nil] sort
+        #   The columns the list may be sorted by.
+        # @param [Array<String, Symbol>, nil] search
+        #   The columns with text that the search looks in.
+        # @param [Array<String, Symbol>, nil] filter
+        #   The enum, boolean and link columns the list may be narrowed by, as in `filter[status]=paid`.
+        # @param [Integer] per_page
+        #   How many records a page has.
+        # @return [Padrino::Admin::List]
+        #
+        def admin_list(scope, sort: nil, search: nil, filter: nil, per_page: List::PER_PAGE)
+          @_admin_list = List.new(Records.of(scope), request.GET, sort: sort, search: search, filter: filter, per_page: per_page)
+        end
+
+        ##
+        # Returns the parameters that lead back to the list as it is now, with those of +changes+.
+        #
+        # @param [Hash] changes
+        #   Other parameters for the address, such as <tt>id: order.id</tt>, or new ones of the list, such as
+        #   <tt>page: 2</tt>. One that is nil is left out.
+        # @return [Hash]
+        #
+        # @example
+        #   url(:orders, :edit, admin_list_params(id: order.id)) # => "/admin/orders/edit/5?page=2&q=gift"
+        #
+        def admin_list_params(changes = {})
+          return @_admin_list.params(changes) if admin_listed
+
+          List.compact(List.clean(request.GET).merge(changes))
+        end
+
+        ##
+        # Returns the address of the list at the row of +record+.
+        #
+        # @param [Symbol] route
+        #   The controller of the list.
+        # @param [Object] record
+        # @return [String]
+        #
+        def admin_list_url(route, record)
+          url(route, :index, admin_list_params(fragment: Rack::Utils.escape_path("row-#{admin_record_key(record)}")))
+        end
+
+        ##
+        # Returns the header of a list's column, with a link that sorts by it when the list allows that.
+        #
+        # @param [Symbol] route
+        #   The controller of the list.
+        # @param [Symbol, String] column
+        # @param [String] label
+        # @param [Integer] position
+        #   Where the column is in the list, from 0.
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_list_sort_header(route, column, label, position)
+          options = { scope: 'col', class: admin_list_cell_class(column, position) }
+          return content_tag(:th, label, options) unless @_admin_list.sortable?(column)
+
+          link = link_to(label, url(route, :index, admin_list_params(sort: @_admin_list.next_sort(column), page: nil)))
+          order = { asc: 'ascending', desc: 'descending' }.fetch(@_admin_list.direction(column), 'none')
+          content_tag(:th, link, options.merge('aria-sort' => order))
+        end
+
+        ##
+        # Returns the cell of a list for +column+ of +record+: the first one is the header of the row and links to the
+        # record, amounts are on the right, and small screens show only the first few.
+        #
+        # @param [Object] record
+        # @param [Symbol, String] column
+        # @param [Integer] position
+        #   Where the column is in the list, from 0.
+        # @param [String, nil] link
+        #   The address of the record's page.
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_list_cell(record, column, position, link: nil)
+          return content_tag(:th, link_to(admin_record_label(record, column, limit: 120), link, dir: 'auto'), scope: 'row') if position.zero?
+
+          content_tag(:td, admin_value(record, column), class: admin_list_cell_class(column, position))
+        end
+
+        ##
+        # Returns the +[label, value]+ pairs of a menu that sorts the list, for screens too small for all its headers.
+        #
+        # @param [Symbol] model
+        #   The model name for the translation of the columns.
+        # @param [Padrino::Admin::List] list
+        # @return [Array<Array<String>>]
+        #
+        def admin_list_sort_options(model, list)
+          options = list.sortable_columns.flat_map do |column|
+            name = admin_column_name(model, column)
+            kind = admin_list_sort_kind(column)
+            if kind
+              [[pat("sort_#{kind}_up", column: name), column], [pat("sort_#{kind}_down", column: name), "-#{column}"]]
+            else # an enum or a link, which few sort by
+              { column => "\u2191", "-#{column}" => "\u2193" }.map { |value, arrow| ["#{name} #{arrow}", value] if value == list.sort }.compact
+            end
+          end
+          [[pat(:sort_default), '']] + options
+        end
+
+        ##
+        # Returns the bar under a list that says which of its records this page has and links to the other pages.
+        #
+        # @param [Symbol] route
+        #   The controller of the list.
+        # @param [Padrino::Admin::List] list
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_list_pagination(route, list)
+          summary = pat(:showing, from: number_with_delimiter(list.first_number), to: number_with_delimiter(list.last_number),
+                                  total: admin_count([list.total_count, list.capped?]))
+          bar = content_tag(:span, summary, class: 'text-body-secondary')
+          bar += admin_list_page_links(route, list) if list.page > 1 || list.next?
+          content_tag(:div, bar, class: 'card-footer d-flex flex-wrap align-items-center justify-content-between gap-2')
+        end
+
+        private
+
+        # The list that this page shows, if it shows one.
+        def admin_listed
+          defined?(@_admin_list) && @_admin_list
+        end
+
+        # The first record of the list that has a value in +column+.
+        def admin_list_sample(column)
+          (@_admin_list_samples ||= {}).fetch(column.to_s) do |name|
+            @_admin_list_samples[name] = admin_listed && admin_listed.records.find { |record| !record.public_send(name).nil? }
+          end
+        end
+
+        # Whether +column+ holds texts, numbers or dates, or nil for an enum, a link or a list without a value in it.
+        def admin_list_sort_kind(column)
+          record = admin_list_sample(column)
+          return if !record || admin_info(record.class).kind(column)
+
+          case record.public_send(column)
+          when Numeric then 'number'
+          when Date, Time then 'date'
+          when String then 'text'
+          end
+        end
+
+        # A phone shows the first three columns, a tablet five and a wider screen all of them.
+        def admin_list_cell_class(column, position)
+          amounts = admin_list_sort_kind(column) == 'number' && !admin_plain_number?(admin_list_sample(column).class, column)
+          width = if position > 4 then 'd-none d-xl-table-cell'
+                  elsif position > 2 then 'd-none d-sm-table-cell'
+                  end
+          classes = [('text-end' if amounts), width].compact
+          classes.join(' ') unless classes.empty?
+        end
+
+        def admin_list_page_links(route, list)
+          items = [admin_list_step(pat(:previous), route, (list.page - 1 if list.page > 1), 'prev')]
+          place = list.capped? ? pat(:page_num, page: list.page) : pat(:page_of, page: list.page, total: list.total_pages)
+          items << content_tag(:li, content_tag(:span, place, class: 'page-link'), class: 'page-item disabled d-sm-none')
+          items += admin_list_page_numbers(list).map do |number|
+            if number.nil?
+              content_tag(:li, content_tag(:span, "\u2026", class: 'page-link'), class: 'page-item disabled d-none d-sm-block')
+            elsif number == list.page
+              content_tag(:li, content_tag(:span, number.to_s, class: 'page-link', 'aria-current' => 'page'), class: 'page-item active d-none d-sm-block')
+            else
+              content_tag(:li, link_to(number.to_s, url(route, :index, admin_list_params(page: number)), class: 'page-link'), class: 'page-item d-none d-sm-block')
+            end
+          end
+          items << admin_list_step(pat(:next), route, (list.page + 1 if list.next?), 'next')
+          content_tag(:nav, content_tag(:ul, items.join.html_safe, class: 'pagination pagination-sm mb-0'), 'aria-label' => pat(:pagination))
+        end
+
+        # The link to the page before or after this one, or its name without a link when there is none.
+        def admin_list_step(label, route, page, rel)
+          return content_tag(:li, content_tag(:span, label, class: 'page-link', 'aria-disabled' => 'true'), class: 'page-item disabled') unless page
+
+          content_tag(:li, link_to(label, url(route, :index, admin_list_params(page: page)), class: 'page-link', rel: rel), class: 'page-item')
+        end
+
+        # The first and the last page and those around this one, with nil for the ones left out between them. Only this
+        # one when nobody knows how many there are.
+        def admin_list_page_numbers(list)
+          return [list.page] if list.capped?
+          return (1..list.total_pages).to_a if list.total_pages <= 7
+
+          pages = [1, list.page - 1, list.page, list.page + 1, list.total_pages].uniq.select { |number| number.between?(1, list.total_pages) }
+          pages.each_cons(2).flat_map { |before, number| number - before > 1 ? [nil, number] : [number] }.unshift(1)
+        end
+      end
+    end
+  end
+end

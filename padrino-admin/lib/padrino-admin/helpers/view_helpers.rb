@@ -2,6 +2,14 @@ module Padrino
   module Admin
     module Helpers
       module ViewHelpers
+        # How many characters the name of a record has at most, in a title, a message or a menu.
+        # @api private
+        LABEL_LIMIT = 60
+
+        # Words in the names of columns that are written in capitals.
+        # @api private
+        CAPITALS = /\b(?:api|css|html|id|ip|isbn|pdf|sku|url|uuid|vat|vip)\b/i.freeze
+
         ##
         # Icon's Bootstrap helper.
         #
@@ -24,6 +32,9 @@ module Padrino
         ##
         # Translates a given word for padrino admin.
         #
+        # The name of a model can be a symbol, for +model:+ and +models:+. It is shown as the language writes it in a
+        # sentence.
+        #
         # @param [String] word
         #  The specified word to admin translate.
         # @param [String] default
@@ -32,6 +43,9 @@ module Padrino
         # @return [String] The translated word for the current locale.
         #
         # @example
+        #   # => t('padrino.admin.new_title', model: 'order line'), and in German 'Order line'
+        #   pat(:new_title, model: :order_line)
+        #
         #   # => t('padrino.admin.profile', default: 'Profile')
         #   pat(:profile)
         #
@@ -41,6 +55,7 @@ module Padrino
         def padrino_admin_translate(word, *args)
           options = args.last.is_a?(Hash) ? args.pop : {}
           options[:default] ||= Padrino::Inflections.humanize(word)
+          %i[model models].each { |name| options[name] = admin_noun(options[name].to_s.tr('_', ' ')) if options[name].is_a?(Symbol) }
           t("padrino.admin.#{word}", options)
         end
         alias pat padrino_admin_translate
@@ -66,6 +81,48 @@ module Padrino
         alias mat t_attr
 
         ##
+        # Returns the name of a column as the pages of a new admin show it: its translation, else its own name in words.
+        #
+        # @param [Symbol] model
+        #   The model name for the translation.
+        # @param [Symbol, String] column
+        # @return [String]
+        #
+        # @example
+        #   admin_column_name(:product, :sku) # => "SKU"
+        #
+        def admin_column_name(model, column)
+          t("models.#{model}.attributes.#{column}", default: Padrino::Inflections.humanize(column).gsub(CAPITALS, &:upcase))
+        end
+
+        ##
+        # Returns the names of columns for the middle of a sentence. A translation stays as it is written.
+        #
+        # @param [Symbol] model
+        #   The model name for the translation.
+        # @param [Array<Symbol, String>] columns
+        # @return [String]
+        #
+        # @example
+        #   admin_column_words(:product, %i[name sku]) # => "name, SKU"
+        #
+        def admin_column_words(model, columns)
+          columns.map do |column|
+            t("models.#{model}.attributes.#{column}", default: admin_noun(Padrino::Inflections.humanize(column)).gsub(CAPITALS, &:upcase))
+          end.join(', ')
+        end
+
+        ##
+        # Returns an icon of images/icons.svg by the name it has there, in the colour of the text around it.
+        #
+        # @param [Symbol, String] name
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_icon(name)
+          content_tag(:svg, tag(:use, href: "#{image_path('icons.svg')}##{name}"), class: 'admin-icon', 'aria-hidden' => 'true')
+        end
+
+        ##
         # Translates model name.
         #
         # @param [Symbol] attribute
@@ -81,6 +138,94 @@ module Padrino
           t("models.#{model}.name", default: Padrino::Inflections.humanize(model))
         end
         alias mt model_translate
+
+        ##
+        # Returns +value+ on one line of at most +limit+ characters. Bytes that aren't valid
+        # text are replaced, so the page can show any stored value. In a string of raw bytes
+        # (ASCII-8BIT), every byte outside ASCII shows as "?".
+        #
+        # @param [Object] value
+        # @param [Integer] limit
+        # @return [String]
+        #
+        def admin_short_text(value, limit: LABEL_LIMIT)
+          text = admin_safe_text(value).gsub(/[[:space:]]+/, ' ').strip
+          return text if text.length <= limit
+
+          # Without the last cluster, which the cut may have split.
+          ellipsis = value.to_s.encoding == Encoding::BINARY ? '...' : "\u2026"
+          "#{text[0, limit - ellipsis.length + 1].grapheme_clusters[0...-1].join}#{ellipsis}"
+        end
+
+        ##
+        # Returns +value+ as text any page can show, with a mark for each byte that isn't text.
+        #
+        # @param [Object] value
+        # @return [String]
+        #
+        def admin_safe_text(value)
+          raw = value.to_s
+          # A string of raw bytes gives ASCII text: any other would clash with those bytes in a form field.
+          mark = raw.encoding == Encoding::BINARY ? '?' : "\uFFFD"
+          raw.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: mark).scrub
+        end
+
+        ##
+        # Returns how many records there are, such as "1,250" or, where counting stopped, "10,000+".
+        #
+        # @param [Array(Integer, Boolean)] count
+        #   The number, and whether there are more, as {List#count_all} gives them.
+        # @return [String]
+        #
+        def admin_count(count)
+          number, more = count
+          "#{number_with_delimiter(number)}#{'+' if more}"
+        end
+
+        ##
+        # Returns the title of the page for the browser's tab, which says so when a form came back with errors.
+        #
+        # @param [String] admin
+        #   The name of the admin.
+        # @return [String]
+        #
+        def admin_title(admin)
+          title = [@page_title, admin].reject { |part| part.to_s.empty? }.join(" \u00B7 ")
+          @_admin_refused || !flash[:error].to_s.empty? ? "#{pat('custom_errors.title')}: #{title}" : title
+        end
+
+        ##
+        # Returns a message of the flash, with the name of its record as a link when it has one, as those of
+        # {SaveHelpers#admin_saved} do.
+        #
+        # @param [String, Hash] message
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_flash(message)
+          return h(message) unless message.is_a?(Hash)
+
+          before, after = message['text'].split('%{record}', 2)
+          record = message['path'] ? link_to(message['record'], message['path'], class: 'alert-link', dir: 'auto') : h(message['record'])
+          h(before) + record + h(after)
+        end
+
+        private
+
+        # The name of +model+ in the keys of its translations, such as :order_line.
+        def admin_model_key(model)
+          Padrino::Inflections.underscore(Padrino::Inflections.demodulize(model.to_s)).to_sym
+        end
+
+        # The name of +model+ for {#padrino_admin_translate}, for one record or for several.
+        def admin_model_word(model, count = 1)
+          word = admin_model_key(model)
+          count == 1 ? word : Padrino::Inflections.pluralize(word.to_s).to_sym
+        end
+
+        # A noun in the middle of a sentence. Of the admin's languages, only German writes it with a capital.
+        def admin_noun(word)
+          I18n.locale.to_s.start_with?('de') ? word.capitalize : word.downcase
+        end
       end
     end
   end

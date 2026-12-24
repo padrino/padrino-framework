@@ -38,5 +38,5 @@ end
 # The admin generators (g admin, g admin_page). padrino-admin doesn't load padrino-gen, so apps don't get its
 # String extensions at runtime: whichever of the two loads second adds these to padrino-gen's load paths.
 #
-Padrino::Admin::GENERATORS = Dir["#{__dir__}/padrino-admin/generators/{actions,keep_files,orm,admin_app,admin_page}.rb"].freeze
+Padrino::Admin::GENERATORS = Dir["#{__dir__}/padrino-admin/generators/{actions,keep_files,orm,page_model,admin_app,admin_page}.rb"].freeze
 Padrino::Generators.load_paths << Padrino::Admin::GENERATORS if defined?(Padrino::Generators)

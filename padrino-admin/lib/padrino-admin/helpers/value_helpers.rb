@@ -1,0 +1,176 @@
+module Padrino
+  module Admin
+    module Helpers
+      ##
+      # Helpers of a new admin that show what a column of a record holds, whatever its type.
+      #
+      module ValueHelpers
+        ##
+        # The colour of the badge for a value of an enum, by its name; any other value gets a plain one. An app adds its
+        # own words, or changes these, in its admin/app.rb:
+        #
+        # @example
+        #   set :admin_badges, 'in_transit' => 'success', 'on_hold' => 'warning'
+        #
+        BADGES = {
+          'success' => %w[active approved completed delivered paid published shipped],
+          'warning' => %w[draft pending processing scheduled],
+          'danger' => %w[cancelled canceled failed overdue refunded rejected returned],
+          'secondary' => %w[archived closed disabled inactive]
+        }.flat_map { |color, names| names.map { |name| [name, color] } }.to_h.freeze
+
+        ##
+        # Returns what +column+ of +record+ holds, as HTML: the name of a linked record with a link to its page, a badge
+        # for an enum, Yes or No, a number, a date or time in the format of the language, or text. Nothing shows as a dash.
+        #
+        # @param [Object] record
+        # @param [Symbol, String] column
+        #   A column, or any other method of the record without arguments.
+        # @param [Boolean] full
+        #   Whether to show a text whole, with its lines, and the time of a day, rather than what fits in a list.
+        # @return [Padrino::SafeBuffer]
+        #
+        # @example
+        #   admin_value(order, :status)
+        #   # => <span class="badge text-success-emphasis bg-success-subtle border-success-subtle" dir="auto">Paid</span>
+        #
+        def admin_value(record, column, full: false)
+          info = admin_info(record.class)
+          kind = info.kind(column)
+          value = kind == :enum ? admin_enum_name(record, column) : record.public_send(column)
+          return admin_no_value if value.nil? || (value.is_a?(String) && admin_safe_text(value).strip.empty?)
+
+          case kind
+          when :enum then return admin_badge(value)
+          when :link then return admin_link_to_record(record, column, info.link(column))
+          when :clock then return admin_time(value, clock: true)
+          end
+
+          case value
+          when true, false then h(pat(value ? :value_yes : :value_no))
+          when Numeric then h(admin_number(record, column, value))
+          when Date, Time then admin_time(value, day: !full)
+          else
+            return content_tag(:div, admin_safe_text(value), class: 'admin-long', dir: 'auto') if full
+
+            content_tag(:span, admin_short_text(value, limit: 120), dir: 'auto')
+          end
+        end
+
+        ##
+        # Returns the badge for +value+, a name such as "in_review", in the colour that {BADGES} or the app's
+        # +admin_badges+ give it.
+        #
+        # @param [String, Symbol] value
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_badge(value)
+          name = admin_short_text(value)
+          word = name.downcase.gsub(/[^[:alnum:]]+/, '_')
+          own = settings.respond_to?(:admin_badges) ? settings.admin_badges.to_h { |key, color| [key.to_s, color] } : {}
+          color = own[word] || BADGES[word]
+          look = if color == 'secondary' then ' text-body-secondary bg-body-tertiary'
+                 elsif color then " text-#{color}-emphasis bg-#{color}-subtle border-#{color}-subtle"
+                 end
+          content_tag(:span, Padrino::Inflections.humanize(name), class: "badge#{look}", dir: 'auto')
+        end
+
+        ##
+        # Returns a dash for a value that isn't there. A screen reader reads +words+ instead.
+        #
+        # @param [String] words
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_no_value(words = pat(:not_set))
+          content_tag(:span, "\u2013", class: 'text-body-secondary', 'aria-hidden' => 'true') +
+            content_tag(:span, words, class: 'visually-hidden')
+        end
+
+        ##
+        # Returns a date, or a date and time, in the format of the current language, with the exact one in the tag.
+        #
+        # @param [Date, Time] value
+        # @param [Boolean] clock
+        #   Whether the value is a time of day, without a date.
+        # @param [Boolean] day
+        #   Whether the date is enough, as in a list.
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_time(value, clock: false, day: false)
+          return time_tag(value, value.strftime(value.sec.zero? ? '%H:%M' : '%H:%M:%S'), datetime: value.strftime('%H:%M:%S')) if clock
+
+          timed = value.respond_to?(:hour) && !day
+          format = timed ? '%Y-%m-%d %H:%M' : '%Y-%m-%d'
+          # A language can come without names for the months, or without this format.
+          format = pat(timed ? :time_format : :date_format, default: format) if I18n.exists?(:'date.abbr_month_names')
+          words = I18n.localize(value, format: timed ? "#{format} %Z" : format).strip
+          time_tag(value, words, title: (admin_exact_time(value) if value.respond_to?(:hour)))
+        end
+
+        ##
+        # Says how long ago +time+ was, with the exact time in the tag. A time more than a week ago or still to come is
+        # shown as it is, and so is a date or a value that isn't a time.
+        #
+        # @param [Time, Date, nil] time
+        # @param [Boolean] day
+        #   Whether the date is enough for a time that is shown as it is.
+        # @return [Padrino::SafeBuffer]
+        #
+        def admin_time_ago(time, day: false)
+          return h(admin_short_text(time)) unless time.respond_to?(:strftime) && time.respond_to?(:to_time)
+
+          age = Time.now - time.to_time
+          return admin_time(time, day: day) if age.negative? || age > 604_800 || !time.respond_to?(:hour)
+
+          words = time_ago_in_words(time)
+          # Some Spanish and Czech ones say "ago" already.
+          words = pat(:time_ago, time: words) unless words.include?(pat(:time_ago, time: '').strip)
+          time_tag(time, words, title: admin_exact_time(time))
+        end
+
+        private
+
+        # The name of the value an enum column of +record+ holds, else that value as text.
+        def admin_enum_name(record, column)
+          value = record[column.to_sym]
+          # Active Record reads a value without a name as nil.
+          value = record.read_attribute_before_type_cast(column.to_s) if value.nil? && record.respond_to?(:read_attribute_before_type_cast)
+          (admin_info(record.class).enum_values(column).key(value) || value).to_s
+        end
+
+        def admin_exact_time(time)
+          time.respond_to?(:hour) ? time.strftime('%Y-%m-%d %H:%M:%S %Z') : time.to_s
+        end
+
+        # An amount in the format of the language, or a number such as a year or a key as it is.
+        def admin_number(record, column, value)
+          text = admin_decimals(value, admin_value_scale(record, column, value))
+          return text if admin_plain_number?(record.class, column)
+
+          format = I18n.t(:'number.format', default: {})
+          number_with_delimiter(text, delimiter: format[:delimiter] || '', separator: format[:separator] || '.')
+        end
+
+        def admin_plain_number?(model, column)
+          ModelInfo::PLAIN_NUMBER.match?(column.to_s) || column.to_s == admin_info(model).key
+        end
+
+        # The fewest decimals to show: those the column keeps, else two for a decimal, which is mostly money, so that a
+        # list and the page of a record show the same.
+        def admin_value_scale(record, column, value)
+          admin_info(record.class).size(column)[1] || (value.is_a?(BigDecimal) ? 2 : 0)
+        end
+
+        # +value+ with at least +scale+ decimals, and never fewer than it has.
+        def admin_decimals(value, scale)
+          text = value.is_a?(BigDecimal) ? value.to_s('F') : value.to_s
+          return text unless !value.is_a?(Integer) && text.match?(/\A-?\d+\.\d+\z/)
+
+          whole, decimals = text.split('.')
+          decimals = decimals.sub(/0+\z/, '').ljust(scale, '0')
+          decimals.empty? ? whole : "#{whole}.#{decimals}"
+        end
+      end
+    end
+  end
+end
