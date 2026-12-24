@@ -485,7 +485,7 @@ describe 'AdminPageGenerator' do
         assert_equal %i[number_field text_field], fields
       end
 
-      it 'should keep the column field type with raw_value for a Sequel enum column whose reader returns a name' do
+      it "should fill a Sequel enum column's field with the stored value, since its reader returns a name" do
         Object.const_set(:EnumGadget, Class.new(Sequel::Model(:friends)) do
           plugin :enum
           enum :age, { young: 1, old: 2 }
@@ -496,7 +496,7 @@ describe 'AdminPageGenerator' do
         %w[enum_gadget enum_gadget_part].each do |model|
           cols = Padrino::Admin::Generators::Orm.new(model, :sequel, columns).column_fields
           assert_equal %i[number_field number_field number_field], cols.map { |column| column[:field_type] }, model
-          assert_equal [true, false, false], cols.map { |column| column[:raw_value] }, model
+          assert_equal ['value: f.object[:age].to_s', nil, nil], cols.map { |column| column[:value] }, model
         end
       ensure
         Object.send(:remove_const, :EnumGadgetPart) if Object.const_defined?(:EnumGadgetPart, false)
