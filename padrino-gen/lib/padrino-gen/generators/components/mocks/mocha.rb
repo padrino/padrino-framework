@@ -12,7 +12,7 @@ def setup_mock
   require_dependencies 'mocha', group: 'test', require: false
 
   test = applied_component_choice(:test)
-  if (setup = mock_setup_lines(test))
+  if (setup = adapt_mock_setup(mock_setup_lines(test)))
     inject_into_file setup[:path], setup[:text], after: setup[:after]
     # After the insert, so a helper Thor fails to read keeps the previous mock.
     remove_previous_mock_setup(test)

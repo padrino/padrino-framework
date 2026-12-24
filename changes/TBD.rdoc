@@ -1,0 +1,1 @@
+- FIX #TBD `padrino g component -m mocha` and `-m rr` set up the mock in a spec helper whose `RSpec.configure` block names its variable something other than `conf`, as `|config|`, instead of leaving it out (reported by @fernandezbaptiste) (@nesquena)

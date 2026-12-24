@@ -337,7 +337,7 @@ module Padrino
 
         probe = Object.new
         probe.instance_eval(File.read(source, encoding: 'UTF-8'), source)
-        setup = probe.respond_to?(:mock_setup_lines) && probe.mock_setup_lines(test)
+        setup = probe.respond_to?(:mock_setup_lines) && adapt_mock_setup(probe.mock_setup_lines(test))
         return unless setup && File.exist?(destination_root(setup[:path]))
 
         content = File.binread(destination_root(setup[:path]))
@@ -347,6 +347,18 @@ module Padrino
         lines = setup[:text].each_line.map(&:strip).reject(&:empty?).uniq
         pattern = /^[ \t]*(?:#{lines.map { |line| Regexp.escape(line) }.join('|')})[ \t]*(?:\n|\z)/
         gsub_file(setup[:path], pattern, '') if content.match?(pattern)
+      end
+
+      ##
+      # Fits a mock's setup lines to the project's own RSpec.configure block, which may name its
+      # variable something other than the generated +conf+.
+      #
+      def adapt_mock_setup(setup)
+        helper = setup && destination_root(setup[:path])
+        return setup unless helper && setup[:after].start_with?('RSpec.configure') && File.exist?(helper)
+
+        line, variable = File.binread(helper).match(/^[ \t]*RSpec\.configure (?:do|\{) *\| *([a-z_]\w*) *\|[ \t]*(?:#[^\n]*)?\r?\n/).to_a
+        line ? setup.merge(after: line, text: setup[:text].gsub('conf.', "#{variable}.")) : setup
       end
 
       ##

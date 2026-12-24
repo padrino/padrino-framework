@@ -945,6 +945,22 @@ describe 'ComponentGenerator' do
         assert_match_in_file(/^  conf\.mock_with :mocha\n/, helper)
       end
 
+      it 'should set up and switch the mock in an RSpec.configure block with another variable' do
+        ['do |config|', '{ |c|', "do | config | # ours\r"].each_with_index do |block, i|
+          variable = block[/\| ?(\w+)/, 1]
+          project = "#{@apptmp}/project_#{i}"
+          capture_io { generate(:project, File.basename(project), "--root=#{@apptmp}", '--test=rspec', '--mock=none', '--script=none') }
+          helper = "#{project}/spec/spec_helper.rb"
+          source = "# RSpec.configure do |other|\nRSpec.configure #{block}\n  #{variable}.order = :random\n#{block.start_with?('{') ? '}' : 'end'}\n"
+          File.binwrite(helper, source)
+          %w[rr mocha rr].each do |mock|
+            2.times { switch_mock(project, mock) }
+            setup = mock_setup[mock]['rspec'].map { |line| "#{line.gsub('conf.', "#{variable}.")}\n" }.join
+            assert_equal source.sub("#{block}\n") { |line| line + setup }, File.read(helper), "#{block}: #{mock}"
+          end
+        end
+      end
+
       it 'should keep the previous mock when the new one has no line to follow' do
         project = "#{@apptmp}/sample_project"
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest', '--mock=mocha', '--script=none') }
