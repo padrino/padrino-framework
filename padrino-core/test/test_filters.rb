@@ -2414,5 +2414,22 @@ describe 'Filters' do
       assert_equal 'handled', body
       assert_equal [:parent_before, :child_before, :error, [:parent_after, 500], [:child_after, 500]], events
     end
+
+    it 'does not raise Encoding::CompatibilityError when agent: or other request matcher Regexp sees high bytes' do
+      hits = []
+      mock_app do
+        before(agent: /café/) { hits << :agent }
+        before(referer: /café/) { hits << :referer }
+        get('/ok') { 'ok' }
+      end
+
+      get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b, 'HTTP_REFERER' => "http://example.com/\xFF".b
+      assert_equal [200, 'ok'], [status, body]
+      assert_empty hits
+
+      get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/caf\xC3\xA9".b, 'HTTP_REFERER' => "http://example.com/caf\xC3\xA9".b
+      assert_equal [200, 'ok'], [status, body]
+      assert_equal %i[agent referer], hits
+    end
   end
 end

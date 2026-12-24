@@ -141,6 +141,23 @@ module Padrino
       end
 
       ##
+      # Whether +pattern+ matches a request header or value (+value+). A UTF-8 Regexp
+      # against an ASCII-8BIT header with high bytes is retried against a valid UTF-8
+      # view; incompatible or invalid byte sequences return false instead of raising
+      # Encoding::CompatibilityError.
+      #
+      # @api private
+      def header_match?(pattern, value)
+        pattern === value
+      rescue Encoding::CompatibilityError
+        return false unless pattern.is_a?(Regexp) && value.is_a?(String) &&
+                            value.encoding == Encoding::ASCII_8BIT && pattern.encoding == Encoding::UTF_8
+
+        utf8 = value.dup.force_encoding(Encoding::UTF_8)
+        utf8.valid_encoding? ? (pattern === utf8) : false
+      end
+
+      ##
       # Whether a provides condition for +types+ accepts +format+, a Symbol
       # decoded from the router form. :any accepts only the name of a
       # file extension with a registered MIME type, which the route answers with.
@@ -1219,7 +1236,7 @@ module Padrino
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
-          next if route.user_agent && !(route.user_agent === @request.user_agent)
+          next if route.user_agent && !Routing.header_match?(route.user_agent, @request.user_agent)
           # The before filters run again for a parent app's routes, so they start from params as the first level did.
           @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
           original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout
@@ -1302,7 +1319,7 @@ module Padrino
 
       # A route's +host:+ is a String (compared ignoring case), a Regexp or an Array of them.
       def host_matches?(hosts, host = @request.host.to_s)
-        Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : pattern === host }
+        Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : Routing.header_match?(pattern, host) }
       end
 
       def captures_from_params(params)

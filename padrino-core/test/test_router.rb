@@ -368,4 +368,18 @@ describe 'Router' do
     assert_equal 'id', body.join
     assert_nil env['sinatra.error.params']
   end
+
+  it 'should not raise Encoding::CompatibilityError when a Regexp host sees high bytes in HTTP_HOST' do
+    app = Class.new(Padrino::Application) do
+      get('/ok') { 'ok' }
+    end
+
+    router = Padrino::Router.new({ path: '/', to: app, host: /café\.example/ })
+    status_bad, = router.call(Rack::MockRequest.env_for('/ok', 'HTTP_HOST' => "caf\xFF.example".b))
+    assert_equal 404, status_bad
+
+    status_utf8, _headers, body_utf8 = router.call(Rack::MockRequest.env_for('/ok', 'HTTP_HOST' => "caf\xC3\xA9.example".b))
+    assert_equal 200, status_utf8
+    assert_equal 'ok', body_utf8.join
+  end
 end
