@@ -139,6 +139,7 @@
       pages_count:
         one: "%{count} side"
         other: "%{count} sider"
+      totals: "Totalt"
       nothing_yet: "Her er det ingenting ennå."
       add_first: "Legg til den første oppføringen"
       not_saved:
@@ -148,6 +149,12 @@
       saved: "%{record} ble lagret."
       deleted: "%{record} ble slettet."
       deleted_many: "%{count} oppføringer ble slettet."
+      change_selected: "Endre valgte"
+      changed_many:
+        one: "%{count} oppføring ble endret."
+        other: "%{count} oppføringer ble endret."
+      not_changed: "%{record} ble ikke endret."
+      nothing_changed: "Ingenting ble endret."
       save_and_edit: "Lagre og fortsett å redigere"
       edit_record: "Rediger %{record}"
       details: "Detaljer"

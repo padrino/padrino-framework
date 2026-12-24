@@ -140,6 +140,7 @@ ja:
       pages_count:
         one: "%{count}ページ"
         other: "%{count}ページ"
+      totals: "合計"
       nothing_yet: "まだ何もありません。"
       add_first: "最初のレコードを追加"
       not_saved:
@@ -149,6 +150,12 @@ ja:
       saved: "%{record} を保存しました。"
       deleted: "%{record} を削除しました。"
       deleted_many: "%{count}件のレコードを削除しました。"
+      change_selected: "選択変更"
+      changed_many:
+        one: "%{count}件のレコードを変更しました。"
+        other: "%{count}件のレコードを変更しました。"
+      not_changed: "%{record} は変更されませんでした。"
+      nothing_changed: "何も変更されませんでした。"
       save_and_edit: "保存して編集を続ける"
       edit_record: "%{record} を編集"
       details: "詳細"

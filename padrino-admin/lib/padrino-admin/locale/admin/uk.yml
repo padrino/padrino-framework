@@ -139,6 +139,7 @@ uk:
       pages_count:
         one: "Сторінки: %{count}"
         other: "Сторінки: %{count}"
+      totals: "Усього"
       nothing_yet: "Тут поки що нічого немає."
       add_first: "Додати перший запис"
       not_saved:
@@ -148,6 +149,12 @@ uk:
       saved: "Збережено: %{record}"
       deleted: "Видалено: %{record}"
       deleted_many: "Видалено записів: %{count}"
+      change_selected: "Змінити вибрані"
+      changed_many:
+        one: "Змінено записів: %{count}."
+        other: "Змінено записів: %{count}."
+      not_changed: "Не змінено: %{record}."
+      nothing_changed: "Нічого не змінено."
       save_and_edit: "Зберегти й продовжити"
       edit_record: "Редагувати %{record}"
       details: "Відомості"

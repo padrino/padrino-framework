@@ -139,6 +139,7 @@ it:
       pages_count:
         one: "%{count} pagina"
         other: "%{count} pagine"
+      totals: "Totali"
       nothing_yet: "Qui non c’è ancora nulla."
       add_first: "Aggiungi il primo record"
       not_saved:
@@ -148,6 +149,12 @@ it:
       saved: "%{record}: salvato."
       deleted: "%{record}: eliminato."
       deleted_many: "%{count} record eliminati."
+      change_selected: "Modifica selezionati"
+      changed_many:
+        one: "%{count} record modificato."
+        other: "%{count} record modificati."
+      not_changed: "%{record}: non modificato."
+      nothing_changed: "Non è stato modificato nulla."
       save_and_edit: "Salva e continua a modificare"
       edit_record: "Modifica %{record}"
       details: "Dettagli"

@@ -139,6 +139,7 @@ lv:
       pages_count:
         one: "Lapas: %{count}"
         other: "Lapas: %{count}"
+      totals: "Kopā"
       nothing_yet: "Šeit vēl nekā nav."
       add_first: "Pievienot pirmo ierakstu"
       not_saved:
@@ -148,6 +149,12 @@ lv:
       saved: "Saglabāts: %{record}"
       deleted: "Izdzēsts: %{record}"
       deleted_many: "Izdzēstie ieraksti: %{count}"
+      change_selected: "Mainīt atlasīto"
+      changed_many:
+        one: "Mainītie ieraksti: %{count}."
+        other: "Mainītie ieraksti: %{count}."
+      not_changed: "Nav mainīts: %{record}."
+      nothing_changed: "Nekas nav mainīts."
       save_and_edit: "Saglabāt un turpināt rediģēt"
       edit_record: "Rediģēt %{record}"
       details: "Informācija"

@@ -8,7 +8,7 @@ describe 'Filters' do
   end
   # The page of these names the model already, so a language can do without it, and without its gender and case.
   without_model = %w[no_filter_results empty_list delete_many_title no_match empty_list_hint show_all count_of add_first
-                     not_saved.zero not_saved.one not_saved.other deleted_many delete_model missing_record]
+                     not_saved.zero not_saved.one not_saved.other deleted_many changed_many.one changed_many.other delete_model missing_record]
   english = texts.call(File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__))
 
   Dir[File.expand_path('../lib/padrino-admin/locale/admin/*.yml', __dir__)].each do |file|

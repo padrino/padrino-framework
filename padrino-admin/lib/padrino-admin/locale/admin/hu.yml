@@ -139,6 +139,7 @@ hu:
       pages_count:
         one: "%{count} oldal"
         other: "%{count} oldal"
+      totals: "Összesen"
       nothing_yet: "Itt még nincs semmi."
       add_first: "Az első bejegyzés hozzáadása"
       not_saved:
@@ -148,6 +149,12 @@ hu:
       saved: "Mentve: %{record}"
       deleted: "Törölve: %{record}"
       deleted_many: "%{count} bejegyzés törölve."
+      change_selected: "Kijelöltek módosítása"
+      changed_many:
+        one: "%{count} bejegyzés módosítva."
+        other: "%{count} bejegyzés módosítva."
+      not_changed: "Nem módosult: %{record}."
+      nothing_changed: "Semmi sem változott."
       save_and_edit: "Mentés és további szerkesztés"
       edit_record: "Szerkesztés: %{record}"
       details: "Részletek"

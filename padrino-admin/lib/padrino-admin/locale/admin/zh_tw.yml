@@ -139,6 +139,7 @@ zh_tw:
       pages_count:
         one: "共 %{count} 個頁面"
         other: "共 %{count} 個頁面"
+      totals: "總計"
       nothing_yet: "這裡還沒有內容。"
       add_first: "新增第一筆記錄"
       not_saved:
@@ -148,6 +149,12 @@ zh_tw:
       saved: "已儲存 %{record}。"
       deleted: "已刪除 %{record}。"
       deleted_many: "已刪除 %{count} 筆記錄。"
+      change_selected: "變更所選"
+      changed_many:
+        one: "已變更 %{count} 筆記錄。"
+        other: "已變更 %{count} 筆記錄。"
+      not_changed: "未變更 %{record}。"
+      nothing_changed: "未做任何變更。"
       save_and_edit: "儲存並繼續編輯"
       edit_record: "編輯 %{record}"
       details: "詳細資訊"

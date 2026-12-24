@@ -139,6 +139,7 @@ tr:
       pages_count:
         one: "%{count} sayfa"
         other: "%{count} sayfa"
+      totals: "Toplamlar"
       nothing_yet: "Burada henüz bir şey yok."
       add_first: "İlk kaydı ekle"
       not_saved:
@@ -148,6 +149,12 @@ tr:
       saved: "%{record} kaydedildi."
       deleted: "%{record} silindi."
       deleted_many: "%{count} kayıt silindi."
+      change_selected: "Seçilenleri değiştir"
+      changed_many:
+        one: "%{count} kayıt değiştirildi."
+        other: "%{count} kayıt değiştirildi."
+      not_changed: "%{record} değiştirilmedi."
+      nothing_changed: "Hiçbir şey değiştirilmedi."
       save_and_edit: "Kaydet ve düzenlemeye devam et"
       edit_record: "Düzenle: %{record}"
       details: "Ayrıntılar"

@@ -139,6 +139,7 @@ zh_cn:
       pages_count:
         one: "共 %{count} 个页面"
         other: "共 %{count} 个页面"
+      totals: "总计"
       nothing_yet: "这里还没有内容。"
       add_first: "添加第一条记录"
       not_saved:
@@ -148,6 +149,12 @@ zh_cn:
       saved: "已保存 %{record}。"
       deleted: "已删除 %{record}。"
       deleted_many: "已删除 %{count} 条记录。"
+      change_selected: "更改所选"
+      changed_many:
+        one: "已更改 %{count} 条记录。"
+        other: "已更改 %{count} 条记录。"
+      not_changed: "未更改 %{record}。"
+      nothing_changed: "未做任何更改。"
       save_and_edit: "保存并继续编辑"
       edit_record: "编辑 %{record}"
       details: "详细信息"

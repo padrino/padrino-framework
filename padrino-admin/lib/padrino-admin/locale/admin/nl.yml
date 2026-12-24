@@ -139,6 +139,7 @@ nl:
       pages_count:
         one: "%{count} pagina"
         other: "%{count} pagina’s"
+      totals: "Totalen"
       nothing_yet: "Hier staat nog niets."
       add_first: "Eerste record toevoegen"
       not_saved:
@@ -148,6 +149,12 @@ nl:
       saved: "%{record} is opgeslagen."
       deleted: "%{record} is verwijderd."
       deleted_many: "%{count} records zijn verwijderd."
+      change_selected: "Selectie wijzigen"
+      changed_many:
+        one: "%{count} record is gewijzigd."
+        other: "%{count} records zijn gewijzigd."
+      not_changed: "%{record} is niet gewijzigd."
+      nothing_changed: "Er is niets gewijzigd."
       save_and_edit: "Opslaan en verder bewerken"
       edit_record: "%{record} bewerken"
       details: "Details"

@@ -139,6 +139,7 @@ en:
       pages_count:
         one: "%{count} page"
         other: "%{count} pages"
+      totals: "Totals"
       nothing_yet: "Nothing here yet."
       add_first: "Add the first %{model}"
       not_saved:
@@ -148,6 +149,12 @@ en:
       saved: "%{record} was saved."
       deleted: "%{record} was deleted."
       deleted_many: "%{count} %{models} were deleted."
+      change_selected: "Change selected"
+      changed_many:
+        one: "%{count} %{model} was changed."
+        other: "%{count} %{models} were changed."
+      not_changed: "%{record} wasn't changed."
+      nothing_changed: "Nothing was changed."
       save_and_edit: "Save and keep editing"
       edit_record: "Edit %{record}"
       details: "Details"

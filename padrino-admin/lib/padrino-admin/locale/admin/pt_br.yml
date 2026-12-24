@@ -139,6 +139,7 @@ pt_br:
       pages_count:
         one: "%{count} página"
         other: "%{count} páginas"
+      totals: "Totais"
       nothing_yet: "Ainda não há nada aqui."
       add_first: "Adicionar o primeiro registro"
       not_saved:
@@ -148,6 +149,12 @@ pt_br:
       saved: "%{record}: salvo."
       deleted: "%{record}: excluído."
       deleted_many: "%{count} registros excluídos."
+      change_selected: "Alterar selecionados"
+      changed_many:
+        one: "%{count} registro alterado."
+        other: "%{count} registros alterados."
+      not_changed: "%{record}: não alterado."
+      nothing_changed: "Nada foi alterado."
       save_and_edit: "Salvar e continuar editando"
       edit_record: "Editar %{record}"
       details: "Detalhes"

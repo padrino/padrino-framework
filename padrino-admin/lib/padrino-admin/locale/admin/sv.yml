@@ -139,6 +139,7 @@ sv:
       pages_count:
         one: "%{count} sida"
         other: "%{count} sidor"
+      totals: "Totalt"
       nothing_yet: "Här finns inget än."
       add_first: "Lägg till den första posten"
       not_saved:
@@ -148,6 +149,12 @@ sv:
       saved: "%{record} sparades."
       deleted: "%{record} togs bort."
       deleted_many: "%{count} poster togs bort."
+      change_selected: "Ändra valda"
+      changed_many:
+        one: "%{count} post ändrades."
+        other: "%{count} poster ändrades."
+      not_changed: "%{record} ändrades inte."
+      nothing_changed: "Inget ändrades."
       save_and_edit: "Spara och fortsätt redigera"
       edit_record: "Redigera %{record}"
       details: "Detaljer"

@@ -139,6 +139,7 @@ ro:
       pages_count:
         one: "Pagini: %{count}"
         other: "Pagini: %{count}"
+      totals: "Totaluri"
       nothing_yet: "Nu este nimic aici încă."
       add_first: "Adaugă prima înregistrare"
       not_saved:
@@ -148,6 +149,12 @@ ro:
       saved: "S-a salvat %{record}."
       deleted: "S-a șters %{record}."
       deleted_many: "Înregistrări șterse: %{count}"
+      change_selected: "Modificați cele selectate"
+      changed_many:
+        one: "Înregistrări modificate: %{count}."
+        other: "Înregistrări modificate: %{count}."
+      not_changed: "Nu s-a modificat %{record}."
+      nothing_changed: "Nu s-a modificat nimic."
       save_and_edit: "Salvează și continuă editarea"
       edit_record: "Editare %{record}"
       details: "Detalii"

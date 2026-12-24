@@ -139,6 +139,7 @@ da:
       pages_count:
         one: "%{count} side"
         other: "%{count} sider"
+      totals: "I alt"
       nothing_yet: "Her er intet endnu."
       add_first: "Tilføj den første post"
       not_saved:
@@ -148,6 +149,12 @@ da:
       saved: "%{record} blev gemt."
       deleted: "%{record} blev slettet."
       deleted_many: "%{count} poster blev slettet."
+      change_selected: "Ændr valgte"
+      changed_many:
+        one: "%{count} post blev ændret."
+        other: "%{count} poster blev ændret."
+      not_changed: "%{record} blev ikke ændret."
+      nothing_changed: "Intet blev ændret."
       save_and_edit: "Gem og rediger videre"
       edit_record: "Rediger %{record}"
       details: "Detaljer"

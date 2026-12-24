@@ -139,6 +139,7 @@ cs:
       pages_count:
         one: "Stránky: %{count}"
         other: "Stránky: %{count}"
+      totals: "Celkem"
       nothing_yet: "Zatím tu nic není."
       add_first: "Přidat první záznam"
       not_saved:
@@ -148,6 +149,12 @@ cs:
       saved: "Uloženo: %{record}"
       deleted: "Smazáno: %{record}"
       deleted_many: "Smazané záznamy: %{count}"
+      change_selected: "Změnit vybrané"
+      changed_many:
+        one: "Změněné záznamy: %{count}."
+        other: "Změněné záznamy: %{count}."
+      not_changed: "Beze změny: %{record}."
+      nothing_changed: "Nic se nezměnilo."
       save_and_edit: "Uložit a pokračovat v úpravách"
       edit_record: "Upravit %{record}"
       details: "Podrobnosti"

@@ -139,6 +139,7 @@ pl:
       pages_count:
         one: "Strony: %{count}"
         other: "Strony: %{count}"
+      totals: "Razem"
       nothing_yet: "Na razie nic tu nie ma."
       add_first: "Dodaj pierwszy rekord"
       not_saved:
@@ -148,6 +149,12 @@ pl:
       saved: "Zapisano: %{record}"
       deleted: "Usunięto: %{record}"
       deleted_many: "Usunięte rekordy: %{count}"
+      change_selected: "Zmień zaznaczone"
+      changed_many:
+        one: "Zmienione rekordy: %{count}."
+        other: "Zmienione rekordy: %{count}."
+      not_changed: "Nie zmieniono: %{record}."
+      nothing_changed: "Nic nie zostało zmienione."
       save_and_edit: "Zapisz i edytuj dalej"
       edit_record: "Edytuj %{record}"
       details: "Szczegóły"

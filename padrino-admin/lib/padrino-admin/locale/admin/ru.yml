@@ -140,6 +140,7 @@ ru:
       pages_count:
         one: "Страницы: %{count}"
         other: "Страницы: %{count}"
+      totals: "Всего"
       nothing_yet: "Здесь пока ничего нет."
       add_first: "Добавить первую запись"
       not_saved:
@@ -149,6 +150,12 @@ ru:
       saved: "Сохранено: %{record}"
       deleted: "Удалено: %{record}"
       deleted_many: "Удалено записей: %{count}"
+      change_selected: "Изменить выбранные"
+      changed_many:
+        one: "Изменено записей: %{count}."
+        other: "Изменено записей: %{count}."
+      not_changed: "Не изменено: %{record}."
+      nothing_changed: "Ничего не изменено."
       save_and_edit: "Сохранить и продолжить"
       edit_record: "Редактировать %{record}"
       details: "Сведения"
