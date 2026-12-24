@@ -182,13 +182,15 @@ module Padrino
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
       until files.empty?
-        error = fatal = loaded = nil
+        errors = {}
+        fatal = loaded = nil
 
         files.dup.each do |file|
           Reloader.enabled? || options[:force] || options[:track] ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
           loaded = true
         rescue NameError, LoadError => error
+          errors[file] = error
           raise if Reloader.send(:path_excluded?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => fatal
@@ -196,7 +198,7 @@ module Padrino
         end
 
         next unless fatal || !loaded
-        exception = fatal || error
+        exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception
       end
@@ -217,6 +219,21 @@ module Padrino
     end
 
     private
+
+    ##
+    # The error to raise when no file loads: the last one, but for those about a constant that
+    # another of the files defines, whose own error is why it's missing.
+    #
+    def original_error(errors)
+      sources = errors.keys.to_h { |file| [file, File.binread(file)] }
+      original = errors.reject do |file, error|
+        next unless error.is_a?(NameError) && error.name.to_s.match?(/\A[[:upper:]]/)
+        name = error.name.to_s.b
+        definition = /^\s*(?:(?:class|module)\s+(?:\S+::)?#{name}(?![\w\x80-\xff])|#{name}\s*=[^=~])/n
+        sources.any? { |other, source| other != file && source.match?(definition) }
+      end
+      (original.empty? ? errors : original).values.last
+    end
 
     def modules_dependency_paths
       modules.map(&:dependency_paths).flatten

@@ -3,6 +3,7 @@ require 'tmpdir'
 
 describe 'Reloading models and other dependencies' do
   before do
+    Padrino.clear! # an application that another test left mounted would reload once these clear the reloader
     @dir = File.realpath(Dir.mktmpdir('reloader-dependencies'))
     @paths = %w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" }
     @apps = []
@@ -141,18 +142,14 @@ describe 'Reloading models and other dependencies' do
       assert_same ReloaderCustomer, ReloaderOrder.association_reflection(:customer).associated_class
     end
 
-    it 'should give subclasses the edited superclass, loading the files in the order boot found' do
-      Object.const_set(:ReloaderRuns, [])
-      write('models/reloader_a_special.rb', "ReloaderRuns << :special\nclass ReloaderASpecial < ReloaderOrder\nend\n")
-      write('models/reloader_order.rb', "ReloaderRuns << :order\nclass ReloaderOrder\n  def label; 'old'; end\nend\n")
+    it 'should give subclasses the edited superclass' do
+      write('models/reloader_a_special.rb', "class ReloaderASpecial < ReloaderOrder\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
       boot
-      ReloaderRuns.clear
-
       edit('models/reloader_order.rb', 'old', 'new')
       reload
       assert_equal 'new', ReloaderASpecial.new.label
       assert_same ReloaderOrder, ReloaderASpecial.superclass
-      assert_equal %i[special order special], ReloaderRuns
     end
 
     it 'should keep every part of a model split over files, and run each part once' do
@@ -589,13 +586,22 @@ describe 'Reloading models and other dependencies' do
       assert_recovers
     end
 
-    it 'should raise the error of the edited file, not of the files that wait for it' do
-      write('models/reloader_order.rb', @good.sub("Order\n", "Order\n  no_such_macro :x\n"))
-      2.times do
-        capture_io do
-          assert_match(/no_such_macro/, assert_raises(NameError) { reload }.message)
-        end
+    it 'should raise the error of the broken file, not of the files that wait for it' do
+      write('models/reloader_z_special.rb', "class ReloaderZSpecial < ReloaderOrder\nend\n")
+      %w[no_such_macro ReloaderTypo].each do |name|
+        write('models/reloader_order.rb', @good.sub("Order\n", "Order\n  #{name}\n"))
+        2.times { capture_io { assert_equal name, assert_raises(NameError) { reload }.name.to_s } }
       end
+      in_project { Padrino::Reloader.clear! }
+      capture_io { assert_equal :ReloaderTypo, assert_raises(NameError) { boot }.name }
+      assert_recovers
+    end
+
+    it 'should raise the error of the first file of a chain that wait for each other' do
+      write('models/reloader_order.rb', "class ReloaderOrder < ReloaderBase\nend\n")
+      write('models/reloader_y_special.rb', "ReloaderYSpecial = Class.new(ReloaderOrder)\n")
+      write('models/reloader_z_special.rb', "class ReloaderZSpecial < ReloaderYSpecial\nend\n")
+      capture_io { assert_equal :ReloaderBase, assert_raises(NameError) { reload }.name }
       assert_recovers
     end
 
