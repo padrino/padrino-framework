@@ -65,6 +65,7 @@ it:
       association_current: "Attuale: %{label}"
       association_id_hint: "Inserisci un ID valido (più di %{limit} record)."
       profile_updated: "Il tuo profilo è stato aggiornato con successo."
+      password_changed: "La tua password è stata cambiata con successo."
       change_password: "Cambia password"
       profile_password_hint: "Lascia vuoto per mantenere la password attuale."
       current_password: "Password attuale"

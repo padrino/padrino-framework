@@ -61,7 +61,7 @@ module Padrino
 
         ##
         # Returns what {#admin_value} shows for +column+ of +record+ as a few plain words, for a line of several values. A
-        # whole number has the name of the column before it, and a Yes is that name, as neither says much alone.
+        # number has the name of the column before it, and a Yes is that name, as neither says much alone.
         #
         # @param [Object] record
         # @param [Symbol, String] column
@@ -71,10 +71,10 @@ module Padrino
         def admin_value_words(record, column)
           kind = admin_info(record.class).kind(column)
           value = record.public_send(column)
-          name = admin_column_name(admin_model_key(record.class), column) if value == true || (kind.nil? && value.is_a?(Integer))
+          name = admin_column_name(admin_model_key(record.class), column) if value == true || (kind.nil? && value.is_a?(Numeric))
           return (content_tag(:bdi, name) if value) if kind == :boolean
 
-          shown = admin_value(record, column, limit: 24)
+          shown = admin_value(record, column, limit: ViewHelpers::LABEL_LIMIT)
           return if shown == (@_admin_no_value ||= admin_no_value)
 
           words = strip_tags(shown).html_safe

@@ -65,6 +65,7 @@ lv:
       association_current: "Pašreizējais: %{label}"
       association_id_hint: "Ievadiet derīgu ID (vairāk nekā %{limit} ierakstu)."
       profile_updated: "Jūsu profils tika veiksmīgi atjaunināts."
+      password_changed: "Jūsu parole tika veiksmīgi nomainīta."
       change_password: "Mainīt paroli"
       profile_password_hint: "Atstājiet tukšu, lai saglabātu pašreizējo paroli."
       current_password: "Pašreizējā parole"

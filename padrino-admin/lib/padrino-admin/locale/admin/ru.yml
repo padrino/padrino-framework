@@ -66,6 +66,7 @@ ru:
       association_current: "Текущее: %{label}"
       association_id_hint: "Введите корректный ID (более %{limit} записей)."
       profile_updated: "Ваш профиль успешно обновлён."
+      password_changed: "Ваш пароль успешно изменён."
       change_password: "Изменить пароль"
       profile_password_hint: "Оставьте пустым, чтобы сохранить текущий пароль."
       current_password: "Текущий пароль"

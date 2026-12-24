@@ -31,7 +31,7 @@
     end
 
     if admin_save(@<%= @model_singular %>, permitted, !@current_password_error && !password_missing, permitted.keys)
-      flash[:success] = pat(:profile_updated)
+      flash[:success] = pat(changing_password ? :password_changed : :profile_updated)
       redirect url(:profile, :edit)
     else
       @<%= @model_singular %>.errors.add(:password, <%= orm == :sequel ? "'cannot be blank'" : ':blank' %>) if password_missing

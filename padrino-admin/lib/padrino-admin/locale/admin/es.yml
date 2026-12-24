@@ -65,6 +65,7 @@ es:
       association_current: "Actual: %{label}"
       association_id_hint: "Introduce un ID válido (más de %{limit} registros)."
       profile_updated: "Tu perfil se actualizó correctamente."
+      password_changed: "Tu contraseña se cambió correctamente."
       change_password: "Cambiar contraseña"
       profile_password_hint: "Déjalo en blanco para mantener tu contraseña actual."
       current_password: "Contraseña actual"

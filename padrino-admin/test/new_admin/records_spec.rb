@@ -32,7 +32,7 @@ describe 'The page of a record' do
     created = record(page, '.col-lg-4')['Created'].at_css('time')
     assert_equal 'about 2 hours ago', created.text
     assert_match(/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+\z/, created['title'])
-    assert_equal '2', visit('/admin/buyers/show/2').at_css('h1').text, 'without a name'
+    assert_equal '#2', visit('/admin/buyers/show/2').at_css('h1').text, 'without a name'
     assert_equal ['Manager', 'Country code', 'VIP'].sort, (record.keys & ['Manager', 'Country code', 'VIP']).sort
   end
 

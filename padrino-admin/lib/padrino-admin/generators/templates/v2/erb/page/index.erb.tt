@@ -27,7 +27,7 @@
         <thead>
           <tr>
             <%% if selectable %>
-              <td class="admin-check"><input class="form-check-input" type="checkbox" autocomplete="off" aria-label="<%%= h(pat(:select_all)) %>" data-select-all hidden><%%= admin_list_jump %></td>
+              <td class="admin-check"><label hidden><input class="form-check-input" type="checkbox" autocomplete="off" aria-label="<%%= h(pat(:select_all)) %>" data-select-all></label><%%= admin_list_jump %></td>
             <%% end %>
             <%% columns.each do |column| %>
               <%%= admin_list_sort_header(:<%= @orm.name_plural %>, column, admin_column_name(:<%= one %>, column), columns) %>

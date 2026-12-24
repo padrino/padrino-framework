@@ -103,11 +103,11 @@ describe 'Change selected' do
     found = messages
     assert_equal ['3 jobs were changed. State: Running'], found['success']
     assert_equal ["#7 wasn't changed. This job doesn't exist", "Saved elsewhere wasn't changed. Something went wrong", "Stops wasn't changed. Something went wrong",
-                  "Raises wasn't changed. Something went wrong", "3 wasn't changed. Title can't be blank", "Done before wasn't changed. State can't change once it is done",
+                  "Raises wasn't changed. Something went wrong", "#3 wasn't changed. Title can't be blank", "Done before wasn't changed. State can't change once it is done",
                   'The error is in the log. Go back and try again; if it happens twice, tell whoever runs this site.'], found['danger']
     assert_equal [2, 3, 4, 5, 6], ticked.sort
     links = shown.css('.alert-danger a').map { |link| [link.text, link['href']] }
-    assert_equal [['Saved elsewhere', '#row-6'], ['Stops', '#row-5'], ['Raises', '#row-4'], ['3', '#row-3'], ['Done before', '#row-2']], links
+    assert_equal [['Saved elsewhere', '#row-6'], ['Stops', '#row-5'], ['Raises', '#row-4'], ['#3', '#row-3'], ['Done before', '#row-2']], links
     assert_equal [1, 2, 0, 0, 0, 0, 1, 1], column('state')
     assert_equal ['Job 4', 'Job 5', 'Job 6'], logged.map { |line| line[/\AJob \d+/] }.sort
     assert_includes logged.join("\n"), "Job 5 couldn't be changed: RuntimeError: its model stopped the save without a message"
@@ -164,7 +164,8 @@ describe 'Change selected' do
   it 'has a link beside each box, in the header too, to the first thing that can be done with the ticked ones' do
     2.times { |index| add :jobs, title: "J#{index}", state: 0 }
     page = visit('/admin/jobs')
-    jumps = -> { shown.css('.admin-check > input + a').map { |link| [link.text, link['href']] } }
+    assert_equal([1] * 3, page.css('.admin-check').map { |cell| cell.css('> label > input[type=checkbox][aria-label]').size }, 'a tap beside the box ticks it too')
+    jumps = -> { shown.css('.admin-check > label + a').map { |link| [link.text, link['href']] } }
     assert_equal [['Change selected', '#change-selected']] * 3, jumps.call
     assert_equal 'summary', page.at_css('.admin-bulk #change-selected').name
     add :claims, title: 'C'

@@ -96,7 +96,7 @@
     if (status) status.textContent = count ? status.getAttribute('data-bulk-status').replace('%{count}', count) : '';
   }
   if (selectAll) {
-    selectAll.hidden = false;
+    selectAll.parentNode.hidden = false;
     selectAll.addEventListener('change', function () { boxes().forEach(function (box) { box.checked = selectAll.checked; }); sync(); });
     document.addEventListener('click', function (event) {
       var list = boxes();

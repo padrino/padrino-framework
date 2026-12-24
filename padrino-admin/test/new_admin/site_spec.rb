@@ -100,8 +100,8 @@ describe 'The menu and the account' do
       summary = visit('/admin/').at_css('#admin-menu details summary')
       [summary.at_css('[aria-hidden=true]').text, summary.css('> :not([aria-hidden])').text, summary['title']]
     end
-    texts = texts.first(4) + %w[1 1]
-    assert_equal ['A', "E\u0301", "\u{1F469}\u200D\u{1F4BB}", "\u4E2D", '1', '1'].zip(texts, texts), seen
+    texts = texts.first(4) + %w[#1 #1]
+    assert_equal ['A', "E\u0301", "\u{1F469}\u200D\u{1F4BB}", "\u4E2D", '#', '#'].zip(texts, texts), seen
     menu = visit('/admin/profile').at_css('#admin-menu details')
     assert_equal([['Your account', '/admin/profile', 'page'], ['System', 'system'], ['Light', 'light'], ['Dark', 'dark'], ['Sign out']],
                  menu.css('a, button').map { |item| [item.text.strip, item['href'] || item['value'], item['aria-current']].compact })
@@ -200,6 +200,7 @@ describe 'The menu and the account' do
     assert_equal 302, change({ email: 'new@example.com', current_password: 'password123' }).status
     assert_equal 302, change({ password: 'new password', password_confirmation: 'new password', current_password: 'password123' }).status
     assert browser('viewer').last_request.session_options[:renew]
+    assert_equal 'Your password was changed.', alert('viewer')
     assert_equal ['Sam', 'X', 'new@example.com', 'hashed:new password', 'viewer'], account
     assert_equal 200, browser('viewer').get('/admin/profile').status
 
@@ -212,7 +213,7 @@ end
 describe 'The first page' do
   # What was added last: each record with its line and its link.
   def recent(role)
-    visit('/admin/', role).css('.admin-feed a').map { |link| link.css('> span:last-child > *').map { |part| part.text.strip.gsub(/\s+/, ' ') } + [link['href']] }
+    visit('/admin/', role).css('.admin-feed a').map { |link| link.css('> *').map { |part| part.text.strip.gsub(/\s+/, ' ') } + [link['href']] }
   end
 
   # Each page with its count, its link for a new record and its newest ones.
@@ -239,7 +240,7 @@ describe 'The first page' do
     assert_equal([2, 2, 1, 1], %w[buyers pages diaries drafts].map { |table| queries(table).size })
     assert_equal({ 'Buyers' => ['7', '/admin/buyers/new', []], 'Pages' => ['3', '/admin/pages/new', []], 'Drafts' => ['1', '/admin/drafts/new', []],
                    'Letters' => ['0', '/admin/letters/new', []], 'Diaries' => ['1', nil, []] }, cards(visit('/admin/', 'clerk')))
-    assert_equal ['Totals', 'Recently added'], shown('clerk').css('main h2').map(&:text), 'the first is above on a phone'
+    assert_equal ['Pages', 'Recently added', 'Totals'], shown('clerk').css('main h2').map(&:text), 'what is in a state comes first'
 
     # A record that can't be read, and a page of something that isn't there, take nothing else with them.
     logged = []
@@ -267,6 +268,7 @@ describe 'The first page' do
     add :sales, { number: 'S1', stage: 'packed' }, { number: 'S2', stage: 'packed', status: 1, total: 5 }
     run_sql 'ALTER TABLE visits RENAME TO away'
     seen = cards(visit('/admin/', 'seller'))
+    assert_equal 'Sales', seen.keys.first, 'whose records are in a state'
     assert_equal ['5', '/admin/letters/new', ['L5 <b>', 'L4 <b>', 'L3 <b>']], seen['Letters']
     assert_equal ['2', '/admin/sales/new', ['S2 Paid', 'S1']], seen['Sales']
     assert_equal ["\u2013Couldn't be counted", nil, []], seen['Visits'], 'a table that is missing'

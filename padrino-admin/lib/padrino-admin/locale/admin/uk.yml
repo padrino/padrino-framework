@@ -65,6 +65,7 @@ uk:
       association_current: "Поточне: %{label}"
       association_id_hint: "Введіть коректний ID (понад %{limit} записів)."
       profile_updated: "Ваш профіль успішно оновлено."
+      password_changed: "Ваш пароль успішно змінено."
       change_password: "Змінити пароль"
       profile_password_hint: "Залиште порожнім, щоб зберегти поточний пароль."
       current_password: "Поточний пароль"

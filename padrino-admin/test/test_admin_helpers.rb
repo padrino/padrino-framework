@@ -21,11 +21,11 @@ describe 'The helpers of the new admin' do
       view.admin_record_label(record(id: 7, title: title), :title, **options)
     end
 
-    it 'should use the value on one line, and the id without one' do
+    it 'should use the value on one line, and "#" with the id without one' do
       assert_equal 'Hello wide world', label("  Hello \n wide\tworld ")
       assert_equal '42', label(42)
-      [nil, '', " \n", "\u00a0\u3000"].each { |blank| assert_equal '7', label(blank) }
-      assert_equal(%w[7 7], [nil, :title].map { |attribute| view.admin_record_label(record(id: 7), attribute) })
+      [nil, '', " \n", "\u00a0\u3000"].each { |blank| assert_equal '#7', label(blank) }
+      assert_equal(%w[#7 #7 #7], [nil, :title, :id].map { |attribute| view.admin_record_label(record(id: 7), attribute) })
     end
 
     it "should use the key of a Sequel model that isn't its id" do
@@ -33,8 +33,8 @@ describe 'The helpers of the new admin' do
         model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id code title])[:items]), &key)
         view.admin_record_label(model.load(id: 5, code: 'sku-1', title: ''), :title)
       end
-      assert_equal('sku-1', item.call { set_primary_key :code })
-      assert_equal('', item.call { no_primary_key })
+      assert_equal('#sku-1', item.call { set_primary_key :code })
+      assert_equal('#', item.call { no_primary_key })
     end
 
     it 'should shorten a long value between whole characters' do
@@ -92,15 +92,15 @@ describe 'The helpers of the new admin' do
     end
   end
 
-  it 'should show two or three columns of a list on a phone, five on a tablet and all on a wide screen' do
+  it 'should show the name and the state in a list on a phone, five columns on a tablet and all on a wide screen' do
     columns = %i[name a b c d e f g]
     row = record(**columns.to_h { |column| [column, "<#{column}>"] })
     html = columns.map { |column| view.admin_list_cell(row, column, columns, link: '/one') }.join
     cells = Nokogiri::HTML("<table><tr>#{html}</tr></table>").css('tr > *')
     assert_equal %w[th td td td td td td td], cells.map(&:name)
-    assert_equal([nil, nil, 'admin-third', *(['d-none d-sm-table-cell'] * 2), *(['d-none d-xl-table-cell'] * 3)], cells.map { |cell| cell['class'] })
+    assert_equal([nil, *(['d-none d-sm-table-cell'] * 4), *(['d-none d-xl-table-cell'] * 3)], cells.map { |cell| cell['class'] })
     assert_equal ['row', '/one', '<name>'], [cells[0]['scope'], cells[0].at_css('a')['href'], cells[0].at_css('a').text]
-    assert_equal "<b>\u00A0· <c>\u00A0· <d>\u00A0· <e>\u00A0· <f>\u00A0· <g>", cells[0].at_css('.admin-more').text
+    assert_equal %w[<a> <b> <c> <d> <e> <f> <g>], cells[0].css('.admin-more > bdi').map(&:text)
   end
 
   it 'should colour the words it knows, however they are written, and leave the others plain' do

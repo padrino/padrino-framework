@@ -65,6 +65,7 @@ en:
       association_current: "Current: %{label}"
       association_id_hint: "Enter a valid ID (more than %{limit} records)."
       profile_updated: "Your account was saved."
+      password_changed: "Your password was changed."
       change_password: "Change password"
       profile_password_hint: "Leave blank to keep your current password."
       current_password: "Current password"

@@ -65,6 +65,7 @@ hu:
       association_current: "Jelenlegi: %{label}"
       association_id_hint: "Adjon meg egy érvényes azonosítót (több mint %{limit} rekord)."
       profile_updated: "A profilja sikeresen frissítve."
+      password_changed: "A jelszava sikeresen módosítva."
       change_password: "Jelszó módosítása"
       profile_password_hint: "Hagyja üresen a jelenlegi jelszó megtartásához."
       current_password: "Jelenlegi jelszó"

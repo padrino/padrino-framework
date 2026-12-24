@@ -65,6 +65,7 @@ fr:
       association_current: "Actuel : %{label}"
       association_id_hint: "Saisissez un ID valide (plus de %{limit} enregistrements)."
       profile_updated: "Votre profil a été mis à jour avec succès."
+      password_changed: "Votre mot de passe a été changé avec succès."
       change_password: "Changer de mot de passe"
       profile_password_hint: "Laissez vide pour conserver votre mot de passe actuel."
       current_password: "Mot de passe actuel"

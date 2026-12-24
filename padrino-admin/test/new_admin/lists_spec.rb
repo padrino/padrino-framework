@@ -152,19 +152,20 @@ describe 'A list' do
     add_sales
     page = visit('/admin/sales?filter[status]=paid&filter[buyer_id]=1&q=T&sort=-number')
     form = page.at_css('form.admin-tools')
-    assert_equal ['get', '/admin/sales', []], [form['method'], form['action'], form.css('input[type=hidden]').to_a]
-    assert_equal([%w[q T]], form.css('input').map { |input| [input['name'], input['value']] })
+    assert_equal ['get', '/admin/sales'], [form['method'], form['action']]
+    assert_equal([%w[q T], %w[filter[status] paid]], form.css('input').map { |input| [input['name'], input['value']] }, 'the state that the links above the list have')
+    assert_nil form.at_css('select[name="filter[status]"]')
     assert_equal [['Any', '', false], ['Ada<0> É', '1', true], ['Ada<1> É', '2', false], ['Not set', '__null__', false]], options(form, 'filter[buyer_id]')
-    assert_equal [['Any', '', false], ['Pending', 'pending', false], ['Paid', 'paid', true], ['Not set', '__null__', false]], options(form, 'filter[status]')
     assert_equal ['Any', 'In transit', 'Packed'], options(form, 'filter[stage]').map(&:first).sort, 'one that is always set'
     assert_equal(['', 'true', 'false', '__null__'], options(form, 'filter[urgent]').map { |option| option[1] })
     assert_equal 'Buyer', form.at_css("label[for='#{form.at_css('select[name="filter[buyer_id]"]')['id']}']").text
     assert_equal([["Remove filter \u201CT\u201D", '/admin/sales?sort=-number&filter[buyer_id]=1&filter[status]=paid'],
                   ['Remove filter Buyer: Ada<0> É', '/admin/sales?sort=-number&q=T&filter[status]=paid'],
                   ['Remove filter Number, Z to A', '/admin/sales?q=T&filter[buyer_id]=1&filter[status]=paid'],
-                  ['Clear all', '/admin/sales?sort=-number']], page.css('.admin-chips a').map { |link| [link['aria-label'] || link.text, address(link['href'])] })
+                  ['Clear all', '/admin/sales?filter[status]=paid']], page.css('.admin-chips a').map { |link| [link['aria-label'] || link.text, address(link['href'])] })
 
-    assert_equal ['gone', 'gone', true], options(visit('/admin/sales?filter[status]=gone'), 'filter[status]').last, 'so that another filter keeps it'
+    assert_equal '/admin/sales?q=T&filter[status]=paid', address(form.at_css('.admin-panel a')['href']), 'without what the menu has'
+    assert_equal ['gone', 'gone', true], options(visit('/admin/sales?filter[stage]=gone'), 'filter[stage]').last, 'so that another filter keeps it'
   end
 
   it 'has no menu for a link to a table with more than 200 records, and looks at such a table once' do
@@ -177,7 +178,7 @@ describe 'A list' do
 
     page = visit('/admin/sales?filter[buyer_id]=1&filter[status]=pending')
     assert_equal 1, queries('buyers').size
-    assert_equal(%w[sort filter[status] filter[stage] filter[team_id] filter[urgent]], page.css('form.admin-tools select').map { |menu| menu['name'] })
+    assert_equal(%w[sort filter[stage] filter[team_id] filter[urgent]], page.css('form.admin-tools select').map { |menu| menu['name'] })
     assert_equal '1', page.at_css('form.admin-tools input[name="filter[buyer_id]"]')['value']
     assert_equal(['Buyer: Ada'], page.css('.admin-chips .btn').map { |chip| chip.text.strip })
     assert_equal 5, names(page).size
@@ -273,29 +274,31 @@ describe 'A list' do
 
     third, second, first = rows(visit('/admin/buyers'))
     assert_equal(['Yes', 'No', "\u2013Not set"], [first, second, third].map { |row| row['VIP'].text.strip })
-    assert_equal(['עברית <i>', '2', '3'], names.reverse)
+    assert_equal(['עברית <i>', '#2', '#3'], names.reverse)
+    assert_equal ['Select #2', 'Edit #2'], [shown.at_css('#row-2 input')['aria-label'], shown.at_css('#row-2 .admin-actions a')['aria-label']]
     assert_match(/\A<a href="[^"]+" dir="auto">/, first['Name'].inner_html.strip)
     assert_equal ['1', false], [first['ID'].text.strip, first['ID']['class'].to_s.include?('text-end')], 'a key is no amount'
   end
 
-  # The line of each row with the values that a phone has no column for, and what of it only the narrowest phones show.
+  # The values of each row that are under its name on a phone.
   def lines(page = shown)
-    page.css('tbody tr').map { |row| row.at_css('th > .admin-more.d-sm-none')&.then { |line| [line.text.tr("\u00A0", ' '), line.at_css('> span')&.text&.tr("\u00A0", ' ')] } }
+    page.css('tbody tr').map { |row| row.at_css('th > .admin-more.d-sm-none')&.css('> bdi')&.map(&:text) }
   end
 
-  it 'gives the columns that a phone has no room for in a line under the name, and always has the state in one' do
-    add :buyers, name: '<b>', surname: 'Ng'
+  it 'has the name and the state on a phone, with the other values in a line under the name' do
+    add :buyers, name: '<b> who has a name of some length', surname: 'Ng'
     add :teams, title: 'Ops & <co>'
     add :sales, { number: 'S1', buyer_id: 1, status: 1, stage: 'in_transit', total: BigDecimal('1200.5'), placed_at: '2026-03-04 05:06:07', team_id: 1, urgent: true },
         { number: 'S2', stage: 'packed', urgent: false }
     page = visit('/admin/sales?sort=number')
-    shown_on = page.css('thead th').group_by { |head| head['class'].to_s[/admin-third|d-\w+-table-cell/] }.transform_values { |heads| heads.map { |head| head.text.strip } }
-    assert_equal [%w[Number Status], %w[Buyer]], shown_on.values_at(nil, 'admin-third')
-    assert_equal [2, 2], [shown_on['d-sm-table-cell'].size, shown_on['d-xl-table-cell'].size]
+    shown_on = page.css('thead th').group_by { |head| head['class'].to_s[/d-\w+-table-cell/] }.transform_values { |heads| heads.map { |head| head.text.strip } }
+    assert_equal [%w[Number Status], 3, 2], [shown_on[nil], shown_on['d-sm-table-cell'].size, shown_on['d-xl-table-cell'].size]
     first, second = lines
-    assert_equal ['<b> Ng · ', nil], [first[1], second[1]]
-    assert_empty ['<b> Ng · ', 'In transit', '1,200.50', '4 Mar 2026'].reject { |words| first[0].include?(words) }, first[0]
-    assert_equal %w[Packed], [second[0]], 'without what is blank'
+    assert_equal ['<b> who has a name of some length Ng', 'In transit', 'Total: 1,200.50', 'Ops & <co>', '4 Mar 2026'].sort, first.sort
+    shown_in = { 'Buyer' => '<b>', 'Total' => 'Total', 'Placed at' => '4 Mar' }
+    heads = page.css('thead th').map { |head| head.text.strip }
+    assert_equal(heads & shown_in.keys, shown_in.keys.sort_by { |head| first.index { |words| words.start_with?(shown_in[head]) } }, 'in the order of the columns')
+    assert_equal %w[Packed], second, 'without what is blank'
     assert_equal(*%w[thead tbody].map { |part| page.css("#{part} tr:first-child > *").map { |cell| cell['class'] }[1..-2] })
   end
 
@@ -307,8 +310,8 @@ describe 'A list' do
     ADMIN.reload!
     page = visit('/admin/jobs')
     classes = page.css('thead th').map { |head| head['class']&.sub('text-end ', '') }
-    assert_equal [nil, 'admin-third', 'd-none d-sm-table-cell', 'd-none d-sm-table-cell', 'd-none d-xl-table-cell', nil], classes
-    assert_equal [['Lock version: 0 · ID: 2', nil], ['Rush · Lock version: 0 · ID: 1', nil]], lines
+    assert_equal [nil, *['d-none d-sm-table-cell'] * 3, 'd-none d-xl-table-cell', nil], classes
+    assert_equal [['Lock version: 0', 'ID: 2'], ['Rush', 'Lock version: 0', 'ID: 1']], lines
   ensure
     File.write(file, before)
     ADMIN.reload!
@@ -332,7 +335,7 @@ describe 'A list' do
     assert_equal ['Edit Editor', 'Editor'], [visit('/admin/titles/edit/1').at_css('h1').text, shown.at_css('input[name="title[name]"]')['value']]
     assert_equal 302, save('/admin/titles/edit/1', 'title[name]' => 'Chief').status
     assert_equal 'Chief', visit('/admin/titles/show/1').at_css('h1').text
-    assert_equal ['1'], names(visit('/admin/metrics'))
+    assert_equal ['#1'], names(visit('/admin/metrics')), 'whose first column is its key'
     assert_equal '/admin/metrics/show/1', shown.at_css('tbody th a')['href']
   end
 

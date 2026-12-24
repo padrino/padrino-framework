@@ -65,6 +65,7 @@
       association_current: "Nåværende: %{label}"
       association_id_hint: "Skriv inn en gyldig ID (flere enn %{limit} oppføringer)."
       profile_updated: "Profilen din ble oppdatert."
+      password_changed: "Passordet ditt ble endret."
       change_password: "Endre passord"
       profile_password_hint: "La stå tomt for å beholde ditt nåværende passord."
       current_password: "Nåværende passord"

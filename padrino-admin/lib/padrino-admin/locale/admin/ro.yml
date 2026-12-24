@@ -65,6 +65,7 @@ ro:
       association_current: "Curent: %{label}"
       association_id_hint: "Introduceți un ID valid (peste %{limit} înregistrări)."
       profile_updated: "Profilul dumneavoastră a fost actualizat cu succes."
+      password_changed: "Parola dumneavoastră a fost schimbată cu succes."
       change_password: "Schimbă parola"
       profile_password_hint: "Lăsați gol pentru a păstra parola curentă."
       current_password: "Parola curentă"

@@ -54,8 +54,11 @@ describe 'The states of a list' do
     assert_equal [["\u201CJ\u201D", '?sort=-title&filter[rush]=false&filter[state]=queued'], ['Rush: No', '?sort=-title&q=J&filter[state]=queued'],
                   ['Title, Z to A', '?q=J&filter[rush]=false&filter[state]=queued', 'phones']], chips
     assert_equal '1 of 6 jobs:', page.at_css('.admin-chips > span').text
-    # The menu has the state too, so that applying another filter keeps it.
-    assert_equal([['Queued', 'queued', true]], options(page, 'filter[state]').select(&:last))
+    # The menu has no state, and applying another filter keeps the one of the links.
+    assert_equal [0, 'queued'], [page.css('select[name="filter[state]"]').size, page.at_css('.admin-tools input[name="filter[state]"]')['value']]
+    clear = page.css('.admin-filters .admin-panel a, .admin-chips > a:last-child').map { |link| address(link['href']).sub('/admin/jobs', '') }
+    assert_equal ['?q=J&filter[state]=queued', '?filter[state]=queued'], clear, 'nor does clearing take it off'
+    assert_empty visit('/admin/jobs').css('.admin-tools input[name="filter[state]"]')
   end
 
   it 'counts the filters in use on the button, without the state that a link shows' do
@@ -101,7 +104,7 @@ describe 'The states of a list' do
     logged = []
     Padrino.logger.stubs(:error).with { |line| logged << line }
     assert_equal %w[J1 J0], names(visit('/admin/jobs?filter[state]=queued'))
-    assert_equal [[], [['State: Queued', '']]], [states, chips]
+    assert_equal [[], [['State: Queued', '']], ['queued']], [states, chips, options(shown, 'filter[state]').select(&:last).map { |option| option[1] }]
     assert_equal ["Counting by state failed: no \uFFFD"], logged
     assert_includes visit('/admin/').at_css('.admin-main').text, 'Jobs'
     assert_empty shown.css('.admin-standing')
@@ -130,7 +133,7 @@ describe 'The states of a list' do
       assert_equal ['All 5', 'Queued 2', 'Running 1', 'Done 0', 'Not set 1'], states(visit('/admin/jobs?q=J')).map(&:first), 'of those that the search leaves'
       expected = [['Queued', '/admin/jobs?filter[state]=queued'], ['Running', '/admin/jobs?filter[state]=running'], ['Done', '/admin/jobs?filter[state]=done'],
                   ['Not set', '/admin/jobs?filter[state]=__null__']]
-      assert_equal [expected, '29+'], [standing('Jobs', visit('/admin/')), shown.at_xpath("//a[text()='Jobs'][@href='/admin/jobs'][not(ancestor::nav)]/following-sibling::span").text]
+      assert_equal [expected, '29+'], [standing('Jobs', visit('/admin/')), shown.at_xpath("//h2[a[text()='Jobs'][@href='/admin/jobs']]/following-sibling::span").text]
       add :sales, *Array.new(30) { { stage: 'packed' } }
       with_page({ detail: :stage }, 'Sale') do
         assert_equal ['In transit', 'Packed'], visit('/admin/sales').css('nav.admin-states a').map { |link| link.text.strip }.drop(1).sort, 'a column that always has a value'
@@ -153,7 +156,9 @@ describe 'The states of a list' do
     expected = [['2 Queued', '/admin/jobs?filter[state]=queued'], ['1 Running', '/admin/jobs?filter[state]=running'], ['1 Not set', '/admin/jobs?filter[state]=__null__']]
     page = visit('/admin/')
     assert_equal expected, standing('Jobs', page)
-    assert_equal 'Totals', page.xpath("//h2[..//a[text()='Jobs']]").text
+    # Before everything else, and no longer among the other totals.
+    assert_equal ['Jobs', 'Recently added', 'Totals'], page.css('main h2').map(&:text)
+    assert_equal 1, page.xpath("//main//a[text()='Jobs']").size
     assert_equal 1, queries('jobs').grep(/count\(/i).size
     run_sql 'DELETE FROM jobs'
     assert_empty standing('Jobs', visit('/admin/'))

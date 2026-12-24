@@ -65,6 +65,7 @@ nl:
       association_current: "Huidig: %{label}"
       association_id_hint: "Voer een geldig ID in (meer dan %{limit} records)."
       profile_updated: "Je profiel is succesvol bijgewerkt."
+      password_changed: "Je wachtwoord is succesvol gewijzigd."
       change_password: "Wachtwoord wijzigen"
       profile_password_hint: "Laat leeg om je huidige wachtwoord te behouden."
       current_password: "Huidig wachtwoord"

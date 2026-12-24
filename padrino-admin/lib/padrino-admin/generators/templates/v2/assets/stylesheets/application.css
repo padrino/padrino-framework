@@ -267,7 +267,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
   @media (min-width: 992px) and (max-width: 1199.98px) { .admin-bulk { inset-inline-start: 15.5rem; padding-inline: 2rem; } } /* beside the menu */
 }
 /* From a ticked box to the first thing to do with it, for the keyboard. */
-.admin-check :not(:checked) + .btn { display: none; }
+@supports selector(:has(*)) { .admin-check > label:not(:has(:checked)) + .btn { display: none; } }
 .admin-check .btn:focus { position: absolute; z-index: 3; margin: -0.3rem 0.5rem; text-decoration: none; }
 .admin-change .dropdown-item { white-space: normal; overflow-wrap: anywhere; }
 .admin-change .input-group { padding: 0.25rem 1rem; }
@@ -298,7 +298,10 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .admin-table tr:target { scroll-margin-top: 45vh; } /* the row just saved: clear of the header, and green for a few seconds */
 .admin-table tr:target > * { animation: admin-saved 4.5s ease-in; }
 @keyframes admin-saved { from, 67% { background-color: var(--bs-success-bg-subtle); } }
-.admin-table .admin-check { width: 2.75rem; }
+.admin-check { position: relative; -webkit-user-select: none; user-select: none; } /* a shift-click ticks a range and selects no text */
+.admin-check label::before { content: ""; position: absolute; inset: 0; } /* the label fills the cell, under its box: Firefox ignores a shift-click on a label */
+.admin-check input { position: relative; }
+.admin-table .admin-check { width: 2.75rem; min-width: 2.75rem; overflow: visible; }
 .admin-table tbody > tr > * { height: 2.625rem; }
 .card-footer { position: relative; z-index: 2; } /* over the pinned cell's bottom edge */
 .admin-table thead > tr > * { box-shadow: inset 0 -1px var(--bs-border-color); }
@@ -311,20 +314,20 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
   .table-responsive-xl thead > tr > * { position: sticky; top: 3rem; z-index: 2; }
   .table-responsive-xl thead :is(.admin-check + th, th:first-child) { z-index: 3; }
 }
-@media (max-width: 575.98px) { /* phones: the name may take two lines, and the values without a column are under it, across the row */
-  .table-responsive, .table-responsive-xl { container-type: inline-size; }
+@media (max-width: 575.98px) { /* phones: the name, the state, and the other values under them, across the row */
+  .table-responsive, .table-responsive-xl { container-type: inline-size; --admin-width: calc(100cqi - 2.75rem); }
   .admin-table tbody > tr > * { vertical-align: baseline; }
-  .admin-table tbody th { overflow: visible; }
+  .admin-table tbody th { position: relative; width: 100%; overflow: visible; }
+  .admin-table th ~ * { text-align: end; }
   .admin-table tbody th > [dir="auto"]:not(.badge) { -webkit-line-clamp: 2; word-break: normal; overflow-wrap: anywhere; }
-  .admin-more {
-    --admin-width: calc(100cqi - 4.25rem); width: var(--admin-width); margin-inline-end: calc(-1 * var(--admin-width)); /* no part of the column's width */
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; margin-top: 0.25rem;
+  .admin-more { /* whole values, as many as fit in two lines */
+    width: calc(var(--admin-width) - 1.5rem); margin-block-start: 0.25rem; margin-inline-end: calc(1.5rem - var(--admin-width)); /* no part of the column's width */
+    display: flex; flex-wrap: wrap; column-gap: 0.75rem; max-height: 3em; line-height: 1.5; overflow: hidden;
     font-size: 0.8125rem; font-weight: 400; color: var(--bs-secondary-color);
   }
-  .admin-more bdi { white-space: nowrap; }
+  .admin-more bdi { position: relative; max-width: calc(100% + 0.75rem); margin-inline-start: -0.75rem; padding-inline-start: 0.75rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: inherit; unicode-bidi: plaintext; }
+  .admin-more bdi::before { content: "\b7"; content: "\b7" / ""; position: absolute; inset-inline-start: 0; width: 0.75rem; text-align: center; } /* out of view at the start of a line */
 }
-@media (max-width: 359.98px) { .admin-third { display: none; } } /* the narrowest phones have two columns */
-@media (min-width: 360px) { .admin-more > span { display: none; } } /* its value */
 
 .admin-record th { width: 32%; font-weight: 400; color: var(--bs-secondary-color); }
 .admin-record td { overflow-wrap: anywhere; }
@@ -341,10 +344,12 @@ body:has(> .admin-narrow) { background-image: radial-gradient(42rem 26rem at 50%
 .admin-feed .list-group-item { padding-block: 0.625rem; }
 .admin-feed .badge { flex-shrink: 0; }
 .admin-feed time { font-variant-numeric: tabular-nums; }
-.admin-standing { display: flex; flex-wrap: wrap; gap: 0.375rem 0.875rem; font-size: 0.8125rem; }
-.admin-standing a { text-decoration: none; }
+/* The first page: the models with states, two beside each other and none alone, with a figure for each state. */
+.admin-stated > :last-child:nth-child(odd) { width: 100%; }
+.admin-standing { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(4.75rem, 100% / 7), 1fr)); row-gap: 0.5rem; }
+.admin-standing a { padding-inline-end: 0.5rem; font-size: 0.8125rem; line-height: 1.25; text-decoration: none; }
 .admin-standing a:hover { text-decoration: underline; }
-.admin-standing b { font-weight: 600; }
+.admin-standing b { display: block; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--bs-body-color); }
 section.card { transition: border-color 0.15s, box-shadow 0.15s; } /* cards made of links answer the pointer */
 section.card:has(a):is(:hover, :focus-within) { border-color: var(--bs-primary-border-subtle); box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.07); }
 
@@ -362,20 +367,19 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item { min-height: 2.75rem; }
   .btn, .page-link, .admin-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
   .nav-link, .dropdown-item { display: flex; align-items: center; gap: 0.25rem; }
-  .admin-standing a { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; }
   .form-control, .form-select { font-size: 1rem; }
   .form-check-input { width: 1.25rem; height: 1.25rem; margin-top: 0; }
   .form-check { padding-left: 1.75rem; }
   .form-check .form-check-input { margin-left: -1.75rem; }
-  .admin-table tbody th { padding-block: 0; }
-  .admin-table tbody th a { border-block: 0.75rem solid transparent; } /* padding would show a part of the line after the last one */
-  .admin-more { margin-block: -0.5rem 0.625rem; pointer-events: none; } /* starts inside that border, which stays the link's */
+  .admin-standing a { min-height: 2.75rem; }
+  .admin-table tr > :is(th, td) { height: 2.75rem; }
+  .admin-table tbody th > a::after { content: ""; position: absolute; inset: 0; z-index: 1; width: var(--admin-width, 100%); } /* the whole row opens the record on a phone, elsewhere this cell */
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
   .admin-table tr:target { --bs-table-bg: var(--bs-success-bg-subtle); }
 }
-@media (forced-colors: active) { .admin-table tbody th a { border-color: Canvas; } .nav-pills .nav-link.active, .page-item.active .page-link { border-color: Highlight; } .admin-table tr:has(td :checked) { outline: 1px solid Highlight; outline-offset: -1px; } }
+@media (forced-colors: active) { .nav-pills .nav-link.active, .page-item.active .page-link { border-color: Highlight; } .admin-table tr:has(td :checked) { outline: 1px solid Highlight; outline-offset: -1px; } }
 @media print {
   :root, [data-bs-theme] { color-scheme: light; }
   .admin-menu, .navbar, .admin-tools, .admin-chips, .admin-check, .admin-actions, .pagination, .btn { display: none !important; }

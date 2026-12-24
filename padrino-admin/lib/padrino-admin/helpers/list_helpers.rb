@@ -6,13 +6,6 @@ module Padrino
       # write the cells and the page numbers of its table.
       #
       module ListHelpers
-        # The classes that hide a list's columns from screens too small for them, the column that matters most first: the
-        # narrowest phones have two columns, others three and a tablet five.
-        # @api private
-        COLUMN_CLASSES = [nil, nil, 'admin-third', 'd-none d-sm-table-cell', 'd-none d-sm-table-cell'].freeze
-        # @api private
-        WIDE_COLUMN_CLASS = 'd-none d-xl-table-cell'.freeze
-
         ##
         # Loads the page of a list that the address asks for, with `page`, `sort`, `q` and `filter[column]`.
         #
@@ -110,8 +103,8 @@ module Padrino
 
         ##
         # Returns the cell of a list for +column+ of +record+: the first one is the header of the row and links to the
-        # record, and amounts are on the right. Small screens show only a few columns, with the state of the record among
-        # them; on a phone the others are in a line under the name.
+        # record, and amounts are on the right. A phone has only that one and the state of the record, with the other values in
+        # a line under the name, and a tablet has five.
         #
         # @param [Object] record
         # @param [Symbol, String] column
@@ -129,8 +122,8 @@ module Padrino
         end
 
         ##
-        # Returns the check box that selects the row of +record+, and {#admin_list_jump}. It is ticked for a record that
-        # {ChangeHelpers#admin_change} just couldn't change.
+        # Returns the check box that selects the row of +record+, in a label that fills its cell, and {#admin_list_jump}. It
+        # is ticked for a record that {ChangeHelpers#admin_change} just couldn't change.
         #
         # @param [Object] record
         # @param [String] name
@@ -139,8 +132,9 @@ module Padrino
         #
         def admin_list_check_box(record, name)
           key = admin_record_key(record).to_s
-          check_box_tag('ids[]', value: key, form: 'bulk', class: 'form-check-input', autocomplete: 'off', checked: Array(flash[:unchanged]).include?(key),
-                                 'aria-label' => "#{pat(:select)} #{name}") + admin_list_jump
+          box = check_box_tag('ids[]', value: key, form: 'bulk', class: 'form-check-input', autocomplete: 'off', checked: Array(flash[:unchanged]).include?(key),
+                                       'aria-label' => "#{pat(:select)} #{name}")
+          content_tag(:label, box) + admin_list_jump
         end
 
         ##
@@ -248,24 +242,20 @@ module Padrino
           classes.join(' ') unless classes.empty?
         end
 
-        # The class of each column that some screens don't show. The name comes first, then the state, then the others.
+        # The class of each column that some screens don't show: a phone has the name and the state, a tablet five columns.
         def admin_list_column_classes(columns)
           (@_admin_list_column_classes ||= {})[columns] ||= begin
-            state = columns.find { |column| column.to_s == admin_listed.state&.column } if admin_listed
-            [columns.first, state, *columns].compact.uniq.each_with_index.to_h { |column, index| [column, COLUMN_CLASSES.fetch(index, WIDE_COLUMN_CLASS)] }.compact
+            state = admin_listed.state&.column if admin_listed
+            others = columns.drop(1).reject { |column| column.to_s == state }
+            tablet = 5 - (columns - others).size
+            others.each_with_index.to_h { |column, index| [column, "d-none d-#{index < tablet ? 'sm' : 'xl'}-table-cell"] }
           end
         end
 
         # The values of +record+ that a phone has no column for, in the order of the columns, without those that are blank.
         def admin_list_more(record, columns)
-          classes = admin_list_column_classes(columns)
-          words = (columns & classes.keys).to_h { |column| [column, admin_value_words(record, column)] }.compact
-          return ''.html_safe if words.empty?
-
-          third = words.delete(classes.key(COLUMN_CLASSES[2]))
-          others = words.values.join("\u00A0\u00B7 ")
-          third = "<span>#{third}#{"\u00A0\u00B7 " unless others.empty?}</span>" if third
-          content_tag(:div, "#{third}#{others}".html_safe, class: 'admin-more d-sm-none')
+          words = admin_list_column_classes(columns).keys.map { |column| admin_value_words(record, column) }.compact
+          words.empty? ? ''.html_safe : content_tag(:div, words.join(' ').html_safe, class: 'admin-more d-sm-none')
         end
 
         def admin_list_page_links(route, list)

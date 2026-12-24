@@ -65,6 +65,7 @@ sv:
       association_current: "Nuvarande: %{label}"
       association_id_hint: "Ange ett giltigt ID (fler än %{limit} poster)."
       profile_updated: "Din profil har uppdaterats."
+      password_changed: "Ditt lösenord har ändrats."
       change_password: "Byt lösenord"
       profile_password_hint: "Lämna tomt för att behålla ditt nuvarande lösenord."
       current_password: "Nuvarande lösenord"

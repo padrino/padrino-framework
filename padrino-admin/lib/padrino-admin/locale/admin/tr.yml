@@ -65,6 +65,7 @@ tr:
       association_current: "Mevcut: %{label}"
       association_id_hint: "Geçerli bir ID girin (%{limit} kayıttan fazla)."
       profile_updated: "Profiliniz başarıyla güncellendi."
+      password_changed: "Şifreniz başarıyla değiştirildi."
       change_password: "Şifre değiştir"
       profile_password_hint: "Mevcut şifrenizi korumak için boş bırakın."
       current_password: "Mevcut şifre"

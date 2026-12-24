@@ -65,6 +65,7 @@ pt_br:
       association_current: "Atual: %{label}"
       association_id_hint: "Informe um ID válido (mais de %{limit} registros)."
       profile_updated: "Seu perfil foi atualizado com sucesso."
+      password_changed: "Sua senha foi alterada com sucesso."
       change_password: "Alterar senha"
       profile_password_hint: "Deixe em branco para manter sua senha atual."
       current_password: "Senha atual"

@@ -34,7 +34,7 @@ module Padrino
         end
 
         ##
-        # Returns a short label for +record+: its +attribute+, or its key without one.
+        # Returns a short label for +record+: its +attribute+, or "#" with its key when that is blank or the key itself.
         #
         # @param [Object] record
         # @param [Symbol, String, nil] attribute
@@ -42,8 +42,9 @@ module Padrino
         # @return [String]
         #
         def admin_record_label(record, attribute = nil, limit: ViewHelpers::LABEL_LIMIT)
-          text = admin_short_text(record.public_send(attribute), limit: limit) if attribute && record.respond_to?(attribute)
-          text.to_s.empty? ? admin_short_text(admin_record_key(record), limit: limit) : text
+          named = attribute && !%w[id _id].include?(attribute.to_s) && record.respond_to?(attribute)
+          text = admin_short_text(record.public_send(attribute), limit: limit) if named
+          text.to_s.empty? ? "##{admin_short_text(admin_record_key(record), limit: limit)}" : text
         end
 
         ##
@@ -100,7 +101,7 @@ module Padrino
         # the first usual attribute that has a value. It is "#" with the key for an account that may open neither the list of
         # such records nor this one.
         def admin_linked_label(record)
-          number = "##{admin_record_key(record)}"
+          number = admin_record_label(record)
           return number unless admin_names_open?(record.class) || admin_link_path(record.class, :show, id: admin_record_key(record))
 
           full = record.respond_to?(:name) && record.respond_to?(:surname) ? "#{admin_try_text(record, :name)} #{admin_try_text(record, :surname)}" : ''

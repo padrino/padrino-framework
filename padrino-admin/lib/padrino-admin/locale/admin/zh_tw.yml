@@ -65,6 +65,7 @@ zh_tw:
       association_current: "目前：%{label}"
       association_id_hint: "請輸入有效的 ID（超過 %{limit} 筆記錄）。"
       profile_updated: "您的個人資料已成功更新。"
+      password_changed: "您的密碼已成功變更。"
       change_password: "變更密碼"
       profile_password_hint: "留空以保留目前密碼。"
       current_password: "目前密碼"
