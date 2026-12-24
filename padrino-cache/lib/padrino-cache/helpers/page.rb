@@ -15,6 +15,8 @@ module Padrino
       # @example
       #   # Setting content expiry time.
       #   class CachedApp < Padrino::Application
+      #     register Padrino::Helpers
+      #     register Padrino::Cache
       #     enable :caching          # turns on caching mechanism
       #
       #     controller '/blog', cache: true do
@@ -33,7 +35,7 @@ module Padrino
       #     end
       #   end
       #
-      # You can manually expire cache with CachedApp.cache.delete("post-#{post.id}")
+      # You can manually expire cache with <tt>CachedApp.cache.delete("post-#{post.id}")</tt>
       #
       # Note that the "latest" method call to <tt>expires</tt> determines its value: if
       # called within a route, as opposed to a controller definition, the route's
@@ -86,7 +88,7 @@ module Padrino
         #
         # @example
         #     get '/foo', cache: true do
-        #       cache_key { params[:id] }
+        #       cache_key { "foo-#{params[:id]}" }
         #       "My id is #{params[:id]}"
         #     end
         #
