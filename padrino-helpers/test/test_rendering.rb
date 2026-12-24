@@ -716,6 +716,15 @@ describe 'Rendering' do
 
         assert_equal '&lt;b&gt;<i>', get('/').body
       end
+
+      it "should escape on = token and not on == token with the #{option} option of render (Erubi)" do
+        skip if ENV['ERB_ENGINE'] == 'stdlib'
+        mock_app do
+          get('/') { render :erb, '<%= "<b>" %><%== "<i>" %>', option => true }
+        end
+
+        assert_equal '&lt;b&gt;<i>', get('/').body
+      end
     end
 
     it 'should render haml to a SafeBuffer' do
@@ -909,7 +918,7 @@ describe 'Rendering' do
     # Loads padrino-helpers in a subprocess with stub libraries on the load path (a stub that
     # raises LoadError hides a gem the bundle has) after running prelude, renders ERB, runs check
     # and returns the body.
-    def render_erb_with(stubs, prelude: '', check: '', core_first: true)
+    def render_erb_with(stubs, prelude: '', check: '', core_first: true, setting: '')
       script = <<~RUBY
         #{prelude}
         #{"require 'padrino-core'" if core_first}
@@ -917,6 +926,7 @@ describe 'Rendering' do
         require 'padrino-core'
         app = Sinatra.new(Padrino::Application) do
           register Padrino::Helpers
+          #{setting}
           get('/') { render :erb, '<%= "<b>" %><% content_tag(:p) do %>ok<% end %>' }
         end
         File.write('body.html', Rack::MockRequest.new(app).get('/').body)
@@ -937,6 +947,12 @@ describe 'Rendering' do
         abort "erb is #{Tilt['erb']}" unless Tilt['erb'] == Padrino::Rendering::ErubiTemplate
       RUBY
       assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubis' => erubis_stub }, prelude: "require 'erubis'", check: check)
+    end
+
+    it "should escape erb with Ruby's ERB when the app sets erb options and erubi is missing" do
+      ["set :erb, trim: '-'", 'set :erb, layout: false'].each do |setting|
+        assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, setting: setting)
+      end
     end
 
     it "should render erb with Ruby's ERB when the app loads the erubis gem and erubi is missing" do

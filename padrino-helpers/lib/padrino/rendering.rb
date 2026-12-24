@@ -393,7 +393,7 @@ module Padrino
       end
 
       def ensure_rendering_engine(engine)
-        return true if settings.respond_to?(engine)
+        return true if settings.respond_to?(engine) && (engine != :erb || erb_configured?)
         return nil unless engine == :erb
         require 'erb'
       rescue LoadError
@@ -401,6 +401,11 @@ module Padrino
       else
         require 'padrino/rendering/erb_template'
         settings.set :erb, Padrino::Rendering.engine_configurations[:erb]
+      end
+
+      # Without Erubi, `set :erb` in the app doesn't mean that Padrino's own ERB template is loaded.
+      def erb_configured?
+        defined?(Padrino::Rendering::ErubiTemplate) || settings.erb[:safe_buffer]
       end
 
       def content_type_symbol(type)
