@@ -36,4 +36,15 @@ describe 'Filters' do
       end
     end
   end
+
+  it 'should keep an app\'s own admin messages when the app registers padrino-admin again, as a reload does' do
+    load_path = I18n.load_path.dup
+    app = Class.new(Padrino::Application) { register Padrino::Admin }
+    I18n.load_path << 'app/locale/en.yml'
+    files = I18n.load_path.dup
+    2.times { app.register Padrino::Admin }
+    assert_equal files, I18n.load_path
+  ensure
+    I18n.load_path = load_path
+  end
 end
