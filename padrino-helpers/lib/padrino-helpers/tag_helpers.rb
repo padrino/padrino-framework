@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 require 'cgi/escape'
 require 'securerandom'
 
@@ -38,8 +36,8 @@ module Padrino
         INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, /[\p{Cc}\p{Noncharacter_Code_Point}]/u
       ).freeze
       private_constant :INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, :INVALID_ATTRIBUTE_NAME_CHARACTER
-      @valid_html_names = {}.freeze
-      @valid_html_names_lock = Mutex.new
+      @tag_names = {}
+      @attribute_names = {}
 
       BOOLEAN_ATTRIBUTES = %i[
         autoplay
@@ -238,27 +236,17 @@ module Padrino
 
         options    = parse_data_options(name, options)
         attributes = tag_attributes(options)
-        tag_name   = TagHelpers.cached_html_tag_name(name)
-        buf = +'<'
-        buf << tag_name
-        buf << attributes if attributes && !attributes.empty?
-        buf << '>'
-        if content.is_a?(String)
-          buf << (content.html_safe? ? content : CGI.escapeHTML(content))
-        elsif content.respond_to?(:each)
-          content.each do |item|
-            text = TagHelpers.value_to_s(item)
-            buf << (text.html_safe? ? text : CGI.escapeHTML(text))
-            buf << "\n"
-          end
-        elsif !content.nil?
-          text = TagHelpers.value_to_s(content)
-          buf << (text.html_safe? ? text : CGI.escapeHTML(text))
+        name       = TagHelpers.checked_tag_name(name)
+        output     = "<#{name}#{attributes}>"
+        if content.respond_to?(:each) && !content.is_a?(String)
+          content.each { |item| output << TagHelpers.content_text(item) << "\n" }
+        else
+          output << TagHelpers.content_text(content)
         end
-        buf << '</' << tag_name << '>'
-        output = SafeBuffer.new(buf)
+        output << "</#{name}>"
 
-        block && block_is_template?(block) ? concat_content(output) : output
+        output = SafeBuffer.new(output)
+        block_is_template?(block) ? concat_content(output) : output
       end
 
       ##
@@ -360,11 +348,7 @@ module Padrino
       def tag(name, options = nil, open = false)
         options = parse_data_options(name, options)
         attributes = tag_attributes(options)
-        buf = +'<'
-        buf << TagHelpers.cached_html_tag_name(name)
-        buf << attributes if attributes && !attributes.empty?
-        buf << (open ? '>' : ' />')
-        SafeBuffer.new(buf)
+        "<#{TagHelpers.checked_tag_name(name)}#{attributes}#{open ? '>' : ' />'}".html_safe
       end
 
       ##
@@ -372,17 +356,9 @@ module Padrino
       # with an ASCII letter, or else gets a leading underscore.
       #
       def self.html_tag_name(name)
-        cached = @valid_html_names[name] if name.is_a?(Symbol)
-        return +cached if cached
-        return name if name.is_a?(String) && @valid_html_names.key?(name)
-
-        res = html_attribute_name(name)
-        first = res.getbyte(0)
-        valid_start = first && ((first >= 65 && first <= 90) || (first >= 97 && first <= 122))
-        return "_#{res}" unless valid_start
-
-        cache_valid_html_name(name, res) if name.is_a?(Symbol) || (name.is_a?(String) && name.ascii_only? && res.equal?(name))
-        res
+        name = html_attribute_name(name)
+        first = name.getbyte(0)
+        first && ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) ? name : "_#{name}"
       end
 
       ##
@@ -392,50 +368,46 @@ module Padrino
       # their encoding and are checked for the ASCII ones.
       #
       def self.html_attribute_name(name)
-        cached = @valid_html_names[name] if name.is_a?(Symbol)
-        return +cached if cached
-        return name if name.is_a?(String) && @valid_html_names.key?(name)
-
-        res = html_name_text(name)
+        name = html_name_text(name)
         invalid =
-          if res.encoding == Encoding::UTF_8 && !res.ascii_only?
+          if name.encoding == Encoding::UTF_8 && !name.ascii_only?
             INVALID_ATTRIBUTE_NAME_CHARACTER
           else
             INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER
           end
-        return res.gsub(invalid, '_') if res.match?(invalid)
+        name.match?(invalid) ? name.gsub(invalid, '_') : name
+      end
 
-        first = res.getbyte(0)
-        if first && ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) &&
-           (name.is_a?(Symbol) || (name.is_a?(String) && name.ascii_only?))
-          cache_valid_html_name(name, res)
-        end
-        res
+      ##
+      # The same two for the helpers here, checking each symbol once: names given as symbols
+      # come from the code, so there are few. The strings returned are frozen when remembered.
+      #
+      # @api private
+      def self.checked_tag_name(name)
+        @tag_names[name] || html_tag_name(name).tap { |text| @tag_names = remember_name(@tag_names, name, text) }
       end
 
       # @api private
-      def self.cached_html_tag_name(name)
-        (name.is_a?(Symbol) && @valid_html_names[name]) || html_tag_name(name)
+      def self.checked_attribute_name(name)
+        @attribute_names[name] || html_attribute_name(name).tap { |text| @attribute_names = remember_name(@attribute_names, name, text) }
       end
 
+      # Returns a new Hash instead of changing the one other threads may be reading.
+      def self.remember_name(names, name, text)
+        return names unless name.is_a?(Symbol) && names.size < 256
+
+        names.merge(name => text.dup.freeze)
+      end
+      private_class_method :remember_name
+
+      ##
+      # Returns the content of a tag as text, escaped unless it's marked as safe.
+      #
       # @api private
-      def self.cached_html_attribute_name(name)
-        (name.is_a?(Symbol) && @valid_html_names[name]) || html_attribute_name(name)
+      def self.content_text(content)
+        text = value_to_s(content)
+        text.html_safe? ? text : CGI.escapeHTML(text)
       end
-
-      def self.cache_valid_html_name(name, res)
-        return if @valid_html_names.size >= 256
-
-        @valid_html_names_lock.synchronize do
-          return if @valid_html_names.size >= 256
-
-          key = name.is_a?(Symbol) ? name : res.dup.force_encoding(Encoding::UTF_8).freeze
-          return if @valid_html_names.key?(key)
-
-          @valid_html_names = @valid_html_names.merge(key => res.dup.freeze).freeze
-        end
-      end
-      private_class_method :cache_valid_html_name
 
       ##
       # Returns the name as valid text in an ASCII-compatible encoding: names
@@ -532,7 +504,7 @@ module Padrino
       #   # => '#'
       #
       def escape_link(link)
-        return +'#' if unsafe_uri_scheme?(link)
+        return '#' if unsafe_uri_scheme?(link)
 
         link.include?(' ') ? link.gsub(' ', '%20') : String.new(link)
       end
@@ -541,8 +513,6 @@ module Padrino
       # Returns true if the URI uses an unsafe scheme.
       #
       def unsafe_uri_scheme?(uri)
-        return false unless uri
-
         text = uri.to_s
         return false unless text.include?(':')
 
@@ -550,8 +520,7 @@ module Padrino
         # control characters and spaces, then take a run of scheme characters
         # followed by a colon. Relative links like 'search?q=a:b' have no scheme.
         # Everything is anchored at the start so long inputs are scanned once.
-        cleaned = text.include?("\t") || text.include?("\n") || text.include?("\r") ? text.delete("\t\n\r") : text
-        scheme = cleaned[/\A[\x00-\x20]*([a-z][a-z0-9+.-]*):/i, 1]
+        scheme = text.delete("\t\n\r")[/\A[\x00-\x20]*([a-z][a-z0-9+.-]*):/i, 1]
         return false unless scheme
 
         !SAFE_URI_SCHEMES.include?(scheme.downcase)
@@ -563,30 +532,28 @@ module Padrino
       # Returns a compiled list of HTML attributes.
       #
       def tag_attributes(options)
-        return +'' unless options
+        return '' unless options
 
         all = +''
         options.each do |key, value|
           rule = ATTRIBUTE_RULES[key]
-          if rule
-            case rule
-            when :class then value = class_value(value) if value.is_a?(Array) || value.is_a?(Hash)
-            when :empty_value then value = '' if value == true
-            when :false_value then value = 'false' if value == false
-            when :nonce then value = csp_nonce if value == true
-            end
+          case rule
+          when :class then value = class_value(value) if value.is_a?(Array) || value.is_a?(Hash)
+          when :empty_value then value = '' if value == true
+          when :false_value then value = 'false' if value == false
+          when :nonce then value = csp_nonce if value == true
           end
           next unless value
 
-          name = TagHelpers.cached_html_attribute_name(key)
+          name = TagHelpers.checked_attribute_name(key)
           name = '_' if name.empty?
           if value.is_a?(Hash)
             nested = nested_values(name, value)
-            all << ' ' << nested.chomp(' ') unless nested.empty?
+            all << " #{nested.chomp(' ')}" unless nested.empty?
           elsif rule == :boolean && !value.is_a?(String) && !value.is_a?(Symbol)
-            all << ' ' << name << '="' << name << '"'
+            all << %( #{name}="#{name}")
           else
-            all << ' ' << name << '="' << escape_value(value) << '"'
+            all << %( #{name}="#{escape_value(value)}")
           end
         end
         all
@@ -613,12 +580,8 @@ module Padrino
       # Escape tag values to their HTML/XML entities.
       #
       def escape_value(string)
-        if string.is_a?(String)
-          string = string.scrub unless string.valid_encoding?
-        else
-          string = string.collect { |item| TagHelpers.value_to_s(item) }.join(' ') if string.is_a?(Array)
-          string = TagHelpers.valid_text(TagHelpers.value_to_s(string))
-        end
+        string = string.collect { |item| TagHelpers.value_to_s(item) }.join(' ') if string.is_a?(Array)
+        string = TagHelpers.valid_text(TagHelpers.value_to_s(string)) unless string.is_a?(String) && string.valid_encoding?
         return string unless string.match?(ESCAPE_REGEXP)
 
         string.include?("'") ? string.gsub(ESCAPE_REGEXP, ESCAPE_VALUES) : CGI.escapeHTML(string)

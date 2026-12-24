@@ -585,7 +585,7 @@ describe 'TagHelpers' do
     end
   end
 
-  describe 'fast-path contracts' do
+  describe 'for what tags are built from' do
     it 'should keep single quotes unescaped when escaping attribute values with other HTML characters' do
       assert_equal %(<input type="text" value="O'Brien &amp; &quot;Co&quot; &lt;1&gt;" />),
                    input_tag(:text, value: %(O'Brien & "Co" <1>))
