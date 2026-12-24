@@ -1,10 +1,10 @@
-<%% fields = %i[name surname email].select { |field| @<%= @model_singular %>.respond_to?("#{field}=") } %>
+<%% fields = %i[name surname email].select { |field| @record.respond_to?("#{field}=") } %>
 <div class="admin-head">
   <h1><%%= h(@page_title) %></h1>
 </div>
 
 <%% messages = { password_confirmation: pat(:passwords_differ), 'current_password' => @current_password_error }.compact %>
-<%% form_for :<%= @model_singular %>, url(:profile, :update), method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
+<%% form_for @record, url(:profile, :update), as: :<%= @model_singular %>, method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
   <%%= admin_field_error_summary(f, :<%= @model_singular %>, fields + %i[password password_confirmation], messages) %>
   <div class="card">
     <div class="card-body">

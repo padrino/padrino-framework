@@ -108,6 +108,8 @@ end
 class Template < Sequel::Model; end
 class Title < Sequel::Model; end
 
+Shop::NAMES.each { |name| Object.const_set(name.camelize, Class.new(Sequel::Model(name.pluralize.to_sym))) }
+
 class Text < Sequel::Model
   plugin :enum
   enum :answer, positive: true, negative: false

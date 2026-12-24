@@ -1,9 +1,9 @@
-<%% back = url(:<%= @orm.name_plural %>, :show, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.key_name %>)) %>
+<%% back = url(:<%= @orm.name_plural %>, :show, admin_list_params(id: @record.<%= @orm.key_name %>)) %>
 <div class="admin-head admin-page">
   <div>
     <nav aria-label="<%%= h(pat(:breadcrumb)) %>"><ol class="breadcrumb small mb-1">
       <li class="breadcrumb-item"><a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params) %>"><%= @orm.human_title %></a></li>
-      <li class="breadcrumb-item"><a href="<%%= back %>" dir="auto"><%%= h(@name) %></a></li>
+      <li class="breadcrumb-item"><a href="<%%= back %>" dir="auto"><%%= h(@record_name) %></a></li>
     </ol></nav>
     <h1 dir="auto"><%%= h(@page_title) %></h1>
   </div>
@@ -11,16 +11,16 @@
 
 <div class="row g-4 admin-page">
   <div class="col-lg-8">
-    <%% form_for :<%= @orm.name_singular %>, url(:<%= @orm.name_plural %>, :update, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.key_name %>)), method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
+    <%% form_for @record, url(:<%= @orm.name_plural %>, :update, admin_list_params(id: @record.<%= @orm.key_name %>)), as: :<%= @orm.name_param %>, method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
       <%%= partial '<%= @orm.name_plural %>/form', locals: { f: f, back: back } %>
     <%% end %>
   </div>
   <div class="col-lg-4">
-    <%%= partial 'shared/details', locals: { record: @<%= @orm.name_singular %>, model: :<%= @orm.name_singular %>, key: :<%= @orm.key_name %> } %>
+    <%%= partial 'shared/details', locals: { record: @record, model: :<%= @orm.name_singular %>, key: :<%= @orm.key_name %> } %>
 <%- if @orm.name_singular == @admin_model -%>
-    <%% unless admin_own_account?(@<%= @orm.name_singular %>) %>
+    <%% unless admin_own_account?(@record) %>
 <%- end -%>
-    <a class="btn btn-outline-danger" href="<%%= url(:<%= @orm.name_plural %>, :delete, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.key_name %>)) %>" data-delete-dialog><%%= h(pat(:delete_model, model: :<%= @orm.name_singular %>)) %></a>
+    <a class="btn btn-outline-danger" href="<%%= url(:<%= @orm.name_plural %>, :delete, admin_list_params(id: @record.<%= @orm.key_name %>)) %>" data-delete-dialog><%%= h(pat(:delete_model, model: :<%= @orm.name_singular %>)) %></a>
 <%- if @orm.name_singular == @admin_model -%>
     <%% end %>
 <%- end -%>

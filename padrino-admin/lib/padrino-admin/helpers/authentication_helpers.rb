@@ -11,6 +11,10 @@ module Padrino
       module AuthenticationHelpers
         include Padrino::Auth::Helpers
 
+        # The columns that usually hold the digest of an account's password.
+        # @api private
+        PASSWORD_DIGESTS = %w[crypted_password password_digest encrypted_password password_hash].freeze
+
         ##
         # Returns project modules for the current account.
         #
@@ -19,11 +23,13 @@ module Padrino
         end
 
         ##
-        # Also keeps a digest of the account's password in the session, of the column that the setting +admin_password_column+
-        # names: once the password is another one, a browser that doesn't have the new digest is signed out.
+        # In an admin with pages (see {Pages#admin_page}), also keeps a digest of the account's password in the session: once
+        # the password is another one, a browser that doesn't have the new digest is signed out. The password's column is
+        # the first of {PASSWORD_DIGESTS} that the account has, or the one that the setting +admin_password_column+ names;
+        # with that set to nil every browser stays signed in.
         #
         # @raise [Padrino::Admin::AccessControlError]
-        #   when the account has no such column
+        #   when the account doesn't have the column of that setting
         #
         def set_current_account(account = nil)
           super
@@ -51,11 +57,27 @@ module Padrino
 
         # A digest of the digest in the database, so that the cookie doesn't have that one.
         def admin_password_mark(account)
-          column = settings.admin_password_column if settings.respond_to?(:admin_password_column)
-          return if column.nil? || account.nil?
+          return if account.nil?
+
+          named = settings.respond_to?(:admin_password_column)
+          column = named ? settings.admin_password_column : admin_password_digest(account)
+          return unless column
           raise Padrino::Admin::AccessControlError, "The setting admin_password_column is #{column}, which #{account.class} doesn't have" unless account.respond_to?(column)
 
           Digest::SHA256.hexdigest(account.public_send(column).to_s)[0, 32]
+        end
+
+        # An admin that an older version generated has no pages, and everyone stays signed in there.
+        def admin_password_digest(account)
+          return if settings.admin_pages.empty?
+
+          found = PASSWORD_DIGESTS.find { |column| account.respond_to?(column) }
+          unless found || settings.instance_variable_get(:@_admin_password_warned)
+            settings.instance_variable_set(:@_admin_password_warned, true)
+            Padrino.logger&.warn("#{account.class} has none of #{PASSWORD_DIGESTS.join(', ')}, so a new password doesn't sign the account out in " \
+                                 'other browsers. Name the column that holds it with `set :admin_password_column` in the app.rb of the admin')
+          end
+          found
         end
 
         # Defined as a method rather than an alias, so an app that reopens this module to override

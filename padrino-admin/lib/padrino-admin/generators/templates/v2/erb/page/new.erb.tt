@@ -7,6 +7,6 @@
   </div>
 </div>
 
-<%% form_for :<%= @orm.name_singular %>, url(:<%= @orm.name_plural %>, :create, admin_list_params), method: :post, class: 'admin-form', 'data-unsaved' => '' do |f| %>
+<%% form_for @record, url(:<%= @orm.name_plural %>, :create, admin_list_params), as: :<%= @orm.name_param %>, method: :post, class: 'admin-form', 'data-unsaved' => '' do |f| %>
   <%%= partial '<%= @orm.name_plural %>/form', locals: { f: f, back: url(:<%= @orm.name_plural %>, :index, admin_list_params) } %>
 <%% end %>

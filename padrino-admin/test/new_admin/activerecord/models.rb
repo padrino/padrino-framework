@@ -87,6 +87,8 @@ end
 class Template < ActiveRecord::Base; end
 class Title < ActiveRecord::Base; end
 
+Shop::NAMES.each { |name| Object.const_set(name.camelize, Class.new(ActiveRecord::Base)) }
+
 class Text < ActiveRecord::Base
   enum :answer, { positive: true, negative: false }
   enum :mood, { warm: 'warm', cold: 'cold' }

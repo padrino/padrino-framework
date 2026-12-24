@@ -17,8 +17,6 @@ module Padrino
                   (?:access|api|encryption|master|private|secret|signing|ssh|webhook)_?key/x.freeze
         # Names of columns that hold a secret, such as crypted_password, api_token or token_hash, but not weekly_digest.
         SECRET_NAME = /(?:\A|_)#{SECRET}s?(?:_hash|_pem)?\z|(?<!daily|weekly|monthly)_digests?\z/.freeze
-        # Columns with the digest of a password that the model has a setter for.
-        PASSWORD_DIGESTS = %w[crypted_password password_digest].freeze
 
         # Names of columns that hold a short text, whose field is half as wide as the form.
         SHORT_TEXT = /(?:(?:\A|_)(?:sku|number|zip|phone|slug|reference|isbn)|code)\z/.freeze
@@ -141,7 +139,8 @@ module Padrino
         def fields_of(column)
           name = column.name.to_s
           if name_singular == @admin_model
-            return %i[password password_confirmation].map { |field| { name: field, field_type: :password_field } } if PASSWORD_DIGESTS.include?(name)
+            digest = (Helpers::AuthenticationHelpers::PASSWORD_DIGESTS & columns.map { |other| other.name.to_s }).first
+            return %i[password password_confirmation].map { |field| { name: field, field_type: :password_field } } if name == digest
             return [{ name: column.name, field_type: :select }] if name == 'role'
           end
           fields = super

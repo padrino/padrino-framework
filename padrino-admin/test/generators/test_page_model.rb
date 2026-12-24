@@ -106,10 +106,12 @@ describe 'PageModel' do
     assert_equal %w[tokens pins zip_code secret salt reset_token], names(numbers.form_columns)
   end
 
-  it 'should have the fields for a new password, whichever of the two usual columns has its digest' do
-    %i[crypted_password password_digest].each do |digest|
-      accounts = page({ id: :integer, email: :string, digest => :string }, admin_model: 'not_loaded_thing')
-      assert_equal %w[email password password_confirmation], names(accounts.form_columns)
+  it 'should have the fields for a new password, in place of the first of the usual columns with its digest' do
+    %i[crypted_password password_digest encrypted_password password_hash].each_cons(2) do |digest, other|
+      [{ digest => :string }, { other => :string }, { other => :string, digest => :string }].each do |columns|
+        accounts = page({ id: :integer, email: :string }.merge(columns), admin_model: 'not_loaded_thing')
+        assert_equal %w[email password password_confirmation], names(accounts.form_columns)
+      end
     end
   end
 

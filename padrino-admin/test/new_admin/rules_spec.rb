@@ -311,7 +311,41 @@ describe 'What an account may see and set' do
       assert_empty viewer.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/)
     end
 
-    it 'keeps everyone signed in without the setting, and names it for a column that the account has not' do
+    # What the session of +account+ holds for each value of the setting, where it has one.
+    def mark(account, *setting)
+      ADMIN.set :admin_password_column, *setting unless setting.empty?
+      ADMIN.new!.send(:admin_password_mark, account)
+    ensure
+      ADMIN.singleton_class.send(:remove_method, :admin_password_column) unless setting.empty?
+    end
+
+    it 'goes by the usual column with the digest of a password that the account has, or by the one that a setting names' do
+      digest = Digest::SHA256.hexdigest('x')[0, 32]
+      columns = %i[crypted_password password_digest encrypted_password password_hash]
+      columns.each_with_index do |column, index|
+        assert_equal digest, mark(Struct.new(*columns.drop(index).reverse, :role).new(*Array.new(columns.size - index - 1, 'y'), 'x')), column
+      end
+      other = Struct.new(:secret_word, :password_digest).new('x', 'y')
+      assert_equal [digest, nil], [mark(other, :secret_word), mark(other, nil)]
+      pages = ADMIN.admin_pages.dup
+      ADMIN.admin_pages.clear
+      assert_nil mark(other), 'an admin of an older version'
+    ensure
+      ADMIN.admin_pages.replace(pages) if pages
+    end
+
+    it 'keeps an account without such a column signed in, and says so once in the log' do
+      logged = []
+      Padrino.logger.stubs(:warn).with { |message| logged << message }
+      plain = Struct.new(:name).new('x')
+      assert_equal [nil, nil], [mark(plain), mark(plain)]
+      assert_equal 1, logged.size
+      assert_match(/ has none of crypted_password, .*`set :admin_password_column`/, logged.first)
+    ensure
+      ADMIN.remove_instance_variable(:@_admin_password_warned)
+    end
+
+    it 'keeps everyone signed in with the setting off, and names it for a column that the account has not' do
       ADMIN.set :admin_password_column, nil
       viewer = sign_in('password123')
       run_sql "UPDATE accounts SET crypted_password = 'hashed:other' WHERE role = 'viewer'"
@@ -321,7 +355,7 @@ describe 'What an account may see and set' do
       assert_equal "The setting admin_password_column is gone_column, which Account doesn't have", error.message
       assert_equal 500, viewer.get('/admin/profile').status
     ensure
-      ADMIN.set :admin_password_column, :crypted_password
+      ADMIN.singleton_class.send(:remove_method, :admin_password_column)
     end
   end
 

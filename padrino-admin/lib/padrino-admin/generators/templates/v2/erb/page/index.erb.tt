@@ -1,6 +1,6 @@
 <%
   one = @orm.name_singular
-  label = @orm.display_column ? "admin_record_label(#{one}, :#{@orm.display_column.name})" : "admin_record_label(#{one})"
+  label = "admin_record_label(record#{", :#{@orm.display_column.name}" if @orm.display_column})"
 -%>
 <%%# The columns of the list. To change them, take a line out or add one, such as :id, with any column of the model.
      The first one links to the record. The controller says which ones sort. %>
@@ -17,7 +17,7 @@
 <%% selectable = admin_list_selectable?(:<%= @orm.name_plural %>, @list) %>
 <%%= partial 'shared/tools', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, names: :<%= @orm.name_plural %> } %>
 
-<%% if @<%= @orm.name_plural %>.empty? %>
+<%% if @list.records.empty? %>
   <%%= partial 'shared/empty', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, name: :<%= one %>, names: :<%= @orm.name_plural %> } %>
 <%% else %>
   <div class="card">
@@ -36,14 +36,14 @@
           </tr>
         </thead>
         <tbody>
-          <%% @<%= @orm.name_plural %>.each do |<%= one %>| %>
+          <%% @list.records.each do |record| %>
             <%% name = <%= label %> %>
-            <tr id="<%%= h("row-#{<%= one %>.<%= @orm.key_name %>}") %>">
-              <%%= content_tag :td, admin_list_check_box(<%= one %>, name), class: 'admin-check' if selectable %>
+            <tr id="<%%= h("row-#{record.<%= @orm.key_name %>}") %>">
+              <%%= content_tag :td, admin_list_check_box(record, name), class: 'admin-check' if selectable %>
               <%% columns.each do |column| %>
-                <%%= admin_list_cell(<%= one %>, column, columns, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= one %>.<%= @orm.key_name %>))) %>
+                <%%= admin_list_cell(record, column, columns, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: record.<%= @orm.key_name %>))) %>
               <%% end %>
-              <td class="admin-actions text-end d-none d-sm-table-cell"><a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= one %>.<%= @orm.key_name %>)) %>" aria-label="<%%= h("#{pat(:edit)} #{name}") %>"><%%= h(pat(:edit)) %></a></td>
+              <td class="admin-actions text-end d-none d-sm-table-cell"><a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: record.<%= @orm.key_name %>)) %>" aria-label="<%%= h("#{pat(:edit)} #{name}") %>"><%%= h(pat(:edit)) %></a></td>
             </tr>
           <%% end %>
         </tbody>

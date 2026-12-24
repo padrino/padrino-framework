@@ -29,8 +29,8 @@ module <%= @app_name %>
     # The colour of more values of an enum in the lists: success, warning, danger or secondary.
     # set :admin_badges, 'shipped' => 'success', 'on_hold' => 'warning'
 
-    # A new password signs the account out in every other browser. This column has the digest of the password.
-    set :admin_password_column, :<%= @password_column %>
+    # The column with the digest of the password, if it has a name of its own: a new password signs out other browsers.
+    # set :admin_password_column, :secret_word
 
     # The session cookie is Secure (sent over HTTPS only) in production. Over plain HTTP
     # the app then sends no session cookie, so logins and CSRF-protected forms fail. Behind

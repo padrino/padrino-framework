@@ -1,8 +1,7 @@
 <%
   title = @orm.display_column
   detail = @orm.detail_column
-  record = "@#{@orm.name_singular}"
-  label = title ? "admin_record_label(#{record}, :#{title.name})" : "admin_record_label(#{record})"
+  label = "admin_record_label(@record#{", :#{title.name}" if title})"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
   # `fields` has every field that a form of this controller can set: for a new one in _form, add it here too. One that
@@ -15,21 +14,20 @@
     # A scope here narrows this list only, not the first page, menus or counts: to keep records from an account, use the
     # model's default scope or a role without this page.
     @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %><%= ", filter: #{@orm.filterable_columns.inspect}" if @orm.filterable_columns.any? %>)
-    @<%= @orm.name_plural %> = @list.records
     render '<%= @orm.name_plural %>/index'
   end
 
   get :new do
     @page_title = pat(:new_title, model: :<%= @orm.name_singular %>)
-    <%= record %> = <%= @orm.build %>
+    @record = <%= @orm.build %>
     render '<%= @orm.name_plural %>/new'
   end
 
   post :create do
-    <%= record %> = <%= @orm.build %>
-    if admin_save(<%= record %>, params[:<%= @orm.name_param %>])
-      flash[:success] = admin_saved(<%= record %>)
-      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= record %>.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, <%= record %>)
+    @record = <%= @orm.build %>
+    if admin_save(@record, params[:<%= @orm.name_param %>])
+      flash[:success] = admin_saved(@record)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
     else
       @page_title = pat(:new_title, model: :<%= @orm.name_singular %>)
       render '<%= @orm.name_plural %>/new'
@@ -46,28 +44,28 @@
   end
 
   get :show, with: :id do
-    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
-    halt 404 unless <%= record %>
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
     @page_title = <%= label %>
     render '<%= @orm.name_plural %>/show'
   end
 
   get :edit, with: :id do
-    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
-    halt 404 unless <%= record %>
-    @name = <%= label %>
-    @page_title = pat(:edit_record, record: @name)
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    @record_name = <%= label %>
+    @page_title = pat(:edit_record, record: @record_name)
     render '<%= @orm.name_plural %>/edit'
   end
 
   put :update, with: :id do
-    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
-    halt 404 unless <%= record %>
-    @name = <%= label %>
-    @page_title = pat(:edit_record, record: @name)
-    if admin_save(<%= record %>, params[:<%= @orm.name_param %>])
-      flash[:success] = admin_saved(<%= record %>)
-      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= record %>.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, <%= record %>)
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    @record_name = <%= label %>
+    @page_title = pat(:edit_record, record: @record_name)
+    if admin_save(@record, params[:<%= @orm.name_param %>])
+      flash[:success] = admin_saved(@record)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
     else
       render '<%= @orm.name_plural %>/edit'
     end
@@ -88,10 +86,10 @@
   end
 
   delete :destroy, with: :id do
-    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
-    halt 404 unless <%= record %>
-    if admin_destroy(<%= record %>)
-      flash[:success] = admin_deleted(<%= record %>)
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    if admin_destroy(@record)
+      flash[:success] = admin_deleted(@record)
     else
       flash[:error] = admin_destroy_error
     end
@@ -99,11 +97,11 @@
   end
 
   delete :destroy_many do
-    @<%= @orm.name_plural %> = admin_find_all(<%= @orm.klass_name %>, params[:ids])
-    if @<%= @orm.name_plural %>.empty?
+    records = admin_find_all(<%= @orm.klass_name %>, params[:ids])
+    if records.empty?
       flash[:error] = pat(:destroy_many_error, model: :<%= @orm.name_singular %>)
-    elsif admin_destroy(@<%= @orm.name_plural %>)
-      flash[:success] = admin_deleted(@<%= @orm.name_plural %>)
+    elsif admin_destroy(records)
+      flash[:success] = admin_deleted(records)
     else
       flash[:error] = admin_destroy_error
     end

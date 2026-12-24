@@ -31,6 +31,10 @@ end
 module Shop
   PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job holding firm boss].freeze
 
+  # What templates, controllers or Ruby have something of their own for; for each a table with a title, a model and a page.
+  NAMES = %w[column name page_title request response layout case record record_name list flash param setting env app option field form url link klass
+             module_name filter sort deletion route helper error].freeze
+
   def self.edit(file, before, after)
     text = File.read(file)
     raise "#{file} has no #{before.inspect}" unless text.include?(before)
@@ -68,7 +72,7 @@ module Shop
 
   def self.generate
     real, $stdout = $stdout, StringIO.new
-    Padrino::Generators::AdminPage.start(PAGES + %w[-r . --force])
+    Padrino::Generators::AdminPage.start(PAGES + NAMES + %w[-r . --force])
     edit 'admin/views/buyers/index.erb', "     :vip,\n", "     :vip,\n     :id,\n"
     edit 'admin/views/pages/index.erb', '   ] %>', "     :created_at,\n   ] %>"
   ensure

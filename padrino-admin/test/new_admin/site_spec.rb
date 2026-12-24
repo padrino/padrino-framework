@@ -381,13 +381,13 @@ describe 'Every page' do
   end
 
   describe 'generated for a model that the project has' do
-    # Generates one in a copy of the project, and returns the lines of its controller, its form and the seeds.
+    # Generates one in a copy of the project, and returns the lines of its controller, its form and the seeds, and what the generator said.
     def admin_for(model)
       Dir.mktmpdir do |folder|
         FileUtils.cp_r('.', folder)
-        capture_io { Padrino::Generators::AdminApp.start(['-m', model.name, '-a', 'desk', '-r', folder, '--force']) }
+        said, = capture_io { Padrino::Generators::AdminApp.start(['-m', model.name, '-a', 'desk', '-r', folder, '--force']) }
         table = Padrino::Inflections.underscore(model.name).pluralize
-        ["desk/controllers/#{table}.rb", "desk/views/#{table}/_form.erb", 'db/seeds.rb'].map { |file| File.read("#{folder}/#{file}") }
+        ["desk/controllers/#{table}.rb", "desk/views/#{table}/_form.erb", 'db/seeds.rb'].map { |file| File.read("#{folder}/#{file}") } << said
       end
     end
 
@@ -396,7 +396,9 @@ describe 'Every page' do
     end
 
     it 'has fields only for the columns of the model, and always for the password' do
-      controller, form, seeds = admin_for(Buyer)
+      controller, form, seeds, said = admin_for(Buyer)
+      assert_match(%r{Buyer has no column `role`, so nobody can open /buyers .*add that column, or a method `role`}, said)
+      refute_includes said, "can't be read"
       assert_equal %w[name surname password password_confirmation], fields_in(form)
       assert_includes controller, 'fields: [:name, :surname, :password, :password_confirmation]'
       assert_includes controller, ', sort: ["name", "surname"], search: ["name", "surname"])'
@@ -405,12 +407,21 @@ describe 'Every page' do
 
     it 'has the usual fields for a model whose table is not there yet' do
       Object.const_set(:Ghost, ON_SEQUEL ? Class.new(Sequel::Model) : Class.new(ActiveRecord::Base))
-      controller, form, seeds = admin_for(Ghost)
+      controller, form, seeds, said = admin_for(Ghost)
+      assert_match(/The columns of Ghost can't be read yet.* run its migration, then this again\./, said)
+      refute_includes said, 'no column'
       assert_equal %w[name surname email password password_confirmation role], fields_in(form)
       assert_includes controller, 'fields: [:name, :surname, :email, :password, :password_confirmation, :role]'
       assert_includes seeds, 'surname: "Bar", password: password, password_confirmation: password, role: "admin")'
     ensure
       Object.send(:remove_const, :Ghost)
+    end
+
+    it 'says nothing of a role that the model works out, or of one that has its column' do
+      Buyer.define_method(:role) { 'admin' }
+      [Buyer, Account].each { |model| refute_match(/no column|can't be read/, admin_for(model).last) }
+    ensure
+      Buyer.send(:remove_method, :role)
     end
   end
 end

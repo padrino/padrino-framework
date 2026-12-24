@@ -51,21 +51,28 @@ module Padrino
                              'Add the method to the model, or run the generator in a terminal to choose whether to replace the file.'
         end
 
-        # The column with the digest of the password in the account model at +path+: the one it names, else that of
-        # has_secure_password, or the one of the model that the generator writes.
-        def password_column(path)
-          text = File.exist?(path) ? File.binread(path) : ''
-          text[/\bdigest_column:\s*:(\w+)/, 1] || text[/\b(?:crypted_password|password_digest|encrypted_password|password_hash)\b/] ||
-            (text.match?(/\bsecure_password\b|\bhas_secure_password\b/) ? 'password_digest' : 'crypted_password')
-        end
+        ##
+        # Returns which of +wanted+ aren't columns of the account +model+, and says what that means: none of them when the
+        # model or its table can't be read, as before the migration runs.
+        #
+        def missing_columns(model, wanted)
+          account = Padrino::Admin::Generators::Orm.new(model, orm)
+          known = begin
+            account.columns.map { |column| column.name.to_s }
+          rescue StandardError
+            []
+          end
+          if known.empty?
+            say "The columns of #{account.klass_name} can't be read yet, so its pages get the usual fields. If it has others, run its migration, then this again.", :yellow
+            return []
+          end
 
-        # Which of the +names+ aren't columns of the +model+: none of them when it or its table can't be read, as before
-        # the migration runs.
-        def missing_columns(model, names)
-          known = Padrino::Admin::Generators::Orm.new(model, orm).columns.map { |column| column.name.to_s }
-          known.empty? ? [] : names - known
-        rescue StandardError
-          []
+          missing = wanted - known
+          if missing.include?('role') && !account.klass.method_defined?(:role)
+            say "#{account.klass_name} has no column `role`, so nobody can open /#{account.name_plural} or another page of the admin's menu: " \
+                'add that column, or a method `role` that says :admin for those who may.', :yellow
+          end
+          missing
         end
       end
     end

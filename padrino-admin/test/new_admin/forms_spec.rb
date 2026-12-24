@@ -283,6 +283,30 @@ describe 'A form' do
     assert_nil postgres.max_length('body', 'a' * 70_000)
   end
 
+  Shop::NAMES.each do |name|
+    it "is for a model named #{name.camelize} too, as are its other pages" do
+      path = "/admin/#{name.pluralize}"
+      assert_equal 302, save("#{path}/new?filter[title]=x&page=2", "#{name}[title]" => 'One').status
+      assert_equal "#{path}?page=2&filter[title]=x#row-1", address(browser.last_response['Location'])
+      add name.pluralize, title: 'Two'
+      assert_equal %w[Two One], names(visit(path))
+      assert_equal %w[Two], names(visit("#{path}?q=two"))
+      assert_equal %w[One One], [visit("#{path}/show/1").at_css('h1').text, record['Title'].text]
+      assert_equal ['Edit One', "#{name}[title]", "#{name}_title"], [visit("#{path}/edit/1").at_css('h1').text, shown.at_css('main .card-body input')['name'], shown.at_css('main label')['for']]
+      assert_equal 302, save("#{path}/edit/1", "#{name}[title]" => 'Uno').status
+      assert_equal [%w[Uno], %w[Two]], stored("SELECT title FROM #{name.pluralize}")
+      assert_equal 'Two was deleted.', delete("#{name.pluralize}/2").sub(/\A.* (?=Two)/, '')
+      delete(name.pluralize, %w[1])
+      assert_empty stored("SELECT title FROM #{name.pluralize}")
+    end
+  end
+
+  it 'sets the fields of a record whose class inherits from that of the page' do
+    add :letters, title: 'Pay', type: 'Reminder'
+    save('/admin/letters/edit/1', 'letter[title]' => 'Pay now')
+    assert_equal 'Pay now', row('letters', 1)['title']
+  end
+
   it 'takes any parameters' do
     token = visit('/admin/buyers/new').at_css('[name=authenticity_token]')['value']
     ['', 'buyer=x', 'buyer[]=x', 'buyer[name]=%FF', 'buyer[name][]=x', 'buyer[country_code][a]=b'].each do |body|

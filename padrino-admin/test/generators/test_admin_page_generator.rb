@@ -107,6 +107,17 @@ describe 'AdminPageGenerator' do
       assert_match(/Friend.*activerecord/m, err)
     end
 
+    it 'should stop for a model named Session, whose page would take the place of the one for signing in' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      controller = File.read("#{@apptmp}/sample_project/admin/controllers/sessions.rb")
+      [%w[session], %w[blog/session], %w[session -d]].each do |arguments|
+        _, err = capture_io { assert_raises(SystemExit) { generate(:admin_page, *arguments, "--root=#{@apptmp}/sample_project") } }
+        assert_match(%r{signing in at /sessions, so \S*Session can't have one there}, err)
+      end
+      assert_equal controller, File.read("#{@apptmp}/sample_project/admin/controllers/sessions.rb")
+    end
+
     it 'should destroy a page even when the model does not match the project orm' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
       capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
@@ -1023,7 +1034,7 @@ describe 'AdminPageGenerator' do
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
           controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
-          assert_includes controller, admin == 'erb' ? 'admin_save(@sq_json_item, params[:sq_json_item])' : 'SqJsonItem.new(params[:sq_json_item] || {})'
+          assert_includes controller, admin == 'erb' ? 'admin_save(@record, params[:sq_json_item])' : 'SqJsonItem.new(params[:sq_json_item] || {})'
           if admin == 'erb'
             assert_includes said, 'the form leave them out: api_token. To show one, add it to index.erb and show.erb in admin/views/sq_json_items. To let people ' \
                                   'type one, add a field to _form.erb there and its name to `fields` in admin/controllers/sq_json_items.rb.'
