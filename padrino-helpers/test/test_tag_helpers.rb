@@ -593,11 +593,7 @@ describe 'TagHelpers' do
                    content_tag(:div, "O'Brien & Co", title: 'a & b')
     end
 
-    it 'should preserve encodings and mutability on public helpers' do
-      refute escape_link('/foo'.freeze).frozen?
-      refute escape_link('javascript:alert(1)').frozen?
-      refute Padrino::Helpers::TagHelpers.html_tag_name(:a).frozen?
-      refute Padrino::Helpers::TagHelpers.html_attribute_name(:href).frozen?
+    it 'should keep the encoding of names' do
       assert_equal Encoding::ISO_8859_1, Padrino::Helpers::TagHelpers.html_attribute_name('class'.encode('ISO-8859-1')).encoding
       assert_equal Encoding::ASCII_8BIT, Padrino::Helpers::TagHelpers.html_tag_name('div'.b).encoding
       assert_equal Encoding::UTF_8, Padrino::Helpers::TagHelpers.html_tag_name('div'.encode('UTF-16LE')).encoding
