@@ -194,8 +194,9 @@ module Mail # @private
     # Mail makes the body a text/plain part of its own when a file joins it: the type it copies to that part comes
     # from the reader, which returns a symbol here. Keep an HTML type for set_body_type.
     def convert_to_multipart_with_body_type
-      @_body_type = content_type_without_symbol if mime_type == 'text/html'
+      @_body_type = (content_type_without_symbol if mime_type == 'text/html')
       convert_to_multipart_without_body_type
+      @_body_part = body.parts.last
     end
     alias convert_to_multipart_without_body_type convert_to_multipart
     alias convert_to_multipart convert_to_multipart_with_body_type
@@ -209,11 +210,13 @@ module Mail # @private
         @_body_type = content_type_without_symbol
         self.content_type = nil
         text_part && html_part ? add_multipart_alternate_header : add_multipart_mixed_header
+        # Mail made it, unlike the parts a message is given with text_part or part.
+        @_body_part = parts.find { |part| part.mime_type == 'text/plain' && !part.attachment? && !part.instance_variable_get(:@_padrino_mailer_owned) }
       end
       return if !@_body_type || html_part
 
-      # Mail made it, unlike the parts a message is given with text_part or part.
-      body_part = parts.find { |part| part.mime_type == 'text/plain' && !part.attachment? && !part.instance_variable_get(:@_padrino_mailer_owned) }
+      # It can have been removed or replaced since.
+      body_part = parts.find { |part| part.equal?(@_body_part) }
       return unless body_part
 
       body_part.content_type = @_body_type

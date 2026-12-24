@@ -1,9 +1,11 @@
 require_relative 'helper'
 require 'open3'
+require 'securerandom'
 
 describe 'Message settings' do
   before do
-    @tmp = Dir.mktmpdir
+    # Templates are cached by path, and Ruby 2.7 can give a removed folder's name again.
+    @tmp = Dir.mktmpdir(SecureRandom.hex)
     Mail::TestMailer.deliveries.clear
   end
 
@@ -162,6 +164,29 @@ describe 'Message settings' do
       ensure
         Mail.unregister_interceptor(interceptor)
       end
+    end
+
+    it 'should leave a new body plain when an interceptor or the block replaces an HTML one' do
+      changes = [
+        proc { |mail| mail.body = nil; mail.content_type = 'text/plain; charset=UTF-8'; mail.body = 'held'; mail.add_file filename: 'b.csv', content: 'file' },
+        proc { |mail| mail.body = ''; mail.content_type :plain; mail.body = 'held'; mail.add_file filename: 'b.csv', content: 'file' },
+        proc { |mail| mail.parts.delete(mail.text_part); mail.text_part = 'held' }
+      ]
+      changes.each do |change|
+        html = proc { content_type :html; body '<b>body</b>'; add_file filename: 'a.csv', content: 'file' }
+        emails = [deliver { instance_eval(&html); change.call(self) }]
+        interceptor = Class.new { define_singleton_method(:delivering_email, &change) }
+        Mail.register_interceptor(interceptor)
+        emails << deliver(&html)
+        emails.each { |sent| assert_equal [['text/csv', 'file'], ['text/plain', 'held']], received(sent).drop(1).sort }
+      ensure
+        Mail.unregister_interceptor(interceptor)
+      end
+    end
+
+    it 'should follow the last one set after a file' do
+      email = deliver { body 'a < b'; add_file filename: 'a.csv', content: 'file'; content_type :plain }
+      assert_equal ['multipart/mixed', ['text/plain', 'a < b'], ['text/csv', 'file']], received(email)
     end
 
     it 'should keep the charset of a 7-bit text' do
