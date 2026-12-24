@@ -216,8 +216,9 @@ module Padrino
       # Returns the engine of the template a block is written in, or nil for a block of Ruby code.
       #
       def template_engine(block)
-        # A template's own blocks aren't lambdas; &:to_s is one, and has no binding to look at.
-        return if block.nil? || block.lambda?
+        # Leave out a block such as &:to_s, which has no binding to look at: it has no source
+        # location, or is a lambda (JRuby). A block written in a template has one and isn't.
+        return if block.nil? || block.lambda? || block.source_location.nil?
         return current_engine if block_is_template?(block)
         engine, = OutputHelpers.handlers.find { |_, handler| handler.new(self).engine_matches?(block) }
         engine
