@@ -13,7 +13,7 @@ module Padrino
         SEARCHABLE_TYPES = %i[string text citext object].freeze
 
         # Names of columns that hold a password, a token or another secret, such as crypted_password or api_token.
-        SECRET_NAME = /(?:\A|_)(?:password(?:_hash)?|salt|secret|token|(?:api|access|private|secret)_key)\z|_digest\z/.freeze
+        SECRET_NAME = /(?:\A|_)(?:password(?:_hash)?|passwd|passphrase|pin|otp(?:_code)?|salt|secret|token|(?:api|access|private|secret)_?key)s?\z|_digests?\z/.freeze
 
         # Names of columns that hold a short text, whose field is half as wide as the form.
         SHORT_TEXT = /(?:(?:\A|_)(?:sku|number|zip|phone|slug|reference|isbn)|code)\z/.freeze
@@ -101,7 +101,14 @@ module Padrino
           shown_columns.reject { |column| key?(column) || time?(column) }
         end
 
-        # The columns that look like a secret, which the list and the page of a record leave out.
+        # The columns a form has fields for: not those that look like a secret, but the password of an account and a key that
+        # people type.
+        def column_fields
+          secret = secret_columns.map { |column| column.name.to_s }
+          super.reject { |field| secret.include?(field[:name].to_s) && !field[:key] }
+        end
+
+        # The columns that look like a secret, which the list, the page of a record and its form leave out.
         def secret_columns
           # A weekly_digest check box holds none.
           columns.select { |column| column.name.to_s.underscore.match?(SECRET_NAME) && text?(column) }

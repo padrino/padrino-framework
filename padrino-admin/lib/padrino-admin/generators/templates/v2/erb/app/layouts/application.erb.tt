@@ -32,7 +32,7 @@
             <input class="form-control form-control-sm mt-2" type="search" placeholder="<%%= h(pat(:find_page)) %>" aria-label="<%%= h(pat(:find_page)) %>" autocomplete="off" data-menu-find hidden>
             <ul class="nav nav-pills flex-column mt-2" data-menu-pages>
               <%% project_modules.each do |page| %>
-                <li class="nav-item"><%%= admin_menu_link page.human_name, url(page.path), "#{request.path_info}/".start_with?("#{page.path}/") %></li>
+                <li class="nav-item"><%%= admin_menu_link page.human_name, url(page.app_path), "#{request.path_info}/".start_with?("#{page.app_path}/") %></li>
               <%% end %>
             </ul>
           </div>

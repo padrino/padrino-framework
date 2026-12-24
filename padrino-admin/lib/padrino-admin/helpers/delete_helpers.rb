@@ -10,10 +10,11 @@ module Padrino
         NAMED_RECORDS = 10
 
         ##
-        # What is about to be deleted: the +records+ and their +ids+, as text. They leave out the person's own account,
-        # and +own_account+ says that it was among them. +title+ is the question for the page. +names+ are those of the
-        # first records, and +more+ says how many others there are. +effects+ says what happens to the records that point
-        # at them: the names of their associations, each with a count, by :blocks, :deletes, :unlinks and :keeps.
+        # What is about to be deleted: the +records+ and their +ids+, as text. They leave out the person's own account
+        # and what it would be deleted with, and +own_account+ says that there were such. +title+ is the question for the
+        # page. +names+ are those of the first records, and +more+ says how many others there are. +effects+ says what
+        # happens to the records that point at them: the names of their associations, each with a count, by :blocks,
+        # :deletes, :unlinks and :keeps.
         #
         Deletion = Struct.new(:records, :ids, :own_account, :title, :names, :more, :effects, keyword_init: true) do
           # Whether it is certain that nothing would be deleted: what is deleted too can be what blocks, and Mongoid
@@ -31,7 +32,7 @@ module Padrino
         # @return [Deletion]
         #
         def admin_deletion(model, keys)
-          own, records = admin_find_all(model, keys).partition { |record| admin_own_account?(record) }
+          own, records = admin_find_all(model, keys).partition { |record| admin_deletes_own_account?(record) }
           names = records.first(NAMED_RECORDS).map { |record| admin_record_label(record, admin_name_attribute(model)) }
           title = if records.one? then pat(:delete_title, model: names.first)
                   else pat(:delete_many_title, count: records.size, models: admin_model_word(model, 2))
@@ -42,20 +43,31 @@ module Padrino
 
         ##
         # Deletes +records+, one or several: all of them or, when the database or the model refuses one, none (on
-        # Mongoid, those before it are gone). The person's own account is never deleted. Returns whether they were
-        # deleted; if not, {#admin_destroy_error} says why.
+        # Mongoid, those before it are gone). The person's own account is never deleted, also not along with another
+        # record. Returns whether they were deleted; if not, {#admin_destroy_error} says why.
         #
         # @param [Object, Array<Object>] records
         # @return [Boolean]
         #
         def admin_destroy(records)
           records = [records].flatten
-          @_admin_destroy_error = (pat(:own_account) if records.any? { |record| admin_own_account?(record) })
+          @_admin_destroy_error = (pat(:own_account) if records.any? { |record| admin_deletes_own_account?(record) })
           return false if @_admin_destroy_error
 
+          model = records.first.class
           deleted = []
-          done = Records.all_or_none(records.first.class) { records.all? { |record| Records.destroy(record) && deleted << record } }
-          done || admin_destroy_refuse(records, deleted, admin_destroy_reason(records[deleted.size]))
+          signed_in = admin_account_stored?
+          done = Records.all_or_none(model) do
+            next unless records.all? { |record| Records.destroy(record) && deleted << record }
+
+            # What goes with a record can take the account along. ceiling: Mongoid can't undo that.
+            @_admin_destroy_error = pat(:own_account) if signed_in && Records.all_or_none?(model) && !admin_account_stored?
+            @_admin_destroy_error.nil?
+          end
+          return true if done
+          return false if @_admin_destroy_error
+
+          admin_destroy_refuse(records, deleted, admin_destroy_reason(records[deleted.size]))
         rescue StandardError => e
           raise unless Records.in_use?(e)
 
@@ -86,6 +98,23 @@ module Padrino
 
         private
 
+        # Whether +record+ is the person's own account, or one that the account is deleted with.
+        def admin_deletes_own_account?(record)
+          account = current_account
+          admin_own_account?(record) || admin_info(record.class).dependents.any? do |dependents|
+            next unless dependents.effect == :deletes && dependents.model <=> account.class
+
+            { dependents.column => record.public_send(dependents.owner_key) }.merge(dependents.type || {}).all? do |column, value|
+              !value.nil? && account.respond_to?(column) && account.public_send(column) == value
+            end
+          end
+        end
+
+        def admin_account_stored?
+          model = current_account.class
+          !admin_info(model).orm.nil? && !admin_find(model, admin_record_key(current_account).to_s).nil?
+        end
+
         # One count for each association. What the account may not open is there without its name and number.
         def admin_delete_effects(model, records)
           effects = { blocks: [], deletes: [], unlinks: [], keeps: [] }
@@ -97,7 +126,7 @@ module Padrino
             count = admin_dependents_count(dependents, records)
             next unless count
 
-            hidden = settings.admin_page_for(dependents.model) && !admin_link_path(dependents.model, :index)
+            hidden = !admin_names_open?(dependents.model)
             effects[dependents.effect] << (hidden ? pat(:other_records) : "#{admin_column_name(admin_model_key(model), dependents.name)}: #{count}")
           end
           effects.transform_values(&:uniq)

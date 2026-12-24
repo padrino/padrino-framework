@@ -2,7 +2,8 @@
   model = ":#{@orm.name_singular}"
   form_fields = @orm.form_columns
 -%>
-<%%= admin_field_error_summary(f, <%= model %>, <%= form_fields.map { |column| column[:name].to_sym }.inspect %>) %>
+<%%# A field that you add here is saved once `fields` in controllers/<%= @orm.name_plural %>.rb has it. %>
+<%%= admin_field_error_summary(f, <%= model %>) %>
 <div class="card">
   <div class="card-body">
 <% form_fields.each_with_index do |column, index| -%>

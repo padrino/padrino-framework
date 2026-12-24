@@ -78,7 +78,8 @@ describe 'PageModel' do
   end
 
   it 'should show no column that looks like a secret' do
-    secret = %i[password crypted_password password_digest password_hash salt password_salt reset_token token otp_secret api_key remember_digest apiToken]
+    secret = %i[password crypted_password password_digest password_hash salt password_salt reset_token token otp_secret api_key remember_digest apiToken
+                passwd db_passphrase pin otp otp_code apikey apiKeys access_tokens]
     plain = %i[tokenizer secretary_name keyword digest api_keys_note]
     columns = [*secret, *plain].to_h { |name| [name, :string] }.merge(private_key: :text, weekly_digest: :boolean, token_count: :integer)
     %i[activerecord sequel mongoid].each do |orm|
@@ -89,8 +90,11 @@ describe 'PageModel' do
       assert_equal kept, things.searchable_columns
       assert_equal kept + %w[weekly_digest token_count], things.sortable_columns
       assert_equal secret.map(&:to_s) + %w[private_key], names(things.secret_columns)
+      assert_equal(kept + %w[weekly_digest token_count], things.form_columns.map { |field| field[:name].to_s })
     end
     assert_equal %w[id], names(page({ api_token: :string, id: :integer }).list_columns)
+    others = %i[shipping spin opinion pinned pin_note tokenizers passwdless otpions].to_h { |name| [name, :string] }
+    assert_empty page(others).secret_columns
   end
 
   it 'should search only text, and sort only by what a database can put in order' do

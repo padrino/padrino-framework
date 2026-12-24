@@ -98,6 +98,8 @@ describe 'ModelInfo' do
       assert_equal ['12.50', "#{'9' * 32}.99"], held.call('price', '12.50', "#{'9' * 32}.99", "#{'9' * 35}.99", 'not-a-number', '1_000.50')
       assert_equal %w[2028-02-29 2026-12-31], held.call('due', '2028-02-29', '2026-12-31', '2026-02-31', '999999-01-01', 'soon', '2026-01-15 or so')
       assert_equal %w[2026-02-31], held.call('title', '2026-02-31')
+      long = "#{'0' * 2000}7"
+      assert_equal([[], [], [], [long]], %w[count price due title].map { |column| held.call(column, long) })
       assert_equal %w[x], held.call('gone', 'x')
       assert_nil ticket.max_length('title', 'x' * 300)
     end

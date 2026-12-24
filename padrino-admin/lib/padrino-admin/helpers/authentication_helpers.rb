@@ -1,3 +1,4 @@
+require 'digest'
 require_relative '../auth'
 
 module Padrino
@@ -17,7 +18,39 @@ module Padrino
           access_control.project_modules(current_account)
         end
 
+        ##
+        # Also keeps a digest of the account's password in the session, of the column that the setting +admin_password_column+
+        # names: once the password is another one, a browser that doesn't have the new digest is signed out.
+        #
+        def set_current_account(account = nil)
+          super
+          mark = admin_password_mark(account)
+          if session[admin_password_key] != mark
+            mark ? session[admin_password_key] = mark : session.delete(admin_password_key)
+            request.session_options[:renew] = true
+          end
+          account
+        end
+
         private
+
+        def login_from_session
+          account = super
+          return account if account.nil? || session[admin_password_key] == admin_password_mark(account)
+
+          session.delete(settings.session_id)
+          nil
+        end
+
+        def admin_password_key
+          "#{settings.session_id}_password"
+        end
+
+        # A digest of the digest in the database, so that the cookie doesn't have that one.
+        def admin_password_mark(account)
+          column = settings.admin_password_column if settings.respond_to?(:admin_password_column)
+          Digest::SHA256.hexdigest(account.public_send(column).to_s)[0, 32] if column && account.respond_to?(column)
+        end
 
         # Defined as a method rather than an alias, so an app that reopens this module to override
         # +admin_model_obj+ is not bypassed.

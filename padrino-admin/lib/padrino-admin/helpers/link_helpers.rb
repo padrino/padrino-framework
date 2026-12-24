@@ -136,8 +136,11 @@ module Padrino
           known
         end
 
-        # The +[label, key]+ pairs of a menu of every record of +target+, or nil when they are too many for one.
+        # The +[label, key]+ pairs of a menu of every record of +target+, or nil when they are too many for one or the
+        # account may not see their names.
         def admin_link_options(target)
+          return unless admin_names_open?(target)
+
           (@_admin_link_options ||= {}).fetch(target) do
             now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
             seen = LinkHelpers.large_tables[target.name]

@@ -28,7 +28,7 @@ end
 
 # The project, and what its developer changed in it.
 module Shop
-  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job].freeze
+  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job holding firm boss].freeze
 
   def self.edit(file, before, after)
     text = File.read(file)
@@ -41,6 +41,8 @@ module Shop
     folder = "#{__dir__}/#{ENV['ORM']}"
     File.write('config/database.rb', File.read("#{folder}/database.rb"))
     File.write('models/shop.rb', File.read("#{folder}/models.rb"))
+    # Not in shop.rb, which can't run twice: Ruby 2.7 may load it before Account.
+    File.write('models/boss.rb', "class Boss < Account; end\n")
     edit 'config/apps.rb', "to('/staff')", "to('/office/staff')"
     %w[admin staff].each do |admin|
       edit "#{admin}/app.rb", '    access_control.roles_for :admin do |role|', <<-RUBY.chomp
@@ -134,8 +136,14 @@ module ShopHelpers
   # A browser of someone who has signed in, or hasn't, with +role+ nil.
   def browser(role = 'admin')
     @browsers[role] ||= Rack::Test::Session.new(Padrino.application).tap do |browser|
-      browser.env('rack.session', ADMIN.session_id => account_id(role), SampleProject::Staff.session_id => account_id(role)) if role
+      browser.env('rack.session', [ADMIN, SampleProject::Staff].flat_map { |admin| signed_in(admin, account_id(role)) }.to_h) if role
     end
+  end
+
+  # What an +admin+ keeps in the session of an account.
+  def signed_in(admin, id)
+    app = admin.new!
+    { admin.session_id => id, app.send(:admin_password_key) => app.send(:admin_password_mark, Account.find_by_id(id)) }.to_a
   end
 
   def shown(role = 'admin')

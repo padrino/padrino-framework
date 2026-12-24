@@ -4,7 +4,9 @@ require 'active_record'
 ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
 ActiveRecord::Schema.verbose = false
 ActiveRecord::Schema.define do
-  create_table(:accounts) { |t| %i[name surname email crypted_password role].each { |name| t.string name } }
+  create_table(:accounts) { |t| %i[name surname email crypted_password role].each { |name| t.string name }; t.integer :firm_id }
+  create_table(:holdings) { |t| t.string :title }
+  create_table(:firms) { |t| t.string :title; t.integer :holding_id }
   create_table(:countries, id: false) { |t| t.string :code, primary_key: true; t.string :name }
   create_table :buyers do |t|
     t.string :name; t.string :surname; t.boolean :vip; t.string :api_token

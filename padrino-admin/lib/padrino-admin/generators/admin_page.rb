@@ -111,8 +111,9 @@ module Padrino
         names = @orm.secret_columns.map(&:name)
         return if names.empty?
 
-        say "These #{@orm.klass_name} columns look like passwords or other secrets, so the list and the record page leave them out: " \
-            "#{names.join(', ')}. To show one, add it to index.erb and show.erb in #{@admin_path}/views/#{@orm.name_plural}.", :yellow
+        say "These #{@orm.klass_name} columns look like passwords or other secrets, so the list, the record page and the form leave them out: " \
+            "#{names.join(', ')}. To show one, add it to index.erb and show.erb in #{@admin_path}/views/#{@orm.name_plural}. To let people type one, add a field " \
+            "to _form.erb there and its name to `fields` in #{@admin_path}/controllers/#{@orm.name_plural}.rb.", :yellow
       end
     end
   end

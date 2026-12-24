@@ -29,6 +29,9 @@ module <%= @app_name %>
     # The colour of more values of an enum in the lists: success, warning, danger or secondary.
     # set :admin_badges, 'shipped' => 'success', 'on_hold' => 'warning'
 
+    # A new password signs the account out in every other browser. This column has the digest of the password.
+    set :admin_password_column, :crypted_password
+
     # The session cookie is Secure (sent over HTTPS only) in production. Over plain HTTP
     # the app then sends no session cookie, so logins and CSRF-protected forms fail. Behind
     # a proxy that terminates TLS, have it send X-Forwarded-Proto: https, or set secure: false.
@@ -37,6 +40,9 @@ module <%= @app_name %>
     # A form with an old token is refused here, so that its page can say what happened.
     enable :report_csrf_failure
     before { halt 403 if env['protection.csrf.failed'] }
+
+    # A browser keeps no page of someone who is signed in, but one with a form, for what was typed there, until signing out.
+    after { response['Cache-Control'] ||= 'no-store' if logged_in? }
 
     access_control.roles_for :any do |role|
       role.protect '/'

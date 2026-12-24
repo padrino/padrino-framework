@@ -19,6 +19,10 @@ class Buyer < Sequel::Model
   one_to_many :pins
   one_to_many :gone, class: :NoSuchModel
   add_association_dependencies letters: :destroy, visits: :nullify, claims: :delete
+
+  def names=(names)
+    self.name, self.surname = names
+  end
 end
 
 class Team < Sequel::Model
@@ -135,6 +139,19 @@ end
 class Detail < Sequel::Model
   unrestrict_primary_key
   many_to_one :product
+end
+
+# An account goes with its firm, and a firm with its holding.
+class Holding < Sequel::Model
+  plugin :association_dependencies
+  one_to_many :firms
+  add_association_dependencies firms: :destroy
+end
+
+class Firm < Sequel::Model
+  plugin :association_dependencies
+  one_to_many :accounts
+  add_association_dependencies accounts: :destroy
 end
 
 class Log < Sequel::Model; end

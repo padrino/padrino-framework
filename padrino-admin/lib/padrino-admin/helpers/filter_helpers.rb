@@ -7,7 +7,7 @@ module Padrino
       module FilterHelpers
         ##
         # Returns the +[label, value]+ pairs of a filter's menu, or nil for a link to a table with more
-        # than {LinkHelpers::MENU_LIMIT} records.
+        # than {LinkHelpers::MENU_LIMIT} records or whose names the account may not see.
         #
         # @param [Padrino::Admin::List::Filter] filter
         # @return [Array<Array<String>>, nil]

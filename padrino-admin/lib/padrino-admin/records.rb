@@ -31,10 +31,14 @@ module Padrino
           ModelInfo.orm(record.class) == :sequel ? record.set(values) : record.assign_attributes(values)
         end
 
+        def new?(record)
+          record.respond_to?(:new?) ? record.new? : record.new_record?
+        end
+
         # Whether +record+ was saved. Its errors say why it wasn't.
         def save(record)
           return !!record.save unless ModelInfo.orm(record.class) == :sequel
-          return !!record.save(raise_on_failure: false) if record.new?
+          return !!record.save(raise_on_failure: false) if new?(record)
 
           # Without this, saving a form with no changes would count as a failure.
           record.modified!

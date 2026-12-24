@@ -1010,18 +1010,28 @@ describe 'AdminPageGenerator' do
             File :payload
             String :title
             column :meta, :json # plain text without an extension that converts it
+            String :api_token
           end
           Object.const_set(:SqJsonItem, Class.new(Sequel::Model(db[:sq_json_items])))
 
           page = -> { capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }.first }
           path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
-          assert_includes page.call, "can't hold these SqJsonItem columns: payload. New"
+          said = page.call
+          assert_includes said, "can't hold these SqJsonItem columns: payload. New"
           form = File.read(path)
           refute_includes form, ':payload'
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
           controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
           assert_includes controller, admin == 'erb' ? 'admin_save(@sq_json_item, params[:sq_json_item])' : 'SqJsonItem.new(params[:sq_json_item] || {})'
+          if admin == 'erb'
+            assert_includes said, 'the form leave them out: api_token. To show one, add it to index.erb and show.erb in admin/views/sq_json_items. To let people ' \
+                                  'type one, add a field to _form.erb there and its name to `fields` in admin/controllers/sq_json_items.rb.'
+            refute_includes form, 'api_token'
+            assert_includes controller, "admin_page 'SqJsonItem', title: :title,\n             fields: [:title, :meta]"
+          else
+            assert_includes form, 'text_field :api_token'
+          end
 
           out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
           refute_includes out, 'text field'

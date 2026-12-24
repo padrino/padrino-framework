@@ -80,7 +80,7 @@ module Padrino
 
         # The columns that can be changed for several records of +model+, each with its options.
         def admin_change_columns(model)
-          return {} if model.ancestors.any? { |ancestor| ancestor.name == settings.admin_model.to_s }
+          return {} if model <=> admin_model_obj
 
           info = admin_info(model)
           columns = Array(settings.admin_page_for(model)&.fetch(:change)).map(&:to_s)
@@ -100,7 +100,7 @@ module Padrino
           # Found just before it is saved, as saving another one can change it.
           record = admin_find(model, key)
           return admin_change_refusal(model, key, pat(:missing_record, model: admin_model_word(model))) unless record
-          return if admin_save(record, column => value)
+          return if admin_save(record, { column => value }, true, [column])
 
           reason = admin_other_errors(record, admin_model_key(model), []).join(' ')
           raise 'its model stopped the save without a message' if reason.empty?

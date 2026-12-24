@@ -31,7 +31,7 @@ module Padrino
         #
         def admin_dashboard
           models = settings.admin_pages.to_h { |model, page| [page[:controller].to_s, model] }
-          pages = project_modules.map { |mod| [mod.human_name, url(mod.path), models.delete(mod.name.to_s)] }
+          pages = project_modules.map { |mod| [mod.human_name, url(mod.app_path), models.delete(mod.name.to_s)] }
           models.each do |controller, model|
             path = url(controller.to_sym, :index)
             pages << [Padrino::Inflections.humanize(controller), path, model] if admin_link_allowed?(path)

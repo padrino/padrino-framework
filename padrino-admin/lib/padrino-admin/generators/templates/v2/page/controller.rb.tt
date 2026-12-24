@@ -5,10 +5,15 @@
   label = title ? "admin_record_label(#{record}, :#{title.name})" : "admin_record_label(#{record})"
 -%>
 <%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
-  admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %><%= ", change: #{@orm.change_columns.inspect}" if @orm.change_columns.any? %>
+  # `fields` has every field that a form can set: for a new one in _form, add it here too. One that sends a list, a hash or
+  # a file goes last, as in `fields: [:name, { tags: [] }]`.
+  admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %><%= ", change: #{@orm.change_columns.inspect}" if @orm.change_columns.any? %>,
+             fields: <%= @orm.form_columns.map { |column| column[:name].to_sym }.inspect %>
 
   get :index do
     @page_title = '<%= @orm.human_title %>'
+    # A scope here narrows this list only, not the first page, menus or counts: to keep records from an account, use the
+    # model's default scope or a role without this page.
     @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %><%= ", filter: #{@orm.filterable_columns.inspect}" if @orm.filterable_columns.any? %>)
     @<%= @orm.name_plural %> = @list.records
     render '<%= @orm.name_plural %>/index'

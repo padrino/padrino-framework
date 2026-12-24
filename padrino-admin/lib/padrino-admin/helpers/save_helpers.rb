@@ -11,13 +11,15 @@ module Padrino
         DUPLICATE_COLUMN = /UNIQUE constraint failed: \w+\.(\w+)(?!\w*,)|Key \("?(\w+)"?\)=|dup key: \{ "?(\w+)"?: (?!.*, "?\w+"?: )/.freeze
 
         ##
-        # Sets the +values+ of a form on +record+ and saves it. Returns whether it was saved; if not, the record's
-        # errors say why. Besides what the model validates, those can be:
+        # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
+        # were sent. Returns whether it was saved; if not, the record's errors say why. Besides what the model validates,
+        # those can be:
         #
         # - a link to a record that doesn't exist, unless the record already had that link;
         # - an enum value that the model has no name for, unless the record already held it;
-        # - bytes that aren't text, and a number or a date that isn't one, or that the column can't hold. The record
-        #   keeps the value it had. A column whose setter the model defines itself takes any text;
+        # - bytes that aren't text, a list or a hash for a field that takes none, another role for the person's own
+        #   account, and a number or a date that isn't one, or that the column can't hold. The record keeps the value it
+        #   had. A column whose setter the model defines itself takes any text;
         # - a text that is longer than its column holds, unless the record already held it;
         # - a value that must be unique and that only the database refused.
         #
@@ -29,19 +31,25 @@ module Padrino
         #   The form's part of +params+, such as <tt>params[:post]</tt>.
         # @param [Boolean] ready
         #   False for a form with a mistake that the page found: the record then only says what else is wrong.
+        # @param [Array<Symbol, String, Hash>, nil] fields
+        #   What can be set, if not the +fields+ of {Pages#admin_page}. Without a page for the model it is everything.
         # @return [Boolean]
         #
-        def admin_save(record, values, ready = true)
+        def admin_save(record, values, ready = true, fields = admin_page_fields(record.class))
           links = admin_info(record.class).link_columns.select { |_, column| record.respond_to?(column) }
           linked = links.transform_values { |column| record.public_send(column).to_s }
           problems = {}
-          values = (values.is_a?(Hash) ? values : {}).to_h { |column, typed| [column, admin_save_read(record, column, typed, problems)] }.reject { |_, value| value == :keep }
+          values = values.is_a?(Hash) ? values : {}
+          values = admin_save_listed(record, values, fields, problems) if fields
+          values = values.to_h { |column, typed| [column, admin_save_read(record, column, typed, problems)] }.reject { |_, value| value == :keep }
           held = values.keys.to_h { |column| [column, record[column.to_sym]] }
           Records.assign(record, values)
 
           broken = links.select { |link, column| admin_save_broken?(record, link, column, values[column].to_s.strip, linked[link]) }
           problems.update(broken.values.to_h { |column| [column, pat(:link_missing)] }, admin_save_too_long(record, held))
           saved = ready && problems.empty? ? Records.save(record) : admin_save_refuse(record, problems)
+          # The password may be a new one, and the session goes by it.
+          set_current_account(record) if saved && admin_own_account?(record) && session.key?(settings.session_id)
           @_admin_refused = !saved
           saved
         rescue StandardError => e
@@ -65,9 +73,28 @@ module Padrino
 
         private
 
+        # Those of +values+ that +fields+ has: under a key such as that of `tags: []` whatever was sent, else one value, as
+        # Sequel would make an expression of a hash. A saved record keeps its key. The log names what is left out, for a
+        # field that is new in the form.
+        def admin_save_listed(record, values, fields, problems)
+          several, single = fields.partition { |field| field.is_a?(Hash) }
+          several = several.flat_map(&:keys).map(&:to_s)
+          single = single.map(&:to_s)
+          single -= Array(admin_info(record.class).key).map(&:to_s) unless Records.new?(record)
+          left = values.reject { |column, typed| several.include?(column) || (single.include?(column) && !typed.respond_to?(:each)) }
+          return values if left.empty?
+
+          left.each { |column, typed| admin_save_invalid(record, column, typed, problems) if single.include?(column) }
+          names = left.first(5).map { |column, typed| "#{admin_short_text(column)}#{': []' if typed.respond_to?(:each)}" }
+          Padrino.logger&.warn("The form of #{record.class} sent #{names.join(', ')}, which isn't saved: `fields` of its admin_page doesn't have it")
+          values.reject { |column, _| left.key?(column) }
+        end
+
         # What to set for the +typed+ text of a field, or :keep for what the record has. What is wrong with the text goes
         # into +problems+, by column.
         def admin_save_read(record, column, typed, problems)
+          return typed == record.role.to_s ? :keep : admin_save_invalid(record, column, typed, problems) if admin_own_role?(record, column)
+
           info = admin_info(record.class)
           if info.enum?(column)
             # Sequel would store a name it is given as text, in a column of numbers too.
@@ -81,7 +108,7 @@ module Padrino
 
           return typed unless typed.is_a?(String)
 
-          if ModelInfo.text?(typed)
+          if info.readable?(column, typed)
             # A setter of the model's own can take other texts; those of the ORMs are in a module.
             return typed if !info.measure?(column) || record.method("#{column}=").owner.is_a?(Class)
 
@@ -89,8 +116,12 @@ module Padrino
             return text if text.empty? || info.link_columns.value?(column) || info.holds?(column, text)
           end
 
+          admin_save_invalid(record, column, typed, problems)
+        end
+
+        def admin_save_invalid(record, column, typed, problems)
           problems[column] = pat(:not_valid)
-          ((@_admin_typed ||= {}.compare_by_identity)[record] ||= {})[column] = admin_safe_text(typed)
+          ((@_admin_typed ||= {}.compare_by_identity)[record] ||= {})[column] = (admin_safe_text(typed) if typed.is_a?(String))
           :keep
         end
 

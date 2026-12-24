@@ -22,7 +22,8 @@ module Padrino
 
         ##
         # Returns the +options+ of a form's input, with what marks it as wrong when +column+ has errors. Text that the
-        # database gave as raw bytes is marked as UTF-8, or the page couldn't hold it beside its other text.
+        # database gave as raw bytes is marked as UTF-8, or the page couldn't hold it beside its other text. The role of the
+        # person's own account can't be changed.
         #
         # @param [Padrino::Helpers::FormBuilder::AbstractFormBuilder] form
         # @param [Symbol, String] column
@@ -35,6 +36,7 @@ module Padrino
           value = form.object.public_send(column)
           raw = value.is_a?(String) && value.encoding == Encoding::BINARY && !value.ascii_only?
           options = { value: value.dup.force_encoding(Encoding::UTF_8) }.merge(options) if raw
+          options = { disabled: true }.merge(options) if admin_own_role?(form.object, column)
           return options if admin_field_errors(form.object, column).empty?
 
           # The record doesn't have what its column couldn't hold.
@@ -48,7 +50,7 @@ module Padrino
         # Renders the menu for an enum, a link to another record or the role of an account. It keeps the value the
         # record has, also one that is no longer a choice, and has a blank one where the model takes that. A link to a
         # table with more than {LinkHelpers::MENU_LIMIT} records gets a box for the key instead, with the name of the
-        # record it holds under it.
+        # record it holds under it, and so does one to records whose names the account may not see, without a name.
         #
         # @param [Padrino::Helpers::FormBuilder::AbstractFormBuilder] form
         # @param [Symbol, String] column
@@ -93,20 +95,23 @@ module Padrino
 
         ##
         # Says that a form's record wasn't saved, and lists what is wrong with it, each problem linked to its field. It
-        # takes the focus when the page opens, so that a problem further down is noticed.
+        # takes the focus when the page opens, so that a problem further down is noticed. The browser may keep the page of
+        # the form: without that, Back would lose what was typed.
         #
         # @param [Padrino::Helpers::FormBuilder::AbstractFormBuilder] form
         # @param [Symbol] model
         #   The model name for the translation of the attributes.
-        # @param [Array<Symbol>] fields
-        #   The attributes the form has fields for.
+        # @param [Array<Symbol, Hash>] fields
+        #   The attributes the form has fields for, if not those of {Pages#admin_page}.
         # @param [Hash{String, Symbol => String}] messages
         #   Sentences of the page itself: by the id of an input that isn't an attribute of the record, or by one of the
         #   +fields+, to show instead of its errors.
         # @return [Padrino::SafeBuffer]
         #
-        def admin_field_error_summary(form, model, fields, messages = {})
+        def admin_field_error_summary(form, model, fields = admin_page_fields(form.object.class) || [], messages = {})
+          response['Cache-Control'] ||= 'no-cache'
           record = form.object
+          fields = fields.flat_map { |field| field.is_a?(Hash) ? field.keys : field }
           problems = fields.flat_map do |field|
             errors = admin_field_errors(record, field).map { |message| "#{admin_column_name(model, field)} #{message}" }
             errors = [messages[field]] if errors.any? && messages[field]
@@ -139,13 +144,18 @@ module Padrino
 
         private
 
-        # The box for the key of a link to a table that is too large for a menu.
+        # The box for the key of a link that has no menu.
         def admin_field_key(form, column, options)
           info = admin_info(form.object.class)
           key = form.object.public_send(column).to_s
-          hints = [pat(:association_id_hint, limit: LinkHelpers::MENU_LIMIT)]
-          if !key.empty? && admin_field_errors(form.object, column).empty? && (linked = admin_link_records(info.link(column), [key])[key])
-            hints.unshift(pat(:association_current, label: admin_linked_label(linked)))
+          target = info.link(column)
+          if !admin_names_open?(target)
+            hints = [pat(:cannot_open, page: Padrino::Inflections.humanize(settings.admin_page_for(target)[:controller]))]
+          else
+            hints = [pat(:association_id_hint, limit: LinkHelpers::MENU_LIMIT)]
+            if !key.empty? && admin_field_errors(form.object, column).empty? && (linked = admin_link_records(target, [key])[key])
+              hints.unshift(pat(:association_current, label: admin_linked_label(linked)))
+            end
           end
           options = { class: 'form-control', 'aria-describedby' => admin_field_id(form, column, 'hint') }.merge(options)
           # The ORM can drop what was typed, such as text for a UUID.

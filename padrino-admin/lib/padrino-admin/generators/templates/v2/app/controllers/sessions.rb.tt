@@ -25,6 +25,7 @@
 
   delete :destroy do
     set_current_account(nil)
+    response['Clear-Site-Data'] = '"cache"'
     redirect url(:sessions, :new)
   end
 end

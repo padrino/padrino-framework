@@ -25,7 +25,9 @@ module Padrino
       NUMBERS = %w[integer decimal bigdecimal float].freeze
       # A date, a time or both, as the fields of a form send them. The ORMs read a date out of "2026-01-15 or so" too.
       TIME_TEXT = /\A(?:\d{4}-\d\d?-\d\d?)?(?:(?:\A|[T ])\d\d?:\d\d(?::\d\d(?:\.\d+)?)?(?: ?(?:Z|UTC|[+-]\d\d:?\d\d))?)?\z/.freeze
-      private_constant :UNFILTERED_SCOPE, :FILTERING_OPTIONS, :CONDITIONS, :UUID, :MYSQL_TEXTS, :TIMES, :NUMBERS, :TIME_TEXT
+      # How long a number can be: a column can be declared with 1000 digits on PostgreSQL, and has fewer elsewhere.
+      LONGEST_NUMBER = 1002
+      private_constant :UNFILTERED_SCOPE, :FILTERING_OPTIONS, :CONDITIONS, :UUID, :MYSQL_TEXTS, :TIMES, :NUMBERS, :TIME_TEXT, :LONGEST_NUMBER
 
       # The records of +model+ whose +column+ points at the owner of the association +name+.
       Children = Struct.new(:name, :model, :column)
@@ -43,11 +45,6 @@ module Padrino
         elsif defined?(Mongoid::Document) && model.include?(Mongoid::Document)
           :mongoid
         end
-      end
-
-      # Whether every database can hold +text+: most refuse bytes that aren't UTF-8, and some a null character.
-      def self.text?(text)
-        text.valid_encoding? && !text.include?("\0")
       end
 
       attr_reader :model, :orm
@@ -193,11 +190,21 @@ module Padrino
       end
 
       ##
+      # Whether +text+ is one that the column could hold: most databases refuse bytes that aren't UTF-8, and some a null
+      # character, and it can take minutes to read a number of millions of digits.
+      #
+      def readable?(column, text)
+        text.valid_encoding? && !text.include?("\0") && !(measure?(column) && text.length > LONGEST_NUMBER)
+      end
+
+      ##
       # Whether a column for numbers or dates can hold what +text+ says; any other column can. An ORM may read
       # "12a" as 12 and 31 February as nothing or 3 March, and a database can refuse what is too large.
       # ceiling: of a FLOAT(4) and a TIMESTAMP of MySQL it takes more than they hold, and the database raises.
       #
       def holds?(column, text)
+        return false unless readable?(column, text)
+
         case type_name(column)
         when 'integer' then holds_integer?(column, Integer(text, 10))
         when 'decimal', 'bigdecimal' then holds_decimal?(BigDecimal(text), *size(column)) && !read(column, text).nil?
@@ -231,7 +238,7 @@ module Padrino
       # one: a database, or its ORM, may read "58abc" as 58, or refuse to compare it.
       #
       def cast(column, text)
-        return if !ModelInfo.text?(text) || (orm == :sequel && db_type(column) == 'uuid' && !UUID.match?(text))
+        return if !readable?(column, text) || (orm == :sequel && db_type(column) == 'uuid' && !UUID.match?(text))
 
         value = read(column, text)
         return if value.is_a?(Integer) && value.bit_length > 63
@@ -308,6 +315,8 @@ module Padrino
       # ceiling: not one through another, or with conditions of its own; those need the ORM's own query for them.
       #
       def dependents
+        return @dependents if @dependents
+
         found = has_many.filter_map do |name, reflection|
           target = target_of(reflection)
           column = single_key(reflection)
@@ -323,7 +332,7 @@ module Padrino
         rescue StandardError
           nil
         end
-        found.uniq { |dependents| [dependents.model, dependents.column, dependents.type] }
+        @dependents = found.uniq { |dependents| [dependents.model, dependents.column, dependents.type] }
       end
 
       private

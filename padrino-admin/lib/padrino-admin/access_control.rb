@@ -79,10 +79,12 @@ module Padrino
       # Project Module class.
       #
       class ProjectModule
-        attr_reader :name, :options
+        attr_reader :name, :options, :app_path
 
+        # +app_path+ is the path inside the app, for +url+, which adds what {#path} adds.
         def initialize(name, path, options = {})
           @name, @path, @options = name, path, options
+          @app_path = path
         end
 
         ##

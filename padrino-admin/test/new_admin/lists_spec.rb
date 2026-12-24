@@ -253,7 +253,7 @@ describe 'A list' do
     assert_equal [1, 1], [queries('buyers').size, queries('teams').size]
     assert_equal [dash, text.call('#99'), '<a href="/admin/buyers/show/2" dir="auto">#2</a>', '<a href="/admin/buyers/show/1" dir="auto">Ada&lt;i&gt; Byron</a>'], cells.call(page, 'Buyer')
     assert_equal [text.call('Ops &amp; &lt;co&gt;')], cells.call(page, 'Team'), 'a model without a page'
-    assert_equal [dash, text.call('#99'), text.call('#2'), text.call('Ada&lt;i&gt; Byron')], cells.call(visit('/admin/sales', 'packer'), 'Buyer')
+    assert_equal [dash, text.call('#99'), text.call('#2'), text.call('#1')], cells.call(visit('/admin/sales', 'packer'), 'Buyer'), 'the page of buyers is closed'
     page = visit('/admin/buyers')
     assert_equal [text.call('#gone'), '<a href="/admin/countries/show/no" dir="auto">no</a>'], cells.call(page, 'Country code')
     refute_includes page.to_html, 'hunter2'

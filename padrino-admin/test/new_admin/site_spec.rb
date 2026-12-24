@@ -195,6 +195,8 @@ describe 'The menu and the account' do
     end
     assert_equal before, account
 
+    # From here on the browser has only what the admin put into its session.
+    browser('viewer').env('rack.session', nil)
     assert_equal 302, change({ email: 'new@example.com', current_password: 'password123' }).status
     assert_equal 302, change({ password: 'new password', password_confirmation: 'new password', current_password: 'password123' }).status
     assert browser('viewer').last_request.session_options[:renew]

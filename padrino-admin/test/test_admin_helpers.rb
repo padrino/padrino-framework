@@ -8,7 +8,7 @@ describe 'The helpers of the new admin' do
     Object.new.extend(Padrino::Helpers::OutputHelpers, Padrino::Helpers::TagHelpers, Padrino::Helpers::AssetTagHelpers, Padrino::Helpers::FormatHelpers,
                       Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers,
                       *%i[View Record Value Field Link Save Delete List].map { |name| Padrino::Admin::Helpers.const_get("#{name}Helpers") }).tap do |object|
-      object.stubs(current_account: nil, settings: stub(admin_page_for: { title: :title }))
+      object.stubs(current_account: nil, settings: stub(admin_page_for: { title: :title, fields: %i[title author_id] }))
     end
   end
 
@@ -59,6 +59,7 @@ describe 'The helpers of the new admin' do
 
   it 'should call a linked record by its name and surname, then by its other names, then by its key' do
     label = ->(linked) { view.send(:admin_linked_label, linked) }
+    view.stubs(admin_link_path: '/things')
     assert_equal 'Ada Lovelace', label.call(record(id: 1, name: 'Ada', surname: 'Lovelace'))
     assert_equal 60, label.call(record(id: 1, name: 'x' * 500, surname: 'y' * 500)).length
     assert_equal 'One two', label.call(record(id: 1, name: " One\n\ntwo ", email: 'one@example.com'))
@@ -176,6 +177,7 @@ describe 'The helpers of the new admin' do
         def assign_attributes(values); values.each { |name, value| public_send("#{name}=", value) }; end
         def [](name); public_send(name); end
         def _id; 1; end
+        def new_record?; false; end
         def author; author_id if author_id == 'known'; end
         def valid?; errors.clear; title.to_s.empty? ? !errors.add(:title, "can't be blank") : true; end
         def save; raise failure if failure; @saved = valid?; end
@@ -210,6 +212,11 @@ describe 'The helpers of the new admin' do
       assert view.admin_save(note, 'title' => 'Renamed', 'author_id' => 'gone')
       assert_equal %w[Renamed gone], [note.title, note.author_id]
       assert view.admin_save(note, nil)
+
+      assert view.admin_save(note, 'title' => 'Kept', '_id' => 'x', 'attributes' => { 'title' => 'x' })
+      assert_equal ['Kept', true], [note.title, view.admin_save(note, { 'saved' => 'x', 'title' => 'x' }, true, [])]
+      refute view.admin_save(note, 'title' => { '$ne' => '' })
+      assert_equal [{ title: ["isn't valid"] }, 'Kept'], [note.errors.to_h, note.title]
     end
 
     # Also as PostgreSQL and MySQL say it.

@@ -18,6 +18,10 @@ class Buyer < ActiveRecord::Base
   has_many :marks
   has_many :pins
   has_many :gone, class_name: 'NoSuchModel'
+
+  def names=(names)
+    self.name, self.surname = names
+  end
 end
 
 class Team < ActiveRecord::Base
@@ -108,6 +112,15 @@ class Year < ActiveRecord::Base; end
 
 class Detail < ActiveRecord::Base
   belongs_to :product, optional: true
+end
+
+# An account goes with its firm, and a firm with its holding.
+class Holding < ActiveRecord::Base
+  has_many :firms, dependent: :destroy
+end
+
+class Firm < ActiveRecord::Base
+  has_many :accounts, dependent: :destroy
 end
 
 class Log < ActiveRecord::Base; end
