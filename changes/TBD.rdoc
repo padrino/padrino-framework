@@ -1,1 +1,0 @@
-- FIX #TBD In a mailer, `render` with options (`render 'welcome', layout: :mail`) keeps the variables set with `locals`, instead of raising `NameError` in the template (@nesquena)
