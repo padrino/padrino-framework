@@ -142,7 +142,7 @@ module Padrino
         # On Sequel in one transaction, so a refusal or an error part-way through deletes nothing.
         def multiple_destroy(params = nil)
           destroyed = "#{params}.map(&:destroy).all?"
-          destroyed = "#{klass_name}.db.transaction { #{destroyed} || raise(Sequel::Rollback) }" if orm == :sequel
+          destroyed = "#{klass_name}.db.transaction(savepoint: true) { #{destroyed} || raise(Sequel::Rollback) }" if orm == :sequel
           "#{params}.any? && #{destroyed}"
         end
 

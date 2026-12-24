@@ -822,7 +822,13 @@ describe 'AdminPageGenerator' do
         assert_equal %w[first second locked], entry_model.select_map(:title)
         assert_equal 1, db[:comments].count
       end
-      second.delete
+      # An app's own transaction around the request goes on.
+      db.transaction do
+        delete '/sequel_entries/destroy_many', sequel_entry_ids: locked.pk.to_s
+        assert_equal 'error', last_response['x-flash']
+        second.delete
+      end
+      assert_equal %w[first locked], entry_model.select_map(:title)
 
       broken = entry_model.create(title: 'broken')
       assert_raises(RuntimeError) { delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},#{broken.pk}" }
