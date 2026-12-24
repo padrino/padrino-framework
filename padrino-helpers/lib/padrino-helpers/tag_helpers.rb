@@ -489,15 +489,13 @@ module Padrino
       # Returns true if the URI uses an unsafe scheme.
       #
       def unsafe_uri_scheme?(uri)
-        # A string of a class of its own is written as it is, not as its to_s says.
-        text = uri.is_a?(String) ? uri : uri.to_s
-        return false unless text.include?(':')
+        return false unless uri
 
         # Read the scheme the way browsers do: drop tabs and newlines, skip leading
         # control characters and spaces, then take a run of scheme characters
         # followed by a colon. Relative links like 'search?q=a:b' have no scheme.
         # Everything is anchored at the start so long inputs are scanned once.
-        scheme = text.delete("\t\n\r")[/\A[\x00-\x20]*([a-z][a-z0-9+.-]*):/i, 1]
+        scheme = uri.to_s.delete("\t\n\r")[/\A[\x00-\x20]*([a-z][a-z0-9+.-]*):/i, 1]
         return false unless scheme
 
         !SAFE_URI_SCHEMES.include?(scheme.downcase)

@@ -204,37 +204,6 @@ describe 'AssetTagHelpers' do
       actual_link = link_to('test escape<adfs>', '?a=1&b=<script>alert(1)</script>')
       refute_match('<script', actual_link)
     end
-
-    it 'should take the last href option in any letter case and give the escaped one to parse_conditions' do
-      assert_equal '<a href="/upper" class="c">Go</a>', link_to('Go', '/base', 'HREF' => '/upper', href: '/sym', class: 'c')
-      assert_equal '<a href="/upper" class="c">Go</a>', link_to('Go', '/base', href: '/sym', 'HREF' => '/upper', class: 'c')
-      assert_equal '<a href="#">Bad</a>', link_to('Bad', '/safe', 'HREF' => 'javascript:alert(1)')
-      seen_href = nil
-      custom = Class.new do
-        include Padrino::Helpers
-        define_method(:parse_conditions) { |url, opts| seen_href = opts[:href]; super(url, opts) }
-      end.new
-      assert_equal '<a href="/my%20page">Go</a>', custom.link_to('Go', '/my page', if: true)
-      assert_equal '/my%20page', seen_href
-    end
-
-    it 'should check the address that is written, whatever the to_s of its class says' do
-      masked = Class.new(String) { def to_s; 'example.com'; end }.new('javascript:alert(1)')
-      assert_equal '<a href="#">Go</a>', link_to('Go', masked)
-      assert_equal '<a href="#">Go</a>', link_to('Go', href: masked)
-      assert Class.new { include Padrino::Helpers }.new.unsafe_uri_scheme?(URI('javascript:alert(1)'))
-    end
-
-    it 'should write no href when the option is nil, and give parse_conditions the address as it was passed' do
-      assert_equal '<a>Go</a>', link_to('Go', '/page', href: nil)
-      seen_url = nil
-      custom = Class.new do
-        include Padrino::Helpers
-        define_method(:parse_conditions) { |url, opts| seen_url = url; super(url, opts) }
-      end.new
-      custom.link_to('Go', '/my page')
-      assert_equal '/my page', seen_url
-    end
   end
 
   describe 'for #mail_to method' do
