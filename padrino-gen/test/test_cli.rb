@@ -216,8 +216,8 @@ describe 'Cli' do
         assert status.success?, "#{args.join(' ')}: #{out}"
       end
       edited.each { |file| assert_equal "# café\n", File.foreach("#{project}/#{file}", encoding: 'UTF-8').first, file }
-      assert_match_in_file(/Blog/, "#{project}/config/apps.rb")
-      assert_match_in_file(%r{^require 'mocha/minitest'}, "#{project}/test/test_config.rb")
+      assert_includes File.binread("#{project}/config/apps.rb"), 'Blog'
+      assert_includes File.binread("#{project}/test/test_config.rb"), "\nrequire 'mocha/minitest'"
       assert_file_exists("#{project}/app/controllers/posts.rb")
     end
 
