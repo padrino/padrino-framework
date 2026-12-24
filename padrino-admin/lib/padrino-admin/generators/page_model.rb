@@ -1,0 +1,187 @@
+module Padrino
+  module Admin
+    module Generators
+      ##
+      # Says which columns of a model the pages of a new admin show, and how: in its list, on the page of a record and
+      # in its form. The older designs use {Orm} alone.
+      #
+      class PageModel < Orm
+        # Column types every database can put in order: PostgreSQL can't sort JSON, XML or points.
+        SORTABLE_TYPES = %i[string text integer bigint boolean date datetime timestamp timestamptz time enum uuid citext].concat(FRACTIONAL_TYPES).freeze
+
+        # Column types a search can match a piece of text in; object is a Mongoid field declared without a type.
+        SEARCHABLE_TYPES = %i[string text citext object].freeze
+
+        # Names of columns that hold a password, a token or another secret, such as crypted_password or api_token.
+        SECRET_NAME = /(?:\A|_)(?:password(?:_hash)?|salt|secret|token|(?:api|access|private|secret)_key)\z|_digest\z/.freeze
+
+        # Names of columns that hold a short text, whose field is half as wide as the form.
+        SHORT_TEXT = /(?:(?:\A|_)(?:sku|number|zip|phone|slug|reference|isbn)|code)\z/.freeze
+
+        # How many columns a list has beside the one that names the record, and how few are too few.
+        LIST_COLUMNS = 6
+        FEW_COLUMNS = 3
+
+        TIMES = %w[created_at updated_at].freeze
+
+        # +admin_model+ is the name of the model that signs in to the admin, in the form of {#name_singular}.
+        def initialize(name, orm, columns = nil, column_fields = nil, admin_model: nil)
+          super(name, orm, columns, column_fields)
+          @admin_model = admin_model
+        end
+
+        # The name of the model's page, such as "Order lines".
+        def human_title
+          Padrino::Inflections.humanize(name_plural)
+        end
+
+        # The records of the list, as code.
+        def list_scope
+          orm == :sequel ? "#{klass_name}.dataset" : all
+        end
+
+        # First text/string column suitable as a display label and show link. A key, such as a
+        # UUID that points at another record, would name the wrong one.
+        def display_column
+          shown_columns.find do |column|
+            !(%w[id _id] + TIMES).include?(column.name.to_s) && !enum?(column.name) && !linked?(column) && text_editable?(column.name) && text?(column)
+          end
+        end
+
+        # The column that says most about a record beside its name: its enum, else the first amount or date of the list.
+        def detail_column
+          shown_columns.find { |column| enum?(column.name) } || list_columns.drop(1).find do |column|
+            !time?(column) && !linked?(column) && !ModelInfo::PLAIN_NUMBER.match?(column.name.to_s) &&
+              %i[number_field date_field datetime_local_field].include?(field_type(column.type))
+          end
+        end
+
+        # The columns the list starts with: the one that names the record, then a few more in the model's order, without
+        # its key, long texts and what isn't one value. The times a record was saved only fill a short list.
+        def list_columns
+          name = link_column
+          rest = shown_columns.reject { |column| column == name || key?(column) || long_text?(column) || !text_editable?(column.name) }
+          times, others = rest.partition { |column| time?(column) }
+          others += times if others.size + 1 < FEW_COLUMNS
+          [name, *others.first(LIST_COLUMNS)].compact
+        end
+
+        # The names of the columns the list can be sorted by.
+        def sortable_columns
+          list_columns.map { |column| column.name.to_s }.select do |name|
+            name == 'id' || orm == :mongoid || SORTABLE_TYPES.include?(database_type(name))
+          end
+        end
+
+        # The names of the columns the search looks in.
+        def searchable_columns
+          names = shown_columns.map { |column| column.name.to_s }
+          names.select { |name| name != 'id' && !enum?(name) && SEARCHABLE_TYPES.include?(database_type(name)) }
+        end
+
+        # The names of the columns the list can be narrowed by: enums, check boxes and links to a record.
+        def filterable_columns
+          shown_columns.map { |column| column.name.to_s }.select { |name| info && %i[enum boolean link].include?(info.kind(name)) }
+        end
+
+        # The columns the page of a record shows in its table; its key and times are in a card beside that.
+        def record_columns
+          shown_columns.reject { |column| key?(column) || time?(column) }
+        end
+
+        # The columns that look like a secret, which the list and the page of a record leave out.
+        def secret_columns
+          # A weekly_digest check box holds none.
+          columns.select { |column| column.name.to_s.underscore.match?(SECRET_NAME) && text?(column) }
+        end
+
+        # The class that makes a field about as wide as what it holds, or nil for the whole width of the form.
+        def field_width(field)
+          case field[:field_type]
+          when :number_field, :date_field, :time_field then 'col-sm-4'
+          when :select, :password_field, :datetime_local_field then 'col-sm-6'
+          when :text_field then 'col-sm-6' if SHORT_TEXT.match?(field[:name].to_s)
+          end
+        end
+
+        private
+
+        def fields_of(column)
+          name = column.name.to_s
+          if name_singular == @admin_model
+            return %i[password password_confirmation].map { |field| { name: field, field_type: :password_field } } if name == 'crypted_password'
+            return [{ name: column.name, field_type: :select }] if name == 'role'
+          end
+          fields = super
+          fields.each do |field|
+            field[:field_type] = :select if info&.menu?(name)
+            field[:inputmode] = 'email' if name == 'email' && name_singular == @admin_model
+          end
+        end
+
+        # The columns a page can show: all but those that hold bytes or a secret.
+        def shown_columns
+          columns.reject { |column| %i[binary blob].include?(type_name(column.type)) } - secret_columns
+        end
+
+        # The column whose value links to the record in the list: its name, else its id, else one that isn't
+        # another record's key. Mongoid's columns leave out _id, and a key can have another name.
+        def link_column
+          shown = shown_columns
+          display_column ||
+            shown.find { |column| column.name.to_s == 'id' } ||
+            shown.find { |column| !linked?(column) && !decimal?(column.type) && field_type(column.type) != :check_box } ||
+            shown.first
+        end
+
+        def key?(column)
+          [info&.key || 'id'].flatten.include?(column.name.to_s)
+        end
+
+        def time?(column)
+          TIMES.include?(column.name.to_s)
+        end
+
+        def text?(column)
+          %i[text_field text_area].include?(field_type(column.type))
+        end
+
+        def linked?(column)
+          !info.nil? && info.foreign_keys.include?(column.name.to_s)
+        end
+
+        def long_text?(column)
+          type = database_type(column.name.to_s)
+          # Sequel's columns take an enum type of PostgreSQL named text_something for a text.
+          return false if type == :enum || (type != :text && field_type(column.type) != :text_area)
+
+          # On PostgreSQL, Sequel makes text columns for short strings too, so there a model without any other says nothing.
+          !(orm == :sequel && klass&.db&.database_type == :postgres && columns.none? { |other| type_name(other.type) == :string })
+        end
+
+        # The type a query can treat the column as, or nil for one it can't search or sort: a list, a type
+        # Active Record or Sequel doesn't know, or an encrypted value.
+        def database_type(name)
+          column = columns.find { |candidate| candidate.name.to_s == name }
+          type = column.type
+          type = nil if column.respond_to?(:array) && column.array
+          # A PostgreSQL domain over an array has the type of its items.
+          if @klass && !@given_columns
+            case orm
+            when :activerecord
+              type = nil if @klass.type_for_attribute(name).respond_to?(:delimiter)
+              type = nil if @klass.respond_to?(:encrypted_attributes) && @klass.encrypted_attributes&.include?(name.to_sym)
+            when :sequel
+              schema = @klass.db_schema[column.name]
+              # Sequel knows no type for MySQL's longtext and tinytext.
+              type = schema[:type] || (:text if /\A(?:long|tiny)text\b/i.match?(schema[:db_type].to_s))
+              type = nil if schema[:db_type].to_s.end_with?('[]')
+              type = nil if @klass.instance_variable_get(:@column_encryption_metadata)&.key?(column.name)
+            end
+          end
+          type && type_name(type)
+        end
+      end
+    end
+  end
+end

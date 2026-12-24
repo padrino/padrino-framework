@@ -1,0 +1,12 @@
+<%= @app_name %>::<%= @admin_name %>.controllers :base do
+  get :index, map: '/' do
+    @page_title = pat(:dashboard)
+    render 'base/index'
+  end
+
+  # Keeps the chosen theme, then returns to the page it was chosen on.
+  post :theme, map: '/theme' do
+    admin_set_theme(params[:theme])
+    redirect(local_path?(params[:return_to]) ? params[:return_to] : url(:base, :index))
+  end
+end

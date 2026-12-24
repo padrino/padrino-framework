@@ -1,0 +1,40 @@
+<%% columns = [ # Take a line out or add one, with any column of the model.
+<%- @orm.record_columns.each do |column| -%>
+     <%= column.name.to_sym.inspect %>,
+<%- end -%>
+   ] %>
+<div class="admin-head admin-page">
+  <div>
+    <nav aria-label="<%%= h(pat(:breadcrumb)) %>"><ol class="breadcrumb small mb-1">
+      <li class="breadcrumb-item"><a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params) %>"><%= @orm.human_title %></a></li>
+    </ol></nav>
+    <h1 dir="auto"><%%= h(@page_title) %></h1>
+  </div>
+  <div class="d-flex gap-2">
+<%- if @orm.name_singular == @admin_model -%>
+    <%% unless admin_own_account?(@<%= @orm.name_singular %>) %>
+<%- end -%>
+    <a class="btn btn-outline-danger" href="<%%= url(:<%= @orm.name_plural %>, :delete, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.key_name %>)) %>" data-delete-dialog><%%= h(pat(:delete)) %></a>
+<%- if @orm.name_singular == @admin_model -%>
+    <%% end %>
+<%- end -%>
+    <a class="btn btn-primary" href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @<%= @orm.name_singular %>.<%= @orm.key_name %>)) %>"><%%= h(pat(:edit)) %></a>
+  </div>
+</div>
+
+<div class="row g-4 admin-page">
+  <div class="col-lg-8">
+    <div class="card">
+      <table class="table mb-0 admin-record">
+        <caption class="visually-hidden"><%%= h(@page_title) %></caption>
+        <%% columns.each do |column| %>
+          <tr><th scope="row"><%%= h(admin_column_name(:<%= @orm.name_singular %>, column)) %></th><td><%%= admin_value(@<%= @orm.name_singular %>, column, full: true) %></td></tr>
+        <%% end %>
+      </table>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <%%= partial 'shared/related', locals: { record: @<%= @orm.name_singular %>, model: :<%= @orm.name_singular %> } %>
+    <%%= partial 'shared/details', locals: { record: @<%= @orm.name_singular %>, model: :<%= @orm.name_singular %>, key: :<%= @orm.key_name %> } %>
+  </div>
+</div>

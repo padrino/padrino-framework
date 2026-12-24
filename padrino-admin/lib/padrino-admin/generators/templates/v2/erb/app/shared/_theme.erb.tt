@@ -1,0 +1,8 @@
+<%% form_tag url(:base, :theme), 'aria-label' => pat(:theme), 'data-theme' => '' do %>
+  <%%= hidden_field_tag :return_to, value: admin_this_page %>
+  <div class="<%%= group_class %>">
+    <%% { system: :monitor, light: :sun, dark: :moon }.each do |theme, icon| %>
+      <button class="<%%= button_class %><%%= ' active' if theme.to_s == admin_theme %>" name="theme" value="<%%= theme %>" aria-pressed="<%%= theme.to_s == admin_theme %>"><%%= admin_icon(icon) %> <%%= h(pat("theme_#{theme}")) %></button>
+    <%% end %>
+  </div>
+<%% end %>

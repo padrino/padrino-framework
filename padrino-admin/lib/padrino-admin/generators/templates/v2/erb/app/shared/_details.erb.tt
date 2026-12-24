@@ -1,0 +1,11 @@
+<%%# The key of the record, and when it was made and changed. %>
+<div class="card mb-4">
+  <table class="table mb-0 admin-record">
+    <caption class="visually-hidden"><%%= h(pat(:details)) %></caption>
+    <tr><th scope="row"><%%= h(admin_column_name(model, key)) %></th><td><%%= h(record.public_send(key)) %></td></tr>
+    <%% { created: :created_at, updated: :updated_at }.each do |word, column| %>
+      <%% next unless record.respond_to?(column) && record.public_send(column) %>
+      <tr><th scope="row"><%%= h(pat(word)) %></th><td><%%= admin_time_ago(record.public_send(column)) %></td></tr>
+    <%% end %>
+  </table>
+</div>

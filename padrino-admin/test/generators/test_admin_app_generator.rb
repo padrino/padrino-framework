@@ -197,9 +197,9 @@ describe 'AdminAppGenerator' do
       assert_dir_exists("#{@apptmp}/sample_project/public/admin")
       assert_dir_exists("#{@apptmp}/sample_project/public/admin/stylesheets")
       assert_file_exists("#{@apptmp}/sample_project/public/admin/stylesheets/application.css")
-      assert_file_exists("#{@apptmp}/sample_project/public/admin/stylesheets/bootstrap.css")
+      assert_file_exists("#{@apptmp}/sample_project/public/admin/stylesheets/bootstrap.min.css")
       assert_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/application.js")
-      assert_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/jquery-3.7.1.min.js")
+      assert_file_exists("#{@apptmp}/sample_project/public/admin/javascripts/bootstrap.bundle.min.js")
       assert_file_exists("#{@apptmp}/sample_project/models/account.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/seeds.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_accounts.rb")
@@ -215,13 +215,69 @@ describe 'AdminAppGenerator' do
       assert_file_exists("#{@apptmp}/sample_project/master/app.rb")
     end
 
-    # users can override certain templates from a generators/templates folder in the destination_root
-    it 'should use custom generator templates from the project root, if they exist' do
-      capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
-      custom_template_path = "#{@apptmp}/sample_project/generators/templates/slim/app/layouts/"
-      `mkdir -p #{custom_template_path} && echo "h1 = 'Hello, custom generator' " > #{custom_template_path}application.slim.tt`
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-      assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/layouts/application.slim")
+    # New admins read a project's own templates from generators/templates/v2/ (and account/), older ones from generators/templates/.
+    it 'should use custom v2 templates from generators/templates/v2 and ignore legacy overrides for a new admin' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+      # Legacy overrides placed at generators/templates/ must not shadow v2 templates
+      FileUtils.mkdir_p("#{project}/generators/templates/erb/app/layouts")
+      FileUtils.cp("#{gem_templates}/legacy/erb/app/layouts/application.erb.tt",
+                   "#{project}/generators/templates/erb/app/layouts/application.erb.tt")
+      FileUtils.cp_r("#{gem_templates}/legacy/app", "#{project}/generators/templates/app")
+
+      # V2 overrides placed at generators/templates/v2/ must be picked up
+      v2_layout_dir = "#{project}/generators/templates/v2/erb/app/layouts"
+      FileUtils.mkdir_p(v2_layout_dir)
+      v2_layout = File.read("#{gem_templates}/v2/erb/app/layouts/application.erb.tt")
+      File.write("#{v2_layout_dir}/application.erb.tt", v2_layout.sub('<body>', '<body class="custom-v2">'))
+
+      # Shared account/ override at generators/templates/account/ still applies
+      acct_dir = "#{project}/generators/templates/account"
+      FileUtils.mkdir_p(acct_dir)
+      acct_tpl = File.read("#{gem_templates}/account/sequel.rb.tt")
+      File.write("#{acct_dir}/sequel.rb.tt", "# custom account override\n#{acct_tpl}")
+
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      assert_match_in_file(/custom-v2/, "#{project}/admin/views/layouts/application.erb")
+      assert_match_in_file(/admin_set_theme/, "#{project}/admin/controllers/base.rb")
+      assert_match_in_file(/# custom account override/, "#{project}/models/account.rb")
+    end
+
+    it 'should prefer generators/templates/v2/account over generators/templates/account for a new admin' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+      acct_tpl = File.read("#{gem_templates}/account/sequel.rb.tt")
+
+      FileUtils.mkdir_p("#{project}/generators/templates/account")
+      File.write("#{project}/generators/templates/account/sequel.rb.tt", "# shared account override\n#{acct_tpl}")
+      FileUtils.mkdir_p("#{project}/generators/templates/v2/account")
+      File.write("#{project}/generators/templates/v2/account/sequel.rb.tt", "# v2 account override\n#{acct_tpl}")
+
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      assert_match_in_file(/# v2 account override/, "#{project}/models/account.rb")
+    end
+
+    it 'should keep applying generators/templates overrides to an existing legacy admin and ignore v2 overrides' do
+      capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+      project = "#{@apptmp}/sample_project"
+      gem_templates = File.expand_path('../../lib/padrino-admin/generators/templates', __dir__)
+
+      legacy_layout = File.read("#{gem_templates}/legacy/erb/app/layouts/application.erb.tt")
+      FileUtils.mkdir_p("#{project}/generators/templates/erb/app/layouts")
+      File.write("#{project}/generators/templates/erb/app/layouts/application.erb.tt",
+                 legacy_layout.sub('Padrino Admin', 'Custom Legacy Admin'))
+
+      v2_layout = File.read("#{gem_templates}/v2/erb/app/layouts/application.erb.tt")
+      FileUtils.mkdir_p("#{project}/generators/templates/v2/erb/app/layouts")
+      File.write("#{project}/generators/templates/v2/erb/app/layouts/application.erb.tt",
+                 v2_layout.sub('Padrino Admin', 'Should Not Be Used'))
+
+      capture_io { generate_legacy_admin(project) }
+      assert_match_in_file(/Custom Legacy Admin/, "#{project}/admin/views/layouts/application.erb")
+      assert_no_match_in_file(/Should Not Be Used/, "#{project}/admin/views/layouts/application.erb")
     end
 
     it 'should generate the account pages in an admin app named with a plural' do
@@ -243,7 +299,7 @@ describe 'AdminAppGenerator' do
     describe 'renderers' do
       it 'should correctly generate a new padrino admin application with haml renderer (default)' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         assert_dir_exists("#{@apptmp}/sample_project/admin/views")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/_form.haml")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/edit.haml")
@@ -258,7 +314,7 @@ describe 'AdminAppGenerator' do
 
       it 'should correctly generate a new padrino admin application with erb renderer' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         assert_dir_exists("#{@apptmp}/sample_project/admin/views")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/_form.erb")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/edit.erb")
@@ -273,7 +329,7 @@ describe 'AdminAppGenerator' do
 
       it 'should correctly generate a new padrino admin application with slim renderer' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=slim') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         assert_dir_exists("#{@apptmp}/sample_project/admin/views")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/_form.slim")
         assert_file_exists("#{@apptmp}/sample_project/admin/views/accounts/edit.slim")
@@ -290,7 +346,7 @@ describe 'AdminAppGenerator' do
         it "should serve every script the #{engine} admin pages include" do
           skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+          capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
           script = <<~'RUBY'
             ENV['RACK_ENV'] = 'test'
             %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
@@ -331,7 +387,7 @@ describe 'AdminAppGenerator' do
         it "should load only the admin's own assets on the #{engine} admin pages, with no IE conditional comments" do
           skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+          capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
           script = <<~'RUBY'
             ENV['RACK_ENV'] = 'test'
             %w[sequel haml slim nokogiri rack/test].each { |lib| require lib }
@@ -370,7 +426,7 @@ describe 'AdminAppGenerator' do
           skip 'the sqlite3 gem is only bundled on MRI' if RUBY_ENGINE == 'jruby'
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
           Time.stubs(:now).returns(Time.new(2001, 2, 3))
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+          capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
           Time.unstub(:now)
           script = <<~'RUBY'
             ENV['RACK_ENV'] = 'test'
@@ -405,7 +461,7 @@ describe 'AdminAppGenerator' do
 
     it 'should correctly generate a new padrino admin application with a custom model' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord', '-e=slim') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project", '-m=User') }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project", '-m=User') }
       assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/controllers/users.rb")
       assert_match_in_file(/[^_]user/i, "#{@apptmp}/sample_project/admin/controllers/users.rb")
       assert_no_match_in_file(/[^_]account/i, "#{@apptmp}/sample_project/admin/views/users/_form.slim")
@@ -503,15 +559,24 @@ describe 'AdminAppGenerator' do
     end
 
     %w[haml slim].each do |renderer|
-      it "should warn once when generating admin templates in #{renderer}, and stay silent on destroy" do
+      it "should stay silent when destroying a new admin in a #{renderer} project" do
         capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
-        out, = capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
-        assert_includes out, 'Padrino 1.0'
-        assert_includes out, '-e erb'
-
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
         Thor::LineEditor.stubs(:readline).returns(nil)
         destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
+        refute_includes destroy_out, 'no longer supported'
+        refute_includes destroy_out, 'are deprecated'
+      end
+
+      it "should warn once when re-running admin_app on an existing legacy #{renderer} admin, and stay silent on destroy" do
+        capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        out, = capture_io { generate_legacy_admin(project) }
+        assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
+        assert_includes out, 'new admins use ERB templates'
+        assert_includes out, 'keep their templates'
+
+        destroy_out, = capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
         refute_includes destroy_out, 'are deprecated'
       end
     end
@@ -520,6 +585,137 @@ describe 'AdminAppGenerator' do
       capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
       out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
+      refute_includes out, 'no longer supported'
+    end
+
+    describe 'admin_ui template set selection' do
+      it 'should record admin_ui, and no admin_renderer, on a new admin' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        components = YAML.load_file("#{@apptmp}/sample_project/.components")
+        assert_equal({ 'admin' => 2 }, components[:admin_ui])
+        refute components.key?(:admin_renderer)
+      end
+
+      %w[haml slim].each do |renderer|
+        it "should refuse #{renderer} pages for a new admin" do
+          capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+          out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "-e=#{renderer}", "--root=#{@apptmp}/sample_project") }.status }
+          assert_includes out, "Admin templates in #{renderer} are no longer supported"
+          assert_no_dir_exists("#{@apptmp}/sample_project/admin")
+        end
+
+        it "should generate ERB pages in a #{renderer} project, also when run again" do
+          capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+          Thor::LineEditor.stubs(:readline).returns(nil)
+          2.times do
+            capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+            assert_equal ['.erb'], Dir["#{@apptmp}/sample_project/admin/views/**/*.*"].map { |view| File.extname(view) }.uniq
+          end
+          assert_equal renderer, YAML.load_file("#{@apptmp}/sample_project/.components")[:renderer].to_s
+        end
+      end
+
+      it 'should remove all the files of a new admin, also with another model for its accounts' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        capture_io { generate(:admin_app, '-m=User', "--root=#{project}") }
+        assert_match_in_file 'admin_find(User,', "#{project}/admin/controllers/users.rb"
+        assert_file_exists "#{project}/admin/views/profile/edit.erb"
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-m=User', '--destroy', "--root=#{project}") }
+        assert_empty(Dir["#{project}/{admin,public/admin}/**/*"].select { |path| File.file?(path) })
+      end
+
+      it 'should add no page of the new design to an older admin' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
+        pages = Dir.chdir("#{@apptmp}/sample_project/admin/views") { Dir['**/*.erb'].sort }
+        assert_equal %w[accounts/_form.erb accounts/edit.erb accounts/index.erb accounts/new.erb base/index.erb errors/403.erb errors/404.erb errors/500.erb layouts/application.erb
+                        layouts/error.erb sessions/new.erb], pages
+      end
+
+      it 'should not record admin_ui when g admin exits early or runs with --destroy on a legacy admin' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        components_path = "#{@apptmp}/sample_project/.components"
+        capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, '-e=liquid', "--root=#{@apptmp}/sample_project") }.status }
+        assert_nil YAML.load_file(components_path)[:admin_ui]
+
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        config = YAML.load_file(components_path)
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
+        assert_nil YAML.load_file(components_path)[:admin_ui]
+      end
+
+      it 'should keep a legacy admin without admin_ui on legacy templates when g admin runs again' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        components_path = "#{project}/.components"
+        config = YAML.load_file(components_path)
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
+        File.delete("#{project}/admin/views/layouts/application.erb")
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        refute YAML.load_file(components_path).key?(:admin_ui)
+        assert_match_in_file 'jquery-3.7.1.min', "#{project}/admin/views/layouts/application.erb"
+        assert_no_match_in_file 'data-bs-theme', "#{project}/admin/views/layouts/application.erb"
+      end
+
+      it 'should record the new renderer when g admin moves a legacy admin to ERB' do
+        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        components_path = "#{project}/.components"
+        capture_io { generate_legacy_admin(project) }
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
+        components = YAML.load_file(components_path)
+        assert_equal 'erb', components[:admin_renderer]
+        refute components.key?(:admin_ui)
+        assert_file_exists "#{project}/admin/views/layouts/application.erb"
+        assert_file_exists "#{project}/admin/views/accounts/index.erb"
+      end
+
+      it 'should isolate admin_ui per admin app, preserve legacy admin_renderer, and clean up only the destroyed app' do
+        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        components_path = "#{project}/.components"
+
+        capture_io { generate_legacy_admin(project) }
+
+        # A second admin, its name in capitals: ERB pages, and the older one stays in Haml.
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-a=StaffPanel', '-e=erb', "--root=#{project}") }
+        updated = YAML.load_file(components_path)
+        assert_equal 'haml', updated[:admin_renderer]
+        assert_equal({ 'staff_panel' => 2 }, updated[:admin_ui])
+        assert_file_exists "#{project}/staff_panel/views/layouts/application.erb"
+        assert_file_exists "#{project}/public/staff_panel/stylesheets/bootstrap.min.css"
+
+        capture_io { generate(:admin_app, '-a=billing_admin', '-e=erb', "--root=#{project}") }
+        assert_equal({ 'staff_panel' => 2, 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        assert_file_exists "#{project}/billing_admin/views/layouts/application.erb"
+
+        # Without one of the two new admins, the other stays marked and the older one unmarked.
+        capture_io { generate(:admin_app, '-a=StaffPanel', '--destroy', "--root=#{project}") }
+        assert_equal({ 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        assert_equal 'haml', YAML.load_file(components_path)[:admin_renderer]
+        assert_no_file_exists "#{project}/staff_panel/views/layouts/application.erb"
+
+        # An admin generated again under the older one's name is a new one.
+        capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
+        assert_equal({ 'billing_admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        capture_io { generate(:admin_app, '-e=erb', "--root=#{project}") }
+        assert_equal({ 'billing_admin' => 2, 'admin' => 2 }, YAML.load_file(components_path)[:admin_ui])
+        assert_file_exists "#{project}/admin/views/layouts/application.erb"
+        assert_file_exists "#{project}/public/admin/stylesheets/bootstrap.min.css"
+      end
     end
   end
 end

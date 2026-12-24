@@ -41,7 +41,7 @@ describe 'AdminRerun' do
         Object.send(:remove_const, :Account) if defined?(Account)
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
         capture_io { generate(:admin_app, "--root=#{@project}") }
-        %w[models/account.rb db/seeds.rb admin/controllers/accounts.rb admin/views/base/index.haml public/admin/stylesheets/application.css].each do |file|
+        %w[models/account.rb db/seeds.rb admin/controllers/accounts.rb admin/views/base/index.erb public/admin/stylesheets/application.css].each do |file|
           edit(file) { |content| content }
         end
         edit('admin/app.rb') { |content| content.sub("'/accounts'", "'/accounts' # staff only") }
@@ -69,7 +69,6 @@ describe 'AdminRerun' do
         assert_no_match_in_file(/# edited/, app)
         assert_match_in_file(%r{role\.project_module :accounts, '/accounts'}, app)
         orm == 'activerecord' ? assert_match_in_file(/use ConnectionPoolManagement/, app) : assert_no_match_in_file(/ConnectionPoolManagement/, app)
-        assert_match_in_file(/account != current_account && account\.destroy/, "#{@project}/admin/controllers/accounts.rb")
       end
 
       it 'should keep edited seeds that delegate to another file at the end of input' do
@@ -207,7 +206,7 @@ describe 'AdminRerun' do
 
     it 'should keep edited files when it runs again at the end of input' do
       edit('admin/controllers/sections.rb') { |content| content }
-      edit('admin/views/sections/index.haml') { |content| content }
+      edit('admin/views/sections/index.erb') { |content| content }
       edit('admin/app.rb') { |content| content.sub("'/sections'", "'/sections' # staff only") }
       edited = snapshot
       capture_io { with_answers { generate(:admin_page, 'section', "-r=#{@project}") } }

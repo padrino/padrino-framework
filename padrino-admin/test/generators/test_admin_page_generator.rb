@@ -38,7 +38,7 @@ describe 'AdminPageGenerator' do
     %w[minirecord ohm].each do |removed_orm|
       it "should fail without writing anything when the project orm is no longer supported (#{removed_orm})" do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         components = "#{@apptmp}/sample_project/.components"
         File.write(components, File.read(components).sub(':orm: activerecord', ":orm: #{removed_orm}"))
         out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'friend', "-r=#{@apptmp}/sample_project") }.status }
@@ -49,7 +49,7 @@ describe 'AdminPageGenerator' do
 
     it 'should fail without an existent model' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'foo', "-r=#{@apptmp}/sample_project") }.status }
       assert_match(/Model 'Foo' could not be found/, err)
       assert_no_dir_exists("#{@apptmp}/sample_project/admin/views/foos")
@@ -59,7 +59,7 @@ describe 'AdminPageGenerator' do
 
     it 'should fail without an existent model whose name repeats a namespace' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       Object.const_set(:RepeatedPageShop, Module.new)
       RepeatedPageShop.const_set(:Order, Module.new)
       _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'repeated_page_shop/order/order', "-r=#{@apptmp}/sample_project") }.status }
@@ -73,7 +73,7 @@ describe 'AdminPageGenerator' do
         Object.const_set(:GoneWidget, Class.new(Sequel::Model(:friends)))
         Object.const_set(:GoneGadget, Class.new(Sequel::Model(:pages)))
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{renderer}") }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         capture_io { generate(:admin_page, 'gone_widget', 'gone_gadget', "--root=#{@apptmp}/sample_project") }
         admin = "#{@apptmp}/sample_project/admin"
         assert_file_exists("#{admin}/views/gone_widgets/index.#{renderer}")
@@ -102,14 +102,14 @@ describe 'AdminPageGenerator' do
 
     it 'should fail when the model does not match the project orm' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'friend', "-r=#{@apptmp}/sample_project") }.status }
       assert_match(/Friend.*activerecord/m, err)
     end
 
     it 'should destroy a page even when the model does not match the project orm' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=activerecord') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       FileUtils.mkdir_p("#{@apptmp}/sample_project/admin/views/friends")
       capture_io { generate(:admin_page, 'friend', "-r=#{@apptmp}/sample_project", '-d') }
       assert_no_dir_exists("#{@apptmp}/sample_project/admin/views/friends")
@@ -117,7 +117,7 @@ describe 'AdminPageGenerator' do
 
     it 'should report a model that fails to load with the project instead of a missing one' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       File.write("#{@apptmp}/sample_project/models/broken_widget.rb", "class BrokenWidget < Sequel::Modle; end\n")
       File.write("#{@apptmp}/sample_project/config/boot.rb", "require_relative '../models/broken_widget'\n")
       capture_io { Padrino::Generators::Cli.new([], root: "#{@apptmp}/sample_project").load_boot }
@@ -131,7 +131,7 @@ describe 'AdminPageGenerator' do
 
     it 'should report the error of a model that fails to load when looked up' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       File.write("#{@apptmp}/broken_page_sample.rb", "module BrokenPageSample; class Gadget; MissingConcern; end; end\n")
       Object.autoload(:BrokenPageSample, "#{@apptmp}/broken_page_sample.rb")
       _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'broken_page_sample/gadget', "-r=#{@apptmp}/sample_project") }.status }
@@ -142,7 +142,7 @@ describe 'AdminPageGenerator' do
 
     it 'should fail when the project has no orm and the model is not activerecord' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       components = "#{@apptmp}/sample_project/.components"
       File.write(components, File.read(components).sub(/^:orm:.*\n/, ''))
       _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'friend', "-r=#{@apptmp}/sample_project") }.status }
@@ -151,7 +151,7 @@ describe 'AdminPageGenerator' do
 
     it 'should correctly generate a new page' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       assert_file_exists "#{@apptmp}/sample_project/admin/controllers/friends.rb"
       assert_match_in_file 'SampleProject::Admin.controllers :friends do', "#{@apptmp}/sample_project/admin/controllers/friends.rb"
@@ -164,7 +164,7 @@ describe 'AdminPageGenerator' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
       custom_template_path = "#{@apptmp}/sample_project/generators/templates/haml/page/"
       `mkdir -p #{custom_template_path} && echo "%h1= 'Hello, custom generator' " > #{custom_template_path}index.haml.tt`
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/friends/index.haml")
     end
@@ -185,7 +185,7 @@ describe 'AdminPageGenerator' do
           <% end %>
         end
       ERB
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       controller = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
       assert_includes controller, 'if account != current_account && account.destroy'
       assert_includes controller, 'if accounts.include? current_account'
@@ -200,7 +200,7 @@ describe 'AdminPageGenerator' do
     describe 'renderers' do
       it 'should correctly generate a new page with haml' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/_form.haml"
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/edit.haml"
@@ -215,7 +215,7 @@ describe 'AdminPageGenerator' do
 
       it 'should correctly generate a new page with erb' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/_form.erb"
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/edit.erb"
@@ -230,7 +230,7 @@ describe 'AdminPageGenerator' do
 
       it 'should correctly generate a new page with slim' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=slim') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/_form.slim"
         assert_file_exists "#{@apptmp}/sample_project/admin/views/friends/edit.slim"
@@ -269,7 +269,7 @@ describe 'AdminPageGenerator' do
             Price.load(id: 4, amount: nil, quantity: nil)
           ]
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{renderer}") }
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+          capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
           # A decimal column can hold other values: Active Record reads a decimal with scale 0 as an Integer.
           types = { quantity: :decimal }
           types[:amount] = BigDecimal if mongoid_types
@@ -308,7 +308,7 @@ describe 'AdminPageGenerator' do
 
       it "should render the list menu with the same classes as the stylesheet and script expect (#{renderer})" do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{renderer}") }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
         views = "#{@apptmp}/sample_project/admin/views"
         mock_app do
@@ -346,7 +346,7 @@ describe 'AdminPageGenerator' do
           Switch.create(name: 'off', enabled: false)
           Switch.create(name: 'unset', enabled: nil)
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{renderer}") }
-          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+          capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
           if type_name
             boolean = Class.new
             boolean.define_singleton_method(:to_s) { type_name }
@@ -395,7 +395,7 @@ describe 'AdminPageGenerator' do
         # Without the fixture's Account, the admin generator adds the account model and its migration.
         account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', "-e=#{renderer}") }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         project = "#{@apptmp}/sample_project"
         File.write("#{project}/db/migrate/002_create_gadgets.rb", <<~'RUBY')
           Sequel.migration do
@@ -534,7 +534,7 @@ describe 'AdminPageGenerator' do
     it 'should not carry a flash over to the next page when a record is not found' do
       saved = Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       mock_app do
         enable :sessions
@@ -559,7 +559,7 @@ describe 'AdminPageGenerator' do
     it 'should keep a text field for an Active Record enum, whose value survives an edit and save' do
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       # Active Record is loaded in a separate process so that it stays out of the other tests.
       script = <<~'RUBY'
         require 'json'
@@ -611,7 +611,7 @@ describe 'AdminPageGenerator' do
     it 'should answer a missing record with 404, and still find and delete existing ones with activerecord' do
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       # Active Record is loaded in a separate process so that it stays out of the other tests.
       # Entry has a primary key other than id.
       script = <<~'RUBY'
@@ -739,7 +739,7 @@ describe 'AdminPageGenerator' do
       saved_user = Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
       saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
-      capture_io { generate(:admin_app, '-m=User', "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project", '-m=User') }
       db = Sequel.sqlite
       db.create_table(:users) { primary_key :id; String :email; String :role }
       db.create_table(:accounts) { primary_key :id; String :email }
@@ -767,7 +767,7 @@ describe 'AdminPageGenerator' do
       end
 
       # Another admin has its own model, and a commented-out setting doesn't count.
-      capture_io { generate(:admin_app, '-a=backoffice', '-m=Account', "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project", '-m=Account', name: 'backoffice') }
       File.write("#{@apptmp}/sample_project/backoffice/app.rb", "\n# set :admin_model, 'User'\n", mode: 'a')
       FileUtils.rm_rf(%w[controllers/accounts.rb views/accounts].map { |path| "#{@apptmp}/sample_project/backoffice/#{path}" })
       capture_io { generate(:admin_page, 'user', 'account', '-a=backoffice', "--root=#{@apptmp}/sample_project") }
@@ -785,7 +785,7 @@ describe 'AdminPageGenerator' do
       saved_app = Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
       saved_entry = Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       db = Sequel.sqlite
       db.create_table(:sequel_entries) { primary_key :code; String :title }
       db.create_table(:comments) { String :text }
@@ -856,7 +856,7 @@ describe 'AdminPageGenerator' do
 
     it 'should correctly generate a new padrino admin application with multiple models at the same time' do
       capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       capture_io { generate(:admin_page, 'friend', 'page', "--root=#{@apptmp}/sample_project") }
       # For Friend
       assert_file_exists "#{@apptmp}/sample_project/admin/controllers/friends.rb"
@@ -885,11 +885,10 @@ describe 'AdminPageGenerator' do
     %w[haml slim].each do |renderer|
       it "should warn once when generating admin pages in #{renderer}, and stay silent on destroy" do
         capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         out, = capture_io { generate(:admin_page, 'friend', 'page', "--root=#{@apptmp}/sample_project") }
         assert_equal 1, out.scan("Admin templates in #{renderer} are deprecated").size, out
-        assert_includes out, 'Padrino 1.0'
-        assert_includes out, '-e erb'
+        assert_includes out, 'keep their templates'
 
         destroy_out, = capture_io { generate(:admin_page, 'friend', 'page', '--destroy', "--root=#{@apptmp}/sample_project") }
         refute_includes destroy_out, 'are deprecated'
@@ -898,9 +897,67 @@ describe 'AdminPageGenerator' do
 
     it 'should not warn when generating admin pages in erb' do
       capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
-      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
       out, = capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
+    end
+
+    describe 'admin_ui template set selection' do
+      it 'should generate legacy or v2 files per admin app and fall back to legacy when absent, hand-edited, or missing' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        components_path = "#{project}/.components"
+        capture_io { generate(:admin_app, "--root=#{project}") }
+
+        # New UI 2 admin generates v2 ERB pages
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'admin_list_cell', "#{project}/admin/views/friends/index.erb"
+        assert_no_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
+
+        # Another admin app without an entry stays legacy, with the renderer 0.19 recorded for it
+        File.write(components_path, YAML.load_file(components_path).merge(admin_renderer: 'erb').to_yaml)
+        FileUtils.mkdir_p("#{project}/staff_panel")
+        File.write("#{project}/staff_panel/app.rb", "module SampleProject\n  class StaffPanel < Padrino::Application\n    access_control.roles_for :admin do |role|\n    end\n  end\nend\n")
+        capture_io { generate(:admin_page, 'friend', '-a=StaffPanel', "--root=#{project}") }
+        assert_match_in_file 'list-menu-popover', "#{project}/staff_panel/views/friends/index.erb"
+        assert_no_match_in_file 'admin_list_cell', "#{project}/staff_panel/views/friends/index.erb"
+
+        # Hand-edited capitalized/string map entry selects v2 for StaffPanel only, leaving admin legacy
+        config = YAML.load_file(components_path)
+        config[:admin_ui] = { 'StaffPanel' => '2' }
+        File.write(components_path, config.to_yaml)
+        FileUtils.rm_rf("#{project}/staff_panel/views/friends")
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_page, 'friend', '-a=StaffPanel', "--root=#{project}") }
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'admin_list_cell', "#{project}/staff_panel/views/friends/index.erb"
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
+
+        # Hand-edited non-hash admin_ui falls back to legacy
+        config[:admin_ui] = 2
+        File.write(components_path, config.to_yaml)
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
+
+        # Missing admin_ui key (pre-1.0 project) falls back to legacy
+        config.delete(:admin_ui)
+        File.write(components_path, config.to_yaml)
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.erb"
+
+        # Missing .components file falls back to legacy without raising
+        File.delete(components_path)
+        FileUtils.rm_rf("#{project}/admin/views/friends")
+        capture_io do
+          page_gen = Padrino::Generators::AdminPage.new(['friend'], root: project)
+          page_gen.default_orm = Padrino::Admin::Generators::Orm.new('friend', :sequel)
+          page_gen.invoke_all
+        end
+        assert_match_in_file 'list-menu-popover', "#{project}/admin/views/friends/index.haml"
+      end
     end
 
     describe 'columns a text field cannot hold' do
@@ -939,12 +996,13 @@ describe 'AdminPageGenerator' do
         assert subject.text_editable?(:password), 'a form field that is not a column'
       end
 
-      %w[erb haml slim].each do |renderer|
-        it "should leave them out of #{renderer} forms and say so" do
+      %w[erb legacy_erb haml slim].each do |admin|
+        renderer = admin.delete_prefix('legacy_')
+        it "should leave them out of #{admin} forms and say so" do
           skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
 
           capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
-          capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
+          capture_io { admin == 'erb' ? generate(:admin_app, "--root=#{@apptmp}/sample_project") : generate_legacy_admin("#{@apptmp}/sample_project") }
 
           db = Sequel.sqlite
           db.create_table!(:sq_json_items) do
@@ -963,7 +1021,7 @@ describe 'AdminPageGenerator' do
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
           controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
-          assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
+          assert_includes controller, admin == 'erb' ? 'admin_save(@sq_json_item, params[:sq_json_item])' : 'SqJsonItem.new(params[:sq_json_item] || {})'
 
           out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
           refute_includes out, 'text field'

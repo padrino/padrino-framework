@@ -22,8 +22,7 @@ module Padrino
 
       # Look for custom template files in a generators folder under the project root.
       def source_paths
-        paths = [File.join(__dir__, 'templates', 'legacy'), File.join(__dir__, 'templates')]
-        File.exist?(destination_root('generators', 'templates')) ? [destination_root('generators', 'templates').to_s, *paths] : paths
+        admin_source_paths(__dir__)
       end
 
       desc "Description:\n\n\tpadrino-gen admin_page model(s)"
@@ -50,16 +49,17 @@ module Padrino
           check_app_existence(@admin_path)
           @admin_model = admin_model_name
           warned_renderer = false
+          uses_new_ui = admin_ui == CURRENT_ADMIN_UI
           models.each do |model|
-            @orm = default_orm || Padrino::Admin::Generators::Orm.new(model, adapter)
+            @orm = default_orm ||
+                   (uses_new_ui ? Padrino::Admin::Generators::PageModel.new(model, adapter, admin_model: @admin_model) : Padrino::Admin::Generators::Orm.new(model, adapter))
             if options[:destroy]
               self.behavior = :revoke
             else
               @orm.check_model_orm
-              if default_orm.nil? && !warned_renderer && ext != :erb
+              if default_orm.nil? && !uses_new_ui && !warned_renderer && ext != :erb
                 warned_renderer = true
-                say "Admin templates in #{ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
-                    'Use -e erb (or --renderer=erb) when generating the admin; existing views keep working at runtime.', :yellow
+                say "Admin templates in #{ext} are deprecated: new admins use ERB templates, while existing #{ext} admins keep their templates and continue to work at runtime.", :yellow
               end
             end
             empty_directory destination_root("#{@admin_path}/views/#{@orm.name_plural}")
@@ -69,8 +69,10 @@ module Padrino
             template "#{ext}/page/edit.#{ext}.tt",  destination_root("#{@admin_path}/views/#{@orm.name_plural}/edit.#{ext}")
             template "#{ext}/page/index.#{ext}.tt", destination_root("#{@admin_path}/views/#{@orm.name_plural}/index.#{ext}")
             template "#{ext}/page/new.#{ext}.tt",   destination_root("#{@admin_path}/views/#{@orm.name_plural}/new.#{ext}")
+            template "#{ext}/page/show.#{ext}.tt",  destination_root("#{@admin_path}/views/#{@orm.name_plural}/show.#{ext}") if uses_new_ui
 
             report_uneditable_columns unless options[:destroy]
+            report_secret_columns if uses_new_ui && !options[:destroy]
             options[:destroy] ? remove_project_module(@orm.name_plural) : add_missing_project_module(@orm.name_plural)
           end
         else
@@ -103,6 +105,14 @@ module Padrino
 
         say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them, " \
             'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.', :yellow
+      end
+
+      def report_secret_columns
+        names = @orm.secret_columns.map(&:name)
+        return if names.empty?
+
+        say "These #{@orm.klass_name} columns look like passwords or other secrets, so the list and the record page leave them out: " \
+            "#{names.join(', ')}. To show one, add it to index.erb and show.erb in #{@admin_path}/views/#{@orm.name_plural}.", :yellow
       end
     end
   end

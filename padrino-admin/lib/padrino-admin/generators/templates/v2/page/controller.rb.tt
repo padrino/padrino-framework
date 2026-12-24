@@ -1,0 +1,107 @@
+<%
+  title = @orm.display_column
+  detail = @orm.detail_column
+  record = "@#{@orm.name_singular}"
+  label = title ? "admin_record_label(#{record}, :#{title.name})" : "admin_record_label(#{record})"
+-%>
+<%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
+  admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %>
+
+  get :index do
+    @page_title = '<%= @orm.human_title %>'
+    @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %><%= ", filter: #{@orm.filterable_columns.inspect}" if @orm.filterable_columns.any? %>)
+    @<%= @orm.name_plural %> = @list.records
+    render '<%= @orm.name_plural %>/index'
+  end
+
+  get :new do
+    @page_title = pat(:new_title, model: :<%= @orm.name_singular %>)
+    <%= record %> = <%= @orm.build %>
+    render '<%= @orm.name_plural %>/new'
+  end
+
+  post :create do
+    <%= record %> = <%= @orm.build %>
+    if admin_save(<%= record %>, params[:<%= @orm.name_param %>])
+      flash[:success] = admin_saved(<%= record %>)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= record %>.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, <%= record %>)
+    else
+      @page_title = pat(:new_title, model: :<%= @orm.name_singular %>)
+      render '<%= @orm.name_plural %>/new'
+    end
+  end
+
+  # Where a form that couldn't be saved leaves the browser.
+  get :create do
+    redirect url(:<%= @orm.name_plural %>, :new, admin_list_params)
+  end
+
+  get :update, with: :id do
+    redirect url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: params[:id]))
+  end
+
+  get :show, with: :id do
+    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless <%= record %>
+    @page_title = <%= label %>
+    render '<%= @orm.name_plural %>/show'
+  end
+
+  get :edit, with: :id do
+    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless <%= record %>
+    @name = <%= label %>
+    @page_title = pat(:edit_record, record: @name)
+    render '<%= @orm.name_plural %>/edit'
+  end
+
+  put :update, with: :id do
+    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless <%= record %>
+    @name = <%= label %>
+    @page_title = pat(:edit_record, record: @name)
+    if admin_save(<%= record %>, params[:<%= @orm.name_param %>])
+      flash[:success] = admin_saved(<%= record %>)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= record %>.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, <%= record %>)
+    else
+      render '<%= @orm.name_plural %>/edit'
+    end
+  end
+
+  # Asks before deleting the record in the path, or the ones selected in the list.
+  get :delete, map: '/<%= @orm.name_plural %>/delete(/:id)?' do
+    @deletion = admin_deletion(<%= @orm.klass_name %>, params[:id] || params[:ids])
+    if @deletion.records.any?
+      @page_title = @deletion.title
+      render 'shared/delete', locals: { route: :<%= @orm.name_plural %>, name: :<%= @orm.name_singular %>, names: '<%= @orm.human_title %>' }
+    elsif params[:id] && !@deletion.own_account
+      halt 404
+    else
+      flash[:error] = @deletion.own_account ? pat(:own_account) : pat(:destroy_many_error, model: :<%= @orm.name_singular %>)
+      redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+    end
+  end
+
+  delete :destroy, with: :id do
+    <%= record %> = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless <%= record %>
+    if admin_destroy(<%= record %>)
+      flash[:success] = admin_deleted(<%= record %>)
+    else
+      flash[:error] = admin_destroy_error
+    end
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+  end
+
+  delete :destroy_many do
+    @<%= @orm.name_plural %> = admin_find_all(<%= @orm.klass_name %>, params[:ids])
+    if @<%= @orm.name_plural %>.empty?
+      flash[:error] = pat(:destroy_many_error, model: :<%= @orm.name_singular %>)
+    elsif admin_destroy(@<%= @orm.name_plural %>)
+      flash[:success] = admin_deleted(@<%= @orm.name_plural %>)
+    else
+      flash[:error] = admin_destroy_error
+    end
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+  end
+end

@@ -1,0 +1,56 @@
+<%%# Above a list: search, sort and filters in one form, the button that deletes the selected rows, and what is applied. %>
+<%% if list.records.any? || list.narrowed? %>
+  <%% menus = list.filters.map { |filter| [filter, admin_filter_options(filter)] } %>
+  <%% count = list.applied_filters.size %>
+  <form class="admin-tools" method="get" action="<%%= url(route, :index) %>" role="search">
+    <%% if list.searchable? %>
+      <%% search = pat(:search_columns, columns: admin_column_words(model, list.searchable_columns)) %>
+      <div class="input-group">
+        <input class="form-control" type="search" name="q" value="<%%= h(list.query) %>" placeholder="<%%= h(search) %>" aria-label="<%%= h(search) %>" maxlength="200" dir="auto">
+        <button class="btn btn-outline-secondary"><%%= h(pat(:search)) %></button>
+      </div>
+    <%% end %>
+    <details class="admin-pop admin-filters<%%= ' d-sm-none' if menus.none? { |_, options| options } %>">
+      <summary class="btn btn-outline-secondary"><%%= admin_icon(:filter) %> <span class="d-sm-none"><%%= h(pat(:sort_and_filter)) %></span><span class="d-none d-sm-inline"><%%= h(pat(:filters)) %></span><%%= " (#{count})" if count > 0 %></summary>
+      <div class="admin-panel p-3 shadow">
+        <div class="row g-3">
+          <div class="col-12 d-sm-none">
+            <label class="form-label" for="sort"><%%= h(pat(:sort_by)) %></label>
+            <%%= select_tag :sort, id: 'sort', options: admin_list_sort_options(model, list), selected: list.sort.to_s, class: 'form-select' %>
+          </div>
+          <%% menus.each do |filter, options| %>
+            <%% if options %>
+              <div class="col-sm-6 col-lg-4">
+                <label class="form-label" for="filter-<%%= filter.column %>"><%%= h(admin_column_name(model, filter.column)) %></label>
+                <%%= select_tag "filter[#{filter.column}]", id: "filter-#{filter.column}", options: options, selected: filter.text, include_blank: pat(:any), class: 'form-select' %>
+              </div>
+            <%% elsif filter.applied? %>
+              <%%= hidden_field_tag "filter[#{filter.column}]", value: filter.text %>
+            <%% end %>
+          <%% end %>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+          <button class="btn btn-primary"><%%= h(pat(:apply_filters)) %></button>
+          <a class="btn btn-outline-secondary" href="<%%= url(route, :index, admin_list_params(page: nil, sort: nil, filter: nil)) %>"><%%= h(pat(:clear)) %></a>
+        </div>
+      </div>
+    </details>
+    <%% if list.records.any? %>
+      <div class="admin-bulk d-flex align-items-center gap-2 ms-auto">
+        <span class="text-body-secondary" role="status" data-bulk-status="<%%= h(pat(:selected_count)) %>"></span>
+        <button class="btn btn-outline-danger" form="bulk" data-bulk><%%= h(pat(:delete_selected)) %></button>
+      </div>
+    <%% end %>
+  </form>
+  <form id="bulk" method="get" action="<%%= url(route, :delete) %>" data-delete-dialog><%%= admin_hidden_fields(admin_list_params) %></form>
+
+  <%% if list.applied_filters.any? || (list.narrowed? && list.records.any?) %>
+    <p class="admin-chips d-flex flex-wrap align-items-center gap-2 mb-3">
+      <span class="text-body-secondary"><%%= h(pat(:count_of, count: number_with_delimiter(list.total_count), total: admin_count(list.count_all), models: names)) %></span>
+      <%% admin_list_chips(model, list).each do |text, without| %>
+        <a class="btn btn-sm btn-outline-secondary rounded-pill text-break" href="<%%= url(route, :index, without) %>" aria-label="<%%= h(pat(:remove_filter, filter: text)) %>"><%%= h(text) %> <%%= admin_icon(:x) %></a>
+      <%% end %>
+      <a href="<%%= url(route, :index, admin_list_params(page: nil, q: nil, filter: nil)) %>"><%%= h(pat(:clear_filters)) %></a>
+    </p>
+  <%% end %>
+<%% end %>

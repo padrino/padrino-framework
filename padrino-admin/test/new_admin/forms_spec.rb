@@ -1,0 +1,264 @@
+require_relative 'helper'
+
+describe 'A form' do
+  BLANK = "can't be blank".freeze
+
+  def field(name)
+    input = shown.at_css("[name='#{name}']")
+    [input['value'], input['aria-invalid'], input['aria-describedby'].to_s.split.map { |hint| shown.at_css("##{hint}").text }]
+  end
+
+  def row(table, id)
+    names = stored("SELECT name FROM pragma_table_info('#{table}')").flatten
+    names.zip(stored("SELECT * FROM #{table} WHERE id = #{id}").first).to_h
+  end
+
+  it 'has a field that fits each column, in the order of the table' do
+    kinds = lambda do |path|
+      inputs = visit(path).css('.admin-form .card-body [name]').reject { |input| input['type'] == 'hidden' }
+      inputs.to_h { |input| [input['name'][/\[(.*)\]/, 1], [input.name == 'input' ? input['type'] : input.name, input['step'], input['dir']].compact] }
+    end
+    assert_equal({ 'title' => %w[text auto], 'units' => %w[number], 'price' => %w[number any], 'weight' => %w[number any], 'sent_on' => %w[date], 'sent_at' => %w[datetime-local],
+                   'opens_at' => %w[time], 'boxes' => %w[number], 'code' => %w[text auto], 'parent_id' => %w[number] }, kinds.call('/admin/parcels/new'))
+    pages = kinds.call('/admin/pages/new')
+    { 'body' => %w[textarea auto], 'state' => %w[select], 'rank' => %w[number], 'author_id' => %w[select], 'country_code' => %w[text auto],
+      'author_name' => %w[text auto], 'ghost_id' => %w[number] }.each { |name, kind| assert_equal kind, pages[name], name }
+    assert_equal %w[number], pages['about_id'], 'a link to any model' unless ON_SEQUEL
+    assert_equal %w[title slug body state rank], pages.keys.first(5)
+    refute_includes pages, 'created_at'
+    assert_equal %w[checkbox], kinds.call('/admin/buyers/new')['vip']
+    account = { 'name' => %w[text auto], 'surname' => %w[text auto], 'email' => %w[text auto], 'role' => %w[select], 'password' => %w[password], 'password_confirmation' => %w[password] }
+    assert_equal account, kinds.call('/admin/accounts/new')
+    assert_equal ['email', nil], [shown.at_css('[name="account[email]"]')['inputmode'], visit('/admin/pages/new').at_css('[name="page[slug]"]')['inputmode']]
+  end
+
+  it 'says what a field holds, and starts at the first one' do
+    page = visit('/admin/pages/new')
+    assert_equal ['New page', "New page \u00B7 Sample Project Admin", ['page_title']], [page.at_css('h1').text, page.at_css('title').text, page.css('[autofocus]').map { |input| input['id'] }]
+    # The model wants a title only at times, and Active Record says so.
+    assert_equal ['Title', 'Slug (required)', 'Body', 'State'], page.css('label').first(4).map(&:text) unless ON_SEQUEL
+    assert_equal 0, page.css('[required]').size, 'the model says what is wrong'
+    assert_match(/\ATimes are in \S+\.\z/, field('page[published_at]').last.first)
+    add :parcels, title: 'P'
+    assert_equal ['Edit P', %w[Parcels P]], [visit('/admin/parcels/edit/1').at_css('h1').text, shown.css('.breadcrumb li').map { |item| item.text.strip }]
+  end
+
+  it 'saves a record, and says so with a link to it' do
+    save('/admin/buyers/new', 'buyer[name]' => 'Zoë <b>', 'buyer[vip]' => '1')
+    browser.follow_redirect!
+    assert_equal(['Buyer Zoë <b>', '/admin/buyers/show/1'], shown.at_css('main > .alert a').then { |link| [link.text, link['href']] })
+    assert_equal ['Zoë <b>', 1], row('buyers', 1).values_at('name', 'vip')
+    save('/admin/buyers/edit/1', 'buyer[vip]' => '0', 'save_and_continue' => '1')
+    browser.follow_redirect!
+    assert_equal ['/admin/buyers/edit/1', 0], [browser.last_request.fullpath, row('buyers', 1)['vip']]
+    assert_nil visit('/admin/buyers').at_css('main > .alert'), 'the message is there once'
+    assert_equal '/admin/buyers/edit/2', address(save('/admin/buyers/new', 'buyer[name]' => 'B', 'save_and_continue' => '1')['Location'])
+    # Where a form that couldn't be saved leaves the browser.
+    { 'create' => 'new', 'update/1' => 'edit/1' }.each do |address, page|
+      browser.get("/admin/buyers/#{address}?page=2")
+      assert_equal "/admin/buyers/#{page}?page=2", address(browser.last_response['Location'])
+    end
+  end
+
+  it 'shows what is wrong at the top and at its field, and keeps what was typed' do
+    add :teams, title: 'Core'
+    add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
+    assert_equal 200, save('/admin/pages/new', 'page[body]' => 'typed', 'page[author_id]' => '99999').status
+    missing = ['Author must match an existing record', '#page_author_id']
+    assert_equal [["Title #{BLANK}", '#page_title'], ["Slug #{BLANK}", '#page_slug'], missing], problems
+    assert_equal ["Error: New page \u00B7 Sample Project Admin", ['alert alert-danger']], [shown.at_css('title').text, shown.css('[autofocus]').map { |input| input['class'] }]
+    hint = 'Enter a valid ID (more than 200 records).'
+    assert_equal [['', 'true', ["Title #{BLANK}"]], ['99999', 'true', [hint, missing[0]]]], [field('page[title]'), field('page[author_id]')]
+    assert_equal ['typed', nil], [shown.at_css('textarea').text.strip, shown.at_css('textarea')['aria-invalid']]
+
+    typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
+    submit(shown.at_css('form.admin-form'), typed.merge('page[author_id]' => '12a'))
+    assert_equal ['12a', 'true', [hint, missing[0]]], field('page[author_id]')
+    assert_equal 302, submit(shown.at_css('form.admin-form'), typed.merge('page[author_id]' => '')).status
+    assert_equal ['A', nil, 'typed'], row('pages', 1).values_at('title', 'author_id', 'body')
+
+    save('/admin/pages/edit/1', 'page[author_id]' => '99999', 'page[title]' => 'Another')
+    assert_equal ['Edit A', [missing]], [shown.at_css('h1').text, problems]
+    assert_equal 302, submit(shown.at_css('form.admin-form'), 'page[author_id]' => '7').status
+    run_sql 'UPDATE pages SET author_id = 88888'
+    assert_equal 302, save('/admin/pages/edit/1', 'page[title]' => 'Renamed').status
+    assert_equal ['Renamed', 88_888], row('pages', 1).values_at('title', 'author_id'), 'a link that was broken before'
+  end
+
+  it 'says what the database refused, and raises its other errors' do
+    add :teams, title: 'Core'
+    add :pages, title: 'First', slug: 'first'
+    save('/admin/pages/new', 'page[title]' => 'Second', 'page[slug]' => 'first')
+    assert_equal [[['Slug is already taken', '#page_slug']], 'Second'], [problems, field('page[title]').first]
+    assert_equal 302, submit(shown.at_css('form.admin-form'), 'page[slug]' => 'second').status
+    save('/admin/pages/edit/2', 'page[slug]' => 'first')
+    assert_equal [['Slug is already taken', '#page_slug']], problems
+    save('/admin/parcels/new', 'parcel[weight]' => '2000')
+    assert_equal [['It is too heavy', nil]], problems, 'what is wrong with no field in particular'
+    assert_equal 302, save('/admin/pages/new', 'page[title]' => 'Third', 'page[slug]' => 'third', 'page[ghost_id]' => '5').status, 'a link to a model that is missing'
+    assert_equal 500, save('/admin/pages/new', 'page[title]' => 'NULL', 'page[slug]' => 'null').status
+    assert_equal 'Something went wrong', shown.at_css('h1').text
+  end
+
+  it 'refuses a number, a date or an enum that is none, and saves nothing of the record' do
+    add :parcels, title: 'P', units: 5, price: 1.5, sent_on: '2026-01-02', sent_at: '2026-01-02 03:04:05', opens_at: '2000-01-01 09:30:00'
+    { 'units' => %W[abc 1.5 1e3 99999999999999999999 #{ON_SEQUEL ? 'x' : 40_000}], 'price' => %w[1,5 123456], 'weight' => %w[heavy], 'sent_on' => %w[soon 2026-02-30 0000-01-01],
+      'sent_at' => %w[now 2026-13-01T00:00:00], 'opens_at' => %w[noon 25:00] }.each do |column, texts|
+      texts.each do |text|
+        assert_equal 200, save('/admin/parcels/edit/1', "parcel[#{column}]" => text, 'parcel[title]' => 'Q').status, text
+        assert_equal [["#parcel_#{column}"], text], [problems.map(&:last), field("parcel[#{column}]").first]
+      end
+    end
+    assert_equal ['P', 5], row('parcels', 1).values_at('title', 'units')
+    run_sql 'UPDATE parcels SET price = -1 WHERE id = 1'
+    save('/admin/parcels/edit/1', 'parcel[price]' => 'a lot')
+    assert_equal [["Price isn't valid", '#parcel_price']], problems, 'nothing about the price it had'
+    good = { 'units' => " -7\u00A0", 'price' => '1234.50', 'weight' => '1e3', 'sent_on' => '2027-03-04', 'sent_at' => '2027-03-04T05:06:07', 'opens_at' => '10:20' }
+    assert_equal 302, save('/admin/parcels/edit/1', good.transform_keys { |column| "parcel[#{column}]" }).status, problems.inspect
+    saved = row('parcels', 1)
+    assert_equal [-7, 1234.5, 1000.0], saved.values_at('units', 'price', 'weight')
+    assert_equal ['2027-03-04', '2027-03-04 05:06:07', '10:20:00'], [saved['sent_on'].to_s, saved['sent_at'].to_s[0, 19], saved['opens_at'].to_s[/\d\d:\d\d:\d\d/]]
+    save('/admin/parcels/edit/1', good.keys.to_h { |column| ["parcel[#{column}]", ''] })
+    assert_equal [nil], row('parcels', 1).values_at(*good.keys).uniq
+
+    add :teams, title: 'Core'
+    add :pages, title: 'A', slug: 'a', state: 1
+    assert_equal 200, save('/admin/pages/edit/1', 'page[state]' => 'gone').status
+    assert_equal [['State must be one of the choices', '#page_state']], problems
+    assert_equal 1, row('pages', 1)['state']
+  end
+
+  it 'lets the model change what was typed before looking at it' do
+    save('/admin/parcels/new', 'parcel[code]' => '  1234567890  ', 'parcel[boxes]' => 'a dozen')
+    assert_equal ['1234567890', 12], row('parcels', 1).values_at('code', 'boxes')
+    save('/admin/parcels/new', 'parcel[code]' => '12345678901')
+    assert_equal [[['Code is too long (maximum is 10 characters)', '#parcel_code']], '12345678901'], [problems, field('parcel[code]').first]
+    assert_equal 1, stored('SELECT count(*) FROM parcels').flatten.first
+    run_sql "UPDATE parcels SET code = 'longer than it could be'"
+    assert_equal 302, save('/admin/parcels/edit/1', 'parcel[units]' => '1').status, 'a text that was there before'
+
+    # The model fills in a team.
+    add :teams, title: 'Core'
+    save('/admin/pages/new', 'page[title]' => 'A', 'page[slug]' => 'a', 'page[team_id]' => '')
+    assert_equal [1, nil], row('pages', 1).values_at('team_id', 'template_id')
+  end
+
+  it 'has menus for enums, links and roles, with a blank where the model takes that' do
+    add :teams, title: ''
+    add :templates, name: '<i>Long</i>'
+    visit('/admin/pages/new')
+    assert_equal [['Not set', '', false], ['Draft', 'draft', false], ['Published', 'published', false]], options(shown, 'page[state]')
+    assert_equal [['', '', false], ['<i>Long</i>', '1', false]], options(shown, 'page[template_id]')
+    assert_equal [['', '', false], ['#1', '1', false]], options(shown, 'page[team_id]'), 'nothing is chosen for a new page'
+    add :pages, title: 'A', slug: 'a', team_id: 1, template_id: 9, state: 7
+    visit('/admin/pages/edit/1')
+    assert_equal [['7', '7', true]], options(shown, 'page[state]').select(&:last), 'a value without a name'
+    assert_equal [['#9', '9', true]], options(shown, 'page[template_id]').select(&:last), 'a record that is gone'
+    assert_equal(ON_SEQUEL ? ['', '1'] : ['1'], options(shown, 'page[team_id]').map { |option| option[1] })
+    assert_includes options(visit('/admin/sales/new'), 'sale[stage]').map(&:last), false
+    add :sales, stage: 'packed'
+    assert_equal ['In transit', 'Packed'], options(visit('/admin/sales/edit/1'), 'sale[stage]').map(&:first).sort, 'a column that is always set'
+
+    run_sql "UPDATE accounts SET role = 'auditor' WHERE id = 2"
+    roles = options(visit('/admin/accounts/edit/2'), 'account[role]')
+    assert_equal %w[admin auditor clerk editor packer seller viewer], roles.map(&:first).sort
+    assert_equal [['auditor', 'auditor', true]], roles.select(&:last)
+  end
+
+  it 'changes nothing when it is saved as it is' do
+    add :teams, title: 'Core'
+    add :buyers, { name: "two\nlines", country_code: '', manager_id: 9, vip: true }, { name: 'B', manager_id: 1, vip: false }
+    add :pages, { title: 'A', slug: 'a', body: "\n x\ny ", state: 1, author_id: 99, team_id: 1 }, { title: 'B', slug: 'b', state: 0, author_id: 1, team_id: 1, published_at: '2026-01-02 03:04:05' }
+    add :parcels, title: 'P', units: 5, price: 1.5, weight: 2.25, sent_on: '2026-01-02', sent_at: '2026-01-02 03:04:05', opens_at: '2000-01-01 09:30:15', code: 'much longer than ten'
+    { 'buyers' => 2, 'pages' => 2, 'parcels' => 1 }.each do |table, last|
+      (1..last).each do |id|
+        before = row(table, id)
+        assert_equal 302, save("/admin/#{table}/edit/#{id}").status, [table, id, problems].inspect
+        after = row(table, id)
+        # The adapters write a time in more than one way.
+        times, others = before.keys.reject { |name| name == 'updated_at' }.partition { |name| name.match?(/_at|_on/) }
+        assert_equal(*[before, after].map { |values| values.slice(*others).transform_values(&:to_s) }, 'an empty text for none')
+        assert_equal(*[before, after].map { |values| values.values_at(*times).map { |time| time.to_s[/\d{4}-\d\d-\d\d(?! 09)[^.]*|09[^.]*/] } })
+      end
+    end
+  end
+
+  it 'has a box for the key of a table with more than 200 records' do
+    add :teams, { title: '<i>Core</i>' }, *Array.new(199) { |i| { title: "T#{i}" } }
+    add :pages, title: 'A', slug: 'a', team_id: 1
+    assert_equal 200, options(visit('/admin/pages/edit/1'), 'page[team_id]').reject { |option| option[1].empty? }.size
+    assert_equal 1, queries('teams').size
+    add :teams, title: 'One more'
+    visit('/admin/pages/edit/1')
+    assert_equal [['1', nil, ["Current: <i>Core</i> \u2014 Enter a valid ID (more than 200 records)."]], 'number', 2],
+                 [field('page[team_id]'), shown.at_css('[name="page[team_id]"]')['type'], queries('teams').size]
+    visit('/admin/pages/edit/1')
+    assert_equal 1, queries('teams').size, 'the name of the one it has'
+    run_sql 'DELETE FROM teams WHERE id > 2'
+    links = Padrino::Admin::Helpers::LinkHelpers
+    links.large_tables = links.large_tables.transform_values { |seen| seen - links::LARGE_TABLE_RECHECK }.freeze
+    assert_equal 2, options(visit('/admin/pages/edit/1'), 'page[team_id]').reject { |option| option[1].empty? }.size, 'after ten minutes'
+  end
+
+  it "gives a record a key that was typed, and doesn't change it afterwards" do
+    save('/admin/countries/new', 'country[code]' => 'no', 'country[name]' => 'Norge')
+    assert_equal '/admin/countries#row-no', address(browser.last_response['Location'])
+    form = visit('/admin/countries/edit/no').at_css('form.admin-form')
+    assert_equal([ON_SEQUEL ? 'disabled' : nil, 'no'], form.at_css('[name="country[code]"]').then { |input| [input['disabled'], input['value']] })
+    submit(form, 'country[name]' => 'Norway')
+    assert_equal [%w[no Norway]], stored('SELECT code, name FROM countries')
+    # The model makes this one.
+    save('/admin/items/new', 'item[title]' => 'ABC')
+    assert_equal '/admin/items/show/abc', visit('/admin/items').at_css('tbody th a')['href']
+    save('/admin/products/new', 'product[title]' => 'Pen')
+    save('/admin/products/edit/1', 'product[title]' => 'Pencil')
+    assert_equal [[1, 'Pencil']], stored('SELECT * FROM products')
+    save('/admin/details/new', 'detail[product_id]' => '1', 'detail[title]' => 'HB')
+    assert_equal %w[HB 1], [visit('/admin/details/show/1').at_css('h1').text, record(shown, '.col-lg-4').values.first.text]
+    save('/admin/years/new', 'year[year]' => '2026', 'year[title]' => 'Now')
+    assert_equal '2026', record(visit('/admin/years/show/2026'), '.col-lg-4').values.first.text
+  end
+
+  it 'changes the password of an account only when one was typed' do
+    form = visit('/admin/accounts/edit/2').at_css('form.admin-form')
+    hints = form.css('[type=password]').map { |input| [input['autocomplete'], input['value'], shown.at_css("##{input['aria-describedby']}").text] }
+    assert_equal [['new-password', nil, 'Leave blank to keep the current password.']] * 2, hints
+    assert_equal([nil, nil], visit('/admin/accounts/new').css('[type=password]').map { |input| input['aria-describedby'] })
+    assert_equal 302, submit(form, 'account[name]' => 'Edith').status
+    assert_equal ['Edith', 'hashed:password123'], row('accounts', 2).values_at('name', 'crypted_password')
+    save('/admin/accounts/edit/2', 'account[password]' => 'new password', 'account[password_confirmation]' => 'new password')
+    assert_equal 'hashed:new password', row('accounts', 2)['crypted_password']
+    save('/admin/accounts/edit/2', 'account[password]' => 'another one', 'account[password_confirmation]' => 'typo')
+    assert_equal ["Password confirmation #{ON_SEQUEL ? 'must confirm password' : "doesn't match Password"}"], problems.map(&:first)
+  end
+
+  # SQLite keeps any text, so these types are as MySQL and PostgreSQL name them.
+  it 'knows how many characters each database keeps of a text' do
+    types = { title: 'varchar(3)', code: 'character varying(3)', kind: 'CHAR(3)', tags: 'character varying(3)[]', key: 'varbinary(3)', state: "enum('abcd')", body: 'text' }
+    mysql, postgres = %w[mysql postgres].map do |name|
+      if ON_SEQUEL
+        model = Class.new(Sequel::Model(Sequel.mock(host: name)[:things]))
+        model.instance_variable_set(:@db_schema, types.transform_values { |type| { db_type: type } })
+      else
+        model = Class.new(ActiveRecord::Base) { self.table_name = 'things' }
+        model.stubs(columns_hash: types.to_h { |column, type| [column.to_s, stub(sql_type: type)] }, connection: stub(adapter_name: name))
+      end
+      Padrino::Admin::ModelInfo.new(model)
+    end
+
+    [mysql, postgres].each do |info|
+      %w[title code kind].each { |column| assert_equal [nil, 3, nil, 3], ["\u5927\u5927\u5927", 'abcd', 'abc  ', "abc\n"].map { |text| info.max_length(column, text) }, column }
+      assert_equal([nil] * 5, %w[tags key state body gone].map { |column| info.max_length(column, 'abcd') })
+      assert_nil info.max_length('title', 12_345)
+    end
+    assert_equal [nil, 65_535, 21_845], ['a' * 65_535, 'a' * 65_536, "\u5927" * 30_000].map { |text| mysql.max_length('body', text) }, 'it is 65535 bytes there'
+    assert_nil postgres.max_length('body', 'a' * 70_000)
+  end
+
+  it 'takes any parameters' do
+    token = visit('/admin/buyers/new').at_css('[name=authenticity_token]')['value']
+    ['', 'buyer=x', 'buyer[]=x', 'buyer[name]=%FF', 'buyer[name][]=x', 'buyer[country_code][a]=b'].each do |body|
+      assert_includes [200, 302], browser.post('/admin/buyers/create', "authenticity_token=#{CGI.escape(token)}&#{body}").status, body
+    end
+  end
+end

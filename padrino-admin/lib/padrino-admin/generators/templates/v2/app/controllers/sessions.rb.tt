@@ -1,0 +1,29 @@
+<%= @app_name %>::<%= @admin_name %>.controllers :sessions do
+  get :new do
+    @page_title = pat(:sign_in)
+    asked = session[:return_to].to_s.chomp('/')
+    flash.now[:notice] = pat(:sign_in_first) unless asked.empty? || asked == url(:base, :index).chomp('/')
+    render 'sessions/new', layout: :error
+  end
+
+  post :create do
+    if account = <%= @model_name %>.authenticate(params[:email], params[:password])
+      set_current_account(account)
+      redirect_back_or_default url(:base, :index)
+    else
+      @page_title = pat(:sign_in)
+      flash.now[:error] = pat(:sign_in_error)
+      render 'sessions/new', layout: :error
+    end
+  end
+
+  # Where a failed login leaves the browser.
+  get :create do
+    redirect url(:sessions, :new)
+  end
+
+  delete :destroy do
+    set_current_account(nil)
+    redirect url(:sessions, :new)
+  end
+end

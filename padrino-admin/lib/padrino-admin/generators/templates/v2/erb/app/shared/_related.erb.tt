@@ -1,0 +1,16 @@
+<%%# The lists of what points at the record: each has_many of its model that has a page in this admin. %>
+<%% related = admin_link_children(record) %>
+<%% if related.any? %>
+  <section class="card mb-4">
+    <h2 class="card-header h6"><%%= h(pat(:related_records)) %></h2>
+    <div class="list-group list-group-flush">
+      <%% related.each do |children| %>
+        <%% if children[:count] == '0' %>
+          <span class="list-group-item d-flex justify-content-between text-body-secondary"><%%= h(admin_column_name(model, children[:name])) %> <span>0</span></span>
+        <%% else %>
+          <a class="list-group-item list-group-item-action d-flex justify-content-between" href="<%%= children[:path] %>"><span class="text-primary-emphasis"><%%= h(admin_column_name(model, children[:name])) %></span> <span class="text-body-secondary"><%%= h(children[:count]) %> <%%= admin_icon(:chevron) %></span></a>
+        <%% end %>
+      <%% end %>
+    </div>
+  </section>
+<%% end %>

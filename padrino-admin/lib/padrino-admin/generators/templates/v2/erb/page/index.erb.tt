@@ -1,0 +1,51 @@
+<%
+  one = @orm.name_singular
+  label = @orm.display_column ? "admin_record_label(#{one}, :#{@orm.display_column.name})" : "admin_record_label(#{one})"
+-%>
+<%%# The columns of the list. To change them, take a line out or add one, such as :id, with any column of the model.
+     The first one links to the record. The controller says which ones sort. %>
+<%% columns = [
+<%- @orm.list_columns.each do |column| -%>
+     <%= column.name.to_sym.inspect %>,
+<%- end -%>
+   ] %>
+<div class="admin-head">
+  <h1><%%= h(@page_title) %></h1>
+  <a class="btn btn-primary" href="<%%= url(:<%= @orm.name_plural %>, :new, admin_list_params) %>"><%%= h(pat(:new_title, model: :<%= one %>)) %></a>
+</div>
+
+<%%= partial 'shared/tools', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, names: :<%= @orm.name_plural %> } %>
+
+<%% if @<%= @orm.name_plural %>.empty? %>
+  <%%= partial 'shared/empty', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, name: :<%= one %>, names: :<%= @orm.name_plural %> } %>
+<%% else %>
+  <div class="card">
+    <div class="table-responsive<%%= '-xl' if columns.size < 8 %>">
+      <table class="table table-hover align-middle mb-0 admin-table">
+        <caption class="visually-hidden"><%%= h(@page_title) %></caption>
+        <thead>
+          <tr>
+            <td class="admin-check"><input class="form-check-input" type="checkbox" autocomplete="off" aria-label="<%%= h(pat(:select_all)) %>" data-select-all hidden></td>
+            <%% columns.each_with_index do |column, index| %>
+              <%%= admin_list_sort_header(:<%= @orm.name_plural %>, column, admin_column_name(:<%= one %>, column), index) %>
+            <%% end %>
+            <td class="admin-actions d-none d-sm-table-cell"></td>
+          </tr>
+        </thead>
+        <tbody>
+          <%% @<%= @orm.name_plural %>.each do |<%= one %>| %>
+            <%% name = <%= label %> %>
+            <tr id="<%%= h("row-#{<%= one %>.<%= @orm.key_name %>}") %>">
+              <td class="admin-check"><input class="form-check-input" type="checkbox" name="ids[]" value="<%%= h(<%= one %>.<%= @orm.key_name %>) %>" form="bulk" autocomplete="off" aria-label="<%%= h("#{pat(:select)} #{name}") %>"></td>
+              <%% columns.each_with_index do |column, index| %>
+                <%%= admin_list_cell(<%= one %>, column, index, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= one %>.<%= @orm.key_name %>))) %>
+              <%% end %>
+              <td class="admin-actions text-end d-none d-sm-table-cell"><a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= one %>.<%= @orm.key_name %>)) %>" aria-label="<%%= h("#{pat(:edit)} #{name}") %>"><%%= h(pat(:edit)) %></a></td>
+            </tr>
+          <%% end %>
+        </tbody>
+      </table>
+    </div>
+    <%%= admin_list_pagination(:<%= @orm.name_plural %>, @list) %>
+  </div>
+<%% end %>

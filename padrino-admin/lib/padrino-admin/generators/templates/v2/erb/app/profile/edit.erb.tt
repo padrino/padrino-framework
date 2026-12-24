@@ -1,0 +1,57 @@
+<%% fields = %i[name surname email].select { |field| @<%= @model_singular %>.respond_to?("#{field}=") } %>
+<div class="admin-head">
+  <h1><%%= h(@page_title) %></h1>
+</div>
+
+<%% messages = { password_confirmation: pat(:passwords_differ), 'current_password' => @current_password_error }.compact %>
+<%% form_for :<%= @model_singular %>, url(:profile, :update), method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
+  <%%= admin_field_error_summary(f, :<%= @model_singular %>, fields + %i[password password_confirmation], messages) %>
+  <div class="card">
+    <div class="card-body">
+      <div class="row">
+        <%% { name: 'given-name', surname: 'family-name', email: 'email' }.each do |field, autocomplete| %>
+          <%% next unless fields.include?(field) %>
+          <div class="mb-3<%%= ' col-sm-6' unless field == :email %>">
+            <%%= f.label field, caption: admin_field_caption(f, :<%= @model_singular %>, field), class: 'form-label' %>
+            <%%= f.text_field field, admin_field_options(f, field, class: 'form-control', dir: 'auto', autocomplete: autocomplete, inputmode: ('email' if field == :email)) %>
+            <%%= admin_field_error(f, field) %>
+          </div>
+        <%% end %>
+      </div>
+      <fieldset class="border-top pt-3">
+        <legend class="h6"><%%= h(pat(:change_password)) %></legend>
+        <p class="form-text mt-0"><%%= h(pat(:profile_password_hint)) %></p>
+        <div class="row">
+          <%% { password: :new_password, password_confirmation: :new_password_again }.each do |field, label| %>
+            <div class="mb-3 col-sm-6">
+              <%%= f.label field, caption: pat(label), class: 'form-label' %>
+              <%%= f.password_field field, admin_field_options(f, field, value: '', class: 'form-control', autocomplete: 'new-password') %>
+              <%%= admin_field_error(f, field, messages[field]) %>
+            </div>
+          <%% end %>
+        </div>
+      </fieldset>
+      <div class="border-top pt-3">
+        <div class="row">
+          <div class="col-sm-6">
+            <label class="form-label" for="current_password"><%%= h(pat(:current_password)) %></label>
+            <%%= password_field_tag :current_password, id: 'current_password', value: '', class: "form-control#{' is-invalid' if @current_password_error}", autocomplete: 'current-password', 'aria-invalid' => ('true' if @current_password_error), 'aria-describedby' => 'current_password_hint' %>
+            <div class="<%%= @current_password_error ? 'invalid-feedback d-block' : 'form-text' %>" id="current_password_hint"><%%= h(@current_password_error || pat(:current_password_hint)) %></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-footer d-flex flex-wrap gap-2">
+      <button class="btn btn-primary"><%%= h(pat(:save)) %></button>
+      <a class="btn btn-link" href="<%%= url(:base, :index) %>"><%%= h(pat(:cancel)) %></a>
+    </div>
+  </div>
+<%% end %>
+
+<div class="card card-body admin-form mt-4 d-flex flex-row flex-wrap align-items-center justify-content-between gap-2">
+  <div>
+    <h2 class="h6 mb-0"><%%= h(pat(:appearance)) %></h2>
+    <span class="text-body-secondary"><%%= h(pat(:appearance_hint)) %></span>
+  </div>
+  <%%= partial 'shared/theme', locals: { group_class: 'btn-group', button_class: 'btn btn-sm btn-outline-secondary' } %>
+</div>

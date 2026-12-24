@@ -1,0 +1,51 @@
+<%= @app_name %>::<%= @admin_name %>.controllers :profile do
+  get :edit, map: '/profile' do
+    @page_title = pat(:your_account)
+    @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
+    render 'profile/edit'
+  end
+
+  put :update, map: '/profile' do
+    @page_title = pat(:your_account)
+    @<%= @model_singular %> = <%= @model_name %>.find_by_id(current_account.id) || current_account
+    raw = params[:<%= @model_singular %>]
+    permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation').select { |_, value| value.is_a?(String) } : {}
+    permitted.select! { |field, _| @<%= @model_singular %>.respond_to?("#{field}=") }
+
+    changing_email = permitted.key?('email') && permitted['email'].to_s != @<%= @model_singular %>.email.to_s
+    changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?
+    password_missing = changing_password && permitted['password'].to_s.strip.empty?
+    unless changing_password
+      permitted.delete('password')
+      permitted.delete('password_confirmation')
+    end
+
+    current_password = params[:current_password].to_s
+    @current_password_error = nil
+    if changing_email || changing_password
+      if current_password.empty?
+        @current_password_error = pat(:current_password_hint)
+      elsif !@<%= @model_singular %>.has_password?(current_password)
+        @current_password_error = pat(:current_password_invalid)
+      end
+    end
+
+    if @current_password_error || password_missing
+<% if orm == :sequel -%>
+      @<%= @model_singular %>.set(permitted)
+<% else -%>
+      @<%= @model_singular %>.assign_attributes(permitted)
+<% end -%>
+      @<%= @model_singular %>.valid?
+      @<%= @model_singular %>.errors.add(:password, <%= orm == :sequel ? "'cannot be blank'" : ':blank' %>) if password_missing
+      render 'profile/edit'
+    elsif admin_save(@<%= @model_singular %>, permitted)
+      set_current_account(@<%= @model_singular %>)
+      request.session_options[:renew] = true if changing_password
+      flash[:success] = pat(:profile_updated)
+      redirect url(:profile, :edit)
+    else
+      render 'profile/edit'
+    end
+  end
+end
