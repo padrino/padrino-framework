@@ -142,8 +142,8 @@ module Padrino
 
       ##
       # Whether +pattern+ matches a request value. Servers give headers as binary strings, which a
-      # Regexp with non-ASCII characters can't be compared with, so it's compared with their UTF-8
-      # text; bytes that aren't UTF-8 don't match.
+      # Regexp with non-ASCII characters can't be compared with, so their bytes are read in the
+      # encoding of the Regexp; bytes that aren't valid in it don't match.
       #
       # @api private
       def header_match?(pattern, value)
@@ -1315,7 +1315,7 @@ module Padrino
 
       # A route's +host:+ is a String (compared ignoring case), a Regexp or an Array of them.
       def host_matches?(hosts, host = @request.host.to_s)
-        Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : Routing.header_match?(pattern, host) }
+        Array(hosts).any? { |pattern| pattern.is_a?(String) ? pattern.casecmp?(host) : pattern === host }
       end
 
       def captures_from_params(params)

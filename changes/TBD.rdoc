@@ -1,1 +1,1 @@
-- FIX #TBD A route, filter or mount whose `agent:`, `host:` or other request condition is a Regexp with non-ASCII characters (`agent: /café/`) matches the header's UTF-8 text, and no longer raises Encoding::CompatibilityError, a 500, when the header holds other bytes (@nesquena)
+- FIX #TBD A Regexp with non-ASCII characters in a route's `agent:`, a filter's `agent:`, `referer:` or other header condition, or a mount's `host:` matches the header's UTF-8 text. A header with non-ASCII bytes raised Encoding::CompatibilityError before, a 500 (@nesquena)

@@ -2415,7 +2415,7 @@ describe 'Filters' do
       assert_equal [:parent_before, :child_before, :error, [:parent_after, 500], [:child_after, 500]], events
     end
 
-    it 'does not raise Encoding::CompatibilityError when agent: or other request matcher Regexp sees high bytes' do
+    it 'should compare a Regexp condition that has non-ASCII characters with the bytes of the header' do
       hits = []
       mock_app do
         before(agent: /café/) { hits << :agent }

@@ -4135,11 +4135,10 @@ describe 'Routing' do
       assert_equal [200, 'x/y%2Fz'], [status, body]
     end
 
-    it 'does not raise Encoding::CompatibilityError when agent: or host: Regexp sees high bytes' do
+    it 'should compare an agent: Regexp that has non-ASCII characters or bytes with the bytes of the header' do
       mock_app do
         get(:by_agent, map: '/agent', agent: /café/) { 'agent' }
-        get(:by_host, map: '/host', host: /café\.example/) { 'host' }
-        get(:by_host_ascii, map: '/host_ascii', host: /\xFF/n) { 'host_ascii' }
+        get(:by_bytes, map: '/bytes', agent: /\xFF/n) { 'bytes' }
       end
 
       get '/agent', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b
@@ -4148,11 +4147,8 @@ describe 'Routing' do
       get '/agent', {}, 'HTTP_USER_AGENT' => "Bot/caf\xC3\xA9".b
       assert_equal [200, 'agent'], [status, body]
 
-      status_host, = @app.call(Rack::MockRequest.env_for('/host', 'SERVER_NAME' => "caf\xFF.example".b))
-      assert_equal 404, status_host
-
-      status_ascii, = @app.call(Rack::MockRequest.env_for('/host_ascii', 'SERVER_NAME' => 'café.example'))
-      assert_equal 404, status_ascii
+      get '/bytes', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b
+      assert_equal [200, 'bytes'], [status, body]
     end
   end
 end

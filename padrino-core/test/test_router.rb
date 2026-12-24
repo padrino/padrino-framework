@@ -369,7 +369,7 @@ describe 'Router' do
     assert_nil env['sinatra.error.params']
   end
 
-  it 'should not raise Encoding::CompatibilityError when a Regexp host sees high bytes in HTTP_HOST' do
+  it 'should compare a host: Regexp that has non-ASCII characters with the bytes of the header' do
     app = Class.new(Padrino::Application) do
       get('/ok') { 'ok' }
     end
