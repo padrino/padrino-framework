@@ -584,4 +584,46 @@ describe 'TagHelpers' do
       assert_equal '<link href="/site.css" rel="stylesheet" />', helpers.stylesheet_link_tag('/site.css', nonce: true)
     end
   end
+
+  describe 'fast-path contracts' do
+    it 'should keep single quotes unescaped when escaping attribute values with other HTML characters' do
+      assert_equal %(<input type="text" value="O'Brien &amp; &quot;Co&quot; &lt;1&gt;" />),
+                   input_tag(:text, value: %(O'Brien & "Co" <1>))
+      assert_equal %(<div title="a &amp; b">O&#39;Brien &amp; Co</div>),
+                   content_tag(:div, "O'Brien & Co", title: 'a & b')
+    end
+
+    it 'should preserve encodings and mutability on public helpers' do
+      refute escape_link('/foo'.freeze).frozen?
+      refute escape_link('javascript:alert(1)').frozen?
+      refute Padrino::Helpers::TagHelpers.html_tag_name(:a).frozen?
+      refute Padrino::Helpers::TagHelpers.html_attribute_name(:href).frozen?
+      assert_equal Encoding::ISO_8859_1, Padrino::Helpers::TagHelpers.html_attribute_name('class'.encode('ISO-8859-1')).encoding
+      assert_equal Encoding::ASCII_8BIT, Padrino::Helpers::TagHelpers.html_tag_name('div'.b).encoding
+      assert_equal Encoding::UTF_8, Padrino::Helpers::TagHelpers.html_tag_name('div'.encode('UTF-16LE')).encoding
+    end
+
+    it 'should still dispatch through private hooks tag_attributes, nested_values, escape_value, and parse_data_options' do
+      seen = []
+      custom = Class.new do
+        include Padrino::Helpers
+        define_method(:parse_data_options) { |t, o| seen << :parse_data_options; super(t, o) }
+        define_method(:tag_attributes) { |o| seen << :tag_attributes; super(o) }
+        define_method(:nested_values) { |a, h| seen << :nested_values; super(a, h) }
+        define_method(:escape_value) { |v| seen << :escape_value; super(v) }
+      end.new
+      assert_equal '<div data-k="1&amp;2">ok</div>', custom.content_tag(:div, 'ok', data: { k: '1&2' })
+      assert_equal %i[parse_data_options tag_attributes nested_values escape_value], seen
+    end
+
+    it 'should handle SafeBuffer subclasses, html_safe attributes, nil/false content, and custom each content' do
+      sub_class = Class.new(Padrino::SafeBuffer)
+      assert_equal '<div title="&quot;a&quot; &amp; \'b\'"><b>hi</b></div>',
+                   content_tag(:div, sub_class.new('<b>hi</b>'), title: '"a" & \'b\''.html_safe)
+      assert_equal '<p></p>', content_tag(:p, nil)
+      assert_equal '<p>false</p>', content_tag(:p, false)
+      enumerable = Class.new { def each; yield 'a & b'; yield '<i>c</i>'.html_safe; end }.new
+      assert_equal "<ul>a &amp; b\n<i>c</i>\n</ul>", content_tag(:ul, enumerable)
+    end
+  end
 end

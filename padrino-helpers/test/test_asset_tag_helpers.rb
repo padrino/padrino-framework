@@ -204,6 +204,19 @@ describe 'AssetTagHelpers' do
       actual_link = link_to('test escape<adfs>', '?a=1&b=<script>alert(1)</script>')
       refute_match('<script', actual_link)
     end
+
+    it 'should normalize case-insensitive href option order and pass escaped href to parse_conditions' do
+      assert_equal '<a href="/upper" class="c">Go</a>', link_to('Go', '/base', 'HREF' => '/upper', href: '/sym', class: 'c')
+      assert_equal '<a href="/upper" class="c">Go</a>', link_to('Go', '/base', href: '/sym', 'HREF' => '/upper', class: 'c')
+      assert_equal '<a href="#">Bad</a>', link_to('Bad', '/safe', 'HREF' => 'javascript:alert(1)')
+      seen_href = nil
+      custom = Class.new do
+        include Padrino::Helpers
+        define_method(:parse_conditions) { |url, opts| seen_href = opts[:href]; super(url, opts) }
+      end.new
+      assert_equal '<a href="/my%20page">Go</a>', custom.link_to('Go', '/my page', if: true)
+      assert_equal '/my%20page', seen_href
+    end
   end
 
   describe 'for #mail_to method' do
