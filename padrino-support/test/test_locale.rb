@@ -7,10 +7,13 @@ describe 'date and time formats of the locales' do
     @backend = I18n.backend
     I18n.backend = I18n::Backend::Simple.new
     I18n.backend.load_translations(Dir["#{__dir__}/../lib/padrino-support/locale/*.yml"])
+    # I18n keeps the list of locales when its backend changes.
+    I18n.config.clear_available_locales_set
   end
 
   after do
     I18n.backend = @backend
+    I18n.config.clear_available_locales_set
   end
 
   it 'should show the day in every language' do
