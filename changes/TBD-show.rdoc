@@ -1,1 +1,1 @@
-- NEW #TBD A new admin has a read-only page for each record, linked from its name in the list, that shows its columns except binary data and password columns such as `password_digest` (@nesquena)
+- NEW #TBD A new admin has a read-only page for each record, linked from its name in the list, that shows its columns. The list and this page leave out binary data and columns that hold a secret by their name, such as `password_digest`, `reset_token` or `api_key`; the generator names the ones it left out (@nesquena)
