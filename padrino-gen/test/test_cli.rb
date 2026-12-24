@@ -204,6 +204,23 @@ describe 'Cli' do
       assert_match(/Please specify generator to use/, out)
     end
 
+    it 'should edit project files that hold non-ASCII text whatever the locale' do
+      project = "#{@apptmp}/sample_project"
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest') }
+      edited = %w[Gemfile config/apps.rb config/boot.rb app/app.rb test/test_config.rb]
+      edited.each { |file| File.write("#{project}/#{file}", "# café\n#{File.read("#{project}/#{file}")}") }
+
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__), 'LC_ALL' => 'C', 'LANG' => nil }
+      [%w[app blog], %w[component --mock mocha], %w[controller posts get:index]].each do |args|
+        out, status = Open3.capture2e(env, RbConfig.ruby, File.expand_path('../../padrino-core/bin/padrino', __dir__), 'g', *args, chdir: project)
+        assert status.success?, "#{args.join(' ')}: #{out}"
+      end
+      edited.each { |file| assert_equal "# café\n", File.foreach("#{project}/#{file}", encoding: 'UTF-8').first, file }
+      assert_match_in_file(/Blog/, "#{project}/config/apps.rb")
+      assert_match_in_file(%r{^require 'mocha/minitest'}, "#{project}/test/test_config.rb")
+      assert_file_exists("#{project}/app/controllers/posts.rb")
+    end
+
     # Runs with stdin at its end, as in CI or a Dockerfile, and returns stderr and the exit status.
     # The prompt goes through rb-readline from this repository's Gemfile, which isn't frozen-literal safe,
     # so the frozen-literal CI job's flag is kept from the child.
