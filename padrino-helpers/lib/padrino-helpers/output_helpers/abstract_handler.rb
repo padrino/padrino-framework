@@ -23,8 +23,7 @@ module Padrino
         # Captures the html from a block of template code for this handler.
         #
         # This method is called to capture content of a block-loving helpers in templates.
-        # Haml has a special method to do this, for Erb and Slim we save original buffer,
-        # call the block and then restore the buffer.
+        # It saves the original buffer, calls the block and then restores the buffer.
         #
         # @example
         #   @handler.capture_from_template(&block) => "...html..."
