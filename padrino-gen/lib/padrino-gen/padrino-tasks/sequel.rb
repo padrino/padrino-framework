@@ -22,10 +22,15 @@ if PadrinoTasks.load?(:sequel, defined?(Sequel))
 
       desc 'Perform migration up/down to MIGRATION_VERSION'
       task :to, [:version] => :skeleton do |_t, args|
-        version = (args[:version] || env_migration_version).to_s.strip
+        given = args[:version]
+        version = given ? Integer(given.to_s, 10, exception: false) : env_migration_version
+        raise "Invalid migration version '#{given}'" if given && !version
+        raise 'No MIGRATION_VERSION was provided' unless version
+        # Sequel rolls every migration back for a negative version.
+        raise "Invalid migration version '#{version}'" if version.negative?
+
         ::Sequel.extension :migration
-        raise 'No MIGRATION_VERSION was provided' if version.empty?
-        ::Sequel::Migrator.apply(Sequel::Model.db, 'db/migrate', version.to_i)
+        ::Sequel::Migrator.apply(Sequel::Model.db, 'db/migrate', version)
         puts "<= sq:migrate:to[#{version}] executed"
       end
 
