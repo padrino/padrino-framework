@@ -6,6 +6,8 @@ describe 'Reloading models and other dependencies' do
     @dir = File.realpath(Dir.mktmpdir('reloader-dependencies'))
     @apps = []
     @clock = Time.now
+    # Padrino.load! in another test excludes the classes it finds, such as ones these tests removed.
+    Padrino::Reloader.exclude_constants.delete_if { |name| name.to_s.start_with?('Reloader') }
     # Like the macros of an ORM, which refuse to define an enum twice or add a callback twice.
     Object.const_set(:ReloaderMacro, Module.new do
       def macro(name, value = name)
@@ -22,7 +24,6 @@ describe 'Reloading models and other dependencies' do
     Padrino::Reloader.send(:unloaded_files).clear
     Padrino::Reloader.send(:hidden_modules).clear
     $LOADED_FEATURES.delete_if { |file| file.start_with?(@dir) }
-    Padrino::Reloader.exclude_constants.delete('ReloaderShop::App')
     Object.constants.grep(/\AReloader[A-Z]/).each { |name| Object.send(:remove_const, name) }
     FileUtils.rm_rf(@dir)
   end
@@ -171,6 +172,15 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['new', 2], [ReloaderOrder.new.label, ReloaderOrder.new.price]
     end
 
+    it 'should let a model load again on its own afterwards' do
+      write('models/reloader_order.rb', "class ReloaderOrder\n  extend ReloaderMacro\n  macro :status, 'old'\nend\n")
+      boot
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      in_project { Padrino.require_dependencies("#{@dir}/models/reloader_order.rb", force: true) }
+      assert_equal 'new', ReloaderOrder.new.status
+    end
+
     it 'should not keep the classes it replaced' do
       write_associated_models
       boot
@@ -246,8 +256,9 @@ describe 'Reloading models and other dependencies' do
       boot
       require "#{@dir}/app/other.rb"
       other = ReloaderSpace::Other
-      write('models/reloader_space/order.rb', "raise 'broken'\n")
-      assert_raises(RuntimeError) { reload }
+      # This file runs first, so the reload stops before the one that names the module.
+      write('models/reloader_broken.rb', "raise 'broken'\n")
+      capture_io { assert_raises(RuntimeError) { reload } }
       assert_same other, ReloaderSpace::Other
     end
   end
@@ -379,6 +390,24 @@ describe 'Reloading models and other dependencies' do
       File.rename("#{@dir}/models/reloader_item.rb", "#{@dir}/models/reloader_goods.rb")
       reload
       assert_equal :sold, ReloaderItem.new.sold
+    end
+
+    it 'should define a model before its other parts when its file is renamed' do
+      write('models/reloader_order.rb', "class ReloaderOrder < Struct.new(:id)\nend\n")
+      write('models/reloader_order_price.rb', "class ReloaderOrder\n  def price; 1; end\nend\n")
+      reload
+      File.rename("#{@dir}/models/reloader_order.rb", "#{@dir}/models/reloader_an_order.rb")
+      reload
+      assert_equal [2, 1], [ReloaderOrder.new(2).id, ReloaderOrder.new.price]
+    end
+
+    it 'should bring every class back when a new file that fails is deleted' do
+      write('models/reloader_a_broken.rb', "raise 'broken'\n")
+      capture_io { assert_raises(RuntimeError) { reload } }
+      File.delete("#{@dir}/models/reloader_a_broken.rb")
+      assert changed?, 'the reload that failed is not tried again'
+      reload
+      assert_associated 'old'
     end
 
     it 'should let a new file use an edited model' do
