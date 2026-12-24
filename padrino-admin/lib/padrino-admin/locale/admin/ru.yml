@@ -3,11 +3,11 @@ ru:
     admin:
       login:
         title: "Войти"
-        email: "Email"
+        email: "E-mail"
         password: "Пароль"
         bypass: "Пропустить авторизацию?"
         sign_in: "Войти"
-        error: "Неправильный Email или пароль"
+        error: "Неправильный e-mail или пароль"
       save: "Сохранить"
       save_and_continue: "Сохранить и продолжить"
       cancel: "Отмена"
@@ -22,12 +22,12 @@ ru:
       profile: "Редактировать профиль"
       settings: "Настройки"
       logout: "Выйти"
-      login_error: "Неправильный Email или пароль"
+      login_error: "Неправильный e-mail или пароль"
       select_all: "Выделить всё"
       deselect_all: "Очистить всё"
-      delete_selected: "Удалить"
+      delete_selected: "Удалить выбранные"
       delete_selected_title: "Вы уверены, что хотите удалить все выбранные элементы?"
-      example: "Ex: простой текст"
+      example: "Напр.: простой текст"
       new_title: "Новый %{model}"
       create_title: "Редактирование %{model}"
       create_success: "%{model} был успешно создан."
@@ -178,7 +178,7 @@ ru:
       date_format: "%d.%m.%Y"
       time_format: "%d.%m.%Y %H:%M"
       custom_errors:
-        title: "ошибка"
+        title: "Ошибка"
         '401':
           title: "Сеанс завершён"
           description: "Отправленные данные не сохранены. Вернитесь назад и скопируйте свой текст, затем войдите и отправьте его снова."
@@ -186,11 +186,11 @@ ru:
           title: "Срок действия страницы истёк"
           description: "Отправленные данные не сохранены. Вернитесь назад и скопируйте свой текст, затем откройте страницу снова."
         '403':
-          title: "ошибка 403"
+          title: "Ошибка 403"
           description: "Доступ ограничен"
         '404':
-          title: "ошибка 404"
+          title: "Ошибка 404"
           description: "Страница не найдена"
         '500':
-          title: "ошибка 500"
+          title: "Ошибка 500"
           description: "Ошибка сервера"

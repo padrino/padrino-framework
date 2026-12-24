@@ -74,23 +74,23 @@ es:
         one:   "1 minuto"
         other: "%{count} minutos"
       about_x_hours:
-        one:   "hace 1 hora"
-        other: "hace %{count} horas"
+        one:   "alrededor de 1 hora"
+        other: "alrededor de %{count} horas"
       x_days:
         one:   "1 día"
         other: "%{count} días"
       about_x_months:
-        one:   "hace 1 mes"
-        other: "hace %{count} meses"
+        one:   "alrededor de 1 mes"
+        other: "alrededor de %{count} meses"
       x_months:
         one:   "1 mes"
         other: "%{count} meses"
       about_x_years:
-        one:   "hace 1 año"
-        other: "hace %{count} años"
+        one:   "alrededor de 1 año"
+        other: "alrededor de %{count} años"
       over_x_years:
-        one:   "hace más de 1 año"
-        other: "hace más de %{count} años"
+        one:   "más de 1 año"
+        other: "más de %{count} años"
       almost_x_years:
         one:   "casi 1 año"
         other: "casi %{count} años"

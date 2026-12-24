@@ -1,9 +1,24 @@
 require_relative 'helper'
 
 describe 'Filters' do
+  # Words that these languages share with English.
+  same_as_english = {
+    'cs' => %w[Menu],
+    'da' => %w[System Menu],
+    'de' => %w[System Details],
+    'es' => ['No', 'Error', 'Error 403', 'Error 404', 'Error 500'],
+    'fr' => ['Pagination', 'Page %{page} / %{total}', 'Page %{page}', 'Menu'],
+    'it' => %w[Email Password No Menu],
+    'nl' => %w[Filters Dashboard Menu Details],
+    'no' => %w[System],
+    'pl' => %w[Menu],
+    'pt_br' => %w[Menu],
+    'sv' => %w[System]
+  }.freeze
+
   # The texts by their whole key, such as "custom_errors.404.title".
+  flatten = ->(all, path) { all.flat_map { |key, text| text.is_a?(Hash) ? flatten.call(text, [*path, key]) : [[[*path, key].join('.'), text]] } }
   texts = lambda do |file|
-    flatten = ->(all, path) { all.flat_map { |key, text| text.is_a?(Hash) ? flatten.call(text, [*path, key]) : [[[*path, key].join('.'), text]] } }
     flatten.call(YAML.load_file(file)[File.basename(file, '.yml')]['padrino']['admin'], []).to_h
   end
   # The page of these names the model already, so a language can do without it, and without its gender and case.
@@ -46,6 +61,37 @@ describe 'Filters' do
         values = values.reject { |value, _| value.to_s.start_with?('model') } if without_model.include?(key)
         values.each_value { |value| assert_includes message, value, key }
         refute_match(/%\{|[{}]/, message, key)
+      end
+    end
+
+    it "should not have mojibake or English leftovers in #{name} admin locale" do
+      texts.call(file).each do |key, value|
+        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "#{name}.#{key}: mojibake in #{value.inspect}")
+        next if name == 'en'
+
+        en_value = english[key]
+        next if en_value.nil? || key.end_with?('_format')
+        next if same_as_english.fetch(name, []).include?(value)
+
+        refute_equal en_value.downcase, value.downcase, "#{name}.#{key} left in English: #{value.inspect}"
+      end
+
+      File.foreach(file, encoding: 'UTF-8').with_index(1) do |line, lineno|
+        refute_match(/\\x[0-9A-Fa-f]{2}/, line, "#{name}:#{lineno}: raw \\x byte escape")
+      end
+    end
+  end
+
+  Dir[File.expand_path('../lib/padrino-admin/locale/orm/*.yml', __dir__)].each do |file|
+    name = File.basename(file, '.yml')
+    it "should not have mojibake in #{name} orm locale" do
+      data = YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(file) : YAML.load_file(file)
+      flatten.call(data, []).each do |key, value|
+        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "orm/#{name}.#{key}: mojibake in #{value.inspect}")
+      end
+
+      File.foreach(file, encoding: 'UTF-8').with_index(1) do |line, lineno|
+        refute_match(/\\x[0-9A-Fa-f]{2}/, line, "orm/#{name}:#{lineno}: raw \\x byte escape")
       end
     end
   end

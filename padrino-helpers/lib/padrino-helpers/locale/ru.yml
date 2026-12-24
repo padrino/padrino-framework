@@ -60,31 +60,31 @@ ru:
   # Used in distance_of_time_in_words(), distance_of_time_in_words_to_now(), time_ago_in_words().
   datetime:
     distance_in_words:
-      half_a_minute: "пол минуты"
+      half_a_minute: "полминуты"
       less_than_x_seconds:
         one:   "менее секунды"
         other: "менее %{count} секунд"
       x_seconds:
-        one:   "1 секунда"
-        other: "%{count} секунд"
+        one:   "1 сек."
+        other: "%{count} сек."
       less_than_x_minutes:
         one:   "менее минуты"
         other: "менее %{count} минут"
       x_minutes:
-        one:   "1 минута"
-        other: "%{count} минут"
+        one:   "1 мин."
+        other: "%{count} мин."
       about_x_hours:
         one:   "около часа"
         other: "около %{count} часов"
       x_days:
         one:   "1 день"
-        other: "%{count} дней"
+        other: "%{count} дн."
       about_x_months:
         one:   "около месяца"
         other: "около %{count} месяцев"
       x_months:
         one:   "1 месяц"
-        other: "%{count} месяцев"
+        other: "%{count} мес."
       about_x_years:
         one:   "около года"
         other: "около %{count} лет"
@@ -93,7 +93,7 @@ ru:
         other: "более %{count} лет"
       almost_x_years:
         one:   "почти год"
-        other: "почти %{count} года"
+        other: "почти %{count} г."
   models:
     errors:
       template:
