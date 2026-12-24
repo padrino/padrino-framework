@@ -179,7 +179,7 @@ module Padrino
     def require_dependencies(*paths)
       options = { cyclic: true }.update(paths.last.is_a?(Hash) ? paths.pop : {})
 
-      files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
+      files = expand_dependencies(paths.flatten)
 
       until files.empty?
         error = fatal = loaded = nil
@@ -217,6 +217,11 @@ module Padrino
     end
 
     private
+
+    # A folder's own files come before those of its subfolders.
+    def expand_dependencies(paths)
+      paths.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
+    end
 
     def modules_dependency_paths
       modules.map(&:dependency_paths).flatten
