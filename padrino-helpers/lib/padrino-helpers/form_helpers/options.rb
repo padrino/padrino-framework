@@ -6,15 +6,15 @@ module Padrino
       #
       module Options
         def extract_option_tags!(options)
-          value = options[:value]
+          digit = TagHelpers.boolean_digit(options[:value])
           state = extract_option_state!(options)
           grouped = options.delete(:grouped_options)
           items = grouped || extract_option_items!(options)
           # An app's own options_for_select can take finished markup.
-          if TagHelpers::BOOLEAN_CHOICES.key?(value) && items.is_a?(Enumerable)
+          if digit && items.is_a?(Enumerable)
             items = items.to_a unless items.is_a?(Hash)
             choices = grouped ? items.flat_map { |item| split_option_group(item)[1] } : items
-            state[:selected] += [TagHelpers::BOOLEAN_CHOICES[value]] unless option_selected_in?(choices, state[:selected])
+            state[:selected] += [digit] unless option_selected_in?(choices, state[:selected])
           end
           option_tags = grouped ? grouped_options_for_select(items, state) : options_for_select(items, state)
 

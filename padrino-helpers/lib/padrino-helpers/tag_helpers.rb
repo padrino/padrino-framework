@@ -36,12 +36,6 @@ module Padrino
       ).freeze
       private_constant :INVALID_ASCII_ATTRIBUTE_NAME_CHARACTER, :INVALID_ATTRIBUTE_NAME_CHARACTER
 
-      ##
-      # What true and false may also be written as, in a form without a choice for them.
-      #
-      # @api private
-      BOOLEAN_CHOICES = { true => '1', false => '0' }.freeze
-
       BOOLEAN_ATTRIBUTES = %i[
         autoplay
         autofocus
@@ -173,6 +167,17 @@ module Padrino
         nil
       end
       private_class_method :decimal_from
+
+      ##
+      # What true and false may also be written as, in a form without a choice for them. Nil for other values.
+      #
+      # @api private
+      def self.boolean_digit(value)
+        case value
+        when true then '1'
+        when false then '0'
+        end
+      end
 
       ##
       # Kernel#Array, except that a Time stays one value: its +to_a+ lists the seconds, minutes, hours and so on.

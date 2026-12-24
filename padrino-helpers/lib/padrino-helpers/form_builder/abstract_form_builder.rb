@@ -249,7 +249,7 @@ module Padrino
         #
         def labeled_group(field, options = {})
           field_choice = field_value(field)
-          boolean_choice = TagHelpers::BOOLEAN_CHOICES[field_choice] if options[:selected].nil?
+          boolean_choice = TagHelpers.boolean_digit(field_choice) if options[:selected].nil?
           options = { id: field_id(field), selected: field_choice }.update(options)
           options.update(error_class(field)) { |_, *values| values.compact.join(' ') }
           variants = variants_for_group(options)
@@ -281,7 +281,7 @@ module Padrino
           return false if options.key?(:checked)
 
           value = field_value(field)
-          texts = [TagHelpers.value_to_s(value), TagHelpers::BOOLEAN_CHOICES[value]]
+          texts = [TagHelpers.value_to_s(value), TagHelpers.boolean_digit(value)]
           texts.include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
