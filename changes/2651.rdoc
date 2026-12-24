@@ -1,0 +1,1 @@
+- FIX #2651 number_to_human_size moves to the next unit when rounding reaches 1024, so 1048575 gives "1 MB" instead of "1024 KB" (@basil-k-aji-dev)
