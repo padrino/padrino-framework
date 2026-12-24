@@ -6,7 +6,7 @@ ru:
       # Sets the separator between the units, for more precision (e.g. 1.0 / 2.0 == 0.5).
       separator: ","
       # Delimets thousands (e.g. 1,000,000 is a million) (always in groups of three).
-      delimiter: ""
+      delimiter: " "
       # Number of decimals, behind the separator (the number 1 with a precision of 2 gives: 1.00).
       precision: 3
 
@@ -60,40 +60,40 @@ ru:
   # Used in distance_of_time_in_words(), distance_of_time_in_words_to_now(), time_ago_in_words().
   datetime:
     distance_in_words:
-      half_a_minute: "пол минуты"
+      half_a_minute: "полминуты"
       less_than_x_seconds:
         one:   "менее секунды"
-        other: "менее %{count} секунд"
+        other: "менее %{count} сек."
       x_seconds:
-        one:   "1 секунда"
-        other: "%{count} секунд"
+        one:   "1 сек."
+        other: "%{count} сек."
       less_than_x_minutes:
         one:   "менее минуты"
-        other: "менее %{count} минут"
+        other: "менее %{count} мин."
       x_minutes:
-        one:   "1 минута"
-        other: "%{count} минут"
+        one:   "1 мин."
+        other: "%{count} мин."
       about_x_hours:
         one:   "около часа"
-        other: "около %{count} часов"
+        other: "около %{count} ч."
       x_days:
         one:   "1 день"
-        other: "%{count} дней"
+        other: "%{count} дн."
       about_x_months:
         one:   "около месяца"
-        other: "около %{count} месяцев"
+        other: "около %{count} мес."
       x_months:
         one:   "1 месяц"
-        other: "%{count} месяцев"
+        other: "%{count} мес."
       about_x_years:
         one:   "около года"
-        other: "около %{count} лет"
+        other: "около %{count} г."
       over_x_years:
         one:   "более года"
-        other: "более %{count} лет"
+        other: "более %{count} г."
       almost_x_years:
         one:   "почти год"
-        other: "почти %{count} года"
+        other: "почти %{count} г."
   models:
     errors:
       template:

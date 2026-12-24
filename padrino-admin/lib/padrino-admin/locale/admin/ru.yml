@@ -3,7 +3,7 @@ ru:
     admin:
       login:
         title: "Войти"
-        email: "Email"
+        email: "Эл. почта"
         password: "Пароль"
         bypass: "Пропустить авторизацию?"
         sign_in: "Войти"
@@ -27,7 +27,7 @@ ru:
       deselect_all: "Очистить всё"
       delete_selected: "Удалить"
       delete_selected_title: "Вы уверены, что хотите удалить все выбранные элементы?"
-      example: "Ex: простой текст"
+      example: "Напр.: простой текст"
       new_title: "Новый %{model}"
       create_title: "Редактирование %{model}"
       create_success: "%{model} был успешно создан."
@@ -45,13 +45,13 @@ ru:
       destroy_many_error: "Вы должны выбрать хотя бы один %{model} для удаления."
       destroy_many_success: "%{model} с идентификаторами %{ids} были успешно удалены."
       custom_errors:
-        title: "ошибка"
+        title: "Ошибка"
         '403':
-          title: "ошибка 403"
+          title: "Ошибка 403"
           description: "Доступ ограничен"
         '404':
-          title: "ошибка 404"
+          title: "Ошибка 404"
           description: "Страница не найдена"
         '500':
-          title: "ошибка 500"
+          title: "Ошибка 500"
           description: "Ошибка сервера"
