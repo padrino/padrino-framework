@@ -6,7 +6,7 @@ ru:
       # Sets the separator between the units, for more precision (e.g. 1.0 / 2.0 == 0.5).
       separator: ","
       # Delimets thousands (e.g. 1,000,000 is a million) (always in groups of three).
-      delimiter: " "
+      delimiter: ""
       # Number of decimals, behind the separator (the number 1 with a precision of 2 gives: 1.00).
       precision: 3
 
@@ -63,37 +63,37 @@ ru:
       half_a_minute: "полминуты"
       less_than_x_seconds:
         one:   "менее секунды"
-        other: "менее %{count} сек."
+        other: "менее %{count} секунд"
       x_seconds:
         one:   "1 сек."
         other: "%{count} сек."
       less_than_x_minutes:
         one:   "менее минуты"
-        other: "менее %{count} мин."
+        other: "менее %{count} минут"
       x_minutes:
         one:   "1 мин."
         other: "%{count} мин."
       about_x_hours:
         one:   "около часа"
-        other: "около %{count} ч."
+        other: "около %{count} часов"
       x_days:
         one:   "1 день"
         other: "%{count} дн."
       about_x_months:
         one:   "около месяца"
-        other: "около %{count} мес."
+        other: "около %{count} месяцев"
       x_months:
         one:   "1 месяц"
         other: "%{count} мес."
       about_x_years:
         one:   "около года"
-        other: "около %{count} г."
+        other: "около %{count} лет"
       over_x_years:
         one:   "более года"
-        other: "более %{count} г."
+        other: "более %{count} лет"
       almost_x_years:
         one:   "почти год"
-        other: "почти %{count} г."
+        other: "почти %{count} года"
   models:
     errors:
       template:

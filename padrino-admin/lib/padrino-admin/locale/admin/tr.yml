@@ -21,7 +21,7 @@ tr:
       all: "Tümü"
       profile: "Profilinizi düzenleyin"
       settings: "Ayarlar"
-      logout: "Yöneticiden çıkın"
+      logout: "Çıkış yap"
       select_all: "Tümünü Seç"
       deselect_all: "Seçimi kaldır"
       delete_selected: "Seçilenleri sil"

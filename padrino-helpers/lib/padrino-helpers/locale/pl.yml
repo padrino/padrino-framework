@@ -48,32 +48,32 @@ pl:
       half_a_minute: "pół minuty"
       less_than_x_seconds:
         one:   "mniej niż sekundę"
-        few:   "mniej niż %{count} sek."
-        other: "mniej niż %{count} sek."
+        few:   "mniej niż %{count} sekundy"
+        other: "mniej niż %{count} sekund"
       x_seconds:
-        one:   "1 sek."
-        few:   "%{count} sek."
+        one:   "sekundę"
+        few:   "%{count} sekundy"
         other: "%{count} sek."
       less_than_x_minutes:
         one:   "mniej niż minutę"
-        few:   "mniej niż %{count} min"
-        other: "mniej niż %{count} min"
+        few:   "mniej niż %{count} minuty"
+        other: "mniej niż %{count} minut"
       x_minutes:
-        one:   "1 min"
-        few:   "%{count} min"
+        one:   "minutę"
+        few:   "%{count} minuty"
         other: "%{count} min"
       about_x_hours:
         one:   "około godziny"
-        other: "około %{count} godz."
+        other: "około %{count} godzin"
       x_days:
         one:   "1 dzień"
         other: "%{count} dni"
       about_x_months:
         one:   "około miesiąca"
-        other: "około %{count} mies."
+        other: "około %{count} miesięcy"
       x_months:
         one:   "1 miesiąc"
-        few:   "%{count} mies."
+        few:   "%{count} miesiące"
         other: "%{count} mies."
       about_x_years:
         one:   "około roku"
@@ -81,11 +81,11 @@ pl:
       almost_x_years:
         one:   "prawie rok"
         few:   "prawie %{count} lata"
-        other: "prawie %{count} l."
+        other: "prawie %{count} lat"
       over_x_years:
         one:   "ponad rok"
         few:   "ponad %{count} lata"
-        other: "ponad %{count} l."
+        other: "ponad %{count} lat"
   models:
     errors:
       template:

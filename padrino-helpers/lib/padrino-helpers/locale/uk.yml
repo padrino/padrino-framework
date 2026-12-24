@@ -6,7 +6,7 @@ uk:
       # Sets the separator between the units, for more precision (e.g. 1.0 / 2.0 == 0.5).
       separator: ","
       # Delimits thousands (e.g. 1,000,000 is a million) (always in groups of three).
-      delimiter: " "
+      delimiter: ""
       # Number of decimals, behind the separator (the number 1 with a precision of 2 gives: 1.00).
       precision: 3
 
@@ -63,37 +63,37 @@ uk:
       half_a_minute: "півхвилини"
       less_than_x_seconds:
         one:   "менше секунди"
-        other: "менше %{count} сек."
+        other: "менше %{count} секунд"
       x_seconds:
         one:   "1 сек."
         other: "%{count} сек."
       less_than_x_minutes:
         one:   "менше хвилини"
-        other: "менше %{count} хв."
+        other: "менше %{count} хвилин"
       x_minutes:
         one:   "1 хв."
         other: "%{count} хв."
       about_x_hours:
         one:   "близько години"
-        other: "близько %{count} год."
+        other: "близько %{count} годин"
       x_days:
         one:   "1 день"
         other: "%{count} дн."
       about_x_months:
         one:   "близько місяця"
-        other: "близько %{count} міс."
+        other: "близько %{count} місяців"
       x_months:
         one:   "1 місяць"
         other: "%{count} міс."
       about_x_years:
         one:   "близько року"
-        other: "близько %{count} р."
+        other: "близько %{count} років"
       over_x_years:
         one:   "більше року"
-        other: "більше %{count} р."
+        other: "більше %{count} років"
       almost_x_years:
         one:   "майже рік"
-        other: "майже %{count} р."
+        other: "майже %{count} роки"
   models:
     errors:
       template:

@@ -62,38 +62,38 @@ ja:
     distance_in_words:
       half_a_minute: "30秒"
       less_than_x_seconds:
-        one:   "1秒足らず"
-        other: "%{count}秒足らず"
+        one:   "1 秒足らず"
+        other: "%{count} 秒足らず"
       x_seconds:
-        one:   "1秒"
-        other: "%{count}秒"
+        one:   "1 秒"
+        other: "%{count} 秒"
       less_than_x_minutes:
-        one:   "1分足らず"
-        other: "%{count}分足らず"
+        one:   "1 分足らず"
+        other: "%{count} 分足らず"
       x_minutes:
-        one:   "1分"
-        other: "%{count}分"
+        one:   "1 分"
+        other: "%{count} 分"
       about_x_hours:
-        one:   "およそ1時間"
-        other: "およそ%{count}時間"
+        one:   "およそ 1 時間"
+        other: "およそ %{count} 時間"
       x_days:
-        one:   "1日"
-        other: "%{count}日"
+        one:   "1 日"
+        other: "%{count} 日"
       about_x_months:
-        one:   "およそ1ヶ月"
-        other: "およそ%{count}ヶ月"
+        one:   "およそ 1 ヶ月"
+        other: "およそ %{count} ヶ月"
       x_months:
-        one:   "1ヶ月"
-        other: "%{count}ヶ月"
+        one:   "1 ヶ月"
+        other: "%{count} ヶ月"
       about_x_years:
-        one:   "およそ1年"
-        other: "およそ%{count}年"
+        one:   "およそ 1 年"
+        other: "およそ %{count} 年"
       over_x_years:
-        one:   "1年以上"
-        other: "%{count}年以上"
+        one:   "1 年以上"
+        other: "%{count} 年以上"
       almost_x_years:
-        one:   "ほぼ1年"
-        other: "ほぼ%{count}年"
+        one:   "ほぼ 1 年"
+        other: "ほぼ %{count} 年"
   models:
     errors:
       template:

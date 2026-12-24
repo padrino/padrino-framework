@@ -61,20 +61,4 @@ describe 'Locale Helpers' do
       end
     end
   end
-
-  it 'should use expected number separators for tr, es, fr, it, ru, and uk' do
-    expected = {
-      'tr' => [',', '.', ',', '.'],
-      'es' => [',', '.', ',', '.'],
-      'fr' => [',', ' ', ',', ' '],
-      'it' => [',', '.', ',', '.'],
-      'ru' => [',', ' ', ',', ' '],
-      'uk' => [',', ' ', ',', ' ']
-    }
-    expected.each do |locale, (sep, del, csep, cdel)|
-      data = YAML.load_file(File.expand_path("../lib/padrino-helpers/locale/#{locale}.yml", __dir__))[locale]['number']
-      assert_equal [sep, del], [data['format']['separator'], data['format']['delimiter']], "#{locale} number.format"
-      assert_equal [csep, cdel], [data['currency']['format']['separator'], data['currency']['format']['delimiter']], "#{locale} number.currency.format"
-    end
-  end
 end

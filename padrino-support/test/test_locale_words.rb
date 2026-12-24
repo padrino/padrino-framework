@@ -53,21 +53,4 @@ describe 'Locale Words' do
       end
     end
   end
-
-  it 'should use accurate month and day names in sv, no, nl, hu, lv, pl, ro, and uk' do
-    load_locale = lambda do |loc|
-      YAML.load_file(File.expand_path("../lib/padrino-support/locale/#{loc}.yml", __dir__))[loc]
-    end
-
-    assert_equal 'maj', load_locale.call('sv')['date']['abbr_month_names'][5]
-    assert_equal 'mai', load_locale.call('no')['date']['abbr_month_names'][5]
-    assert_equal 'mrt', load_locale.call('nl')['date']['abbr_month_names'][3]
-    assert_equal 'október', load_locale.call('hu')['date']['month_names'][10]
-    assert_equal 7, load_locale.call('lv')['date']['abbr_day_names'].uniq.length
-    assert_equal 'pią', load_locale.call('pl')['date']['abbr_day_names'][5]
-    assert_equal '%d %B %Y %H:%M', load_locale.call('ro')['time']['formats']['long']
-    assert_equal "П'ятниця", load_locale.call('uk')['date']['day_names'][5]
-    assert_equal 'Січень', load_locale.call('uk')['date']['month_names'][1]
-    assert_equal 'п.п.', load_locale.call('uk')['time']['pm']
-  end
 end

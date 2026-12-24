@@ -4,9 +4,9 @@ tr:
     # These are also the defaults for 'currency', 'percentage', 'precision', and 'human'.
     format:
       # Sets the separator between the units, for more precision (e.g. 1.0 / 2.0 == 0.5).
-      separator: ","
+      separator: "."
       # Delimits thousands (e.g. 1,000,000 is a million) (always in groups of three).
-      delimiter: "."
+      delimiter: ","
       # Number of decimals, behind the separator (the number 1 with a precision of 2 gives: 1.00).
       precision: 3
 
@@ -17,8 +17,8 @@ tr:
         format: "%n%u"
         unit: "TL"
         # These three are to override number.format and are optional.
-        separator: ","
-        delimiter: "."
+        separator: "."
+        delimiter: ","
         precision: 2
 
     # Used in number_to_percentage().
