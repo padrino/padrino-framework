@@ -73,7 +73,8 @@ module Padrino
         end
         included(app)
         engine_configurations.each do |engine, configs|
-          app.set engine, configs
+          # Rendering puts these under the app's own options for ERB, however it gives them.
+          app.set engine, configs unless engine == :erb && app.respond_to?(:erb)
         end
       end
 
@@ -193,9 +194,8 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
         engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
+        engine_options = safe_erb_options(engine_options) if engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
         options = engine_options.merge(options)
-        # ERB escapes only with Padrino's own options, which a proc or a method for the app's would replace.
-        options = options.merge(Padrino::Rendering.engine_configurations[:erb]) { |_, given, _| given } if engine.to_s == 'erb'
 
         # extract generic options
         locals          = options.delete(:locals) || locals         || {}
@@ -227,8 +227,7 @@ module Padrino
 
         # render layout
         if layout
-          layout_engine_options = settings.respond_to?(layout_engine) ? settings.send(layout_engine).dup : {}
-          options = layout_engine_options.update(views: views, layout: false, eat_errors: eat_errors, scope: scope).update(layout_options)
+          options = { views: views, layout: false, eat_errors: eat_errors, scope: scope }.update(layout_options)
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
@@ -398,6 +397,14 @@ module Padrino
         return true if settings.respond_to?(engine)
         return nil unless engine == :erb
         settings.set :erb, Padrino::Rendering.engine_configurations[:erb]
+      end
+
+      ##
+      # Puts Padrino's options for ERB, which make it escape, under the app's: a proc, a method
+      # or a file with string keys can hold those, and would replace or hide Padrino's.
+      #
+      def safe_erb_options(options)
+        Padrino::Rendering.engine_configurations[:erb].merge(options.to_h { |key, value| [key.to_sym, value] })
       end
 
       def content_type_symbol(type)

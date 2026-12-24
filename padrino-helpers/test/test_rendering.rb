@@ -707,19 +707,24 @@ describe 'Rendering' do
     end
 
     { 'a proc' => proc { { locals: { who: 'me' } } },
-      'a config file' => proc { Sinatra::IndifferentHash['locals' => { 'who' => 'me' }] } }.each do |source, options|
-      it "should escape in erb views and layouts when the options for erb come from #{source}" do
-        create_layout :around, "<% content_tag(:i) do %><%= '<b>' %><%= who %><%= yield %><% end %>"
-        app = Sinatra.new(Padrino::Application) do
-          register Padrino::Helpers
-          set :views, "#{__dir__}/views"
-          set :erb, options
-          get('/') { render :erb, "<%= '<b>' %><%= who %>", layout: :around }
-          get('/string') { render 'erb', "<%= '<b>' %><%= who %>", layout: false }
-        end
+      'a configuration file' => Sinatra::IndifferentHash['locals' => { 'who' => 'me' }] }.each do |source, options|
+      %w[before after].each do |order|
+        it "should escape in erb views and layouts when #{source} sets the options for erb #{order} Padrino::Helpers is registered" do
+          create_layout :around, "<% content_tag(:i) do %><%= '<b>' %><%= who %><%= yield %><% end %>"
+          app = Sinatra.new(Padrino::Application) do
+            set :erb, options if order == 'before'
+            register Padrino::Helpers
+            set :erb, options if order == 'after'
+            set :views, "#{__dir__}/views"
+            get('/') { render :erb, "<%= '<b>' %><%= who %>", layout: :around }
+            get('/string') { render 'erb', "<%= '<b>' %><%= who %>", layout: false }
+          end
 
-        assert_equal '<i>&lt;b&gt;me&lt;b&gt;me</i>', Rack::MockRequest.new(app).get('/').body
-        assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/string').body
+          [app, Class.new(app)].each do |rack_app|
+            assert_equal '<i>&lt;b&gt;me&lt;b&gt;me</i>', Rack::MockRequest.new(rack_app).get('/').body
+            assert_equal '&lt;b&gt;me', Rack::MockRequest.new(rack_app).get('/string').body
+          end
+        end
       end
     end
 
