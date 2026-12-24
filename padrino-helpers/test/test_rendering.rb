@@ -716,6 +716,36 @@ describe 'Rendering' do
       assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/').body
     end
 
+    { haml: "= content_tag(:i) do\n  = '<b>'\n  = yield",
+      slim: "= content_tag(:i) do\n  = '<b>'\n  = yield",
+      erb: "<% content_tag(:i) do %><%= '<b>' %><%= yield %><% end %>" }.each do |engine, source|
+      it "should render #{engine} views and layouts the same when the options for #{engine} come from a proc" do
+        create_layout :around, source, format: engine
+        bodies = [{}, proc { {} }].map do |options|
+          app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set :views, "#{__dir__}/views"
+            set engine, options
+            get('/') { render engine, source.sub('yield', "'x'") }
+            get('/layout') { render :erb, 'x', layout: :around }
+          end
+          %w[/ /layout].map { |path| Rack::MockRequest.new(app).get(path).body.delete("\n") }
+        end
+
+        assert_equal [['<i>&lt;b&gt;x</i>'] * 2] * 2, bodies
+      end
+    end
+
+    it "should prefer the app's options for an engine to Padrino's when they come from a proc" do
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set :slim, proc { { use_html_safe: false } }
+        get('/') { render :slim, "= '<b>'.html_safe" }
+      end
+
+      assert_equal '&lt;b&gt;', Rack::MockRequest.new(app).get('/').body
+    end
+
     %i[escape escape_html].each do |option|
       it "should escape on = token and not on == token with the #{option} option (Erubi)" do
         skip if ENV['ERB_ENGINE'] == 'stdlib'

@@ -225,7 +225,7 @@ module Padrino
 
         # render layout
         if layout
-          options = engine_options_for(layout_engine).merge(views: views, layout: false, eat_errors: eat_errors, scope: scope).merge(layout_options)
+          options = { views: views, layout: false, eat_errors: eat_errors, scope: scope }.merge(layout_options)
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
@@ -257,7 +257,7 @@ module Padrino
         # This means that no engine was explicitly defined
         data, engine = resolve_template(engine, options) if data.nil?
 
-        options[:layout] ||= @layout || false unless padrino_engine?(engine)
+        options[:layout] ||= @layout || false unless engine == :erb || settings.respond_to?(engine)
 
         # Cleanup the template.
         @current_engine, engine_was = engine, @current_engine
@@ -391,18 +391,10 @@ module Padrino
         [path.to_sym, engine.to_sym]
       end
 
-      # The app's options for an engine on top of Padrino's, which a proc or a method for the
-      # app's options would otherwise replace.
+      # Padrino's options for an engine, which make it escape, with the app's own on top.
       def engine_options_for(engine)
-        return {} unless padrino_engine?(engine)
-        configuration = Padrino::Rendering.engine_configurations.fetch(engine.to_sym, {})
-        settings.respond_to?(engine) ? configuration.merge(settings.send(engine)) : configuration
-      end
-
-      # An app that only includes this module, without registering it, has no options for any
-      # engine; there Padrino sets up ERB alone.
-      def padrino_engine?(engine)
-        settings.respond_to?(engine) || engine.to_s == 'erb'
+        options = Padrino::Rendering.engine_configurations.fetch(engine.to_sym, {})
+        settings.respond_to?(engine) ? options.merge(settings.send(engine)) : options
       end
 
       def content_type_symbol(type)
