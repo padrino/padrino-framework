@@ -1,1 +1,1 @@
-- FIX #TBD Avoid Encoding::CompatibilityError when agent:, host:, or filter Regexp matchers see high bytes (@nesquena)
+- FIX #TBD A route, filter or mount whose `agent:`, `host:` or other request condition is a Regexp with non-ASCII characters (`agent: /café/`) matches the header's UTF-8 text, and no longer raises Encoding::CompatibilityError, a 500, when the header holds other bytes (@nesquena)

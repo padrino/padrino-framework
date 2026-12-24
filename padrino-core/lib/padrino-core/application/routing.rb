@@ -141,20 +141,16 @@ module Padrino
       end
 
       ##
-      # Whether +pattern+ matches a request header or value (+value+). A UTF-8 Regexp
-      # against an ASCII-8BIT header with high bytes is retried against a valid UTF-8
-      # view; incompatible or invalid byte sequences return false instead of raising
-      # Encoding::CompatibilityError.
+      # Whether +pattern+ matches a request value. Servers give headers as binary strings, which a
+      # Regexp with non-ASCII characters can't be compared with, so it's compared with their UTF-8
+      # text; bytes that aren't UTF-8 don't match.
       #
       # @api private
       def header_match?(pattern, value)
-        pattern === value
-      rescue Encoding::CompatibilityError
-        return false unless pattern.is_a?(Regexp) && value.is_a?(String) &&
-                            value.encoding == Encoding::ASCII_8BIT && pattern.encoding == Encoding::UTF_8
+        return pattern === value unless pattern.is_a?(Regexp) && pattern.fixed_encoding? && value.is_a?(String)
 
-        utf8 = value.dup.force_encoding(Encoding::UTF_8)
-        utf8.valid_encoding? ? (pattern === utf8) : false
+        text = value.dup.force_encoding(pattern.encoding)
+        text.valid_encoding? && pattern.match?(text)
       end
 
       ##

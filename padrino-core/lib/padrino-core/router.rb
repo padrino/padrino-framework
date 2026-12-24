@@ -79,7 +79,7 @@ module Padrino
       last_result = nil
 
       @mapping.each do |host, path, match, app|
-        next unless host.nil? || host_match?(host, http_host)
+        next unless host.nil? || Routing.header_match?(host, http_host)
         next unless path_info =~ match && (rest = ::Regexp.last_match(1))
         next unless rest.empty? || rest[0] == '/'
 
@@ -106,20 +106,6 @@ module Padrino
       end
     ensure
       outer_host ? env['padrino.router.host'] = outer_host : env.delete('padrino.router.host')
-    end
-
-    private
-
-    def host_match?(pattern, value)
-      return false unless value
-
-      pattern.match?(value)
-    rescue Encoding::CompatibilityError
-      return false unless pattern.is_a?(Regexp) && value.is_a?(String) &&
-                          value.encoding == Encoding::ASCII_8BIT && pattern.encoding == Encoding::UTF_8
-
-      utf8 = value.dup.force_encoding(Encoding::UTF_8)
-      utf8.valid_encoding? ? pattern.match?(utf8) : false
     end
   end
 end
