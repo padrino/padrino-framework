@@ -219,6 +219,9 @@ module Padrino
         return current_engine if block.nil? || block_is_template?(block)
         engine, = OutputHelpers.handlers.find { |_, handler| handler.new(self).engine_matches?(block) }
         engine
+      rescue ArgumentError
+        # A block without a binding, such as &:to_s.
+        nil
       end
 
       ##
