@@ -44,8 +44,8 @@ describe 'AdminShowPage' do
       %i[activerecord sequel mongoid].each do |adapter|
         orm = Padrino::Admin::Generators::Orm.new('not_loaded_member', adapter, columns)
         kept = ['id', *plain.map(&:to_s)]
-        assert_equal kept + %w[weekly_digest token_count], orm.shown_columns.map { |shown| shown.name.to_s }
-        assert_equal kept + %w[weekly_digest token_count], orm.v2_show_columns.map { |shown| shown[:name].to_s }
+        assert_equal(kept + %w[weekly_digest token_count], orm.shown_columns.map { |shown| shown.name.to_s })
+        assert_equal(kept + %w[weekly_digest token_count], orm.v2_show_columns.map { |shown| shown[:name].to_s })
         assert_equal kept - ['id'], orm.searchable_columns
         assert_equal kept + %w[weekly_digest token_count], orm.sortable_columns
         assert_equal :tokenizer, orm.display_column.name
