@@ -1,0 +1,1 @@
+- FIX #2647 `distance_of_time_in_words` rounds to the nearest minute again, so a gap with 30 or more leftover seconds counts as the next minute, as in ActionView (e.g. 30 seconds is "1 minute", not "less than a minute") (@rawsun007)
