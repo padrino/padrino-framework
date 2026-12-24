@@ -88,7 +88,7 @@ module Padrino
         name = options[:admin_model]
         app_file = destination_root(@admin_path, 'app.rb')
         if name.nil? && File.exist?(app_file)
-          setting = /^\s*set[\s(]+:admin_model\s*,\s*['"]?([A-Z:][\w:]*)/n
+          setting = /^\s*set[\s(]+:admin_model\s*,\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
           name = File.binread(app_file).scan(setting).flatten.last
         end
         (name || 'Account').underscore.gsub(%r{^.*/}, '')

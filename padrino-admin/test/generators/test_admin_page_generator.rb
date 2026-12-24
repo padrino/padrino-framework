@@ -194,7 +194,7 @@ describe 'AdminPageGenerator' do
     it 'should look up and delete the selected records of a Mongoid model by criteria' do
       orm = Padrino::Admin::Generators::Orm.new('blog/note', :mongoid, [])
       assert_equal 'Blog::Note.in(_id: ids)', orm.find_by_ids('ids')
-      assert_equal 'notes.map(&:destroy).all?', orm.multiple_destroy('notes')
+      assert_equal 'notes.any? && notes.map(&:destroy).all?', orm.multiple_destroy('notes')
     end
 
     describe 'renderers' do
@@ -752,8 +752,19 @@ describe 'AdminPageGenerator' do
       users_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/users.rb")
       accounts_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
       assert_includes users_ctrl, 'if user != current_account && user.destroy'
-      assert_includes users_ctrl, 'if users.empty? || users.include?(current_account)'
+      assert_includes users_ctrl, 'if users.include?(current_account)'
       refute_includes accounts_ctrl, 'current_account'
+
+      # The setting can also be a Symbol or name the constant from the top level.
+      app_file = "#{@apptmp}/sample_project/admin/app.rb"
+      app_source = File.read(app_file)
+      [':User', "'::User'"].each do |setting|
+        File.write(app_file, app_source.sub("set :admin_model, 'User'", "set :admin_model, #{setting}"))
+        File.delete("#{@apptmp}/sample_project/admin/controllers/users.rb")
+        FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/users")
+        capture_io { generate(:admin_page, 'user', "--root=#{@apptmp}/sample_project") }
+        assert_includes File.read("#{@apptmp}/sample_project/admin/controllers/users.rb"), 'if user != current_account && user.destroy'
+      end
 
       # Another admin has its own model, and a commented-out setting doesn't count.
       capture_io { generate(:admin_app, '-a=backoffice', '-m=Account', "--root=#{@apptmp}/sample_project") }
@@ -777,12 +788,18 @@ describe 'AdminPageGenerator' do
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       db = Sequel.sqlite
       db.create_table(:sequel_entries) { primary_key :code; String :title }
+      db.create_table(:comments) { String :text }
+      db[:comments].insert(text: 'on the locked entry')
       entry_model = Class.new(Sequel::Model(db[:sequel_entries])) do
         self.raise_on_save_failure = false # as in a generated project
         define_method(:before_destroy) do
           raise 'broken hook' if title == 'broken'
 
-          title == 'locked' ? cancel_action : super()
+          super()
+          next unless title == 'locked'
+
+          db[:comments].delete
+          cancel_action
         end
       end
       Object.const_set(:SequelEntry, entry_model)
@@ -802,8 +819,10 @@ describe 'AdminPageGenerator' do
         delete '/sequel_entries/destroy_many', sequel_entry_ids: entries.map(&:pk).join(',')
         assert_equal 302, last_response.status
         assert_equal 'error', last_response['x-flash']
+        assert_equal %w[first second locked], entry_model.select_map(:title)
+        assert_equal 1, db[:comments].count
       end
-      assert_equal %w[first locked], entry_model.select_map(:title)
+      second.delete
 
       broken = entry_model.create(title: 'broken')
       assert_raises(RuntimeError) { delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},#{broken.pk}" }
