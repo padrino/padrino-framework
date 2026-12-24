@@ -970,7 +970,19 @@ describe 'AdminPageGenerator' do
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
           controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+          # Missing values are an error, not an update of nothing, unless the form has no fields.
+          refute_includes controller, '|| {}'
+
+          db.alter_table(:sq_json_items) do
+            drop_column :title
+            drop_column :meta
+          end
+          SqJsonItem.set_dataset(db[:sq_json_items])
+          FileUtils.rm_rf(["#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb", File.dirname(path)])
+          page.call
+          controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
           assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
+          assert_match(/update(_attributes)?\(params\[:sq_json_item\] \|\| {}\)/, controller)
 
           out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
           refute_includes out, 'text field'
