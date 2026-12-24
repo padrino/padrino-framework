@@ -39,7 +39,7 @@ tr:
       update_warning: "ID %{id} ile %{model} bulamadı"
       delete_title: "Sil %{model}?"
       delete_success: "ID %{id} ile %{model} başarıyla silindi."
-      delete_error: "% Silinemiyor {model}!"
+      delete_error: "%{model} silinemiyor!"
       delete_warning: "ID %{id} ile %{model} bulamadı."
       destroy_many_error: "Silmek için en az bir %{model} seçmelisiniz."
       destroy_many_success: " %{model} %{ids} başarıyla silindi."
