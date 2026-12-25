@@ -1,3 +1,5 @@
+require 'padrino-cache/helpers/shared_content'
+
 module Padrino
   module Cache
     module Helpers
@@ -15,6 +17,7 @@ module Padrino
       #
       module Fragment
         include Padrino::Helpers::OutputHelpers
+        include SharedContent
 
         ##
         # This helper is used anywhere in your application you would like to associate a fragment
@@ -56,8 +59,10 @@ module Padrino
               logger.bench 'GET Fragment', began_at, key.to_s if defined?(logger) && logger.respond_to?(:bench) && logger.debug?
             else
               value = capture_html(&block)
-              settings.cache.store(key.to_s, value, opts)
-              logger.bench 'SET Fragment', began_at, key.to_s if defined?(logger) && logger.respond_to?(:bench) && logger.debug?
+              if cacheable_for_everyone?(value, "the fragment #{key.to_s.inspect}", block)
+                settings.cache.store(key.to_s, value, opts)
+                logger.bench 'SET Fragment', began_at, key.to_s if defined?(logger) && logger.respond_to?(:bench) && logger.debug?
+              end
             end
           else
             value = capture_html(&block)

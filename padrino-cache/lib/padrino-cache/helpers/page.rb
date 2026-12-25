@@ -1,4 +1,5 @@
 require 'digest'
+require 'padrino-cache/helpers/shared_content'
 
 module Padrino
   module Cache
@@ -39,6 +40,8 @@ module Padrino
       # value will be assumed.
       #
       module Page
+        include SharedContent
+
         ##
         # This helper is used within a controller or route to indicate how often content
         # should persist in the cache.
@@ -177,6 +180,7 @@ module Padrino
           began_at = Time.now
           route_cache_key = page_cache_key
           return unless route_cache_key
+          return unless cacheable_for_everyone?(@_response_buffer, "#{@route.verb} #{@route.original_path.inspect} of #{settings}")
 
           content = {
             body: @_response_buffer.dup,
