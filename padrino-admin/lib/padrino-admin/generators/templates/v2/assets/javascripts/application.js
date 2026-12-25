@@ -51,6 +51,10 @@
   /* The state that is shown can be past the edge of a phone. */
   all('.admin-states [aria-current]').forEach(function (link) { link.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
 
+  /* The menu is a dialog while it is open as a drawer, and Bootstrap then leaves it without a role. */
+  var menu = document.getElementById('admin-menu');
+  if (menu) menu.addEventListener('hidden.bs.offcanvas', function () { menu.setAttribute('role', 'navigation'); });
+
   /* Filters and account menu: Escape, a click outside or tabbing out closes them, so they never cover what has focus. */
   function closePops(except) {
     return all('details.admin-pop[open]').filter(function (pop) {
@@ -67,42 +71,59 @@
   /* Not on focusin: Safari doesn't focus a button that is clicked, but what is around it, before the click. */
   document.addEventListener('keyup', function (event) { if (event.key === 'Tab') closePops(document.activeElement.closest('details.admin-pop')); });
 
-  /* Ask before leaving a form with changes since it was last sent. A form that came back with errors isn't saved either. */
+  /* Ask before leaving a form with something typed that the server hasn't saved. Only the page that comes next can tell that it
+     was saved, so sending the form changes nothing here. A form that came back with errors isn't saved either. */
   var editForm = document.querySelector('form.admin-form[data-unsaved]');
-  var savedValues;
-  var formValues;
+  var sending = null; /* the form whose answer comes next */
   if (editForm) {
-    formValues = function () {
-      var data = new FormData(editForm);
+    var values = function (form) {
+      var data = new FormData(form);
       data.delete('current_password'); /* a password manager can fill it in */
       return new URLSearchParams(data).toString();
     };
-    savedValues = editForm.querySelector('.alert-danger') ? null : formValues();
+    var saved = null;
+    if (!editForm.querySelector('.alert-danger')) {
+      var fresh = editForm.cloneNode(true); /* as it came: after Back, the browser has put what was typed in the other */
+      fresh.reset();
+      saved = values(fresh);
+    }
     window.addEventListener('beforeunload', function (event) {
-      if (formValues() === savedValues) return;
+      var form = sending;
+      sending = null;
+      if (form === editForm || values(editForm) === saved) return;
       event.preventDefault();
       event.returnValue = true; /* for older browsers */
-      setTimeout(ready); /* after staying */
+      if (form) setTimeout(function () { ready(form); }); /* after staying */
     });
   }
 
-  /* After a form that changes something is sent, a second press does nothing for five seconds, and the button shows that it is
-     under way. It goes by the time alone: not every browser tells when the page was stopped, the connection was lost, or the
-     answer went to another tab or into a file. */
-  var waiting = null;
-  var spinner = document.createElement('span');
-  spinner.className = 'spinner-border spinner-border-sm me-2';
-  spinner.setAttribute('aria-hidden', 'true');
-  function ready() { clearTimeout(waiting); waiting = null; spinner.remove(); }
+  /* A form that changes something isn't sent again while its answer can still come, and its button shows that it is under way.
+     It goes by the time alone: not every browser tells when the page was stopped, the connection was lost, or the answer went
+     to another tab or into a file. What adds a record waits a minute, as servers and proxies seldom take longer and a second
+     press would add another; the rest five seconds, as sending it again changes nothing more. */
+  var waits = new Map();
+  function ready(form) {
+    var wait = waits.get(form);
+    if (!wait) return;
+    clearTimeout(wait.timer);
+    wait.spinner.remove();
+    waits.delete(form);
+  }
   window.addEventListener('submit', function (event) { /* on the window: what others do instead of sending comes first */
+    var form = event.target;
     var button = event.submitter;
-    if (event.defaultPrevented || ((button && button.formMethod) || event.target.method) !== 'post') return;
-    if (waiting) { event.preventDefault(); return; }
-    waiting = setTimeout(ready, 5000);
+    if (event.defaultPrevented || ((button && button.formMethod) || form.method) !== 'post') return;
+    if (waits.has(form)) { event.preventDefault(); return; }
+    var spinner = document.createElement('span');
+    spinner.className = 'spinner-border spinner-border-sm me-2';
+    spinner.setAttribute('aria-hidden', 'true');
     if (button) button.prepend(spinner);
-    if (event.target === editForm) savedValues = formValues();
+    var adds = form === editForm && !form.querySelector('[name="_method"]');
+    waits.set(form, { spinner: spinner, timer: setTimeout(function () { ready(form); }, adds ? 60000 : 5000) });
+    sending = form;
+    setTimeout(function () { if (sending === form) sending = null; }, 1000); /* its answer went to another tab */
   });
-  window.addEventListener('pageshow', ready); /* back to this page */
+  window.addEventListener('pageshow', function () { waits.forEach(function (wait, form) { ready(form); }); }); /* back to this page */
 
   /* Row selection: select all, shift-click for a range, and how many are selected. */
   var selectAll = document.querySelector('[data-select-all]');
