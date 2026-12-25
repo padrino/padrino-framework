@@ -371,6 +371,7 @@ describe 'A list' do
       ordered = Parcel.order(:units)
       seen = list(ordered, sort: %w[id title units])
       assert_equal [%w[Alpha Beta Charlie], nil, nil, nil], [seen.records.map(&:title), seen.sort, seen.direction(:id), seen.direction(:units)]
+      assert_equal [false, true], [seen, list(Parcel)].map(&:last_added_first?)
       seen = list(ordered, { 'sort' => '-title' }, sort: %w[id title units])
       assert_equal [%w[Charlie Beta Alpha], '-title', :desc], [seen.records.map(&:title), seen.sort, seen.direction(:title)]
     ensure

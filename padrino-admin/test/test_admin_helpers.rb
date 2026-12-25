@@ -129,6 +129,15 @@ describe 'The helpers of the new admin' do
     assert_equal %w[<a> <b> <c> <d> <e> <f> <g>], cells[0].css('.admin-more > bdi').map(&:text)
   end
 
+  it 'should let the later dates of a row take two lines' do
+    row = record(title: 'A', sent_at: Time.utc(2026, 3, 4), note: 'x', paid_on: Date.new(2026, 3, 5), closed_at: nil)
+    view.instance_variable_set(:@_admin_list, stub(records: [row], state: nil))
+    view.stubs(admin_info: stub(kind: nil))
+    columns = row.members
+    wrapped = columns.drop(1).select { |column| Nokogiri::HTML.fragment(view.admin_list_cell(row, column, columns)).children.first['class'].split.include?('text-wrap') }
+    assert_equal %i[paid_on], wrapped
+  end
+
   it 'should colour the words it knows, however they are written, and leave the others plain' do
     look = ->(value) { Nokogiri::HTML.fragment(view.admin_badge(value)).children.first.then { |badge| [badge.text, badge['class'].split[1]] } }
     assert_equal [%w[Paid text-success-emphasis], %w[Refunded text-danger-emphasis], %w[Archived text-body-secondary]], ['paid', 'Refunded', :archived].map(&look)
@@ -148,8 +157,17 @@ describe 'The helpers of the new admin' do
     assert_equal %w[success secondary danger], colors.call('active', 'rejected', 'cancelled')
     assert_equal [nil, 'danger', 'secondary'], colors.call('rejected', 'cancelled', 'archived'), 'no colour is left'
     assert_equal [nil, 'secondary', 'primary', 'success'], colors.call('completed', 'paid', 'shipped', 'delivered')
-    assert_equal %w[success primary success], colors.call('paid', 'shipped', 'delivered', badges: { paid: 'success' })
+    assert_equal %w[success secondary primary], colors.call('paid', 'shipped', 'delivered', badges: { paid: 'success' }), "the app's own comes first"
+    assert_equal %w[success primary], colors.call('in_transit', 'delivered', badges: { 'in_transit' => 'success' })
+    assert_equal %w[success success primary], colors.call('in_transit', 'on_its_way', 'delivered', badges: { 'in_transit' => 'success', 'on_its_way' => 'success' })
     assert_equal %w[secondary success primary], colors.call('paid', 'shipped', 'odd', badges: { 'odd' => 'primary' })
+  end
+
+  it 'should show the values of an enum in those colours' do
+    view.stubs(admin_info: stub(kind: :enum, enum_values: { 'paid' => 1, 'shipped' => 2 }))
+    model = Struct.new(:status) { def self.name; 'Order'; end }
+    looks = [1, 2].map { |value| Nokogiri::HTML.fragment(view.admin_value(model.new(value), :status)).children.first['class'].split[1] }
+    assert_equal %w[text-primary-emphasis text-success-emphasis], looks
   end
 
   it 'should keep the theme for the whole admin, also at the root of the site' do

@@ -171,14 +171,16 @@ module Padrino
         end
 
         # The colours of the values of an enum. Of those that {BADGES} gives the same, the last in the order of the enum
-        # keeps it, and the ones before get one that no other value has, or none.
+        # keeps it, unless the app gave it to another, and the rest get one that no other value has, or none.
         def admin_badge_colors(model, column)
           (@_admin_badge_colors ||= {})[[model, column.to_s]] ||= begin
             own = admin_own_badges
             colors = BADGES.merge(own)
             words = admin_info(model).enum_values(column).keys.map { |name| admin_badge_word(name) }
-            (words - own.keys).reverse.group_by { |word| BADGES[word] }.each do |color, (_, *others)|
-              others.each { |word| colors[word] = (BADGES_BESIDE.fetch(color, []) - words.map { |other| colors[other] }).first }
+            taken = own.values_at(*words)
+            (words - own.keys).reverse.group_by { |word| BADGES[word] }.each do |color, same|
+              same.shift unless taken.include?(color)
+              same.each { |word| colors[word] = (BADGES_BESIDE.fetch(color, []) - words.map { |other| colors[other] }).first }
             end
             colors
           end

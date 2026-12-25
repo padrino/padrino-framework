@@ -238,7 +238,8 @@ module Padrino
 
         def admin_list_cell_class(column, columns)
           amounts = admin_list_sort_kind(column) == 'number' && !admin_plain_number?(admin_list_sample(column).class, column)
-          classes = [('text-end' if amounts), admin_list_column_classes(columns)[column]].compact
+          wraps = columns.take_while { |other| other != column }.any? { |other| admin_list_sort_kind(other) == 'date' } && admin_list_sort_kind(column) == 'date'
+          classes = [('text-end' if amounts), ('text-wrap' if wraps), admin_list_column_classes(columns)[column]].compact
           classes.join(' ') unless classes.empty?
         end
 

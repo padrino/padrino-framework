@@ -83,7 +83,9 @@
     };
     var saved = null;
     if (!editForm.querySelector('.alert-danger')) {
-      var fresh = editForm.cloneNode(true); /* as it came: after Back, the browser has put what was typed in the other */
+      /* As it came: after Back, the browser has put what was typed in its fields, of which some can be outside of it. */
+      var fresh = document.createElement('form');
+      Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
       fresh.reset();
       saved = values(fresh);
     }

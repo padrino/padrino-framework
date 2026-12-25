@@ -10,12 +10,12 @@
 </div>
 
 <div class="row g-4 admin-page">
-  <div class="col-lg-8">
+  <div class="col-xl-8">
     <%% form_for @record, url(:<%= @orm.name_plural %>, :update, admin_list_params(id: @record.<%= @orm.key_name %>)), as: :<%= @orm.name_param %>, method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
       <%%= partial '<%= @orm.name_plural %>/form', locals: { f: f, back: back } %>
     <%% end %>
   </div>
-  <div class="col-lg-4">
+  <div class="col-xl-4">
     <%%= partial 'shared/details', locals: { record: @record, model: :<%= @orm.name_singular %>, key: :<%= @orm.key_name %> } %>
 <%- if @orm.name_singular == @admin_model -%>
     <%% unless admin_own_account?(@record) %>

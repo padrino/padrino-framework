@@ -293,10 +293,11 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .admin-table tbody th { min-width: 5rem; font-weight: 600; }
 .admin-table tbody th a { color: var(--bs-body-color); text-decoration: underline 1px var(--bs-primary-border-subtle); text-underline-offset: 3px; }
 .admin-table tbody th a:is(:hover, :focus-visible) { color: var(--admin-accent); text-decoration-color: currentColor; }
-/* Names and texts give way when a table is short of room: one line, with an ellipsis. Numbers and dates never do. */
+/* Names and texts give way when a table is short of room: one line, with an ellipsis. Numbers and dates never do, but with several dates the later ones put the time under the date. */
 .admin-table tbody :is(th, td) > [dir="auto"]:not(.badge) {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all;
 }
+.admin-table td.text-wrap { min-width: 7rem; }
 .admin-table .text-end { padding-inline-end: 1.25rem; }
 .admin-table .admin-actions { width: 4.5rem; }
 .admin-actions a { color: var(--bs-secondary-color); }
@@ -346,7 +347,7 @@ pre { white-space: pre-wrap; }
 @supports selector(:has(*)) { /* what saves the form stays in view, but on a small screen, where it would cover too much */
   @media screen and (min-width: 576px) and (min-height: 30rem) {
     .admin-form .card-footer { position: sticky; bottom: 0; background-color: var(--bs-body-bg); }
-    :root:has(.admin-form .card-footer) { scroll-padding-bottom: 5rem; } /* what has the focus isn't under it */
+    :root:has(.admin-form .card-footer) { scroll-padding-bottom: 8rem; } /* what has the focus isn't under it, also when it has two lines */
   }
 }
 .admin-page { max-width: 66rem; }
