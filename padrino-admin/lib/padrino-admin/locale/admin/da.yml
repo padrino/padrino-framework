@@ -122,6 +122,7 @@ da:
       sort_and_filter: "Sortér og filtrér"
       sort_by: "Sortér efter"
       sort_default: "Standardrækkefølge"
+      sort_added: "Senest tilføjede først"
       sort_text_up: "%{column}, A–Å"
       sort_text_down: "%{column}, Å–A"
       sort_number_up: "%{column}, laveste først"

@@ -137,6 +137,21 @@ describe 'The helpers of the new admin' do
     assert_equal ['In transit', 'text-success-emphasis'], look.call('In transit')
   end
 
+  it 'should give no two values of an enum the same colour, unless the app does' do
+    colors = lambda do |*names, badges: {}|
+      view.instance_variable_set(:@_admin_badge_colors, nil)
+      view.settings.stubs(admin_badges: badges)
+      view.stubs(admin_info: stub(enum_values: names.to_h { |name| [name, name] }))
+      view.send(:admin_badge_colors, Object, :status).values_at(*names)
+    end
+    assert_equal ['warning', 'primary', 'success', 'danger', nil], colors.call('pending', 'paid', 'shipped', 'cancelled', 'odd')
+    assert_equal %w[success secondary danger], colors.call('active', 'rejected', 'cancelled')
+    assert_equal [nil, 'danger', 'secondary'], colors.call('rejected', 'cancelled', 'archived'), 'no colour is left'
+    assert_equal [nil, 'secondary', 'primary', 'success'], colors.call('completed', 'paid', 'shipped', 'delivered')
+    assert_equal %w[success primary success], colors.call('paid', 'shipped', 'delivered', badges: { paid: 'success' })
+    assert_equal %w[secondary success primary], colors.call('paid', 'shipped', 'odd', badges: { 'odd' => 'primary' })
+  end
+
   it 'should keep the theme for the whole admin, also at the root of the site' do
     view.extend(Padrino::Admin::Helpers::ThemeHelpers)
     cookies = {}

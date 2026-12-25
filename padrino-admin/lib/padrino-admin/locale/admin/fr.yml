@@ -122,6 +122,7 @@ fr:
       sort_and_filter: "Trier et filtrer"
       sort_by: "Trier par"
       sort_default: "Ordre par défaut"
+      sort_added: "Derniers ajouts d’abord"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, croissant"

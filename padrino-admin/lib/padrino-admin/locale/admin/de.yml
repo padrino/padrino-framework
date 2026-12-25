@@ -122,6 +122,7 @@ de:
       sort_and_filter: "Sortieren und filtern"
       sort_by: "Sortieren nach"
       sort_default: "Standardreihenfolge"
+      sort_added: "Zuletzt hinzugefügte zuerst"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, aufsteigend"

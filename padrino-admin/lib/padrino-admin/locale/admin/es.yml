@@ -122,6 +122,7 @@ es:
       sort_and_filter: "Ordenar y filtrar"
       sort_by: "Ordenar por"
       sort_default: "Orden predeterminado"
+      sort_added: "Últimos añadidos primero"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, de menor a mayor"

@@ -123,6 +123,7 @@ ru:
       sort_and_filter: "Сортировка и фильтры"
       sort_by: "Сортировка"
       sort_default: "Порядок по умолчанию"
+      sort_added: "Сначала последние добавленные"
       sort_text_up: "%{column}, А–Я"
       sort_text_down: "%{column}, Я–А"
       sort_number_up: "%{column}, по возрастанию"

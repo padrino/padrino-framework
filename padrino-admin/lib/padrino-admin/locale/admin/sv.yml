@@ -122,6 +122,7 @@ sv:
       sort_and_filter: "Sortera och filtrera"
       sort_by: "Sortera efter"
       sort_default: "Standardordning"
+      sort_added: "Senast tillagda först"
       sort_text_up: "%{column}, A–Ö"
       sort_text_down: "%{column}, Ö–A"
       sort_number_up: "%{column}, lägst först"

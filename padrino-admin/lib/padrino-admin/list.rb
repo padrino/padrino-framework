@@ -147,6 +147,12 @@ module Padrino
         @sort unless @sort == @default_sort
       end
 
+      # @return [Boolean] Whether the order the list has without being asked is that of the keys, the last added record
+      #   first.
+      def last_added_first?
+        !@all.ordered? && !@all.info.nil? && @all.info.keys_count_up?
+      end
+
       # @param [String, Symbol] column
       # @return [Symbol, nil] :asc or :desc when the list is sorted by +column+.
       def direction(column)

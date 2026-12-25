@@ -122,6 +122,7 @@ hu:
       sort_and_filter: "Rendezés és szűrés"
       sort_by: "Rendezés"
       sort_default: "Alapértelmezett sorrend"
+      sort_added: "Utoljára hozzáadottak elöl"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, növekvő"

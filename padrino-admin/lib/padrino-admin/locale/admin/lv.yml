@@ -122,6 +122,7 @@ lv:
       sort_and_filter: "Kārtot un filtrēt"
       sort_by: "Kārtot pēc"
       sort_default: "Noklusētā secība"
+      sort_added: "Pēdējie pievienotie vispirms"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, augoši"

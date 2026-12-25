@@ -122,6 +122,7 @@ zh_cn:
       sort_and_filter: "排序和筛选"
       sort_by: "排序方式"
       sort_default: "默认顺序"
+      sort_added: "最近添加的在前"
       sort_text_up: "%{column}（A–Z）"
       sort_text_down: "%{column}（Z–A）"
       sort_number_up: "%{column}（从小到大）"

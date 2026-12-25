@@ -19,6 +19,10 @@ module Padrino
           'secondary' => %w[archived closed disabled inactive]
         }.flat_map { |color, names| names.map { |name| [name, color] } }.to_h.freeze
 
+        # What the values of an enum get whose colour a later one has: paid is another thing than shipped.
+        BADGES_BESIDE = { 'success' => %w[primary secondary], 'warning' => %w[secondary], 'danger' => %w[secondary] }.freeze
+        private_constant :BADGES_BESIDE
+
         ##
         # Returns what +column+ of +record+ holds, as HTML: the name of a linked record with a link to its page, a badge
         # for an enum, Yes or No, a number, a date or time in the format of the language, or text. Nothing shows as a dash.
@@ -43,7 +47,7 @@ module Padrino
           return admin_no_value if value.nil? || (value.is_a?(String) && admin_short_text(value).empty?)
 
           case kind
-          when :enum then return admin_badge(value, admin_enum_word(record.class, column, value))
+          when :enum then return admin_badge(value, admin_enum_word(record.class, column, value), admin_badge_colors(record.class, column))
           when :link then return admin_link_to_record(record, column, info.link(column))
           when :clock then return admin_time(value, clock: true)
           end
@@ -51,7 +55,7 @@ module Padrino
           case value
           when true, false then h(pat(value ? :value_yes : :value_no))
           when Numeric then h(admin_number(record, column, value))
-          when Date, Time then admin_time(value, day: !full)
+          when Date, Time then admin_time(value, zone: full)
           else
             return content_tag(:div, admin_safe_text(value), class: 'admin-long', dir: 'auto') if full
 
@@ -88,13 +92,13 @@ module Padrino
         # @param [String, Symbol] value
         # @param [String] label
         #   What the badge says, if not the value in words.
+        # @param [Hash{String => String}] colors
+        #   The colour of each value.
         # @return [Padrino::SafeBuffer]
         #
-        def admin_badge(value, label = nil)
+        def admin_badge(value, label = nil, colors = BADGES.merge(admin_own_badges))
           name = admin_short_text(value)
-          word = name.downcase.gsub(/[^[:alnum:]]+/, '_')
-          own = settings.respond_to?(:admin_badges) ? settings.admin_badges.to_h { |key, color| [key.to_s, color] } : {}
-          color = own[word] || BADGES[word]
+          color = colors[admin_badge_word(name)]
           look = if color == 'secondary' then ' text-body-secondary bg-body-tertiary'
                  elsif color then " text-#{color}-emphasis bg-#{color}-subtle border-#{color}-subtle"
                  end
@@ -119,17 +123,19 @@ module Padrino
         # @param [Boolean] clock
         #   Whether the value is a time of day, without a date.
         # @param [Boolean] day
-        #   Whether the date is enough, as in a list.
+        #   Whether the date is enough.
+        # @param [Boolean] zone
+        #   Whether the time has its zone behind it, which the tag's title says too.
         # @return [Padrino::SafeBuffer]
         #
-        def admin_time(value, clock: false, day: false)
+        def admin_time(value, clock: false, day: false, zone: true)
           return time_tag(value, value.strftime(value.sec.zero? ? '%H:%M' : '%H:%M:%S'), datetime: value.strftime('%H:%M:%S')) if clock
 
           timed = value.respond_to?(:hour) && !day
           format = timed ? '%Y-%m-%d %H:%M' : '%Y-%m-%d'
           # A language can come without names for the months, or without this format.
           format = pat(timed ? :time_format : :date_format, default: format) if I18n.exists?(:'date.abbr_month_names')
-          words = I18n.localize(value, format: timed ? "#{format} %Z" : format).strip
+          words = I18n.localize(value, format: timed && zone ? "#{format} %Z" : format).strip
           time_tag(value, words, title: (admin_exact_time(value) if value.respond_to?(:hour)))
         end
 
@@ -156,14 +162,37 @@ module Padrino
 
         private
 
+        def admin_badge_word(value)
+          admin_short_text(value).downcase.gsub(/[^[:alnum:]]+/, '_')
+        end
+
+        def admin_own_badges
+          settings.respond_to?(:admin_badges) ? settings.admin_badges.to_h { |key, color| [key.to_s, color] } : {}
+        end
+
+        # The colours of the values of an enum. Of those that {BADGES} gives the same, the last in the order of the enum
+        # keeps it, and the ones before get one that no other value has, or none.
+        def admin_badge_colors(model, column)
+          (@_admin_badge_colors ||= {})[[model, column.to_s]] ||= begin
+            own = admin_own_badges
+            colors = BADGES.merge(own)
+            words = admin_info(model).enum_values(column).keys.map { |name| admin_badge_word(name) }
+            (words - own.keys).reverse.group_by { |word| BADGES[word] }.each do |color, (_, *others)|
+              others.each { |word| colors[word] = (BADGES_BESIDE.fetch(color, []) - words.map { |other| colors[other] }).first }
+            end
+            colors
+          end
+        end
+
         # What people read for the value +name+ of an enum: its translation, such as models.order.values.status.paid, else the
         # name in words. A class that inherits from another has the words of that one too.
         def admin_enum_word(model, column, name)
           words = (@_admin_enum_words ||= {}).fetch([model, column.to_s]) do |key|
             found = model.ancestors.grep(Class).map { |owner| I18n.t("models.#{admin_model_key(owner)}.values.#{column}", default: nil) }
-            @_admin_enum_words[key] = found.grep(Hash).reverse.inject({}, :merge)
+            # By text: a value in the database can be bytes that make no symbol.
+            @_admin_enum_words[key] = found.grep(Hash).reverse.inject({}, :merge).transform_keys(&:to_s)
           end
-          words[name.to_s.to_sym] || Padrino::Inflections.humanize(admin_short_text(name))
+          words[name.to_s] || Padrino::Inflections.humanize(admin_short_text(name))
         end
 
         # The name of the value an enum column of +record+ holds, else that value as text.

@@ -20,6 +20,17 @@ describe 'A list' do
     (0...60).select(&wanted).map { |i| format('T%02d', i) }.reverse
   end
 
+  it 'says its order where no header does, when that is known' do
+    add :sales, number: 'S1', stage: 'packed'
+    order = ->(path) { [visit(path).at_css('.admin-tools > span')&.text, shown.at_css('#sort option').text] }
+    assert_equal [nil, 'Last added first'], order.call('/admin/sales'), 'one record'
+    add :sales, number: 'S2', stage: 'packed'
+    assert_equal ['Last added first'] * 2, order.call('/admin/sales')
+    assert_equal [nil, 'Last added first'], order.call('/admin/sales?sort=number')
+    add :countries, { code: 'no', name: 'Norge' }, { code: 'se', name: 'Sverige' }
+    assert_equal [nil, 'Default order'], order.call('/admin/countries')
+  end
+
   it 'has pages, with the newest records first' do
     add_sales
     pages = [1, 2, 3].map { |number| visit("/admin/sales?page=#{number}") }
@@ -90,7 +101,7 @@ describe 'A list' do
     add_sales 1
     run_sql "UPDATE sales SET placed_at = '2026-03-04 05:06:07', total = 5"
     menu = options(visit('/admin/sales?sort=-status'), 'sort')
-    assert_equal ['Default order', '', false], menu[0]
+    assert_equal ['Last added first', '', false], menu[0]
     assert_equal([["Status \u2193", '-status', true]], menu.select { |option| option[1].end_with?('status') })
     assert_equal(['Number, A to Z', 'Number, Z to A', 'Total, low to high', 'Total, high to low', 'Placed at, oldest first', 'Placed at, newest first'],
                  %w[number -number total -total placed_at -placed_at].map { |value| menu.find { |option| option[1] == value }&.first })
@@ -276,6 +287,10 @@ describe 'A list' do
     assert_equal ['<span class="badge text-primary-emphasis bg-primary-subtle border-primary-subtle" dir="auto">In transit</span>', '<span class="badge" dir="auto">Packed</span>'],
                  [first['Stage'][0], second['Stage'][0]], 'one with a colour from the app'
 
+    add :sales, number: 'S3', stage: 'x'
+    run_sql "UPDATE sales SET stage = CAST(x'61FF' AS TEXT) WHERE number = 'S3'"
+    assert_equal "A\uFFFD", rows(visit('/admin/sales?sort=number')).last['Stage'].text, "bytes that aren't text"
+
     third, second, first = rows(visit('/admin/buyers'))
     assert_equal(['Yes', 'No', "\u2013Not set"], [first, second, third].map { |row| row['VIP'].text.strip })
     assert_equal(['עברית <i>', '#2', '#3'], names.reverse)
@@ -298,7 +313,7 @@ describe 'A list' do
     shown_on = page.css('thead th').group_by { |head| head['class'].to_s[/d-\w+-table-cell/] }.transform_values { |heads| heads.map { |head| head.text.strip } }
     assert_equal [%w[Number Status], 3, 2], [shown_on[nil], shown_on['d-sm-table-cell'].size, shown_on['d-xl-table-cell'].size]
     first, second = lines
-    assert_equal ['<b> who has a name of some length Ng', 'In transit', 'Total: 1,200.50', 'Ops & <co>', '4 Mar 2026'].sort, first.sort
+    assert_equal ['<b> who has a name of some length Ng', 'In transit', 'Total: 1,200.50', 'Ops & <co>', '4 Mar 2026, 05:06'].sort, first.sort
     shown_in = { 'Buyer' => '<b>', 'Total' => 'Total', 'Placed at' => '4 Mar' }
     heads = page.css('thead th').map { |head| head.text.strip }
     assert_equal(heads & shown_in.keys, shown_in.keys.sort_by { |head| first.index { |words| words.start_with?(shown_in[head]) } }, 'in the order of the columns')

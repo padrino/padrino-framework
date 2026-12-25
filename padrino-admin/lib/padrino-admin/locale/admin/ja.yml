@@ -123,6 +123,7 @@ ja:
       sort_and_filter: "並べ替えと絞り込み"
       sort_by: "並べ替え"
       sort_default: "既定の順序"
+      sort_added: "追加が新しい順"
       sort_text_up: "%{column}（A–Z）"
       sort_text_down: "%{column}（Z–A）"
       sort_number_up: "%{column}（小さい順）"

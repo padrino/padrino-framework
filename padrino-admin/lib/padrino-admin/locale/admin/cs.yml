@@ -122,6 +122,7 @@ cs:
       sort_and_filter: "Řazení a filtry"
       sort_by: "Řadit podle"
       sort_default: "Výchozí pořadí"
+      sort_added: "Od naposledy přidaných"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, vzestupně"

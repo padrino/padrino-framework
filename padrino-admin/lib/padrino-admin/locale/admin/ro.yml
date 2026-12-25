@@ -122,6 +122,7 @@ ro:
       sort_and_filter: "Sortare și filtrare"
       sort_by: "Sortare după"
       sort_default: "Ordinea implicită"
+      sort_added: "Ultimele adăugate întâi"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, crescător"

@@ -122,6 +122,7 @@ uk:
       sort_and_filter: "Сортування й фільтри"
       sort_by: "Сортування"
       sort_default: "Типовий порядок"
+      sort_added: "Спочатку останні додані"
       sort_text_up: "%{column}, А–Я"
       sort_text_down: "%{column}, Я–А"
       sort_number_up: "%{column}, за зростанням"

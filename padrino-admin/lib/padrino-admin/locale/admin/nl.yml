@@ -122,6 +122,7 @@ nl:
       sort_and_filter: "Sorteren en filteren"
       sort_by: "Sorteren op"
       sort_default: "Standaardvolgorde"
+      sort_added: "Laatst toegevoegd eerst"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, laag naar hoog"

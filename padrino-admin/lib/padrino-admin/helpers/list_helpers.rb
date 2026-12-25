@@ -191,7 +191,7 @@ module Padrino
               { column => "\u2191", "-#{column}" => "\u2193" }.map { |value, arrow| ["#{name} #{arrow}", value] if value == list.sort }.compact
             end
           end
-          [[pat(:sort_default), '']] + options
+          [[pat(list.last_added_first? ? :sort_added : :sort_default), '']] + options
         end
 
         ##

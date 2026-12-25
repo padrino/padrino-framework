@@ -122,6 +122,7 @@ tr:
       sort_and_filter: "Sırala ve filtrele"
       sort_by: "Sıralama"
       sort_default: "Varsayılan sıra"
+      sort_added: "Önce son eklenenler"
       sort_text_up: "%{column}, A–Z"
       sort_text_down: "%{column}, Z–A"
       sort_number_up: "%{column}, artan"

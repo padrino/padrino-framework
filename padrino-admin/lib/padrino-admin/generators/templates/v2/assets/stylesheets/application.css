@@ -342,6 +342,12 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 pre { white-space: pre-wrap; }
 .admin-form { max-width: 42rem; }
 .row > * > .admin-form { max-width: none; }
+@supports selector(:has(*)) { /* what saves the form stays in view, but on a small screen, where it would cover too much */
+  @media screen and (min-width: 576px) and (min-height: 30rem) {
+    .admin-form .card-footer { position: sticky; bottom: 0; background-color: var(--bs-body-bg); }
+    :root:has(.admin-form .card-footer) { scroll-padding-bottom: 5rem; } /* what has the focus isn't under it */
+  }
+}
 .admin-page { max-width: 66rem; }
 .row.admin-page { max-width: calc(66rem + var(--bs-gutter-x)); } /* its cards end where the buttons above them do */
 .admin-narrow { width: min(24rem, 100%); margin: 12vh auto 2rem; }

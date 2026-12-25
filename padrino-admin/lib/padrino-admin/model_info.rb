@@ -180,9 +180,14 @@ module Padrino
         end
       end
 
+      # Whether a record that was added later has a higher key.
+      def keys_count_up?
+        key.is_a?(String) && %w[integer objectid].include?(type_name(key))
+      end
+
       # Whether the model says when a record was created, and gives its keys in that order.
       def dated?
-        key.is_a?(String) && %w[integer objectid].include?(type_name(key)) && TIMES.include?(type_name('created_at'))
+        keys_count_up? && TIMES.include?(type_name('created_at'))
       end
 
       # The name of the time zone that the ORM reads a text for +column+ in, or nil for a column without one.
