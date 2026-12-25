@@ -764,9 +764,10 @@ module Padrino
           next unless answers[model.db]
           # A look at the names takes a server far less time than its schema. SQLite answers with what it knew.
           next if model.db.database_type != :sqlite && model.columns == model.dataset.columns!
-          model.db.schema(model.dataset, reload: true)
+          columns = model.db.schema(model.dataset, reload: true)
           parent = model.superclass # from Sequel::Model(:accounts), which Sequel keeps too
-          parent.set_dataset(parent.dataset) unless classes.include?(parent)
+          # Only for new columns, as set_dataset adds a class that stays with the dataset.
+          parent.set_dataset(parent.dataset) unless classes.include?(parent) || parent.db_schema == columns.to_h
         end
       rescue StandardError
         next # a model without a table

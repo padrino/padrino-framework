@@ -2278,6 +2278,21 @@ describe 'Reloading models and other dependencies' do
       assert_equal [1], ReloaderRuns
     end
 
+    it 'should not add to the dataset of a Sequel model at each edit' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      require 'sequel'
+      Object.const_set(:ReloaderDB, Sequel.sqlite)
+      ReloaderDB.create_table(:notes) { primary_key :id }
+      write('models/reloader_note.rb', "class ReloaderNote < Sequel::Model(ReloaderDB[:notes])\nend\n")
+      start
+      depths = Array.new(3) do |number|
+        write('lib/reloader_word.rb', "# #{number}\n")
+        visit('/order')
+        ReloaderNote.superclass.dataset.class.ancestors.size
+      end
+      assert_equal 1, depths.uniq.size
+    end
+
     it 'should notice a file that an older one replaces' do
       start
       edit_order
