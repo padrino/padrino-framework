@@ -46,9 +46,11 @@ module Padrino
         #
         def is_protected_from_csrf?
           return true unless defined?(settings)
-          return settings.protect_from_csrf if settings.respond_to?(:protect_from_csrf)
 
-          !env[Rack::RACK_SESSION].nil?
+          app = settings
+          return app.protect_from_csrf if app.respond_to?(:protect_from_csrf)
+
+          respond_to?(:env) && !env['rack.session'].nil?
         end
 
         ##
