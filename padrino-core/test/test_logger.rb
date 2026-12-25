@@ -380,7 +380,8 @@ describe 'Padrino::Logger used as a Ruby Logger' do
     logger = logger_for(:debug, class: Class.new(Padrino::Logger) { def add(level, message = nil); super(level, "own #{message}"); end })
     logger.formatter = proc { |_, _, _, message| message }
     logger.info 'one'
-    assert_equal "own one\n", @log.string
+    logger.info { 'two' }
+    assert_equal "own one\nown two\n", @log.string
   end
 
   # As ActiveSupport::TaggedLogging does.
@@ -391,10 +392,27 @@ describe 'Padrino::Logger used as a Ruby Logger' do
     assert_equal "   INFO -  one\n|", @log.string
   end
 
-  it 'should call a level= of its own on a complete logger' do
+  it 'should not call a level= of its own before it is complete' do
     logger = logger_for(:debug, class: Class.new(Padrino::Logger) { def level=(value); super; info "level #{value}"; end })
     logger.level = :info
-    assert_equal "   INFO -  level debug\n   INFO -  level info\n", @log.string
+    assert_equal "   INFO -  level info\n", @log.string
+  end
+
+  it 'should have another level for a block, in its thread only' do
+    logger = logger_for(:warn)
+    result = logger.with_level(:debug) do
+      logger.debug 'one'
+      logger.with_level(::Logger::ERROR) { logger.warn 'inner' }
+      Thread.new { logger.info 'other thread' }.join
+      logger.info 'two'
+      :result
+    end
+    logger.info 'after'
+    assert_raises(ArgumentError) { logger.with_level(:verbose) { flunk } }
+    assert_raises(RuntimeError) { logger.with_level(:debug) { raise 'stop' } }
+    logger.info 'after an error'
+    assert_equal :result, result
+    assert_equal "  DEBUG -  one\n   INFO -  two\n", @log.string
   end
 
   it 'should use its progname and datetime_format' do

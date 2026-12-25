@@ -93,7 +93,7 @@ module Padrino
           if args.size > 1
             bench(args[0], args[1], args[2], name)
           elsif is_a?(Padrino::Logger) && formatter
-            block ? add(number, nil, *args, &block) : add(number, args[0])
+            add(number, block ? block.call : args[0], *(args if block))
           else
             args = args[0] ? [args[0], ': ', block.call] : [block.call] if block
             location = resolve_source_location(caller(1).shift) if enable_source_location?
@@ -314,7 +314,7 @@ module Padrino
     include Extensions
 
     attr_accessor :auto_flush, :formatter, :log_static, :progname
-    attr_reader   :buffer, :colorize_logging, :init_args, :level
+    attr_reader   :buffer, :colorize_logging, :init_args
 
     ##
     # Configuration for a given environment, possible options are:
@@ -479,6 +479,7 @@ module Padrino
     def initialize(options = {})
       @buffer           = []
       @auto_flush       = options.key?(:auto_flush) ? options[:auto_flush] : true
+      @level            = level_number(options[:log_level] || :debug)
       @log              = options[:stream] || $stdout
       @log.sync         = true
       @format_datetime  = options[:format_datetime] || '%d/%b/%Y %H:%M:%S'
@@ -488,7 +489,6 @@ module Padrino
       @source_location  = options[:source_location]
       @sanitize_encoding = options[:sanitize_encoding] || false
       @sanitize_encoding = Encoding.default_external if @sanitize_encoding == true
-      self.level = options[:log_level] || :debug
       colorize! if @colorize_logging
     end
 
@@ -503,8 +503,26 @@ module Padrino
     #   One of {Levels}, by name or number.
     #
     def level=(severity)
-      number = severity.is_a?(Integer) ? severity : Levels[severity.to_s.downcase.to_sym]
-      @level = number || raise(ArgumentError, "invalid log level: #{severity.inspect}")
+      @level = level_number(severity)
+    end
+
+    def level
+      (levels = Thread.current[:padrino_logger_levels]) && levels[self] || @level
+    end
+
+    ##
+    # Sets the lowest level to log for a block, in the thread or fiber that runs it.
+    #
+    # @example
+    #   logger.with_level(:warn) { import(file) }
+    #
+    def with_level(severity)
+      levels = Thread.current[:padrino_logger_levels] ||= {}.compare_by_identity
+      before = levels[self]
+      levels[self] = level_number(severity)
+      yield
+    ensure
+      before ? levels[self] = before : levels&.delete(self)
     end
 
     # The +strftime+ format of the timestamp, +''+ for none.
@@ -611,6 +629,12 @@ module Padrino
       datetime = @format_datetime.empty? ? '' : Time.now.strftime(@format_datetime)
       Kernel.format(@format_message, stylized_level(level), colorize(datetime, :yellow), message.to_s.scrub.strip)
     end
+
+    def level_number(severity)
+      number = severity.is_a?(Integer) ? severity : Levels[severity.to_s.downcase.to_sym]
+      number || raise(ArgumentError, "invalid log level: #{severity.inspect}")
+    end
+    private :level_number
 
     ##
     # Padrino::Logger::Rack forwards every request to an +app+ given, and
