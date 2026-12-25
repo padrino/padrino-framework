@@ -293,7 +293,7 @@ module Padrino
       def docker_database_host
         return 'Add `-e MONGO_URI=mongodb://HOST:27017/DATABASE` to the run command.' if @_components[:orm].to_s == 'mongoid'
 
-        "Give the address of your database to every container:\n#   -e DATABASE_URL=#{database_url('HOST')}"
+        "Give the address of your database to every container:\n#   -e DATABASE_URL=\"#{database_url('HOST')}\""
       end
 
       def database_url(host)
