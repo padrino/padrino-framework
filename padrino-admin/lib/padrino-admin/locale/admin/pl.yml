@@ -197,14 +197,14 @@ pl:
         '500':
           title: "Błąd 500"
           description: "Błąd serwera"
-      account:
-        name:
-          one: "Konto"
-          other: "Konta"
-        attributes:
-          name: "Imię"
-          surname: "Nazwisko"
-          email: "E-mail"
-          password: "Hasło"
-          password_confirmation: "Potwierdzenie hasła"
-          role: "Rola"
+    admin_account:
+      name:
+        one: "Konto"
+        other: "Konta"
+      attributes:
+        name: "Imię"
+        surname: "Nazwisko"
+        email: "E-mail"
+        password: "Hasło"
+        password_confirmation: "Potwierdzenie hasła"
+        role: "Rola"

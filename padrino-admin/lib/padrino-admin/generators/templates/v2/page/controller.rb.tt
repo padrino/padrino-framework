@@ -18,7 +18,7 @@
   end
 
   get :new do
-    @page_title = pat(:add_model, model: :<%= @orm.name_singular %>)
+    @page_title = pat(:add_model, model: admin_model_word(:<%= @orm.name_singular %>))
     @record = <%= @orm.build %>
     render '<%= @orm.name_plural %>/new'
   end
@@ -29,7 +29,7 @@
       flash[:success] = admin_saved(@record)
       redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
     else
-      @page_title = pat(:add_model, model: :<%= @orm.name_singular %>)
+      @page_title = pat(:add_model, model: admin_model_word(:<%= @orm.name_singular %>))
       render '<%= @orm.name_plural %>/new'
     end
   end
@@ -76,7 +76,7 @@
     @deletion = admin_deletion(<%= @orm.klass_name %>, params[:id] || params[:ids])
     if @deletion.records.any?
       @page_title = @deletion.title
-      render 'shared/delete', locals: { route: :<%= @orm.name_plural %>, name: :<%= @orm.name_singular %>, names: admin_page_name(:<%= @orm.name_plural %>) }
+      render 'shared/delete', locals: { route: :<%= @orm.name_plural %>, name: admin_model_word(:<%= @orm.name_singular %>), names: admin_page_name(:<%= @orm.name_plural %>) }
     elsif params[:id] && !@deletion.own_account
       halt 404
     else

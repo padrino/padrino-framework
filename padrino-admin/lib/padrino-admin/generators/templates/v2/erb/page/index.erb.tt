@@ -11,14 +11,14 @@
    ] %>
 <div class="admin-head">
   <h1><%%= h(@page_title) %></h1>
-  <a class="btn btn-primary" href="<%%= url(:<%= @orm.name_plural %>, :new, admin_list_params) %>"><%%= h(pat(:add_model, model: :<%= one %>)) %></a>
+  <a class="btn btn-primary" href="<%%= url(:<%= @orm.name_plural %>, :new, admin_list_params) %>"><%%= h(pat(:add_model, model: admin_model_word(:<%= one %>))) %></a>
 </div>
 
 <%% selectable = admin_list_selectable?(:<%= @orm.name_plural %>, @list) %>
-<%%= partial 'shared/tools', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, names: :<%= @orm.name_plural %> } %>
+<%%= partial 'shared/tools', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, names: admin_model_word(:<%= one %>, 2) } %>
 
 <%% if @list.records.empty? %>
-  <%%= partial 'shared/empty', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, name: :<%= one %>, names: :<%= @orm.name_plural %> } %>
+  <%%= partial 'shared/empty', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, name: admin_model_word(:<%= one %>), names: admin_model_word(:<%= one %>, 2) } %>
 <%% else %>
   <div class="card">
     <div class="table-responsive<%%= '-xl' if columns.size < 8 %>">

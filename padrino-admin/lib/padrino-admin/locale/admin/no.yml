@@ -197,14 +197,14 @@
         '500':
           title: "Feil 500"
           description: "Serverfeil"
-      account:
-        name:
-          one: "Konto"
-          other: "Kontoer"
-        attributes:
-          name: "Fornavn"
-          surname: "Etternavn"
-          email: "E-post"
-          password: "Passord"
-          password_confirmation: "Bekreft passord"
-          role: "Rolle"
+    admin_account:
+      name:
+        one: "Konto"
+        other: "Kontoer"
+      attributes:
+        name: "Fornavn"
+        surname: "Etternavn"
+        email: "E-post"
+        password: "Passord"
+        password_confirmation: "Bekreft passord"
+        role: "Rolle"

@@ -406,7 +406,8 @@ describe 'Every page' do
     I18n.locale = :de
     assert_equal 'Konten', visit('/admin/accounts').at_css('h1').text
     assert_equal 'Konten', shown.at_css('[data-menu-pages] a[href="/admin/accounts"]').text
-    de_labels = visit('/admin/accounts/new').css('form.admin-form label').map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip }
+    labels = -> { visit('/admin/accounts/new').css('form.admin-form label').map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip } }
+    de_labels = labels.call
     assert_equal ['Vorname', 'Nachname', 'E-Mail', 'Kennwort', 'Kennwort bestätigen', 'Rolle'], de_labels
     profile_labels = visit('/admin/profile').css('form.admin-form label[for^="account_"]').first(3).map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip }
     assert_equal %w[Vorname Nachname E-Mail], profile_labels
@@ -414,16 +415,30 @@ describe 'Every page' do
     I18n.locale = :fr
     assert_equal 'Comptes', visit('/admin/accounts').at_css('h1').text
     assert_equal 'Comptes', shown.at_css('[data-menu-pages] a[href="/admin/accounts"]').text
-    fr_labels = visit('/admin/accounts/new').css('form.admin-form label').map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip }
-    assert_equal ['Prénom', 'Nom', 'E-mail', 'Mot de passe', 'Confirmation du mot de passe', 'Rôle'], fr_labels
+    assert_equal ['Prénom', 'Nom', 'E-mail', 'Mot de passe', 'Confirmation du mot de passe', 'Rôle'], labels.call
 
-    I18n.backend.store_translations(:de, models: { account: { name: { one: 'Benutzer', other: 'Benutzer' }, attributes: { email: 'Dienst-Mail' } } })
+    # What the project has for English comes after the admin's German, and what it has for German before that.
+    I18n.backend.store_translations(:en, models: { account: { name: { one: 'Member', other: 'Members' }, attributes: { email: 'Email address' } } })
     I18n.locale = :de
+    assert_equal ['Konten', 'Konto erstellen'], [visit('/admin/accounts').at_css('h1').text, shown.at_css('.admin-head .btn').text]
+    assert_equal de_labels, labels.call
+    I18n.backend.store_translations(:de, models: { account: { name: { one: 'Benutzer', other: 'Benutzer' }, attributes: { email: 'Dienst-Mail' } } })
     assert_equal 'Benutzer', visit('/admin/accounts').at_css('h1').text
-    assert_includes visit('/admin/accounts/new').css('form.admin-form label').map(&:text).join(' '), 'Dienst-Mail'
+    assert_equal ['Vorname', 'Nachname', 'Dienst-Mail', 'Kennwort', 'Kennwort bestätigen', 'Rolle'], labels.call
   ensure
     I18n.locale = :en
     I18n.backend.reload!
+  end
+
+  it 'keeps those words from the other apps of the project, also from one that has accounts of its own' do
+    english = %w[Account Accounts Account Accounts Name Email Name Email]
+    seen = %i[en de fr].to_h do |locale|
+      I18n.locale = locale
+      [locale, Nokogiri::HTML(Rack::MockRequest.new(Padrino.application).get('/join').body).css('p, label').map { |word| word.text.delete(': ') }]
+    end
+    assert_equal({ en: english, de: english, fr: english }, seen)
+  ensure
+    I18n.locale = :en
   end
 
   it 'calls a model by its translation, on every page' do

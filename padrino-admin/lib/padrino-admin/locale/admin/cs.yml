@@ -197,14 +197,14 @@ cs:
         '500':
           title: "Chyba 500"
           description: "Chyba serveru"
-      account:
-        name:
-          one: "Účet"
-          other: "Účty"
-        attributes:
-          name: "Jméno"
-          surname: "Příjmení"
-          email: "E-mail"
-          password: "Heslo"
-          password_confirmation: "Potvrzení hesla"
-          role: "Role"
+    admin_account:
+      name:
+        one: "Účet"
+        other: "Účty"
+      attributes:
+        name: "Jméno"
+        surname: "Příjmení"
+        email: "E-mail"
+        password: "Heslo"
+        password_confirmation: "Potvrzení hesla"
+        role: "Role"

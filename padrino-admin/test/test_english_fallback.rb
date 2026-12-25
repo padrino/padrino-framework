@@ -32,6 +32,11 @@ describe 'EnglishFallback' do
     assert_raises(I18n::MissingTranslationData) { in_admin { I18n.t(:nothing, raise: true) } }
   end
 
+  it 'leaves out English for a text that must be in one language' do
+    texts = -> { %i[blank only].map { |key| I18n.t(key, locale: :de, default: nil, fallback: false) } }
+    assert_equal [nil, 'Deutsch'], in_admin(&texts)
+  end
+
   it 'follows a language set during the request, and keeps to its thread' do
     ready = Queue.new
     go_on = Queue.new

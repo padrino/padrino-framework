@@ -197,14 +197,14 @@ en:
         '500':
           title: "Error 500"
           description: "Server Error"
-      account:
-        name:
-          one: "Account"
-          other: "Accounts"
-        attributes:
-          name: "Name"
-          surname: "Surname"
-          email: "Email"
-          password: "Password"
-          password_confirmation: "Password confirmation"
-          role: "Role"
+    admin_account:
+      name:
+        one: "Account"
+        other: "Accounts"
+      attributes:
+        name: "Name"
+        surname: "Surname"
+        email: "Email"
+        password: "Password"
+        password_confirmation: "Password confirmation"
+        role: "Role"

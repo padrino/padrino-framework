@@ -197,14 +197,14 @@ da:
         '500':
           title: "Fejl 500"
           description: "Serverfejl"
-      account:
-        name:
-          one: "Konto"
-          other: "Konti"
-        attributes:
-          name: "Fornavn"
-          surname: "Efternavn"
-          email: "E-mail"
-          password: "Adgangskode"
-          password_confirmation: "Bekræft adgangskode"
-          role: "Rolle"
+    admin_account:
+      name:
+        one: "Konto"
+        other: "Konti"
+      attributes:
+        name: "Fornavn"
+        surname: "Efternavn"
+        email: "E-mail"
+        password: "Adgangskode"
+        password_confirmation: "Bekræft adgangskode"
+        role: "Rolle"

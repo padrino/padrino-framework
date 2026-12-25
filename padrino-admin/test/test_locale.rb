@@ -81,10 +81,11 @@ describe 'Filters' do
       end
     end
 
-    it "should have its own words for an account in #{name}, and no text outside padrino.admin" do
+    it "should have its own words for an account in #{name}, and no text that the project's other pages use" do
       data = YAML.load_file(file)[name]
-      assert_equal [%w[padrino], %w[admin]], [data.keys, data['padrino'].keys]
-      words = data['padrino']['admin']['account']
+      assert_equal [%w[padrino], %w[admin admin_account]], [data.keys, data['padrino'].keys]
+      words = data['padrino']['admin_account']
+      assert_equal [%w[one other], %w[name surname email password password_confirmation role]], words.values_at('name', 'attributes').map(&:keys)
       assert_equal data['padrino']['admin']['login'].values_at('email', 'password'), words['attributes'].values_at('email', 'password')
     end
   end

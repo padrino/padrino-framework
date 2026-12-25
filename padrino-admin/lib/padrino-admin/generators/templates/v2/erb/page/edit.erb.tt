@@ -20,7 +20,7 @@
 <%- if @orm.name_singular == @admin_model -%>
     <%% unless admin_own_account?(@record) %>
 <%- end -%>
-    <a class="btn btn-outline-danger" href="<%%= url(:<%= @orm.name_plural %>, :delete, admin_list_params(id: @record.<%= @orm.key_name %>)) %>" data-delete-dialog><%%= h(pat(:delete_model, model: :<%= @orm.name_singular %>)) %></a>
+    <a class="btn btn-outline-danger" href="<%%= url(:<%= @orm.name_plural %>, :delete, admin_list_params(id: @record.<%= @orm.key_name %>)) %>" data-delete-dialog><%%= h(pat(:delete_model, model: admin_model_word(:<%= @orm.name_singular %>))) %></a>
 <%- if @orm.name_singular == @admin_model -%>
     <%% end %>
 <%- end -%>

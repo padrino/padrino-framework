@@ -32,9 +32,6 @@ module Padrino
         ##
         # Translates a given word for padrino admin.
         #
-        # The name of a model can be a symbol, for +model:+ and +models:+. It is shown in its translation, else as the
-        # language writes it in a sentence.
-        #
         # @param [String] word
         #  The specified word to admin translate.
         # @param [String] default
@@ -43,9 +40,6 @@ module Padrino
         # @return [String] The translated word for the current locale.
         #
         # @example
-        #   # => t('padrino.admin.add_model', model: 'order line'), and in German 'Order line'
-        #   pat(:add_model, model: :order_line)
-        #
         #   # => t('padrino.admin.profile', default: 'Profile')
         #   pat(:profile)
         #
@@ -55,9 +49,6 @@ module Padrino
         def padrino_admin_translate(word, *args)
           options = args.last.is_a?(Hash) ? args.pop : {}
           options[:default] ||= Padrino::Inflections.humanize(word)
-          model, models = options.values_at(:model, :models)
-          options[:model] = admin_singular(model) || admin_noun(admin_account_word(model, 'name.one') || model.to_s.tr('_', ' ')) if model.is_a?(Symbol)
-          options[:models] = admin_plural(models) || admin_noun(admin_account_word(models, 'name.other') || models.to_s.tr('_', ' ')) if models.is_a?(Symbol)
           t("padrino.admin.#{word}", options)
         end
         alias pat padrino_admin_translate
@@ -94,7 +85,7 @@ module Padrino
         #   admin_column_name(:product, :sku) # => "SKU"
         #
         def admin_column_name(model, column)
-          t("models.#{model}.attributes.#{column}", default: admin_column_default(model, column))
+          admin_model_text(model, "attributes.#{column}", column)
         end
 
         ##
@@ -109,9 +100,7 @@ module Padrino
         #   admin_column_words(:product, %i[name sku]) # => "name, SKU"
         #
         def admin_column_words(model, columns)
-          columns.map do |column|
-            t("models.#{model}.attributes.#{column}", default: admin_noun(admin_column_default(model, column)).gsub(CAPITALS, &:upcase))
-          end.join(', ')
+          columns.map { |column| admin_model_text(model, "attributes.#{column}", column, sentence: true) }.join(', ')
         end
 
         ##
@@ -137,9 +126,42 @@ module Padrino
         #   mt(:account)
         #
         def model_translate(model)
-          admin_singular(model) || admin_account_word(model, 'name.one') || Padrino::Inflections.humanize(model)
+          t("models.#{model}.name", default: Padrino::Inflections.humanize(model))
         end
         alias mt model_translate
+
+        ##
+        # Returns the name of a model as the pages of a new admin show it: its translation, else its own name in words.
+        #
+        # @param [Symbol, Class] model
+        # @return [String]
+        #
+        # @example
+        #   admin_model_name(:order_line) # => "Order line"
+        #
+        def admin_model_name(model)
+          key = admin_model_key(model)
+          admin_model_text(key, %w[name.one name.other name], key)
+        end
+
+        ##
+        # Returns the name of a model for the middle of a sentence. A translation stays as it is written.
+        #
+        # @param [Symbol, Class] model
+        # @param [Integer] count
+        #   For how many records: one, or any other number for several.
+        # @return [String]
+        #
+        # @example
+        #   pat(:add_model, model: admin_model_word(:order_line))         # => "New order line"
+        #   pat(:show_all, models: admin_model_word(:order_line, 2))      # => "Show all order lines"
+        #
+        def admin_model_word(model, count = 1)
+          key = admin_model_key(model)
+          return admin_model_text(key, %w[name.one name.other name], key, sentence: true) if count == 1
+
+          admin_model_text(key, 'name.other', Padrino::Inflections.pluralize(key.to_s), sentence: true)
+        end
 
         ##
         # Returns the name of a page of a new admin, by its controller: the translation of its model for several records, else
@@ -152,7 +174,7 @@ module Padrino
         #   admin_page_name(:orders) # => "Bestellungen"
         #
         def admin_page_name(controller)
-          admin_plural(controller) || admin_account_word(controller, 'name.other') || Padrino::Inflections.humanize(controller)
+          admin_model_text(Padrino::Inflections.singularize(controller.to_s), 'name.other', controller)
         end
 
         ##
@@ -238,34 +260,28 @@ module Padrino
           Padrino::Inflections.underscore(Padrino::Inflections.demodulize(model.to_s)).to_sym
         end
 
-        # The name of +model+ for {#padrino_admin_translate}, for one record or for several.
-        def admin_model_word(model, count = 1)
-          word = admin_model_key(model)
-          count == 1 ? word : Padrino::Inflections.pluralize(word.to_s).to_sym
+        # What the pages of a new admin call a model or a column of it: the text of +keys+ in the locale files, else +name+ in
+        # words. In each language the project's text comes first and then the admin's own, which only the account that signs
+        # in has. No other page or helper sees those.
+        def admin_model_text(model, keys, name, sentence: false)
+          signs_in = model.to_s == 'account' && settings.respond_to?(:admin_model) && admin_model_key(settings.admin_model) == :account
+          places = admin_languages.product(["models.#{model}", *('padrino.admin_account' if signs_in)], Array(keys))
+          text = places.lazy.filter_map do |language, owner, key|
+            found = I18n.t("#{owner}.#{key}", locale: language, default: nil, fallback: false)
+            next unless found.is_a?(String)
+
+            sentence && owner.start_with?('padrino') ? admin_noun(found) : found
+          end.first
+          return text if text
+
+          words = Padrino::Inflections.humanize(name)
+          (sentence ? admin_noun(words) : words).gsub(CAPITALS, &:upcase)
         end
 
-        # The translated name of a model, or nil. It is one text, or one for each number, as in { one: 'Order', other: 'Orders' }.
-        def admin_singular(model)
-          name = I18n.t("models.#{model}.name", default: nil)
-          name.is_a?(Hash) ? name[:one] || name[:other] : name
-        end
-
-        # The same for several records, by a name such as :orders. One text is no name for several.
-        def admin_plural(models)
-          name = I18n.t("models.#{Padrino::Inflections.singularize(models.to_s)}.name", default: nil)
-          name[:other] if name.is_a?(Hash)
-        end
-
-        # The admin's own word in the current language for the model that signs in, when that is Account, or for a field of
-        # it. No other page of the project sees these, as they aren't in +models.account+.
-        def admin_account_word(model, key)
-          return unless %w[account accounts].include?(model.to_s) && settings.respond_to?(:admin_model) && admin_model_key(settings.admin_model) == :account
-
-          I18n.t("padrino.admin.account.#{key}", default: nil)
-        end
-
-        def admin_column_default(model, column)
-          admin_account_word(model, "attributes.#{column}") || Padrino::Inflections.humanize(column).gsub(CAPITALS, &:upcase)
+        # The current language, those the project falls back to, and English.
+        def admin_languages
+          others = I18n.respond_to?(:fallbacks) ? I18n.fallbacks[I18n.locale] : []
+          [I18n.locale, *others, :en].uniq.select { |language| I18n.locale_available?(language) }
         end
 
         # A noun in the middle of a sentence. Of the admin's languages, only German writes it with a capital.

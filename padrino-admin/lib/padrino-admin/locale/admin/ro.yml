@@ -197,14 +197,14 @@ ro:
         '500':
           title: "Eroare 500"
           description: "Eroare de server"
-      account:
-        name:
-          one: "Cont"
-          other: "Conturi"
-        attributes:
-          name: "Prenume"
-          surname: "Nume"
-          email: "E-mail"
-          password: "Parolă"
-          password_confirmation: "Confirmare parolă"
-          role: "Rol"
+    admin_account:
+      name:
+        one: "Cont"
+        other: "Conturi"
+      attributes:
+        name: "Prenume"
+        surname: "Nume"
+        email: "E-mail"
+        password: "Parolă"
+        password_confirmation: "Confirmare parolă"
+        role: "Rol"

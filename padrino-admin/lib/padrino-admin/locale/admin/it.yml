@@ -197,14 +197,14 @@ it:
         '500':
           title: "Errore 500"
           description: "Errore del server"
-      account:
-        name:
-          one: "Account"
-          other: "Account"
-        attributes:
-          name: "Nome"
-          surname: "Cognome"
-          email: "Email"
-          password: "Password"
-          password_confirmation: "Conferma password"
-          role: "Ruolo"
+    admin_account:
+      name:
+        one: "Account"
+        other: "Account"
+      attributes:
+        name: "Nome"
+        surname: "Cognome"
+        email: "Email"
+        password: "Password"
+        password_confirmation: "Conferma password"
+        role: "Ruolo"

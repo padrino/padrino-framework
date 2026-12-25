@@ -65,6 +65,16 @@ module Shop
       RUBY
     end
     edit 'admin/app.rb', '# set :admin_badges', "disable :show_exceptions\n    set :admin_badges, in_transit: 'primary' #"
+    # A public app that signs people in with the same model, and says its words with the helpers that it has had since before.
+    edit 'app/app.rb', 'register Padrino::Helpers', "register Padrino::Helpers\n    register Padrino::Admin::AccessControl"
+    File.write('app/controllers/join.rb', <<~'RUBY')
+      SampleProject::App.controllers(:join) do
+        get(:index) do
+          words = [pat(:account), pat(:accounts), mt(:account), mt(:accounts), mat(:account, :name), mat(:account, :email)]
+          form_for(Account.new, '/join') { |f| (words.map { |word| content_tag(:p, word) } + [f.label(:name), f.label(:email)]).join.html_safe }
+        end
+      end
+    RUBY
     File.write('admin/controllers/broken.rb', "SampleProject::Admin.controllers(:broken) { get(:index) { raise 'broken' } }\n")
     File.write('admin/controllers/more.rb', File.read("#{__dir__}/more_controllers.rb"))
     # Made by hand, without a page for one record.

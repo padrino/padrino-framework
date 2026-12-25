@@ -334,32 +334,75 @@ describe 'The helpers of the new admin' do
       I18n.reload!
     end
 
-    it "should be the admin's own, and change nothing on the project's other pages" do
-      I18n.locale = :de
-      assert_equal %w[Konto Konten Vorname E-Mail],
-                   [view.mt(:account), view.admin_page_name(:accounts), view.admin_column_name(:account, :name), view.admin_column_name(:account, :email)]
+    # What the pages of the new admin say: the name of the model, of its page and of its columns, and those in a sentence.
+    def said
+      [view.admin_model_name(:account), view.admin_page_name(:accounts), view.admin_column_name(:account, :name),
+       view.pat(:add_model, model: view.admin_model_word(:account)), view.admin_model_word(:account, 2), view.admin_column_words(:account, %i[surname email])]
+    end
+
+    # The backend of an admin, on that of the project.
+    def in_admin(locale)
+      I18n.locale = locale
+      Padrino::Admin::EnglishFallback.new(->(_env) { yield }).call({})
+    end
+
+    it 'should be there for no helper that other pages have too' do
       account = Class.new { def self.name; 'Account'; end }.new
-      form = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(view, account)
-      view.extend(Padrino::Helpers::FormHelpers)
-      assert_match(/>Name/, form.label(:name))
-      assert_equal ['Name', nil], [view.mat(:account, :name), I18n.t('models', default: nil)&.dig(:account)]
+      form = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(view.extend(Padrino::Helpers::FormHelpers), account)
+      asked = -> { [view.pat(:account), view.pat(:accounts), view.mt(:account), view.mt(:accounts), view.mat(:account, :email), view.mat(:accounts, :name)] }
+      @admin_locales.grep(%r{/admin/}).each do |file|
+        I18n.locale = File.basename(file, '.yml')
+        assert_equal %w[Account Accounts Account Accounts Email Name], asked.call, file
+        assert_equal ['add account', nil], [view.pat(:none, default: 'add %{model}', model: :account), I18n.t('models', default: nil)&.dig(:account)]
+        assert_match(/>Name/, form.label(:name))
+      end
+    end
+
+    it 'should be for the model that signs in' do
+      I18n.locale = :de
+      assert_equal ['Konto', 'Konten', 'Vorname', 'Konto erstellen', 'Konten', 'Nachname, E-Mail'], said
+      assert_equal %w[Buyer Name], [view.admin_model_name(:buyer), view.admin_column_name(:buyer, :name)]
       view.settings.stubs(admin_model: 'User')
-      assert_equal %w[Account Accounts Name], [view.mt(:account), view.admin_page_name(:accounts), view.admin_column_name(:account, :name)], 'another model signs in'
+      assert_equal ['Account', 'Accounts', 'Name', 'Account erstellen', 'Accounts', 'Surname, Email'], said
     end
 
     it 'should be written as in the middle of a sentence there, but for those of the project' do
-      said = lambda do |locale|
-        I18n.locale = locale
-        [view.pat(:add_model, model: :account), view.pat(:deleted_many, count: 2, models: :accounts), view.admin_column_words(:account, %i[name surname email])]
+      assert_equal ['Account', 'Accounts', 'Name', 'New account', 'accounts', 'surname, email'], said
+      I18n.locale = :fr
+      assert_equal ['Compte', 'Comptes', 'Prénom', 'Ajouter compte', 'comptes', 'nom, e-mail'], said
+      I18n.backend.store_translations(:fr, models: { account: { name: { one: 'Membre' }, attributes: { surname: 'Nom complet' } } })
+      assert_equal ['Membre', 'Comptes', 'Prénom', 'Ajouter Membre', 'comptes', 'Nom complet, e-mail'], said
+    end
+
+    it "should come after the project's in the same language, and before those in another" do
+      english = { name: { one: 'Member', other: 'Members' }, attributes: { name: 'First name', email: 'Email address' } }
+      german = { name: { one: 'Mitglied', other: 'Mitglieder' }, attributes: { name: 'Rufname' } }
+      ours = ['Konto', 'Konten', 'Vorname', 'Konto erstellen', 'Konten', 'Nachname, E-Mail']
+      theirs = ['Mitglied', 'Mitglieder', 'Rufname', 'Mitglied erstellen', 'Mitglieder', 'Nachname, E-Mail']
+      in_english = ['Member', 'Members', 'First name', 'New Member', 'Members', 'surname, Email address']
+      { {} => ours, { en: english } => ours, { de: german } => theirs, { en: english, de: german } => theirs }.each do |project, words|
+        I18n.reload!
+        project.each { |locale, texts| I18n.backend.store_translations(locale, models: { account: texts }) }
+        assert_equal words, in_admin(:de) { said }, project.keys.inspect
+        assert_equal in_english, in_admin(:en) { said } if project[:en]
       end
-      assert_equal ['New account', 'name, surname, email'], said.call(:en).values_at(0, 2)
-      assert_match(/ accounts\b/, said.call(:en)[1])
-      assert_equal 'prénom, nom, e-mail', said.call(:fr)[2]
-      assert_match(/ compte\z/, said.call(:fr)[0])
-      assert_equal 'Vorname, Nachname, E-Mail', said.call(:de)[2]
-      I18n.backend.store_translations(:fr, models: { account: { name: { one: 'Membre' }, attributes: { name: 'Nom complet' } } })
-      assert_match(/ Membre\z/, said.call(:fr)[0])
-      assert_equal 'Nom complet, nom, e-mail', said.call(:fr)[2]
+      I18n.backend.store_translations(:sk, hello: 'Ahoj')
+      I18n.available_locales = nil
+      assert_equal ['Member'] * 2, in_admin(:sk) { [view.admin_model_name(:account), I18n.t('models.account.name.one')] }, 'a language that neither has'
+    end
+
+    it "should follow the project's own fallbacks, and none for a text that must be in one language" do
+      backend = I18n.backend
+      I18n.backend = Class.new(I18n::Backend::Simple) { include I18n::Backend::Fallbacks }.new
+      I18n.backend.store_translations(:en, models: { account: { name: { one: 'Member', other: 'Members' } } })
+      I18n.backend.store_translations(:'de-AT', hello: 'Servus')
+      I18n.available_locales = nil
+      words = ['Konto', 'Konten', 'Vorname', 'Konto erstellen', 'Konten', 'Nachname, E-Mail']
+      assert_equal([words] * 2, %i[de de-AT].map { |locale| in_admin(locale) { said } })
+    ensure
+      I18n.locale = :en
+      I18n.backend = backend
+      I18n.available_locales = nil
     end
 
     it 'should give way to those of a project locale loaded before Padrino::Admin' do
@@ -384,7 +427,7 @@ describe 'The helpers of the new admin' do
         I18n.locale = :de
 
         assert_equal 'Projekt-Speichern', view.pat(:save)
-        assert_equal 'Benutzer', view.mt(:account)
+        assert_equal 'Benutzer', view.admin_model_name(:account)
         assert_equal 'Benutzerkonten', view.admin_page_name(:accounts)
         assert_equal 'Projekt-Mail', view.admin_column_name(:account, :email)
         assert_equal 'Nachname', view.admin_column_name(:account, :surname)
@@ -414,7 +457,7 @@ describe 'The helpers of the new admin' do
         I18n.reload!
         I18n.locale = :fr
 
-        assert_equal 'Membre', view.mt(:account)
+        assert_equal 'Membre', view.admin_model_name(:account)
         assert_equal 'Comptes', view.admin_page_name(:accounts)
         assert_equal 'Profil', view.admin_column_name(:account, :role)
         assert_equal 'Mot de passe', view.admin_column_name(:account, :password)

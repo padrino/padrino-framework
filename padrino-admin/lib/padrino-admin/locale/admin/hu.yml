@@ -197,14 +197,14 @@ hu:
         '500':
           title: "Hiba 500"
           description: "Szerverhiba"
-      account:
-        name:
-          one: "Fiók"
-          other: "Fiókok"
-        attributes:
-          name: "Keresztnév"
-          surname: "Vezetéknév"
-          email: "E-mail"
-          password: "Jelszó"
-          password_confirmation: "Jelszó megerősítése"
-          role: "Szerepkör"
+    admin_account:
+      name:
+        one: "Fiók"
+        other: "Fiókok"
+      attributes:
+        name: "Keresztnév"
+        surname: "Vezetéknév"
+        email: "E-mail"
+        password: "Jelszó"
+        password_confirmation: "Jelszó megerősítése"
+        role: "Szerepkör"

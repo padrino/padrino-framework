@@ -131,7 +131,7 @@ module Padrino
 
         # A record's kind and its label, such as "Order #10338".
         def admin_record_title(record)
-          "#{mt(admin_model_key(record.class))} #{admin_record_label(record, admin_page_of(record.class)&.fetch(:title))}"
+          "#{admin_model_name(record.class)} #{admin_record_label(record, admin_page_of(record.class)&.fetch(:title))}"
         end
 
         # What other pages call a record that is linked: its name and surname, else what names it on its own page, else

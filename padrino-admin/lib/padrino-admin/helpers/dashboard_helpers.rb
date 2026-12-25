@@ -138,7 +138,7 @@ module Padrino
           rows.uniq! { |_, _, record, _| [record.class, admin_record_key(record)] } # of two pages for one model
           rows = rows.sort_by.with_index { |(*, time), index| [-time.to_time.to_f, index] }.lazy.filter_map do |page, declaration, record, time|
             found = admin_dashboard_record(declaration, record, enum_only: true)
-            found.merge(model: mt(page[:word]), path: found[:path] || page[:path], time: time)
+            found.merge(model: admin_model_name(record.class), path: found[:path] || page[:path], time: time)
           rescue StandardError => e
             admin_dashboard_warn(declaration[:model], e)
           end

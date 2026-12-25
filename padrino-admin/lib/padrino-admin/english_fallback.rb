@@ -41,7 +41,7 @@ module Padrino
       class Backend < SimpleDelegator
         def translate(locale, key, options = {})
           # A default can be another key, which comes back here: that one must not end the search in English.
-          return super if Thread.current[:padrino_admin_translating]
+          return super if Thread.current[:padrino_admin_translating] || options[:fallback] == false
 
           begin
             Thread.current[:padrino_admin_translating] = true
