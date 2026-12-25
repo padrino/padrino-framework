@@ -628,6 +628,29 @@ describe 'ProjectGenerator' do
           assert_equal({ test: false }, connections.first.slice(:test))
         end
       end
+
+      it 'should connect to DATABASE_URL in production only' do
+        require 'sequel'
+        previous = ENV.delete('DATABASE_URL')
+        urls = []
+        Sequel.stubs(:connect).with { |url, _options| urls << url }
+        connect = lambda do |adapter, env|
+          Padrino.stubs(:env).returns(env)
+          Object.new.tap { |config| def config.logger; end }.instance_eval(File.read("#{@apptmp}/#{adapter}/config/database.rb"))
+          urls.last
+        end
+        %w[postgres mysql2 trilogy sqlite].each do |adapter|
+          capture_io { generate(:project, adapter, "--root=#{@apptmp}", '--orm=sequel', "--adapter=#{adapter}") }
+          ENV.delete('DATABASE_URL')
+          assert_match(/#{adapter}_production/, connect.call(adapter, :production))
+          ENV['DATABASE_URL'] = 'postgres://db.example.com/shop'
+          assert_equal 'postgres://db.example.com/shop', connect.call(adapter, :production)
+          assert_match(/#{adapter}_development/, connect.call(adapter, :development))
+          assert_match(/#{adapter}_test/, connect.call(adapter, :test))
+        end
+      ensure
+        ENV['DATABASE_URL'] = previous
+      end
     end
 
     describe 'for activerecord' do
@@ -1276,10 +1299,11 @@ describe 'ProjectGenerator' do
     it 'should tailor Dockerfile packages and server for activerecord postgres, mongoid, none, and vite' do
       capture_io { generate(:project, 'pg_app', "--root=#{@apptmp}", '-d=activerecord', '-a=postgres', '--server=falcon', '--script=none', '--docker') }
       pg_docker = File.read("#{@apptmp}/pg_app/Dockerfile")
+      assert_match(%r{^#   -e DATABASE_URL=postgres://USER:PASSWORD@HOST/DATABASE$}, pg_docker)
+      refute_match(/password/, pg_docker)
       assert_includes pg_docker, 'run `bundle exec rake ar:create ar:migrate` in a container'
       assert_includes pg_docker, 'libpq-dev'
       assert_includes pg_docker, 'libpq5'
-      assert_includes pg_docker, "database server's host, user and password"
       assert_includes pg_docker, '"-a", "falcon"'
 
       capture_io { generate(:project, 'mongo_app', "--root=#{@apptmp}", '-d=mongoid', '--script=none', '--docker') }
@@ -1404,7 +1428,7 @@ describe 'ProjectGenerator' do
       pg_raw = File.read("#{@apptmp}/pg_ci/.github/workflows/ci.yml")
       pg_yaml = YAML.safe_load(pg_raw)
       pg_steps = pg_yaml['jobs']['test']['steps']
-      assert_match(/^ +# In config.database\.rb, give the test entry .*127\.0\.0\.1.*\n +# Then create and migrate the database: bundle exec rake ar:create ar:migrate$/, pg_raw)
+      assert_match(%r{^ +# Then add its address to `env:` above: DATABASE_URL: postgres://USER:PASSWORD@127\.0\.0\.1/DATABASE\n +# Then create and migrate the database: bundle exec rake ar:create ar:migrate$}, pg_raw)
       assert_includes pg_steps.map { |s| s['run'] }, 'bundle exec rake spec'
       assert_match(/Add a database service/, pg_out)
 

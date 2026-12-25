@@ -284,14 +284,21 @@ module Padrino
         return ['Then set MONGO_URI to point at it.'] if @_components[:orm].to_s == 'mongoid'
         return if sql_adapter.nil? || sql_adapter == 'sqlite'
 
-        ["In config/database.rb, give the test entry the service's user and password, and 127.0.0.1 as its host (no socket).",
+        entry = "In config/database.rb, give the test entry the service's user and password, and 127.0.0.1 as its host (no socket)."
+        entry = "Then add its address to `env:` above: DATABASE_URL: #{database_url('127.0.0.1')}" if @_components[:orm].to_s == 'activerecord'
+        [entry,
          "Then create and migrate the database: #{database_setup_command}"]
       end
 
       def docker_database_host
         return 'Add `-e MONGO_URI=mongodb://HOST:27017/DATABASE` to the run command.' if @_components[:orm].to_s == 'mongoid'
 
-        "Before you build, give the production entry in\n# config/database.rb your database server's host, user and password (no socket)."
+        "Give the address of your database to every container:\n#   -e DATABASE_URL=#{database_url('HOST')}"
+      end
+
+      def database_url(host)
+        scheme = { 'mysql' => 'mysql2' }.fetch(sql_adapter, sql_adapter)
+        "#{scheme}://USER:PASSWORD@#{host}/DATABASE"
       end
 
       def test_commands

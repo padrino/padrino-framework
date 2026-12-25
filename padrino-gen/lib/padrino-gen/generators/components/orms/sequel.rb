@@ -3,7 +3,7 @@ SEQUEL = <<~SEQUEL unless defined?(SEQUEL)
   # test: false connects on first use, so rake sq:create can run before the database exists.
   Sequel::Model.db = case Padrino.env
     when :development then Sequel.connect(!DB_DEVELOPMENT!, loggers: [logger], test: false)
-    when :production  then Sequel.connect(!DB_PRODUCTION!,  loggers: [logger], test: false)
+    when :production  then Sequel.connect(ENV.fetch('DATABASE_URL', !DB_PRODUCTION!), loggers: [logger], test: false)
     when :test        then Sequel.connect(!DB_TEST!,        loggers: [logger], test: false)
   end
 SEQUEL
