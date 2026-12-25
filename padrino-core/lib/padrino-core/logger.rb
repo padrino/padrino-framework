@@ -93,7 +93,7 @@ module Padrino
           if args.size > 1
             bench(args[0], args[1], args[2], name)
           elsif is_a?(Padrino::Logger) && formatter
-            add(number, nil, *args, &block)
+            block ? add(number, nil, *args, &block) : add(number, args[0])
           else
             args = args[0] ? [args[0], ': ', block.call] : [block.call] if block
             location = resolve_source_location(caller(1).shift) if enable_source_location?
@@ -479,7 +479,6 @@ module Padrino
     def initialize(options = {})
       @buffer           = []
       @auto_flush       = options.key?(:auto_flush) ? options[:auto_flush] : true
-      self.level        = options[:log_level] || :debug
       @log              = options[:stream] || $stdout
       @log.sync         = true
       @format_datetime  = options[:format_datetime] || '%d/%b/%Y %H:%M:%S'
@@ -489,6 +488,7 @@ module Padrino
       @source_location  = options[:source_location]
       @sanitize_encoding = options[:sanitize_encoding] || false
       @sanitize_encoding = Encoding.default_external if @sanitize_encoding == true
+      self.level = options[:log_level] || :debug
       colorize! if @colorize_logging
     end
 
@@ -571,7 +571,8 @@ module Padrino
       message, progname = block_given? ? [yield, progname] : [progname, nil] if message.nil?
       progname ||= self.progname
       if formatter
-        write(formatter.call(name.to_s.upcase, Time.now, progname, message))
+        line = formatter.call(name.to_s.upcase, Time.now, progname, message).to_s
+        write(line) unless line.empty?
       else
         write(format(progname ? "#{progname}: #{message}" : message, name))
       end
@@ -600,7 +601,8 @@ module Padrino
     def <<(message = nil)
       message += "\n" unless message[-1] == "\n"
       self.class.mutex.synchronize { @buffer << message }
-      flush if @auto_flush
+      # The class's own: ActiveSupport::TaggedLogging extends a logger with a flush that ends its tags.
+      self.class.instance_method(:flush).bind_call(self) if @auto_flush
       message
     end
     alias write <<

@@ -366,6 +366,37 @@ describe 'Padrino::Logger used as a Ruby Logger' do
     assert_match(/^   INFO -  as before\n\z/, @log.string)
   end
 
+  it 'should write what a formatter returns as a string, and nothing for nil or an empty one' do
+    logger = logger_for
+    logger.formatter = proc { |_, _, _, message| message }
+    logger.info 'one'
+    logger.info nil
+    logger.info ''
+    logger.info :two
+    assert_equal "one\ntwo\n", @log.string
+  end
+
+  it 'should give the message to an add of its own that takes two arguments, with a formatter' do
+    logger = logger_for(:debug, class: Class.new(Padrino::Logger) { def add(level, message = nil); super(level, "own #{message}"); end })
+    logger.formatter = proc { |_, _, _, message| message }
+    logger.info 'one'
+    assert_equal "own one\n", @log.string
+  end
+
+  # As ActiveSupport::TaggedLogging does.
+  it 'should not call the flush a module adds after every line, only the one of its class' do
+    logger = logger_for(:debug, class: Class.new(Padrino::Logger) { def flush; super; @log.write('|'); end })
+    logger.extend(Module.new { def flush; raise 'called'; end })
+    logger.info 'one'
+    assert_equal "   INFO -  one\n|", @log.string
+  end
+
+  it 'should call a level= of its own on a complete logger' do
+    logger = logger_for(:debug, class: Class.new(Padrino::Logger) { def level=(value); super; info "level #{value}"; end })
+    logger.level = :info
+    assert_equal "   INFO -  level debug\n   INFO -  level info\n", @log.string
+  end
+
   it 'should use its progname and datetime_format' do
     logger = logger_for
     logger.progname = 'worker'
