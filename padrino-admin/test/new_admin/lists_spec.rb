@@ -326,14 +326,14 @@ describe 'A list' do
     file = 'admin/views/jobs/index.erb'
     before = File.read(file)
     File.write(file, before.sub(/columns = \[.*?\]/m, 'columns = %i[title made_on rush lock_version id state]'))
-    ADMIN.reload!
+    SampleProject::Admin.reload!
     page = visit('/admin/jobs')
     classes = page.css('thead th').map { |head| head['class']&.sub('text-end ', '') }
     assert_equal [nil, *['d-none d-sm-table-cell'] * 3, 'd-none d-xl-table-cell', nil], classes
     assert_equal [['Lock version: 0', 'ID: 2'], ['Rush', 'Lock version: 0', 'ID: 1']], lines
   ensure
     File.write(file, before)
-    ADMIN.reload!
+    SampleProject::Admin.reload!
   end
 
   it 'has no line without a value for it, and asks the database for nothing more' do

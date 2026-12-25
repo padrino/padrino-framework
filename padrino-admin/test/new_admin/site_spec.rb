@@ -108,7 +108,7 @@ describe 'The menu and the account' do
                  menu.css('a, button').map { |item| [item.text.strip, item['href'] || item['value'], item['aria-current']].compact })
     # A second admin has a session of its own.
     assert_match %r{/admin/sessions/new\z}, submit(menu.css('form').last)['Location']
-    assert_nil browser.last_request.session[ADMIN.session_id]
+    assert_nil browser.last_request.session[SampleProject::Admin.session_id]
   end
 
   { '/admin' => 'admin', '/office/staff' => 'viewer' }.each do |root, role|
@@ -177,11 +177,11 @@ describe 'The menu and the account' do
     assert_equal 302, change(typed).status
     assert_equal 'hashed:new password', account[3]
 
-    app = ADMIN.new!
+    app = SampleProject::Admin.new!
     app.stubs(session: {}, current_account: Object.new)
     refute app.admin_own_password?('password123')
     session = browser('viewer').last_request.env['rack.session'].to_h
-    app.stubs(session: session, access_control: ADMIN.access_control, request: stub(session_options: {}))
+    app.stubs(session: session, access_control: SampleProject::Admin.access_control, request: stub(session_options: {}))
     assert_includes session.values, 'vera'
     app.set_current_account(nil)
     refute_includes session.values, 'vera', 'after signing out'
@@ -498,9 +498,9 @@ describe 'Every page' do
 
     job = Object.const_set(:NightJob, Class.new(Job)).new
     job.state = 'queued'
-    assert_equal 'Waiting', Nokogiri::HTML.fragment(ADMIN.new!.admin_value(job, :state)).text, 'a class that inherits from it'
+    assert_equal 'Waiting', Nokogiri::HTML.fragment(SampleProject::Admin.new!.admin_value(job, :state)).text, 'a class that inherits from it'
     I18n.backend.store_translations(:en, models: { night_job: { values: { state: { queued: 'Asleep' } } } })
-    assert_equal 'Asleep', Nokogiri::HTML.fragment(ADMIN.new!.admin_value(job, :state)).text
+    assert_equal 'Asleep', Nokogiri::HTML.fragment(SampleProject::Admin.new!.admin_value(job, :state)).text
   ensure
     I18n.reload!
     Object.send(:remove_const, :NightJob) if defined?(NightJob)

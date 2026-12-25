@@ -2,6 +2,7 @@
 # its tables and models, generates a page for most of them, and gives the specs of this folder a browser.
 # Development, as the generated config/apps.rb turns CSRF protection off in the test environment.
 ENV['RACK_ENV'] = 'development'
+ENV['TZ'] = 'UTC' # Sequel reads the times that the specs store as local ones
 ON_SEQUEL = ENV['ORM'] == 'sequel'
 MORE_PAGES = {} # more_controllers.rb fills it whenever it is loaded
 require 'minitest/autorun'
@@ -100,7 +101,6 @@ Shop.generate
 Padrino.reload!
 # The first request loads the changed files again, and with them what a spec had set.
 Rack::MockRequest.new(Padrino.application).get('/admin/sessions/new')
-ADMIN = SampleProject::Admin
 SQL = []
 if ON_SEQUEL
   logger = Object.new
@@ -152,7 +152,7 @@ module ShopHelpers
   # A browser of someone who has signed in, or hasn't, with +role+ nil.
   def browser(role = 'admin')
     @browsers[role] ||= Rack::Test::Session.new(Padrino.application).tap do |browser|
-      browser.env('rack.session', [ADMIN, SampleProject::Staff].flat_map { |admin| signed_in(admin, account_id(role)) }.to_h) if role
+      browser.env('rack.session', [SampleProject::Admin, SampleProject::Staff].flat_map { |admin| signed_in(admin, account_id(role)) }.to_h) if role
     end
   end
 

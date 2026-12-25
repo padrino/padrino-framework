@@ -16,11 +16,11 @@ describe 'The states of a list' do
   end
 
   def with_page(options, name = 'jobs')
-    page = ADMIN.admin_pages[name]
-    ADMIN.admin_pages[name] = page.merge(options)
+    page = SampleProject::Admin.admin_pages[name]
+    SampleProject::Admin.admin_pages[name] = page.merge(options)
     yield
   ensure
-    ADMIN.admin_pages[name] = page
+    SampleProject::Admin.admin_pages[name] = page
   end
 
   # What the first page has of a model.

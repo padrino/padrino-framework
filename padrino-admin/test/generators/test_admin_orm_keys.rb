@@ -82,6 +82,7 @@ describe 'AdminOrmKeys' do
       %w[item product log event token country year detail].each(&generate)
       # What the message says to do.
       Detail.unrestrict_primary_key
+      File.write('models/detail.rb', File.read('models/detail.rb').sub("Sequel::Model\n") { |line| "#{line}  unrestrict_primary_key\n" })
       File.delete(*Dir['admin/views/details/_form.*'])
       generate.call('detail')
       %w[item product log event country year detail].each { |name| load "admin/controllers/#{name.pluralize}.rb" }

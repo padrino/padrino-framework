@@ -24,11 +24,11 @@ describe 'What an account may see and set' do
 
   # Has other pages until the end of the block: +pages+ by their controller, before or after the rest.
   def with_pages(pages, first: false)
-    before = ADMIN.admin_pages.dup
-    ADMIN.admin_pages.replace((first ? pages.merge(before) : before).merge(pages))
+    before = SampleProject::Admin.admin_pages.dup
+    SampleProject::Admin.admin_pages.replace((first ? pages.merge(before) : before).merge(pages))
     yield
   ensure
-    ADMIN.admin_pages.replace(before)
+    SampleProject::Admin.admin_pages.replace(before)
   end
 
   describe 'with the page of buyers closed' do
@@ -94,7 +94,7 @@ describe 'What an account may see and set' do
 
   it 'keeps the key of a saved record, also when the page has a field for the key of a new one' do
     add :countries, code: 'no', name: 'Norge'
-    with_pages({ 'countries' => ADMIN.admin_pages['countries'].merge(fields: %i[code name]) }) do
+    with_pages({ 'countries' => SampleProject::Admin.admin_pages['countries'].merge(fields: %i[code name]) }) do
       lines = logged { assert_equal 302, send_form('/admin/countries/update/no', 'country[code]' => 'se', 'country[name]' => 'Norway') }
       assert_equal [[%w[no Norway]], true], [stored('SELECT code, name FROM countries'), lines[0].start_with?('The form of Country sent code,')]
       assert_equal 302, send_form('/admin/countries/create', 'country[code]' => 'se', 'country[name]' => 'Sverige')
@@ -128,7 +128,7 @@ describe 'What an account may see and set' do
   it 'gives the number of a record whose page names no title' do
     add :buyers, name: 'Ada'
     add :sales, number: 'S1', stage: 'packed', buyer_id: 1
-    with_pages({ 'buyers' => ADMIN.admin_pages['buyers'].merge(title: nil) }) do
+    with_pages({ 'buyers' => SampleProject::Admin.admin_pages['buyers'].merge(title: nil) }) do
       assert_equal '#1', record(visit('/admin/sales/show/1'))['Buyer'].text.strip
       %w[/admin/sales /admin/sales/edit/1 /admin/].each { |path| refute_match(/Ada/, visit(path).to_html, path) }
     end
@@ -196,7 +196,7 @@ describe 'What an account may see and set' do
     it "goes by the page that is open for a record of a class with a page of its own, declared #{first ? 'first' : 'last'}" do
       add :letters, title: 'L', type: 'Reminder', buyer_id: 1
       letters = -> { stored('SELECT title, buyer_id FROM letters').flatten }
-      with_pages(MORE_PAGES.merge('letters' => ADMIN.admin_pages['letters'].merge(fields: [:title], title: :id)), first: first) do
+      with_pages(MORE_PAGES.merge('letters' => SampleProject::Admin.admin_pages['letters'].merge(fields: [:title], title: :id)), first: first) do
         %w[admin editor].each { |role| logged { assert_equal 302, send_form('/admin/letters/update/1', { 'letter[title]' => role, 'letter[buyer_id]' => '9' }, role) } }
         assert_equal ['editor', 1], letters.call
         assert_includes visit('/admin/letters').at_css('.alert-success').text, 'Reminder #1'
@@ -208,13 +208,13 @@ describe 'What an account may see and set' do
 
   it 'shows a new record of two pages once on the first page' do
     add :buyers, name: 'Ada', created_at: '2026-01-01 00:00:00'
-    with_pages({ 'dispatch' => ADMIN.admin_pages['buyers'].merge(controller: :dispatch) }) do
+    with_pages({ 'dispatch' => SampleProject::Admin.admin_pages['buyers'].merge(controller: :dispatch) }) do
       assert_equal ['/admin/buyers/show/1'], visit('/admin/').css('.admin-feed a').map { |link| link['href'] }.grep(/show/)
     end
   end
 
   it 'refuses to save a form in a controller without a page for the record, unless it is told the fields' do
-    ADMIN.admin_pages['dispatch'] = MORE_PAGES['dispatch']
+    SampleProject::Admin.admin_pages['dispatch'] = MORE_PAGES['dispatch']
     %w[raw dispatch].each do |controller| # the page of the second one is for another model
       assert_equal 500, send_form("/admin/#{controller}/create", 'team[title]' => 'Core', 'team[remarks]' => 'x')
       assert_match(/\AThis controller has no admin_page for Team: name the fields/, browser.last_request.env['sinatra.error'].message)
@@ -228,7 +228,7 @@ describe 'What an account may see and set' do
     send_form('/admin/raw/change_many', 'column' => 'status', 'value' => 'paid', 'ids[]' => '1')
     assert_equal ['refused', [[5, 0]]], [browser.last_response.body, stored('SELECT total, status FROM sales')], 'what the page of another controller allows is not for this one'
   ensure
-    ADMIN.admin_pages.delete('dispatch')
+    SampleProject::Admin.admin_pages.delete('dispatch')
   end
 
   it 'sets the class of a record nowhere, as a wrong word there breaks its page' do
@@ -241,7 +241,7 @@ describe 'What an account may see and set' do
 
   it 'takes a list only for a field that is named as one' do
     add :buyers, name: 'A'
-    page = ADMIN.admin_pages['buyers']
+    page = SampleProject::Admin.admin_pages['buyers']
     with_pages({ 'buyers' => page.merge(fields: [:name, { names: [] }]) }) { assert_empty(logged { send_form('/admin/buyers/update/1', 'buyer[names][]' => 'B') }) }
     assert_equal [['B']], stored('SELECT name FROM buyers')
     with_pages({ 'buyers' => page.merge(fields: []) }) { logged { assert_equal 302, send_form('/admin/buyers/update/1', 'buyer[name]' => 'C') } }
@@ -326,7 +326,7 @@ describe 'What an account may see and set' do
       assert_equal 200, one.get('/admin/profile').status
       other.get('/admin/profile?theme=x')
       assert_equal '/admin/sessions/new', address(other.last_response['Location'])
-      assert_empty other.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/), 'what was typed to sign in is gone too'
+      assert_empty other.last_request.session.to_hash.keys.grep(/#{SampleProject::Admin.session_id}/), 'what was typed to sign in is gone too'
       send_password(other, 'new password')
       assert_equal ['/admin/profile?theme=x', 200], [address(other.last_response['Location']), other.get('/admin/profile').status]
 
@@ -346,15 +346,15 @@ describe 'What an account may see and set' do
       refute_includes session.inspect, 'hashed:password123'
       assert_equal(1, session.count { |name, _| name.to_s.end_with?('_password') })
       viewer.delete('/admin/sessions/destroy', authenticity_token: token(viewer))
-      assert_empty viewer.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/)
+      assert_empty viewer.last_request.session.to_hash.keys.grep(/#{SampleProject::Admin.session_id}/)
     end
 
     # What the session of +account+ holds for each value of the setting, where it has one.
     def mark(account, *setting)
-      ADMIN.set :admin_password_column, *setting unless setting.empty?
-      ADMIN.new!.send(:admin_password_mark, account)
+      SampleProject::Admin.set :admin_password_column, *setting unless setting.empty?
+      SampleProject::Admin.new!.send(:admin_password_mark, account)
     ensure
-      ADMIN.singleton_class.send(:remove_method, :admin_password_column) unless setting.empty?
+      SampleProject::Admin.singleton_class.send(:remove_method, :admin_password_column) unless setting.empty?
     end
 
     it 'goes by each of the usual columns for the digest of a password that the account has, or by the one that a setting names' do
@@ -369,11 +369,11 @@ describe 'What an account may see and set' do
       end
       other = Struct.new(:secret_word, :password_digest).new('x', 'y')
       assert_equal [digest, nil], [mark(other, :secret_word), mark(other, nil)]
-      pages = ADMIN.admin_pages.dup
-      ADMIN.admin_pages.clear
+      pages = SampleProject::Admin.admin_pages.dup
+      SampleProject::Admin.admin_pages.clear
       assert_nil mark(other), 'an admin of an older version'
     ensure
-      ADMIN.admin_pages.replace(pages) if pages
+      SampleProject::Admin.admin_pages.replace(pages) if pages
     end
 
     it 'keeps an account without such a column signed in, and says so once in the log' do
@@ -384,32 +384,32 @@ describe 'What an account may see and set' do
       assert_equal 1, logged.size
       assert_match(/ has none of crypted_password, .*`set :admin_password_column`/, logged.first)
     ensure
-      ADMIN.remove_instance_variable(:@_admin_password_warned)
+      SampleProject::Admin.remove_instance_variable(:@_admin_password_warned)
     end
 
     it 'keeps everyone signed in with the setting off, and names it for a column that the account has not' do
-      ADMIN.set :admin_password_column, nil
+      SampleProject::Admin.set :admin_password_column, nil
       viewer = sign_in('password123')
       run_sql "UPDATE accounts SET crypted_password = 'hashed:other' WHERE role = 'viewer'"
       assert_equal 200, viewer.get('/admin/profile').status
-      ADMIN.set :admin_password_column, :gone_column
-      error = assert_raises(Padrino::Admin::AccessControlError) { ADMIN.new!.send(:admin_password_mark, Account.find_by_id(1)) }
+      SampleProject::Admin.set :admin_password_column, :gone_column
+      error = assert_raises(Padrino::Admin::AccessControlError) { SampleProject::Admin.new!.send(:admin_password_mark, Account.find_by_id(1)) }
       assert_equal "The setting admin_password_column is gone_column, which Account doesn't have", error.message
       assert_equal 500, viewer.get('/admin/profile').status
     ensure
-      ADMIN.singleton_class.send(:remove_method, :admin_password_column)
+      SampleProject::Admin.singleton_class.send(:remove_method, :admin_password_column)
     end
   end
 
   it 'leaves no mark in the session of an admin that finds the account in its own way' do
-    ADMIN.current_account_from { Account.first }
+    SampleProject::Admin.current_account_from { Account.first }
     browser = Rack::Test::Session.new(Padrino.application)
     form = Nokogiri::HTML(browser.get('/admin/profile').body).at_css('form.admin-form')
     browser.post(form['action'], fields(form).to_h.merge('account[name]' => 'Own way'))
     assert_equal 'Own way', stored('SELECT name FROM accounts WHERE id = 1').flatten.first
-    assert_empty browser.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/)
+    assert_empty browser.last_request.session.to_hash.keys.grep(/#{SampleProject::Admin.session_id}/)
   ensure
-    ADMIN.remove_instance_variable(:@current_account_from)
+    SampleProject::Admin.remove_instance_variable(:@current_account_from)
   end
 
   it 'asks the browser to keep no page of someone who is signed in, and those with a form until signing out' do
