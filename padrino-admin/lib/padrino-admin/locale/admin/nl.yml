@@ -196,15 +196,14 @@ nl:
         '500':
           title: "Fout 500"
           description: "Serverfout"
-  models:
-    account:
-      name:
-        one: "Account"
-        other: "Accounts"
-      attributes:
-        name: "Voornaam"
-        surname: "Achternaam"
-        email: "E-mail"
-        password: "Wachtwoord"
-        password_confirmation: "Wachtwoord bevestigen"
-        role: "Rol"
+      account:
+        name:
+          one: "Account"
+          other: "Accounts"
+        attributes:
+          name: "Voornaam"
+          surname: "Achternaam"
+          email: "E-mail"
+          password: "Wachtwoord"
+          password_confirmation: "Wachtwoord bevestigen"
+          role: "Rol"

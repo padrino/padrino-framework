@@ -56,8 +56,8 @@ module Padrino
           options = args.last.is_a?(Hash) ? args.pop : {}
           options[:default] ||= Padrino::Inflections.humanize(word)
           model, models = options.values_at(:model, :models)
-          options[:model] = admin_singular(model) || admin_noun(model.to_s.tr('_', ' ')) if model.is_a?(Symbol)
-          options[:models] = admin_plural(models) || admin_noun(models.to_s.tr('_', ' ')) if models.is_a?(Symbol)
+          options[:model] = admin_singular(model) || admin_noun(admin_account_word(model, 'name.one') || model.to_s.tr('_', ' ')) if model.is_a?(Symbol)
+          options[:models] = admin_plural(models) || admin_noun(admin_account_word(models, 'name.other') || models.to_s.tr('_', ' ')) if models.is_a?(Symbol)
           t("padrino.admin.#{word}", options)
         end
         alias pat padrino_admin_translate
@@ -94,7 +94,7 @@ module Padrino
         #   admin_column_name(:product, :sku) # => "SKU"
         #
         def admin_column_name(model, column)
-          t("models.#{model}.attributes.#{column}", default: Padrino::Inflections.humanize(column).gsub(CAPITALS, &:upcase))
+          t("models.#{model}.attributes.#{column}", default: admin_column_default(model, column))
         end
 
         ##
@@ -110,7 +110,7 @@ module Padrino
         #
         def admin_column_words(model, columns)
           columns.map do |column|
-            t("models.#{model}.attributes.#{column}", default: admin_noun(Padrino::Inflections.humanize(column)).gsub(CAPITALS, &:upcase))
+            t("models.#{model}.attributes.#{column}", default: admin_noun(admin_column_default(model, column)).gsub(CAPITALS, &:upcase))
           end.join(', ')
         end
 
@@ -137,7 +137,7 @@ module Padrino
         #   mt(:account)
         #
         def model_translate(model)
-          admin_singular(model) || Padrino::Inflections.humanize(model)
+          admin_singular(model) || admin_account_word(model, 'name.one') || Padrino::Inflections.humanize(model)
         end
         alias mt model_translate
 
@@ -152,7 +152,7 @@ module Padrino
         #   admin_page_name(:orders) # => "Bestellungen"
         #
         def admin_page_name(controller)
-          admin_plural(controller) || Padrino::Inflections.humanize(controller)
+          admin_plural(controller) || admin_account_word(controller, 'name.other') || Padrino::Inflections.humanize(controller)
         end
 
         ##
@@ -256,9 +256,21 @@ module Padrino
           name[:other] if name.is_a?(Hash)
         end
 
+        # The admin's own word in the current language for the model that signs in, when that is Account, or for a field of
+        # it. No other page of the project sees these, as they aren't in +models.account+.
+        def admin_account_word(model, key)
+          return unless %w[account accounts].include?(model.to_s) && settings.respond_to?(:admin_model) && admin_model_key(settings.admin_model) == :account
+
+          I18n.t("padrino.admin.account.#{key}", default: nil)
+        end
+
+        def admin_column_default(model, column)
+          admin_account_word(model, "attributes.#{column}") || Padrino::Inflections.humanize(column).gsub(CAPITALS, &:upcase)
+        end
+
         # A noun in the middle of a sentence. Of the admin's languages, only German writes it with a capital.
         def admin_noun(word)
-          I18n.locale.to_s.start_with?('de') ? word.capitalize : word.downcase
+          I18n.locale.to_s.start_with?('de') ? word.sub(/\A[[:lower:]]/, &:upcase) : word.downcase
         end
       end
     end

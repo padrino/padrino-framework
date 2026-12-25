@@ -401,7 +401,8 @@ describe 'Every page' do
     I18n.backend.reload!
   end
 
-  it 'shows translated account labels in German and French, while letting the app override them' do
+  it 'has its own words for an account, which those of the project replace' do
+    assert_equal ['Accounts', 'New account'], [visit('/admin/accounts').at_css('h1').text, shown.at_css('.admin-head .btn').text]
     I18n.locale = :de
     assert_equal 'Konten', visit('/admin/accounts').at_css('h1').text
     assert_equal 'Konten', shown.at_css('[data-menu-pages] a[href="/admin/accounts"]').text

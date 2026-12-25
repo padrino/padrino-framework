@@ -196,15 +196,14 @@ de:
         '500':
           title: "Fehler 500"
           description: "Server-Fehler"
-  models:
-    account:
-      name:
-        one: "Konto"
-        other: "Konten"
-      attributes:
-        name: "Vorname"
-        surname: "Nachname"
-        email: "E-Mail"
-        password: "Kennwort"
-        password_confirmation: "Kennwort bestätigen"
-        role: "Rolle"
+      account:
+        name:
+          one: "Konto"
+          other: "Konten"
+        attributes:
+          name: "Vorname"
+          surname: "Nachname"
+          email: "E-Mail"
+          password: "Kennwort"
+          password_confirmation: "Kennwort bestätigen"
+          role: "Rolle"

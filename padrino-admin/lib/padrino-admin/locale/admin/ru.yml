@@ -197,15 +197,14 @@ ru:
         '500':
           title: "Ошибка 500"
           description: "Ошибка сервера"
-  models:
-    account:
-      name:
-        one: "Учётная запись"
-        other: "Учётные записи"
-      attributes:
-        name: "Имя"
-        surname: "Фамилия"
-        email: "E-mail"
-        password: "Пароль"
-        password_confirmation: "Подтверждение пароля"
-        role: "Роль"
+      account:
+        name:
+          one: "Учётная запись"
+          other: "Учётные записи"
+        attributes:
+          name: "Имя"
+          surname: "Фамилия"
+          email: "E-mail"
+          password: "Пароль"
+          password_confirmation: "Подтверждение пароля"
+          role: "Роль"

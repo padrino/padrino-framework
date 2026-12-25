@@ -196,15 +196,14 @@ zh_tw:
         '500':
           title: "錯誤 500"
           description: "伺服器錯誤"
-  models:
-    account:
-      name:
-        one: "帳戶"
-        other: "帳戶"
-      attributes:
-        name: "名字"
-        surname: "姓氏"
-        email: "電子郵件"
-        password: "密碼"
-        password_confirmation: "確認密碼"
-        role: "角色"
+      account:
+        name:
+          one: "帳戶"
+          other: "帳戶"
+        attributes:
+          name: "名字"
+          surname: "姓氏"
+          email: "電子郵件"
+          password: "密碼"
+          password_confirmation: "確認密碼"
+          role: "角色"

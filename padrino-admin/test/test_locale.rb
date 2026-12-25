@@ -3,13 +3,13 @@ require_relative 'helper'
 describe 'Filters' do
   # Words that these languages share with English.
   same_as_english = {
-    'cs' => %w[Menu],
+    'cs' => %w[Menu Role],
     'da' => %w[System Menu],
     'de' => %w[System Details],
     'es' => ['No', 'Error', 'Error 403', 'Error 404', 'Error 500'],
     'fr' => ['Pagination', 'Page %{page} / %{total}', 'Page %{page}', 'Menu'],
-    'it' => %w[Email Password No Menu],
-    'nl' => %w[Filters Dashboard Menu Details],
+    'it' => %w[Email Password No Menu Account],
+    'nl' => %w[Filters Dashboard Menu Details Account Accounts],
     'no' => %w[System],
     'pl' => %w[Menu],
     'pt_br' => %w[Menu],
@@ -81,40 +81,11 @@ describe 'Filters' do
       end
     end
 
-    it "should define translated account model labels in #{name} admin locale" do
+    it "should have its own words for an account in #{name}, and no text outside padrino.admin" do
       data = YAML.load_file(file)[name]
-      account = data.dig('models', 'account')
-      assert account, "#{name} is missing models.account"
-      assert_kind_of Hash, account['name'], "#{name} models.account.name must be a one/other hash"
-      %w[one other].each do |form|
-        assert_kind_of String, account['name'][form], "#{name} models.account.name.#{form} missing"
-        refute_empty account['name'][form]
-      end
-
-      attrs = account['attributes']
-      assert_kind_of Hash, attrs, "#{name} models.account.attributes missing"
-      %w[name surname email password password_confirmation role].each do |field|
-        assert_kind_of String, attrs[field], "#{name} models.account.attributes.#{field} missing"
-        refute_empty attrs[field]
-      end
-
-      login = data.dig('padrino', 'admin', 'login')
-      assert_equal login['email'], attrs['email'], "#{name} email label should match login.email"
-      assert_equal login['password'], attrs['password'], "#{name} password label should match login.password"
-
-      en_account = YAML.load_file(File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__))['en']['models']['account']
-      shared_account = {
-        'cs' => %w[Role],
-        'it' => %w[Account Email Password],
-        'nl' => %w[Account Accounts]
-      }.fetch(name, [])
-      flatten.call(account, []).each do |key, value|
-        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "#{name}.models.account.#{key}: mojibake in #{value.inspect}")
-        next if name == 'en' || shared_account.include?(value)
-
-        en_value = key.split('.').reduce(en_account) { |h, k| h[k] }
-        refute_equal en_value.downcase, value.downcase, "#{name}.models.account.#{key} left in English: #{value.inspect}"
-      end
+      assert_equal [%w[padrino], %w[admin]], [data.keys, data['padrino'].keys]
+      words = data['padrino']['admin']['account']
+      assert_equal data['padrino']['admin']['login'].values_at('email', 'password'), words['attributes'].values_at('email', 'password')
     end
   end
 

@@ -196,15 +196,14 @@ zh_cn:
         '500':
           title: "500错误"
           description: "服务器错误"
-  models:
-    account:
-      name:
-        one: "账户"
-        other: "账户"
-      attributes:
-        name: "名字"
-        surname: "姓氏"
-        email: "电子邮件"
-        password: "密码"
-        password_confirmation: "确认密码"
-        role: "角色"
+      account:
+        name:
+          one: "账户"
+          other: "账户"
+        attributes:
+          name: "名字"
+          surname: "姓氏"
+          email: "电子邮件"
+          password: "密码"
+          password_confirmation: "确认密码"
+          role: "角色"

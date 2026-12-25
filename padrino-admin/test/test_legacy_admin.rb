@@ -243,7 +243,7 @@ describe 'LegacyAdmin' do
     assert_status 200
   end
 
-  it 'should render translated account labels in a non-English locale and let project/app locales win' do
+  it 'should render the account labels of the project and the apps in a non-English locale' do
     FileUtils.mkdir_p(File.join(@root, 'locale'))
     File.write(File.join(@root, 'locale', 'de.yml'), <<~YAML)
       de:
@@ -293,7 +293,7 @@ describe 'LegacyAdmin' do
       visit(:get, path)
       assert_status 200
       labels = html.css('label.control-label').map { |label| label.text.strip }
-      assert_equal ['Rufname:', 'Familienname:', 'Projekt-E-Mail:', 'Kennwort:', 'Kennwort bestätigen:', 'Rolle:'], labels
+      assert_equal ['Rufname:', 'Familienname:', 'Projekt-E-Mail:', 'Password:', 'Password confirmation:', 'Role:'], labels
       refute_includes page_text, '{:one=>'
     end
   end

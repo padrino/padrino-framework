@@ -301,11 +301,14 @@ describe 'The helpers of the new admin' do
     end
   end
 
-  describe 'account model translations and locale load order' do
+  describe 'the words for an account' do
     before do
       @load_path = I18n.load_path.dup
       @locale = I18n.locale
       @admin_locales = Dir[File.expand_path('../lib/padrino-admin/locale/**/*.yml', __dir__)]
+      I18n.load_path = I18n.load_path.flatten - @admin_locales
+      Padrino::Admin.registered(Object.new)
+      view.settings.stubs(admin_model: 'Account')
     end
 
     after do
@@ -314,11 +317,42 @@ describe 'The helpers of the new admin' do
       I18n.reload!
     end
 
-    it 'should let a project locale loaded before Padrino::Admin override bundled account labels' do
+    it "should be the admin's own, and change nothing on the project's other pages" do
+      I18n.locale = :de
+      assert_equal %w[Konto Konten Vorname E-Mail],
+                   [view.mt(:account), view.admin_page_name(:accounts), view.admin_column_name(:account, :name), view.admin_column_name(:account, :email)]
+      account = Class.new { def self.name; 'Account'; end }.new
+      form = Padrino::Helpers::FormBuilder::StandardFormBuilder.new(view, account)
+      view.extend(Padrino::Helpers::FormHelpers)
+      assert_match(/>Name/, form.label(:name))
+      assert_equal ['Name', nil], [view.mat(:account, :name), I18n.t('models', default: nil)&.dig(:account)]
+      view.settings.stubs(admin_model: 'User')
+      assert_equal %w[Account Accounts Name], [view.mt(:account), view.admin_page_name(:accounts), view.admin_column_name(:account, :name)], 'another model signs in'
+    end
+
+    it 'should be written as in the middle of a sentence there, but for those of the project' do
+      said = lambda do |locale|
+        I18n.locale = locale
+        [view.pat(:add_model, model: :account), view.pat(:deleted_many, count: 2, models: :accounts), view.admin_column_words(:account, %i[name surname email])]
+      end
+      assert_equal ['New account', 'name, surname, email'], said.call(:en).values_at(0, 2)
+      assert_match(/ accounts\b/, said.call(:en)[1])
+      assert_equal 'prénom, nom, e-mail', said.call(:fr)[2]
+      assert_match(/ compte\z/, said.call(:fr)[0])
+      assert_equal 'Vorname, Nachname, E-Mail', said.call(:de)[2]
+      I18n.backend.store_translations(:fr, models: { account: { name: { one: 'Membre' }, attributes: { name: 'Nom complet' } } })
+      assert_match(/ Membre\z/, said.call(:fr)[0])
+      assert_equal 'Nom complet, nom, e-mail', said.call(:fr)[2]
+    end
+
+    it 'should give way to those of a project locale loaded before Padrino::Admin' do
       Dir.mktmpdir do |dir|
         project_locale = File.join(dir, 'de.yml')
         File.write(project_locale, <<~YAML)
           de:
+            padrino:
+              admin:
+                save: "Projekt-Speichern"
             models:
               account:
                 name:
@@ -332,14 +366,20 @@ describe 'The helpers of the new admin' do
         Padrino::Admin.registered(Object.new)
         I18n.locale = :de
 
+        assert_equal 'Projekt-Speichern', view.pat(:save)
         assert_equal 'Benutzer', view.mt(:account)
         assert_equal 'Benutzerkonten', view.admin_page_name(:accounts)
-        assert_equal 'Projekt-Mail', view.mat(:account, :email)
-        assert_equal 'Nachname', view.mat(:account, :surname)
+        assert_equal 'Projekt-Mail', view.admin_column_name(:account, :email)
+        assert_equal 'Nachname', view.admin_column_name(:account, :surname)
+
+        path = [project_locale, @admin_locales]
+        I18n.load_path = path.dup
+        Padrino::Admin.registered(Object.new)
+        assert_equal path, I18n.load_path, 'files that are there in a list of their own'
       end
     end
 
-    it 'should let an app locale loaded after Padrino::Admin override bundled account labels, including a plain string name' do
+    it 'should give way to those of an app locale loaded after Padrino::Admin, also to a name without a plural' do
       Dir.mktmpdir do |dir|
         app_locale = File.join(dir, 'fr.yml')
         File.write(app_locale, <<~YAML)
@@ -358,20 +398,10 @@ describe 'The helpers of the new admin' do
         I18n.locale = :fr
 
         assert_equal 'Membre', view.mt(:account)
-        assert_equal 'Accounts', view.admin_page_name(:accounts)
-        assert_equal 'Profil', view.mat(:account, :role)
-        assert_equal 'Mot de passe', view.mat(:account, :password)
+        assert_equal 'Comptes', view.admin_page_name(:accounts)
+        assert_equal 'Profil', view.admin_column_name(:account, :role)
+        assert_equal 'Mot de passe', view.admin_column_name(:account, :password)
       end
-    end
-
-    it 'should leave an account model under another name unchanged' do
-      I18n.load_path = I18n.load_path.flatten - @admin_locales
-      Padrino::Admin.registered(Object.new)
-      I18n.locale = :de
-
-      assert_equal 'User', view.mt(:user)
-      assert_equal 'Users', view.admin_page_name(:users)
-      assert_equal 'Email', view.mat(:user, :email)
     end
   end
 end
