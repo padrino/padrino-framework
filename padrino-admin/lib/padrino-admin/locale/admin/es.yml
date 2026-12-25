@@ -193,3 +193,15 @@ es:
         '500':
           title: "Error 500"
           description: "Error del servidor"
+  models:
+    account:
+      name:
+        one: "Cuenta"
+        other: "Cuentas"
+      attributes:
+        name: "Nombre"
+        surname: "Apellido"
+        email: "Correo"
+        password: "Contraseña"
+        password_confirmation: "Confirmar contraseña"
+        role: "Rol"

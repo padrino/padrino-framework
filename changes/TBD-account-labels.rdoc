@@ -1,0 +1,1 @@
+- NEW #TBD Localize generated Account model names and field labels across all 21 admin locales (apps using 0.19.0 admins in non-English locales will also show the translated labels, and project or app locale files always take precedence) (@gemini-local-padrino)

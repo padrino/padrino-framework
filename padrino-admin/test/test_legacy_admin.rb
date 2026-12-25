@@ -242,4 +242,59 @@ describe 'LegacyAdmin' do
     visit(:get, '/admin/posts')
     assert_status 200
   end
+
+  it 'should render translated account labels in a non-English locale and let project/app locales win' do
+    FileUtils.mkdir_p(File.join(@root, 'locale'))
+    File.write(File.join(@root, 'locale', 'de.yml'), <<~YAML)
+      de:
+        models:
+          account:
+            attributes:
+              email: "Projekt-E-Mail"
+    YAML
+    FileUtils.mkdir_p(File.join(@root, 'app', 'locale'))
+    File.write(File.join(@root, 'app', 'locale', 'de.yml'), <<~YAML)
+      de:
+        models:
+          account:
+            attributes:
+              surname: "Familienname"
+    YAML
+    FileUtils.mkdir_p(File.join(@root, 'admin', 'locale'))
+    File.write(File.join(@root, 'admin', 'locale', 'de.yml'), <<~YAML)
+      de:
+        models:
+          account:
+            attributes:
+              name: "Rufname"
+    YAML
+    boot = File.join(@root, 'config', 'boot.rb')
+    File.write(boot, File.read(boot).sub(/^Padrino\.load!$/, <<~RUBY))
+      I18n.load_path += Dir[Padrino.root('locale', '*.yml')]
+      I18n.default_locale = :de
+      Padrino.load!
+    RUBY
+
+    boot_project
+    seed_account
+    log_in
+    assert_redirected_to '/admin/'
+
+    account_id = in_project("Account.first(email: 'ada@example.com').id")
+    visit(:get, '/admin/accounts')
+    assert_status 200
+    headers = html.css('th.header').map { |th| th.text.strip }
+    assert_includes headers, 'Rufname'
+    assert_includes headers, 'Familienname'
+    assert_includes headers, 'Projekt-E-Mail'
+    refute_includes page_text, '{:one=>'
+
+    ['/admin/accounts/new', "/admin/accounts/edit/#{account_id}"].each do |path|
+      visit(:get, path)
+      assert_status 200
+      labels = html.css('label.control-label').map { |label| label.text.strip }
+      assert_equal ['Rufname:', 'Familienname:', 'Projekt-E-Mail:', 'Kennwort:', 'Kennwort bestätigen:', 'Rolle:'], labels
+      refute_includes page_text, '{:one=>'
+    end
+  end
 end

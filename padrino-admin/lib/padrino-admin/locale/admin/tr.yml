@@ -193,3 +193,15 @@ tr:
         '500':
           title: "Hata 500"
           description: "Sunucu Hatası"
+  models:
+    account:
+      name:
+        one: "Hesap"
+        other: "Hesaplar"
+      attributes:
+        name: "Ad"
+        surname: "Soyad"
+        email: "E-posta"
+        password: "Şifre"
+        password_confirmation: "Şifre onayı"
+        role: "Rol"
