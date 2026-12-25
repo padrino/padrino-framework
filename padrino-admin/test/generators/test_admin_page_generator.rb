@@ -107,6 +107,22 @@ describe 'AdminPageGenerator' do
       assert_match(/Friend.*activerecord/m, err)
     end
 
+    it 'should stop before the first file when the columns of the model cannot be read' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      model = Class.new do
+        def self.ancestors; super + [Struct.new(:name).new('ActiveRecord::Base')]; end
+        def self.columns; raise "Could not find table 'unmigrateds'"; end
+      end
+      Object.const_set(:Unmigrated, model)
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'unmigrated', "--root=#{@apptmp}/sample_project") }.status }
+      assert_match(/The columns of 'Unmigrated' could not be read!\nRuntimeError: Could not find table 'unmigrateds'\n.*rake db:migrate/, err)
+      assert_no_file_exists("#{@apptmp}/sample_project/admin/controllers/unmigrateds.rb")
+      assert_no_dir_exists("#{@apptmp}/sample_project/admin/views/unmigrateds")
+    ensure
+      Object.send(:remove_const, :Unmigrated) if Object.const_defined?(:Unmigrated, false)
+    end
+
     it 'should stop for a model named Session, whose page would take the place of the one for signing in' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=haml') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }

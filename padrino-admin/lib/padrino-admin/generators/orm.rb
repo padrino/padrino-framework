@@ -51,9 +51,17 @@ module Padrino
           raise OrmError, "Model '#{klass_name}' could not be found!\nPerhaps you would like to run 'bundle exec padrino g model #{klass_name}' to create it first?" if @klass.nil?
 
           base = MODEL_BASES[orm]
-          return if base.nil? || @klass.ancestors.any? { |mod| mod.name == base }
+          unless base.nil? || @klass.ancestors.any? { |mod| mod.name == base }
+            raise OrmError, "Model '#{klass_name}' is not based on #{base} but the project orm is #{orm}!\nCheck the orm in your .components file."
+          end
 
-          raise OrmError, "Model '#{klass_name}' is not based on #{base} but the project orm is #{orm}!\nCheck the orm in your .components file."
+          begin
+            columns
+          rescue StandardError => e
+            raise if e.is_a?(OrmError)
+
+            raise OrmError, "The columns of '#{klass_name}' could not be read!\n#{e.class}: #{e.message}\nPerhaps you would like to run 'bundle exec rake db:migrate' first?"
+          end
         end
 
         def activerecord?
