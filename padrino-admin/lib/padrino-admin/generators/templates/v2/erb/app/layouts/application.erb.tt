@@ -17,7 +17,8 @@
   </header>
 
   <div class="admin-shell">
-    <nav class="offcanvas-lg offcanvas-start admin-menu" id="admin-menu" tabindex="-1" aria-label="<%%= h(pat(:primary_navigation)) %>">
+    <%%# Not a nav: Bootstrap makes it a dialog while it is open as a drawer, which a nav can't be. %>
+    <section class="offcanvas-lg offcanvas-start admin-menu" id="admin-menu" role="navigation" tabindex="-1" aria-label="<%%= h(pat(:primary_navigation)) %>">
       <div class="offcanvas-header">
         <span class="offcanvas-title fw-semibold"><%= @site_name %></span>
         <a class="btn-close" href="#main" data-bs-dismiss="offcanvas" data-bs-target="#admin-menu" aria-label="<%%= h(pat(:close)) %>"></a>
@@ -53,7 +54,7 @@
           </div>
         </details>
       </div>
-    </nav>
+    </section>
 
     <main class="admin-main" id="main">
       <%% { error: 'danger', warning: 'warning', success: 'success', notice: 'info' }.each do |type, color| %>

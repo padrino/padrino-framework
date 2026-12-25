@@ -41,7 +41,7 @@ describe 'The page of a record' do
     add :sales, { buyer_id: 1, stage: 'packed' }, { buyer_id: 1, stage: 'packed', status: 1 }, { buyer_id: 2, stage: 'packed' }
     add :claims, buyer_id: 1
     add :remarks, about_type: 'Buyer', about_id: 1 unless ON_SEQUEL
-    related = ->(page) { page.css('section .list-group-item').map { |item| [item.text.split.join(' '), item['href'] && address(item['href'])] } }
+    related = ->(page) { page.css('main section .list-group-item').map { |item| [item.text.split.join(' '), item['href'] && address(item['href'])] } }
     all_reports = ['Show all reports 1', '/admin/buyers?filter[manager_id]=1']
     # Letters, visits and those of a model without a page don't link back with a menu of their own, or have no page.
     page = visit('/admin/buyers/show/1')
@@ -60,10 +60,10 @@ describe 'The page of a record' do
     add :buyers, *(1..6).map { |i| { name: "<b>#{i}", manager_id: 1, created_at: "2020-01-0#{i} 00:00:00" } }
     add :sales, *Array.new(6) { { buyer_id: 1, stage: 'packed' } }
     page = visit('/admin/buyers/show/1')
-    links = page.css('section a').map { |link| link.text.split.join(' ') }
+    links = page.css('main section a').map { |link| link.text.split.join(' ') }
     assert_equal ['<b>6 6 Jan 2020', '<b>5 5 Jan 2020', '<b>4 4 Jan 2020', '<b>3 3 Jan 2020', '<b>2 2 Jan 2020', 'Show all reports 6'], links.first(6)
     assert_equal [2, 'Show all sales 6'], [queries('sales').size, links.last]
-    with_constant(Padrino::Admin::Records, :COUNT_CAP, 5) { assert_equal 'Show all sales 5+', visit('/admin/buyers/show/1').css('section a').last.text.split.join(' ') }
+    with_constant(Padrino::Admin::Records, :COUNT_CAP, 5) { assert_equal 'Show all sales 5+', visit('/admin/buyers/show/1').css('main section a').last.text.split.join(' ') }
   end
 
   it 'finds no record for a key that can not be one, without asking the database' do
