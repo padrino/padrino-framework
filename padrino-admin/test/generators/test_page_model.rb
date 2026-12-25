@@ -130,12 +130,14 @@ describe 'PageModel' do
   it 'should go by what the database holds, not by the name or the reader of a column' do
     model = Object.const_set(:PagedThing, Class.new(Sequel::Model(Sequel.mock[:things])))
     schema = { id: %w[integer integer], title: %w[string text], essay: [nil, 'longtext'], tags: [nil, 'text[]'], words: %w[string text[]],
-               format: %w[enum text_format], pair: %w[composite text_pair], token: %w[string text] }
+               format: %w[enum text_format], pair: %w[composite text_pair], token: %w[string text],
+               opens: [nil, 'time(3)'] }
     model.instance_variable_set(:@db_schema, schema.transform_values { |type, db_type| { type: type&.to_sym, db_type: db_type } })
     model.instance_variable_set(:@column_encryption_metadata, { token: true })
     things = Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel)
     assert_equal %w[title essay], things.searchable_columns
-    assert_equal %w[title format], things.sortable_columns
+    assert_equal %w[title format opens], things.sortable_columns
+    assert_equal :time_field, things.field_type(things.columns.last.type)
   end
 
   # Active Record isn't loaded here.

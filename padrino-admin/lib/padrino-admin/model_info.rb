@@ -220,7 +220,7 @@ module Padrino
       def type_name(column)
         type = case orm
                when :activerecord then model.type_for_attribute(column.to_s).type
-               when :sequel then model.db_schema.dig(column.to_sym, :type)
+               when :sequel then sequel_type(column)
                when :mongoid then model.fields[column.to_s]&.type
                end
         Padrino::Inflections.demodulize(type).downcase
@@ -412,6 +412,11 @@ module Padrino
         sql_type(column).downcase
       end
 
+      # Sequel has no type for a time of day that says how many digits its seconds have, such as time(3).
+      def sequel_type(column)
+        model.db_schema.dig(column.to_sym, :type) || (:time if /\Atime\b/.match?(db_type(column)))
+      end
+
       def sql_type(column)
         case orm
         when :activerecord then model.columns_hash[column.to_s]&.sql_type
@@ -443,7 +448,7 @@ module Padrino
       def read(column, text)
         case orm
         when :activerecord then model.type_for_attribute(column.to_s).cast(text)
-        when :sequel then model.db.typecast_value(model.db_schema.dig(column.to_sym, :type), text)
+        when :sequel then model.db.typecast_value(sequel_type(column), text)
         when :mongoid
           field = model.fields[column.to_s]
           type_name(column) == 'decimal128' ? field.type.new(text) : field.mongoize(text)

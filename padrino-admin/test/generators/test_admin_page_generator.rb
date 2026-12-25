@@ -119,6 +119,12 @@ describe 'AdminPageGenerator' do
       assert_match(/The columns of 'Unmigrated' could not be read!\nRuntimeError: Could not find table 'unmigrateds'\n.*rake db:migrate/, err)
       assert_no_file_exists("#{@apptmp}/sample_project/admin/controllers/unmigrateds.rb")
       assert_no_dir_exists("#{@apptmp}/sample_project/admin/views/unmigrateds")
+
+      # As a Sequel model with `require_valid_table = false`.
+      model.define_singleton_method(:columns) { [] }
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_page, 'unmigrated', "--root=#{@apptmp}/sample_project") }.status }
+      assert_match(/The columns of 'Unmigrated' could not be read!\nIt has none.\n.*rake db:migrate/, err)
+      assert_no_file_exists("#{@apptmp}/sample_project/admin/controllers/unmigrateds.rb")
     ensure
       Object.send(:remove_const, :Unmigrated) if Object.const_defined?(:Unmigrated, false)
     end

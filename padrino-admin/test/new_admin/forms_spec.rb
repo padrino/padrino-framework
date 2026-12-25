@@ -157,21 +157,42 @@ describe 'A form' do
     end
     if ON_SEQUEL
       model = Class.new(Sequel::Model(Sequel.mock(host: 'postgres', fetch: answer)[:things]))
-      model.instance_variable_set(:@db_schema, ref: { type: nil, db_type: 'uuid' }, title: { type: :string, db_type: 'text' })
+      model.instance_variable_set(:@db_schema, ref: { type: nil, db_type: 'uuid' }, title: { type: :string, db_type: 'text' }, size: { type: nil, db_type: '"Size"' },
+                                               tags: { type: nil, db_type: 'text[]' }, units: { type: :boolean, db_type: 'boolean' })
     else
       model = Class.new(ActiveRecord::Base) { self.table_name = 'things' }
       database = stub(adapter_name: 'PostgreSQL', quote: "'zz'")
       database.define_singleton_method(:select_value) { |sql| answer.call(sql) }
-      types = { 'ref' => :uuid, 'title' => :text, 'place' => :point }
-      reads = types.merge('place' => nil).transform_values { |type| stub(type: type, cast: 'zz') }
-      model.stubs(columns_hash: types.transform_values { |type| stub(sql_type: type.to_s, type: type) }, connection: database)
+      types = { 'ref' => :uuid, 'title' => :text, 'place' => :point, 'size' => :enum, 'tags' => :text, 'other' => :uuid }
+      reads = types.merge('place' => nil).to_h { |name, type| [name, stub(type: type, cast: ('zz' unless name == 'other'))] }
+      names = { 'size' => '"Size"', 'tags' => 'text[]' }
+      model.stubs(columns_hash: types.to_h { |name, type| [name, stub(sql_type: names.fetch(name, type.to_s), type: type)] }, connection: database)
       model.define_singleton_method(:type_for_attribute) { |name| reads.fetch(name) }
-      model.define_singleton_method(:transaction) { |**, &block| block.call }
+      model.define_singleton_method(:transaction) { |requires_new: false, &block| (asked << 'SAVEPOINT' if requires_new) && block.call }
     end
     info = Padrino::Admin::ModelInfo.new(model)
     assert_equal [false, true], [info.holds?('ref', 'zz'), info.holds?('title', 'zz')]
     assert info.holds?('place', 'zz'), "a type of the model's own" unless ON_SEQUEL
     assert_equal ["SELECT CAST('zz' AS uuid) IS NULL"], asked.grep(/zz/)
+    refute info.holds?('size', 'zz')
+    refute info.holds?('tags', 'zz')
+    assert_equal [%(SELECT CAST('zz' AS "Size") IS NULL), "SELECT CAST('zz' AS text[]) IS NULL"], asked.grep(/zz/).drop(1)
+
+    asked.clear
+    ON_SEQUEL ? model.db.transaction { info.holds?('ref', 'zz') } : info.holds?('ref', 'zz')
+    asked.concat(model.db.sqls) if ON_SEQUEL
+    assert_includes asked.join("\n"), 'SAVEPOINT', 'the transaction that is open goes on after an error'
+    refute info.holds?('other', 'zz'), 'what the ORM makes nothing of' unless ON_SEQUEL
+  end
+
+  it 'keeps the word for a value that the enum no longer has, in the menu' do
+    I18n.backend.store_translations(:en, models: { sale: { values: { stage: { lost: 'Lost at sea' } } } })
+    add :sales, number: 'S1', stage: 'lost'
+    visit '/admin/sales/edit/1'
+    option = shown.at_css('#sale_stage option[selected]')
+    assert_equal ['Lost at sea', 'lost'], [option.text, option['value']]
+  ensure
+    I18n.backend.reload!
   end
 
   # The databases take each of these in their own way, or not at all.

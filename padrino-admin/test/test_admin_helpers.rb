@@ -205,6 +205,7 @@ describe 'The helpers of the new admin' do
         def _id; 1; end
         def new_record?; false; end
         def author; author_id if author_id == 'known'; end
+        def collection; Struct.new(:name).new('notes'); end
         def valid?; errors.clear; title.to_s.empty? ? !errors.add(:title, "can't be blank") : true; end
         def save; raise failure if failure; @saved = valid?; end
         def destroy; raise failure if failure; true; end
@@ -274,7 +275,8 @@ describe 'The helpers of the new admin' do
 
     it 'should raise the other errors of a database' do
       note = @note.new
-      [error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: logs.line'), error('Sequel::NotNullConstraintViolation', 'a column without a name'),
+      [error('Mongo::Error::OperationFailure', '[11000]: E11000 duplicate key error collection: x.notes.old index: title_1 dup key: { title: "a" }', 11_000),
+       error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: logs.line'), error('Sequel::NotNullConstraintViolation', 'a column without a name'),
        error('Mongo::Error::OperationFailure', '[13]: not authorized', 13)].each do |failure|
         note.failure = failure
         assert_same failure, assert_raises(StandardError) { view.admin_save(note, 'title' => 'a') }

@@ -127,6 +127,30 @@ describe 'ModelInfo' do
     end
   end
 
+  it 'should know a time of day on MySQL, also one that says how many digits its seconds have' do
+    model = Class.new(Sequel::Model(Sequel.mock(host: 'mysql')[:slots]))
+    model.instance_variable_set(:@db_schema, at: { type: nil, db_type: 'time(3)' }, till: { type: :time, db_type: 'time' }, kind: { type: nil, db_type: 'timetable' })
+    %w[at till].each do |column|
+      assert_equal([:clock, false], [info(model).kind(column), info(model).text?(column)])
+      assert_equal(%w[09:30 09:30:15.250], ['09:30', '09:30:15.250', '25:99:99', 'soon'].select { |text| info(model).holds?(column, text) })
+    end
+    assert_nil info(model).kind('kind')
+  end
+
+  it 'should know which tables a model of several writes to' do
+    db = Sequel.mock(columns: %i[id kind])
+    db.define_singleton_method(:schema) { |table, *| (table == :managers ? %i[id budget] : %i[id kind]).map { |column| [column, { type: :integer }] } }
+    class MockStaff < Sequel::Model(db[:staff]); end
+    MockStaff.plugin :class_table_inheritance, key: :kind, table_map: { MockManager: :managers }
+    class MockManager < MockStaff; end
+    failed = ->(sql) { StandardError.new('refused').tap { |error| error.define_singleton_method(:sql) { sql } } }
+    written = ['INSERT INTO staff (a)', 'INSERT INTO managers (a)', 'UPDATE managers SET a', 'INSERT INTO logs (a)']
+    about = ->(model) { written.select { |sql| Padrino::Admin::Records.about?(failed.call(sql), model.allocate) } }
+    assert_equal [written.first(1), written.first(3)], [about.call(MockStaff), about.call(MockManager)]
+  ensure
+    %i[MockManager MockStaff].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
+  end
+
   it 'should know the column that says which class a record is of' do
     things = Sequel.mock(columns: %i[id type kind])[:things]
     assert_nil info(Class.new(Sequel::Model(things))).inheritance_column

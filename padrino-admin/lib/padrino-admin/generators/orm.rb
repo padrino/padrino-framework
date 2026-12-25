@@ -56,12 +56,15 @@ module Padrino
           end
 
           begin
-            columns
+            found = columns
           rescue StandardError => e
             raise if e.is_a?(OrmError)
 
-            raise OrmError, "The columns of '#{klass_name}' could not be read!\n#{e.class}: #{e.message}\nPerhaps you would like to run 'bundle exec rake db:migrate' first?"
+            reason = "#{e.class}: #{e.message}"
           end
+          # Sequel can do without the table.
+          reason ||= 'It has none.' if found&.empty? && orm != :mongoid
+          raise OrmError, "The columns of '#{klass_name}' could not be read!\n#{reason}\nPerhaps you would like to run 'bundle exec rake db:migrate' first?" if reason
         end
 
         def activerecord?

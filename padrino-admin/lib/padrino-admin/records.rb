@@ -88,12 +88,17 @@ module Padrino
         end
 
         # Whether the statement that caused +error+ wrote to the table of +record+, and not to another one, as a callback may.
-        # An error that doesn't tell counts too, such as those of MongoDB.
+        # An error that doesn't tell counts too.
         def about?(error, record)
+          model = record.class
+          if ModelInfo.orm(model) == :mongoid
+            collection = error.message[/ collection: [^. ]+\.(\S+)/, 1]
+            return collection.nil? || collection == record.collection.name
+          end
+
           written = error.sql.to_s[/(?:INTO|UPDATE)\s+(.*)/mi, 1] if error.respond_to?(:sql)
           return true unless written
 
-          model = record.class
           return written.start_with?(model.quoted_table_name) unless ModelInfo.orm(model) == :sequel
 
           tables = model.respond_to?(:cti_tables) ? model.cti_tables : [model.table_name]

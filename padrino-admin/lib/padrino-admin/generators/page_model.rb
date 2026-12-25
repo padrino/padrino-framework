@@ -33,6 +33,11 @@ module Padrino
           @admin_model = admin_model
         end
 
+        # As in {Orm#columns}, with the type of a time of day that Sequel gives none.
+        def columns
+          super.each { |column| column.type ||= :time if info&.kind(column.name) == :clock }
+        end
+
         # The records of the list, as code.
         def list_scope
           orm == :sequel ? "#{klass_name}.dataset" : all
@@ -211,7 +216,7 @@ module Padrino
             when :sequel
               schema = @klass.db_schema[column.name]
               # Sequel knows no type for MySQL's longtext and tinytext.
-              type = schema[:type] || (:text if /\A(?:long|tiny)text\b/i.match?(schema[:db_type].to_s))
+              type = schema[:type] || column.type || (:text if /\A(?:long|tiny)text\b/i.match?(schema[:db_type].to_s))
               type = nil if schema[:db_type].to_s.end_with?('[]')
               type = nil if @klass.instance_variable_get(:@column_encryption_metadata)&.key?(column.name)
             end
