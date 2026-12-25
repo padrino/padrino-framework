@@ -44,6 +44,13 @@ module Padrino
         app.send(:extend, Padrino::Mailer::Helpers::ClassMethods) unless app.respond_to?(:mailer)
       end
       alias included registered
+
+      private
+
+      # Stays out of the app's ancestors, where Message and Part would hide classes of the app with
+      # those names. It has no methods to give the app: {registered} adds them.
+      def extend_object(_app); end
+      def append_features(_app); end
     end
   end
 end

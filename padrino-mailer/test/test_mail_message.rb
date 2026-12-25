@@ -53,6 +53,41 @@ describe "Padrino's message and the mail gem's" do
     assert_equal :html, Padrino::Mailer::Message.new { content_type 'text/html' }.content_type
   end
 
+  it "should leave an app's own Message and Part alone" do
+    out, = run_script(<<~'RUBY')
+      require 'padrino-core'
+      require 'padrino-mailer'
+      class Message; end
+      class Part; end
+      registering = Class.new(Padrino::Application) { register Padrino::Mailer }
+      including = Class.new(Padrino::Application) { include Padrino::Mailer }
+      apps = [registering, including, registering.singleton_class, including.singleton_class]
+      found = apps.map { |app| [app.const_get(:Message), app.const_get(:Part)] }
+      helpers = [registering, including].map { |app| app.respond_to?(:mailer) && app.method_defined?(:email) }
+      print [found.uniq, helpers].inspect
+    RUBY
+    assert_equal '[[[Message, Part]], [true, true]]', out
+  end
+
+  it 'should find a template that changed its engine while the app reloads templates' do
+    Dir.mktmpdir do |views|
+      folder = File.join(views, 'mailers', 'sample')
+      FileUtils.mkdir_p(folder)
+      File.write(File.join(folder, 'hello.erb'), 'from erb')
+      mock_app do
+        register Padrino::Mailer
+        set :views, views
+        set :reload_templates, true
+        set :delivery_method, :test
+        mailer(:sample) { email(:hello) { to 'a@example.com'; from 'b@example.com'; render 'hello' } }
+      end
+      assert_equal 'from erb', @app.deliver(:sample, :hello).body.to_s
+      FileUtils.rm(File.join(folder, 'hello.erb'))
+      File.write(File.join(folder, 'hello.haml'), '= "from haml"')
+      assert_equal 'from haml', @app.deliver(:sample, :hello).body.to_s.chomp
+    end
+  end
+
   it 'should give templates the helpers that an app includes' do
     out, = run_script(<<~'RUBY')
       require 'padrino-core'
