@@ -84,6 +84,17 @@ Best way to learn more about building Padrino applications is to read following 
 
 The individual Padrino sub-gems also contain README's which outlines their functionality.
 
+== Versions
+
+From 1.0 on, a new major version is the only one that breaks a working app. Within 1.x, these keep working as they are:
+
+* what the {guides}[http://padrinorb.com/guides] describe, and the methods and settings in the {API documentation}[http://www.rubydoc.info/github/padrino/padrino-framework], except those marked private
+* the +padrino+ commands, their options and the rake tasks
+
+What is due to go in the next major version is deprecated first: it keeps working and logs a warning that names the replacement. The files the generators write are yours once they are in your project; a later version may write them differently in a new one. A security fix may have to change behaviour in any version, and the changelog says so.
+
+{SECURITY.md}[https://github.com/padrino/padrino-framework/blob/master/SECURITY.md] lists the versions that get security fixes.
+
 == Further Questions
 
 Can't find an answer in the resources above?

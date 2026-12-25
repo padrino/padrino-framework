@@ -1,0 +1,1 @@
+- NEW #TBD The README says what stays compatible within 1.x, and the security policy that 0.19 gets security fixes for six months after 1.0.0 (@nesquena)
