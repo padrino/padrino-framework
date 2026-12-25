@@ -1,4 +1,5 @@
 require 'pathname'
+require 'padrino-core/reloader/last_load'
 require 'padrino-core/reloader/rack'
 require 'padrino-core/reloader/turns'
 
@@ -80,56 +81,83 @@ module Padrino
       refused.each { |file| skip_untracked(file) }
       texts, changed = changed.partition { |file| locale_files.include?(file) }
       excluded, code = changed.partition { |file| feature_excluded?(file) }
+      return load_again(code) if code.any? || @last_load # as when the new file that failed is deleted
+
       excluded.each { |file| safe_load(file) }
-      if code.any? || @half_loaded # as when the new file that failed is deleted
-        load_again(code)
-      elsif texts.any?
-        reload_locales
+      keep_lists do
+        Padrino.before_load.each(&:call)
+        reload_locales if texts.any?
+        Padrino.after_load.each(&:call)
       end
     end
 
     ##
-    # Unloads all the code loaded so far, then does what the boot does: loads the dependencies, config/apps.rb
-    # last, which mounts the applications, and sets these up. The files of a given application run again too,
-    # mounted or not.
+    # Unloads the code of the project, then does what Padrino.load! did: runs the before_load hooks, loads the
+    # dependencies, config/apps.rb last, which mounts the applications, and runs the after_load hooks. Then it
+    # loads what came after that at the boot, and sets the applications up. The files of a given application run
+    # again too, mounted or not. If it fails, the next call starts over, from the same LastLoad.
     #
     # @private
     def load_again(edited = [], app: nil)
-      unless @half_loaded # a load that failed leaves these incomplete
-        @order = last_order
-        @added_later = added_later
-      end
-      @half_loaded = true
-      apps = [*reloadable_apps, *app]
-      app_files = apps.map(&:app_file).compact
-      listed = listed_files(apps)
-      locked_files.subtract(listed) # an application is replaced, whatever boot.rb loaded of it
+      return if @loading # a hook asks for it
+      @loading = true
       constants = with_silence { all_constants }
-      files = (tracked_files | listed) - locale_files
-      # The file of a constant to keep runs again only when it's edited itself.
-      files -= constants.select { |constant| excluded_name?(constant.path) }.map(&:file) - edited
-      unload(files, constants, modules: true)
-      Padrino.require_dependencies(Padrino.dependency_paths, track: true)
-      Padrino.require_dependencies(app_files, track: true) # those that config/apps.rb doesn't mount
-      padrino_lists.zip(@added_later) { |list, entries| list.replace((list - entries) + entries) }
+      last = @last_load ||= last_load(constants, app)
+      last.staying.subtract(edited)
+      keep_lists { last.late_hooks.each(&:call) }
+      last.late_hooks.clear # a second try has no classes left for them
+      restore_lists(last.opening)
+      run_hooks(:before_load)
+
+      forget_columns(last.classes)
+      unload((MTIMES.keys | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
+      add_to_lists(last.lasting)
+      Padrino.require_dependencies(Padrino.dependency_paths, last.loaded_files, track: true)
       Padrino.mounted_apps.each(&:remount)
-      # What boot.rb loaded after Padrino.load!, or a request, by autoload say.
-      Padrino.require_dependencies(files - MTIMES.keys, track: true)
+      loaded!
+      run_hooks(:after_load)
+
+      add_to_lists(last.later)
+      Padrino.require_dependencies(last.files - MTIMES.keys, track: true, partly: true) # some may need a controller
+      Padrino.mounted_apps.each(&:remount).each(&:setup_application!)
+      Padrino.require_dependencies(last.files - MTIMES.keys, track: true)
       reload_locales
-      @loads = loads + 1
-      @half_loaded = false
+      @loads = loads + 1 # for a hook that sends the application a request, too
+      keep_lists { last.later[:after_load].each(&:call) }
+      @last_load = @loading = nil
+    rescue Exception
+      @loading = nil
+      raise
     end
 
     ##
-    # The files in the order in which they loaded the last time (see #last_order), so that those that had to
-    # wait for another then don't fail first again. A new file keeps its place ahead of the next one.
+    # Runs the hooks, and records what they add to Padrino, as for a file.
+    #
+    # @private
+    def run_hooks(name)
+      record_added(name) { Padrino.public_send(name).each(&:call) }
+    end
+
+    ##
+    # Marks that the dependencies are loaded: a reload brings back what is there by then ahead of what comes later.
+    #
+    # @private
+    def loaded!
+      @loaded_files = Set.new(MTIMES.keys)
+      @loaded_lists = lists
+    end
+
+    ##
+    # The files in the order in which they loaded the last time, so that those that had to wait for another
+    # then don't fail first again. A new file keeps its place ahead of the next one.
     #
     # @private
     def in_order(files)
-      return files if @order.nil?
-      place = @order.size
-      places = files.reverse.map { |file| place = @order[file] || place }.reverse
-      files.sort_by.with_index { |_, index| [places[index], index] }
+      return files if @last_load.nil?
+      places = @last_load.places
+      place = places.size
+      sorted = files.reverse.map { |file| place = places[file] || place }.reverse
+      files.sort_by.with_index { |_, index| [sorted[index], index] }
     end
 
     ##
@@ -154,10 +182,9 @@ module Padrino
     def clear!
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      MTIMES.clear
-      untracked_files.clear
-      @unfinished = @half_loaded = false
-      @error = @looked_at = nil
+      [MTIMES, untracked_files, added, loaders].each(&:clear)
+      @unfinished = false
+      @last_load = @loaded_files = @loaded_lists = @error = @looked_at = nil
     end
 
     ##
@@ -293,21 +320,70 @@ module Padrino
 
     private
 
-    ##
-    # Runs the block, and records what the file adds to Padrino meanwhile, which goes with the file.
-    #
-    def record_added(file)
-      sizes = padrino_lists.map(&:size)
-      yield
-    ensure
-      added[file] = padrino_lists.zip(sizes).map { |list, size| list.drop(size) }
+    def last_load(constants, app)
+      apps = [*reloadable_apps, *app]
+      set_up = listed_files(apps)
+      locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
+      paths = source_paths(MTIMES.keys)
+      constants = constants.select { |constant| paths.include?(constant.file) } # of many more, from gems
+      # The file of a constant to keep runs again only when it's edited itself.
+      kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
+      staying = Set.new(MTIMES.keys - (tracked_files | set_up) + locale_files + kept)
+      entries = lasting_lists(staying)
+      mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
+      app_files = (apps & [*mounted, *app]).map(&:app_file).compact.map { |file| File.expand_path(file) }
+      late_hooks = without(Padrino.before_load, entries.first[:before_load] + added.dig(:before_load, :before_load).to_a)
+      classes = constants.select(&:class?).map(&:value)
+      LastLoad.new(places: last_places, staying: staying, loaded: @loaded_files || Set.new, set_up: set_up,
+                   app_files: app_files, lists: entries, classes: classes, late_hooks: late_hooks)
     end
 
     ##
-    # What the files of a project add to: the hooks, the middleware of Padrino.use and the mounted applications.
+    # The entries of Padrino's lists that a reload doesn't add again: those from ahead of Padrino.load!, those
+    # that the files that stay added during it, and those from after it.
     #
-    def padrino_lists
-      [Padrino.before_load, Padrino.after_load, Padrino.global_configurations, Padrino.middleware, Padrino.mounted_apps]
+    def lasting_lists(staying)
+      others = lists { |name, list| without(list, added.values.flat_map { |entries| entries[name] }) }
+      later = lists { |name| without(others[name], @loaded_lists ? @loaded_lists[name] : others[name]) }
+      opening = lists { |name| without(others[name], later[name]) }
+      lasting = lists { |name| added.values_at(*staying).compact.flat_map { |entries| entries[name] } }
+      [opening, lasting, later]
+    end
+
+    ##
+    # What the files and hooks of a project add to.
+    #
+    LISTS = %i[before_load after_load global_configurations middleware mounted_apps dependency_paths gems modules].freeze
+    private_constant :LISTS
+
+    ##
+    # What the block gives for each of these lists, by name: a copy of the list itself without one.
+    #
+    def lists
+      LISTS.to_h do |name|
+        list = Padrino.public_send(name)
+        [name, block_given? ? yield(name, list) : list.dup]
+      end
+    end
+
+    def restore_lists(entries)
+      lists { |name, list| list.replace(entries[name]) }
+    end
+
+    def add_to_lists(entries)
+      lists { |name, list| list.concat(entries[name]) }
+    end
+
+    ##
+    # Runs the block, and records what the file, or the hooks of that name, add to these meanwhile: that goes
+    # when they run again.
+    #
+    def record_added(source)
+      before = lists
+      yield
+    ensure
+      entries = lists { |name, list| without(list, before[name]) }
+      added[source] = entries if entries.values.any?(&:any?)
     end
 
     def added
@@ -315,11 +391,19 @@ module Padrino
     end
 
     ##
-    # What these have behind the entries of the project's files, from config.ru say, where it stays.
+    # Runs the block, and drops what it adds to them.
     #
-    def added_later
-      entries = added.values.flatten(2)
-      padrino_lists.map { |list| list.drop_while { |entry| !entries.include?(entry) } - entries }
+    def keep_lists
+      before = lists
+      yield
+    ensure
+      restore_lists(before)
+    end
+
+    def without(list, entries)
+      dropped = {}.compare_by_identity
+      entries.each { |entry| dropped[entry] = true }
+      list.reject { |entry| dropped.key?(entry) }
     end
 
     ##
@@ -334,7 +418,7 @@ module Padrino
     # doesn't count as changed until it is edited.
     #
     def require_excluded(file)
-      required = require(file)
+      required = record_added(file) { require(file) }
       update_modification_time(file) if File.file?(file)
       required
     end
@@ -362,16 +446,19 @@ module Padrino
     # The files that a reload can't run again: those, and the ones of an application that has one of them.
     #
     def refused_files
-      untracked_files | (listed_files(reloading_apps - reloadable_apps) - listed_files(reloadable_apps))
+      untracked_files | listed_files(reloading_apps - reloadable_apps)
     end
 
     ##
-    # The place in which each file finished in the last load. A file that another one required shares the place
-    # of that one, which goes first: a class can require its parts, which open it again.
+    # The place in which each file finished in the last load. A file that another one required comes right
+    # behind that one instead: a class can require its parts, which open it again.
     #
-    def last_order
+    def last_places
       places = MTIMES.keys.each_with_index.to_h
-      places.to_h { |file, place| [file, places.fetch(loaders[file], place)] }
+      places.to_h do |file, place|
+        loader = loaders[file]
+        [file, loader.nil? || loader == file ? place : places.fetch(loader, place) + 0.5]
+      end
     end
 
     ##
@@ -514,7 +601,7 @@ module Padrino
         goes = paths.include?(constant.file) && !kept?(constant) && !(constant.named && in_use[constant.value]) &&
                (constant.class? || !holds[constant.value])
         holds[constant.namespace] = true unless goes
-        goes && (modules || (constant.class? && (@half_loaded || !application?(constant.value))))
+        goes && (modules || (constant.class? && (@last_load || !application?(constant.value))))
       end
       gone = {}.compare_by_identity # what is inside these goes with them
       going.reverse_each do |constant|
@@ -527,9 +614,8 @@ module Padrino
 
     def forget(file)
       MTIMES.delete(file)
-      padrino_lists.zip(added.delete(file) || []) do |list, entries|
-        list.reject! { |entry| entries.any? { |added| added.equal?(entry) } } if entries&.any?
-      end
+      entries = added.delete(file)
+      lists { |name, list| list.replace(without(list, entries[name])) } if entries
     end
 
     def concern?(mod)
@@ -615,6 +701,27 @@ module Padrino
     end
 
     ##
+    # Has the ORM read the columns of these models again, which a migration may have changed: it keeps them, and
+    # Active Record its prepared statements too.
+    #
+    def forget_columns(classes)
+      classes.each do |model|
+        if defined?(::ActiveRecord::Base) && model < ::ActiveRecord::Base
+          model.reset_column_information
+          model.connection_pool.connections.each(&:clear_cache!)
+        elsif defined?(::Sequel::Model) && model < ::Sequel::Model
+          # A look at the names takes a server far less time than its schema. SQLite answers with what it knew.
+          next if model.db.database_type != :sqlite && model.columns == model.dataset.columns!
+          model.db.schema(model.dataset, reload: true)
+          parent = model.superclass # from Sequel::Model(:accounts), which Sequel keeps too
+          parent.set_dataset(parent.dataset) unless classes.include?(parent)
+        end
+      rescue StandardError
+        next # a model without a table, or a database that doesn't answer
+      end
+    end
+
+    ##
     # Tells if a constant of the project stays whatever is edited: one to exclude, one loaded before
     # Padrino.load!, or PADRINO_ROOT and the like, which some applications set in their own file.
     #
@@ -673,7 +780,7 @@ module Padrino
     # Returns true if the file is new or it's modification time changed.
     #
     def file_changed?(file)
-      file_new?(file) || File.mtime(file) > MTIMES[file]
+      file_new?(file) || File.mtime(file) != MTIMES[file]
     end
 
     ###
@@ -702,7 +809,7 @@ module Padrino
     # while a reload may have to wait for the class of a new file.
     #
     def tried_once?(file)
-      path_excluded?(file) || (file == apps_file && !@half_loaded)
+      path_excluded?(file) || (file == apps_file && !@last_load)
     end
 
     ##

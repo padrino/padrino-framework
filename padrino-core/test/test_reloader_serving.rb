@@ -318,6 +318,26 @@ describe 'Reloader while serving' do
     assert_equal 3, reloads
   end
 
+  it 'leaves a change made during a request to the next request' do
+    classes = []
+    test = self
+    Padrino.use(Class.new do
+      define_method(:initialize) { |app| @app = app }
+      define_method(:call) do |env|
+        classes << ServingDemo
+        test.change_apps! if classes.one?
+        @app.call(env).tap { classes << ServingDemo }
+      end
+    end)
+    @app = Padrino.application
+    assert_equal [200, 'served'], request('/')
+    assert_same(*classes)
+    assert_equal [200, 'served'], request('/')
+    refute_same classes[1], classes[2]
+  ensure
+    Padrino.clear_middleware!
+  end
+
   it 'waits for the requests in progress before a request reloads the code' do
     Padrino::Reloader.max_wait = 10
     entered = Queue.new

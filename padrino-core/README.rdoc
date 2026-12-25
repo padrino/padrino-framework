@@ -256,8 +256,8 @@ In development you don't restart the server after an edit: the next request uses
 for changes at the start of a request, at most once a second. If any code changed, it loads all of the project
 again: +models+, +lib+, <tt>config/apps.rb</tt> and the applications. An edited locale file is only read again.
 
-The rest of the +config+ folder runs only once, when the server starts, so restart after an edit there. All your
-classes are new after an edit. Whatever is to be set on them, or given one of them, belongs in a block that
+The rest of the +config+ folder runs only once, when the server starts, so restart after an edit there. After a
+migration, save any code file (not a view) to use a new column. All your classes are new after an edit. Whatever is to be set on them, or given one of them, belongs in a block that
 runs after each reload too:
 
   Padrino.after_load { Pay.key = ENV['PAY_KEY'] }

@@ -209,7 +209,7 @@ module Padrino
       def check_csrf_protection_dependency
         return unless protect_from_csrf? && !sessions? && !defined?(Padrino::IGNORE_CSRF_SETUP_WARNING)
 
-        warn(<<~ERROR)
+        Padrino.warn_once(settings, <<~ERROR)
           `protect_from_csrf` is activated, but `sessions` seem to be off. To enable csrf
           protection, use:
 
@@ -229,10 +229,9 @@ module Padrino
       # warn once if sessions are on but the app never set protect_from_csrf: setting
       # it, even to false, replaces the method default_security defined
       def check_csrf_protection_default
-        return if @_csrf_default_warned || method(:protect_from_csrf) != @_default_protect_from_csrf || !sessions? || protect_from_csrf?
+        return if method(:protect_from_csrf) != @_default_protect_from_csrf || !sessions? || protect_from_csrf?
 
-        @_csrf_default_warned = true
-        warn(<<~WARNING)
+        Padrino.warn_once(settings, <<~WARNING)
           WARNING! #{self} has `sessions` on but `protect_from_csrf` off. From Padrino 1.0,
           CSRF protection will be on whenever sessions are. To turn it on now, use:
 

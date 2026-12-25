@@ -112,7 +112,7 @@ module Padrino
     end
 
     ##
-    # Finds the class of the application again, which a reload replaces, and sets it up.
+    # Finds the class of the application again, which a reload replaces.
     #
     # @private
     def remount
@@ -120,7 +120,6 @@ module Padrino
       ensure_app_object!(app_obj)
       @app_obj = app_obj
       extend_application
-      setup_application!
     end
 
     ##

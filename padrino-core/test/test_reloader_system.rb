@@ -86,6 +86,7 @@ describe 'SystemReloader' do
         assert defined?(SingletonClassTest), 'SingletonClassTest undefined'
         assert_includes SingletonClassTest.singleton_methods, :external_test
       ensure
+        Padrino.clear! # or the next reload runs the app without its gem
         $LOAD_PATH.delete(gem_dir)
         FileUtils.rm_rf(gem_dir)
       end
@@ -114,6 +115,7 @@ describe 'SystemReloader' do
         assert defined?(InstanceTest), 'InstanceTest undefined'
         assert_includes InstanceTest.new.methods, :instance_test
       ensure
+        Padrino.clear! # or the next reload runs the app without its gem
         $LOAD_PATH.delete(gem_dir)
         FileUtils.rm_rf(gem_dir)
       end
@@ -152,6 +154,7 @@ describe 'SystemReloader' do
         assert defined?(ExternalConstantsAppError), 'ExternalConstantsAppError undefined'
         refute_same app_error, ExternalConstantsAppError, 'ExternalConstantsAppError was not reloaded'
       ensure
+        Padrino.clear! # or the next reload runs the app without its gem
         $LOAD_PATH.delete(gem_dir)
         FileUtils.rm_rf(gem_dir)
       end

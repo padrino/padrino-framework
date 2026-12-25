@@ -185,6 +185,16 @@ module Padrino
       @modules ||= []
     end
 
+    ##
+    # Warns, once for each application and message. By the application's name, since a reload makes its class
+    # anew.
+    #
+    # @private
+    def warn_once(app, message)
+      @_warned ||= Set.new
+      warn(message) if @_warned.add?([app.name || app, message])
+    end
+
     private
 
     def build_application

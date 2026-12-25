@@ -368,6 +368,7 @@ describe 'Dependencies' do
               refute Padrino::Reloader.changed?
             ensure
               File.utime(mtime, mtime, file)
+              Padrino::Reloader.send(:update_modification_time, file)
             end
           end
         end
@@ -478,6 +479,7 @@ describe 'Dependencies' do
               Padrino.reload!
             ensure
               File.utime(mtime, mtime, file)
+              Padrino::Reloader.send(:update_modification_time, file)
             end
           end
         end
@@ -504,6 +506,7 @@ describe 'Dependencies' do
               2.times { Padrino.reload! }
             ensure
               File.utime(mtime, mtime, file)
+              Padrino::Reloader.send(:update_modification_time, file)
             end
             assert_equal routes, RefusingFilesDemo.routes.size
           end
@@ -549,12 +552,14 @@ describe 'Dependencies' do
       assert_equal 'tracked', body
       assert_nil last_response.headers['X-Kept']
 
-      # Its files were tracked, so it still reloads them once reloading is off.
+      refute_match(/Skipping reload/, @io.string)
+
+      # Once reloading is off, nothing hands the requests to a new class.
       Padrino::Reloader.enabled = false
-      assert TrackedFilesDemo.reload!
+      refute TrackedFilesDemo.reload!
       get '/'
       assert_equal 'tracked', body
-      refute_match(/Skipping reload/, @io.string)
+      assert_match(/Skipping reload of TrackedFilesDemo/, @io.string)
     end
   end
 

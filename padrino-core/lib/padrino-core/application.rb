@@ -90,9 +90,8 @@ module Padrino
       #   MyApp.reload!
       #
       def reload!
-        untracked = Reloader.untracked(dependencies)
-        unless untracked.empty?
-          logger.warn "Skipping reload of #{settings}: #{untracked.size} of its files were loaded without " \
+        unless Reloader.track?(self) && Reloader.untracked(dependencies).empty?
+          logger.warn "Skipping reload of #{settings}: its files were loaded without " \
                       'reloader tracking. To reload it, add set :reload, true to the app or set ' \
                       'Padrino::Reloader.enabled = true before Padrino.load!'
           return false

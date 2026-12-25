@@ -117,6 +117,10 @@ module Padrino
       end
     end
 
+    def nested_turn?
+      Thread.current.thread_variable_get(SERVING) > 1
+    end
+
     def give_serving_turn(thread)
       at_gate do
         serving = thread.thread_variable_get(SERVING) - 1

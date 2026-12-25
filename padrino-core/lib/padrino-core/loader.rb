@@ -73,9 +73,10 @@ module Padrino
         @_called_from = first_caller
         Padrino.logger
         Reloader.lock!
-        before_load.each(&:call)
+        Reloader.run_hooks(:before_load)
         require_dependencies(*dependency_paths)
-        after_load.each(&:call)
+        Reloader.loaded!
+        Reloader.run_hooks(:after_load)
         logger.devel "Loaded Padrino in #{Time.now - began_at} seconds"
         precompile_all_routes!
         @_loaded = true
@@ -112,7 +113,7 @@ module Padrino
         global_configurations.clear
         Reloader.clear!
         @_loaded = false
-        @_session_secret_warned = nil
+        @_session_secret_warned = @_warned = nil
       end
       nil
     end
@@ -124,11 +125,7 @@ module Padrino
     # meanwhile wait for it (see Reloader.exclusively).
     #
     def reload!
-      Reloader.exclusively do
-        before_load.each(&:call)
-        Reloader.reload!
-        after_load.each(&:call)
-      end
+      Reloader.exclusively { Reloader.reload! }
     end
 
     ##
@@ -200,6 +197,7 @@ module Padrino
         end
 
         next unless fatal || !loaded
+        return if options[:partly] && !fatal # the files left wait for something that comes later
         exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception

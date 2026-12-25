@@ -3,8 +3,8 @@ require 'monitor'
 module Padrino
   ##
   # The part of the reloader that requests go through: what a server holds (Front), then the middleware in
-  # the stack of each application (Rack). The first of them to be called looks for changes and reloads them;
-  # for the others, that was less than a second ago.
+  # the stack of each application (Rack). The first of them to be called looks for changes and reloads them,
+  # not the others: a request goes on with the classes that it came in with.
   #
   module Reloader
     ##
@@ -20,7 +20,8 @@ module Padrino
     # @private
     def request(cooldown = COOLDOWN, &block)
       serve do
-        reload_changes unless cooldown.nil? || (@looked_at && Time.now < @looked_at + cooldown)
+        looked_at = @looked_at # another thread can clear it
+        reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
         track_required(&block)
       end
     end
@@ -110,7 +111,7 @@ module Padrino
     rescue StandardError, ScriptError => e
       raise unless e.equal?(@error) # such as a timeout while another request's reload ran
     ensure
-      @looked_at = Time.now
+      @looked_at = (Time.now unless @unfinished && !failed?) # one that was interrupted goes on at once
     end
   end
 end

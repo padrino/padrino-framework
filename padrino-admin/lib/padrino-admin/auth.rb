@@ -358,10 +358,7 @@ module Padrino
       end
 
       def warn_missing_session
-        return if settings.instance_variable_get(:@_auth_session_warned)
-
-        settings.instance_variable_set(:@_auth_session_warned, true)
-        warn(<<~ERROR)
+        Padrino.warn_once(settings, <<~ERROR)
           Padrino::Auth looks up the current account in the session, but this app has no session. Use:
 
               enable :sessions

@@ -1,4 +1,5 @@
 require_relative 'helper'
+require 'open3'
 require 'tmpdir'
 
 describe 'Reloading models and other dependencies' do
@@ -19,7 +20,7 @@ describe 'Reloading models and other dependencies' do
   end
 
   after do
-    in_project { Padrino::Reloader.clear! }
+    in_project { Padrino.clear! }
     $LOADED_FEATURES.delete_if { |file| file.start_with?(@dir) }
     Object.constants.grep(/\AReloader[A-Z]/).each { |name| Object.send(:remove_const, name) }
     I18n.load_path = @load_path # which reloads the texts
@@ -49,7 +50,7 @@ describe 'Reloading models and other dependencies' do
   end
 
   def boot
-    in_project { Padrino.require_dependencies(Padrino.dependency_paths) }
+    in_project { Padrino.load! || Padrino.require_dependencies(Padrino.dependency_paths) }
   end
 
   def reload
@@ -1236,8 +1237,8 @@ describe 'Reloading models and other dependencies' do
     it 'should reload an application file that is saved again while it reloads' do
       mount_app("    get(:word) { 'old' }\n")
       edit('app/app.rb', 'old', 'new')
-      setup = @apps.first.method(:remount)
-      @apps.first.stub(:remount, -> { [setup.call, edit('app/app.rb', 'new', 'newer')] }) { reload }
+      setup = @apps.first.method(:setup_application!)
+      @apps.first.stub(:setup_application!, -> { [setup.call, edit('app/app.rb', 'new', 'newer')] }) { reload }
       assert changed?
       reload
       assert_equal 'newer', get('/word').body
@@ -1916,6 +1917,232 @@ describe 'Reloading models and other dependencies' do
       edit('models/reloader_order.rb', "raise IOError; def label; 'old'", "def label; 'new'")
       assert_equal 'new', visit('/order').body
       assert_equal %w[new], ReloaderRuns
+    end
+
+    # A class outside the folders that Padrino.load! loads, which the application shows at /rate.
+    def write_service
+      write('services/reloader_rate.rb', "class ReloaderRate\n  WORD = 'rate'\n  def self.of; WORD + ReloaderOrder.new.label; end\nend\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate, map: \"/\#{ReloaderRate::WORD.strip}\") { ReloaderRate.of }\n")
+      write('lib/reloader_word.rb', '')
+    end
+
+    # Breaks the file, asks for a page as often as it's edited again, and repairs it.
+    def break_and_repair(file, tries)
+      source = File.read("#{@dir}/#{file}")
+      tries.times do |number|
+        write(file, "#{source}\nraise IOError, '#{number}'\n")
+        capture_io { assert_raises(IOError) { visit('/order') } }
+      end
+      write(file, source)
+    end
+
+    def initializer(source)
+      write('config/initializers/reloader_first.rb', source)
+      @paths.unshift("#{@dir}/config/initializers/*.rb")
+    end
+
+    { 'config/boot.rb loads after Padrino.load!' => ->(files) { [boot, in_project { Padrino.require_dependencies(files) }, start] },
+      'an initializer loads' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") && start },
+      'an autoload finds' => ->(files) { Object.autoload(:ReloaderRate, files.sub('*', 'reloader_rate')) || start } }.each do |place, load|
+      it "should bring back a file that #{place}, however often a reload fails" do
+        write_service
+        instance_exec("#{@dir}/services/*.rb", &load)
+        assert_equal %w[rateold], bodies('/rate')
+        %w[lib/reloader_word.rb models/reloader_order.rb app/app.rb app/controllers/order.rb services/reloader_rate.rb].each_with_index do |file, index|
+          break_and_repair(file, (index % 3) + 1)
+          assert_equal %w[rateold], bodies('/rate'), "after #{file}"
+        end
+        edit('services/reloader_rate.rb', "'rate'", "'new '")
+        assert_equal ['new old'], bodies('/new')
+      end
+    end
+
+    { 'an initializer loaded' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") },
+      'an autoload finds' => ->(files) { Object.autoload(:ReloaderRate, files.sub('*', 'reloader_rate')) } }.each do |place, load|
+      it "should load a file of lib again whose class body uses one that #{place}" do
+        write_service
+        write('lib/reloader_word.rb', "class ReloaderWord\n  WORD = ReloaderRate::WORD\nend\n")
+        write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderWord::WORD }\n")
+        instance_exec("#{@dir}/services/*.rb", &load)
+        start
+        break_and_repair('models/reloader_order.rb', 2)
+        assert_equal %w[rate], bodies('/rate')
+        edit('services/reloader_rate.rb', "'rate'", "'new'")
+        assert_equal %w[new], bodies('/rate')
+      end
+    end
+
+    it 'should load a file again that a request loaded and that needs a controller' do
+      write('app/controllers/rate.rb', "RELOADER_LIMIT = 'old'\nReloaderShop::App.get(:rate) { ReloaderRate::LIMIT }\n")
+      write('services/reloader_rate.rb', "class ReloaderRate\n  LIMIT = RELOADER_LIMIT\nend\n")
+      Object.autoload(:ReloaderRate, "#{@dir}/services/reloader_rate.rb")
+      start
+      assert_equal %w[old], bodies('/rate')
+      edit('app/controllers/rate.rb', "'old'", "'new'")
+      assert_equal %w[new], bodies('/rate')
+      break_and_repair('models/reloader_order.rb', 2)
+      assert_equal %w[new], bodies('/rate')
+    ensure
+      Object.send(:remove_const, :RELOADER_LIMIT) if defined?(RELOADER_LIMIT)
+    end
+
+    it 'should give an after_load block the new class of an application that is mounted before the boot' do
+      File.delete("#{@dir}/config/apps.rb")
+      in_project { Padrino.mount('ReloaderShop::App', app_file: "#{@dir}/app/app.rb").to('/') }
+      Padrino.after_load { Padrino.mounted_apps.first.app_obj.get(:hook) { ReloaderOrder.new.label } }
+      start
+      edit_order
+      assert_equal %w[new new], bodies('/order', '/hook')
+    end
+
+    it 'should reload once when a block asks for a reload itself' do
+      start
+      %i[before_load after_load].each do |hook|
+        Padrino.public_send(hook) do
+          ReloaderRuns << hook
+          Padrino.reload!
+          ReloaderShop::App.reload!
+        end
+      end
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal %i[before_load after_load], ReloaderRuns
+    end
+
+    it 'should not add up what a before_load block of an initializer does, also when that is edited' do
+      initializer("Padrino.before_load { Padrino.configure_apps {} }\n")
+      start
+      sizes = @lists.map(&:size)
+      3.times do
+        write('lib/reloader_word.rb', '')
+        write('config/initializers/reloader_first.rb', "# edited\n")
+        visit('/order')
+        assert_equal sizes, @lists.map(&:size)
+      end
+    end
+
+    # What a hook adds, and a page that shows it.
+    { 'Padrino.use(ReloaderMark)' => '/order', 'Padrino.configure_apps { set :mark, settings.respond_to?(:mark) ? 2 : 1 }' => '/mark',
+      "Padrino.mount('ReloaderDesk', app_file: \"\#{Padrino.root}/desk/app.rb\").to('/desk')" => '/desk/word' }.each do |code, path|
+      %i[before_load after_load].each do |hook|
+        it "should not add up what #{hook} blocks do with #{code[/\w+\.\w+/]}" do
+          write('lib/reloader_mark.rb', <<-RUBY)
+            class ReloaderMark
+              def initialize(app); @app = app; end
+              def call(env)
+                status, _, body = @app.call(env)
+                [status, {}, [body.each.to_a.join + '+old']]
+              end
+            end
+          RUBY
+          write('desk/app.rb', "class ReloaderDesk < Padrino::Application\n  get(:word) { \"desk \#{Padrino.mounted_apps.size}\" }\nend\n")
+          write('app/controllers/mark.rb', "ReloaderShop::App.get(:mark) { settings.respond_to?(:mark) ? settings.mark.to_s : 'none' }\n")
+          # At the boot a before_load block has no class of lib yet.
+          code = code.sub('ReloaderMark', 'Class.new { define_method(:initialize) { |app| @app = app }; define_method(:call) { |env| @app.call(env).first(2) << ["marked"] } }') if hook == :before_load
+          Padrino.public_send(hook) { eval(code) } # rubocop:disable Security/Eval
+          start
+          before = [bodies(path), @lists.map(&:size), @apps.size]
+          3.times do |number|
+            break_and_repair('models/reloader_order.rb', number)
+            write('lib/reloader_word.rb', '')
+            assert_equal before, [bodies(path), @lists.map(&:size), @apps.size]
+          end
+          edit('lib/reloader_mark.rb', '+old', '+new')
+          assert_equal %w[old+new], bodies('/order') if code == 'Padrino.use(ReloaderMark)'
+        end
+      end
+    end
+
+    it 'should run the blocks of before_load and after_load added after the boot too, without keeping what they add' do
+      start
+      Padrino.before_load { ReloaderRuns << ReloaderOrder.new.label && Padrino.configure_apps {} }
+      Padrino.after_load { ReloaderRuns << ReloaderOrder.new.label && Padrino.configure_apps {} }
+      sizes = @lists.map(&:size)
+      edit_order
+      visit('/order')
+      assert_equal %w[old new], ReloaderRuns
+      break_and_repair('models/reloader_order.rb', 2)
+      assert_equal %w[new], bodies('/order')
+      assert_equal sizes, @lists.map(&:size)
+    end
+
+    it 'should go on at once with a reload that was interrupted' do
+      Object.const_set(:ReloaderStop, Class.new(Exception)) # rubocop:disable Lint/InheritException
+      start
+      visit('/order')
+      write('lib/reloader_word.rb', "raise ReloaderStop if (ReloaderRuns << 1).size == 1\n")
+      edit_order
+      assert_raises(ReloaderStop) { visit('/order') }
+      @minutes -= 1 # the same time
+      assert_equal 'new', visit('/order').body
+    end
+
+    it 'should notice a file that an older one replaces' do
+      start
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      edit('models/reloader_order.rb', 'new', 'old')
+      File.utime(@clock - 3600, @clock - 3600, "#{@dir}/models/reloader_order.rb")
+      assert_equal %w[old], bodies('/order')
+    end
+
+    it 'should warn about the sessions of an application once' do
+      edit('app/app.rb', 'set :reload, true', "set :reload, true\n    enable :sessions\n    set :session_secret, 'a' * 64")
+      _, warnings = capture_io do
+        start
+        3.times do
+          write('lib/reloader_word.rb', '')
+          visit('/order')
+        end
+      end
+      assert_equal 1, warnings.scan('CSRF protection will be on').size
+    end
+
+    it 'should not read the texts again when none changed' do
+      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      Padrino.after_load { ReloaderRuns << 1 }
+      start
+      assert_equal %w[old], bodies('/word')
+      refute changed?
+      assert_equal [1], ReloaderRuns
+    end
+
+    { 'active_record' => ['ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: "test.db")',
+                          "class ReloaderNote < ActiveRecord::Base\n  self.table_name = 'notes'\nend\n"],
+      'sequel' => ['DB = Sequel.sqlite("test.db")', "class ReloaderNote < Sequel::Model(DB[:notes])\nend\n"] }.each do |orm, (connect, model)|
+      it "should find a column of #{orm} that a migration added while the server runs" do
+        skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        write('models/reloader_note.rb', model)
+        write('lib/reloader_word.rb', '')
+        # In a process of its own, since Active Record changes to_json for the other tests.
+        script = <<-RUBY
+          require 'sqlite3'
+          require '#{orm}'
+          require 'padrino-core'
+          Padrino.logger = Logger.new(nil)
+          database = SQLite3::Database.new('test.db')
+          database.execute('CREATE TABLE notes (id INTEGER PRIMARY KEY, name VARCHAR)')
+          database.execute("INSERT INTO notes (name) VALUES ('a')")
+          #{connect}
+          text = -> { p [ReloaderNote.first, ReloaderNote.new].map { |note| note.respond_to?(:text) } }
+          reload = lambda do |code|
+            File.write('lib/reloader_word.rb', code)
+            Padrino.reload!
+          rescue IOError
+            puts 'failed'
+          end
+          Padrino.load!
+          text.call
+          reload.call('raise IOError')
+          database.execute('ALTER TABLE notes ADD COLUMN text VARCHAR')
+          reload.call('# repaired')
+          text.call
+        RUBY
+        env = { 'RACK_ENV' => 'development', 'PADRINO_ROOT' => @dir, 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+        out, err, = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', File.expand_path('../lib', __dir__), '-e', script, chdir: @dir)
+        assert_equal "[false, false]\nfailed\n[true, true]\n", out, err
+      end
     end
 
     it 'should run the file of an excluded class again only when it is edited' do
