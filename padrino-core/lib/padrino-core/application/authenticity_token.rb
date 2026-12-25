@@ -1,3 +1,6 @@
+require 'rack/protection'
+require 'padrino-core/application/routing'
+
 module Padrino
   class AuthenticityToken < Rack::Protection::AuthenticityToken
     # A path with more dots than this isn't exempted by a Regexp: each dot adds forms to compare.

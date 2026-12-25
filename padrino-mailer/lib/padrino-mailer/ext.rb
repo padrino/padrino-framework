@@ -1,5 +1,10 @@
 require 'mail'
 require 'padrino-support/utils'
+begin
+  require 'padrino-helpers' # renders the templates
+rescue LoadError => e
+  raise unless e.path == 'padrino-helpers' # without that gem, a message can still have a body of its own
+end
 
 module Mail # @private
   class Message # @private
@@ -448,6 +453,8 @@ module Mail # @private
     # configuration, so an engine registered later is picked up by the next message.
     #
     def initialize_template_settings!
+      return unless defined?(Padrino::Rendering)
+
       Padrino::Rendering.engine_configurations.each_key do |name|
         next if Message.singleton_class.method_defined?(name, false)
 
