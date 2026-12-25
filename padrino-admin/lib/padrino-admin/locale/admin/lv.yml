@@ -196,3 +196,15 @@ lv:
         '500':
           title: "500. kļūda"
           description: "Servera kļūda"
+  models:
+    account:
+      name:
+        one: "Konts"
+        other: "Konti"
+      attributes:
+        name: "Vārds"
+        surname: "Uzvārds"
+        email: "E-pasts"
+        password: "Parole"
+        password_confirmation: "Paroles apstiprinājums"
+        role: "Loma"

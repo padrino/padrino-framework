@@ -196,3 +196,15 @@ pt_br:
         '500':
           title: "Erro 500"
           description: "Erro de servidor"
+  models:
+    account:
+      name:
+        one: "Conta"
+        other: "Contas"
+      attributes:
+        name: "Nome"
+        surname: "Sobrenome"
+        email: "E-mail"
+        password: "Senha"
+        password_confirmation: "Confirmação de senha"
+        role: "Função"

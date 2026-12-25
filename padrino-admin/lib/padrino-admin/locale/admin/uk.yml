@@ -196,3 +196,15 @@ uk:
         '500':
           title: "Помилка 500"
           description: "Помилка сервера"
+  models:
+    account:
+      name:
+        one: "Обліковий запис"
+        other: "Облікові записи"
+      attributes:
+        name: "Ім’я"
+        surname: "Прізвище"
+        email: "E-mail"
+        password: "Пароль"
+        password_confirmation: "Підтвердження пароля"
+        role: "Роль"

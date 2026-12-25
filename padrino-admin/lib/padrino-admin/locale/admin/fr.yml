@@ -196,3 +196,15 @@ fr:
         '500':
           title: "Erreur 500"
           description: "Erreur du serveur"
+  models:
+    account:
+      name:
+        one: "Compte"
+        other: "Comptes"
+      attributes:
+        name: "Prénom"
+        surname: "Nom"
+        email: "E-mail"
+        password: "Mot de passe"
+        password_confirmation: "Confirmation du mot de passe"
+        role: "Rôle"

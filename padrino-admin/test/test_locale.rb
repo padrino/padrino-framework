@@ -80,6 +80,42 @@ describe 'Filters' do
         refute_match(/\\x[0-9A-Fa-f]{2}/, line, "#{name}:#{lineno}: raw \\x byte escape")
       end
     end
+
+    it "should define translated account model labels in #{name} admin locale" do
+      data = YAML.load_file(file)[name]
+      account = data.dig('models', 'account')
+      assert account, "#{name} is missing models.account"
+      assert_kind_of Hash, account['name'], "#{name} models.account.name must be a one/other hash"
+      %w[one other].each do |form|
+        assert_kind_of String, account['name'][form], "#{name} models.account.name.#{form} missing"
+        refute_empty account['name'][form]
+      end
+
+      attrs = account['attributes']
+      assert_kind_of Hash, attrs, "#{name} models.account.attributes missing"
+      %w[name surname email password password_confirmation role].each do |field|
+        assert_kind_of String, attrs[field], "#{name} models.account.attributes.#{field} missing"
+        refute_empty attrs[field]
+      end
+
+      login = data.dig('padrino', 'admin', 'login')
+      assert_equal login['email'], attrs['email'], "#{name} email label should match login.email"
+      assert_equal login['password'], attrs['password'], "#{name} password label should match login.password"
+
+      en_account = YAML.load_file(File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__))['en']['models']['account']
+      shared_account = {
+        'cs' => %w[Role],
+        'it' => %w[Account Email Password],
+        'nl' => %w[Account Accounts]
+      }.fetch(name, [])
+      flatten.call(account, []).each do |key, value|
+        refute_match(/[\u0080-\u009F]|Ã[\u00A0-\u00BF]/, value, "#{name}.models.account.#{key}: mojibake in #{value.inspect}")
+        next if name == 'en' || shared_account.include?(value)
+
+        en_value = key.split('.').reduce(en_account) { |h, k| h[k] }
+        refute_equal en_value.downcase, value.downcase, "#{name}.models.account.#{key} left in English: #{value.inspect}"
+      end
+    end
   end
 
   Dir[File.expand_path('../lib/padrino-admin/locale/orm/*.yml', __dir__)].each do |file|

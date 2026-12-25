@@ -197,3 +197,15 @@ ja:
         '500':
           title: "エラー 500"
           description: "サーバーエラーが発生しました"
+  models:
+    account:
+      name:
+        one: "アカウント"
+        other: "アカウント"
+      attributes:
+        name: "名"
+        surname: "姓"
+        email: "メール"
+        password: "パスワード"
+        password_confirmation: "パスワード確認"
+        role: "役割"

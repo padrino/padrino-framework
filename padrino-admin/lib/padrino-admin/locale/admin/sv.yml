@@ -196,3 +196,15 @@ sv:
         '500':
           title: "Fel 500"
           description: "Serverfel"
+  models:
+    account:
+      name:
+        one: "Konto"
+        other: "Konton"
+      attributes:
+        name: "Förnamn"
+        surname: "Efternamn"
+        email: "E-post"
+        password: "Lösenord"
+        password_confirmation: "Bekräfta lösenord"
+        role: "Roll"

@@ -14,10 +14,13 @@ module Padrino
   # Ajax Uploads:: You can upload file, manage them and attach them to any model in a quick and simple way (coming soon)
   #
   module Admin
+    LOCALE_FILES = Dir["#{__dir__}/padrino-admin/locale/**/*.yml"].sort.freeze
+
     class << self
       def registered(app)
-        # Load Padrino::Admin locales
-        I18n.load_path += Dir["#{__dir__}/padrino-admin/locale/**/*.yml"]
+        # Put Padrino::Admin's locales ahead of project and app locales so application translations win.
+        missing = LOCALE_FILES - I18n.load_path.flatten
+        I18n.load_path = missing + I18n.load_path unless missing.empty?
       end
       alias included registered
 

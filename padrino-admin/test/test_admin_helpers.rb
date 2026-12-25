@@ -300,4 +300,78 @@ describe 'The helpers of the new admin' do
       assert_equal "2 notes were deleted. Note B can't be deleted. Other records still use it.", view.admin_destroy_error
     end
   end
+
+  describe 'account model translations and locale load order' do
+    before do
+      @load_path = I18n.load_path.dup
+      @locale = I18n.locale
+      @admin_locales = Dir[File.expand_path('../lib/padrino-admin/locale/**/*.yml', __dir__)]
+    end
+
+    after do
+      I18n.load_path = @load_path
+      I18n.locale = @locale
+      I18n.reload!
+    end
+
+    it 'should let a project locale loaded before Padrino::Admin override bundled account labels' do
+      Dir.mktmpdir do |dir|
+        project_locale = File.join(dir, 'de.yml')
+        File.write(project_locale, <<~YAML)
+          de:
+            models:
+              account:
+                name:
+                  one: "Benutzer"
+                  other: "Benutzerkonten"
+                attributes:
+                  email: "Projekt-Mail"
+        YAML
+
+        I18n.load_path = (I18n.load_path.flatten - @admin_locales) + [project_locale]
+        Padrino::Admin.registered(Object.new)
+        I18n.locale = :de
+
+        assert_equal 'Benutzer', view.mt(:account)
+        assert_equal 'Benutzerkonten', view.admin_page_name(:accounts)
+        assert_equal 'Projekt-Mail', view.mat(:account, :email)
+        assert_equal 'Nachname', view.mat(:account, :surname)
+      end
+    end
+
+    it 'should let an app locale loaded after Padrino::Admin override bundled account labels, including a plain string name' do
+      Dir.mktmpdir do |dir|
+        app_locale = File.join(dir, 'fr.yml')
+        File.write(app_locale, <<~YAML)
+          fr:
+            models:
+              account:
+                name: "Membre"
+                attributes:
+                  role: "Profil"
+        YAML
+
+        I18n.load_path = I18n.load_path.flatten - @admin_locales
+        Padrino::Admin.registered(Object.new)
+        I18n.load_path << [app_locale]
+        I18n.reload!
+        I18n.locale = :fr
+
+        assert_equal 'Membre', view.mt(:account)
+        assert_equal 'Accounts', view.admin_page_name(:accounts)
+        assert_equal 'Profil', view.mat(:account, :role)
+        assert_equal 'Mot de passe', view.mat(:account, :password)
+      end
+    end
+
+    it 'should leave an account model under another name unchanged' do
+      I18n.load_path = I18n.load_path.flatten - @admin_locales
+      Padrino::Admin.registered(Object.new)
+      I18n.locale = :de
+
+      assert_equal 'User', view.mt(:user)
+      assert_equal 'Users', view.admin_page_name(:users)
+      assert_equal 'Email', view.mat(:user, :email)
+    end
+  end
 end

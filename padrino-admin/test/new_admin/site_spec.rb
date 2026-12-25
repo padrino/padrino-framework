@@ -401,6 +401,30 @@ describe 'Every page' do
     I18n.backend.reload!
   end
 
+  it 'shows translated account labels in German and French, while letting the app override them' do
+    I18n.locale = :de
+    assert_equal 'Konten', visit('/admin/accounts').at_css('h1').text
+    assert_equal 'Konten', shown.at_css('[data-menu-pages] a[href="/admin/accounts"]').text
+    de_labels = visit('/admin/accounts/new').css('form.admin-form label').map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip }
+    assert_equal ['Vorname', 'Nachname', 'E-Mail', 'Kennwort', 'Kennwort bestätigen', 'Rolle'], de_labels
+    profile_labels = visit('/admin/profile').css('form.admin-form label[for^="account_"]').first(3).map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip }
+    assert_equal %w[Vorname Nachname E-Mail], profile_labels
+
+    I18n.locale = :fr
+    assert_equal 'Comptes', visit('/admin/accounts').at_css('h1').text
+    assert_equal 'Comptes', shown.at_css('[data-menu-pages] a[href="/admin/accounts"]').text
+    fr_labels = visit('/admin/accounts/new').css('form.admin-form label').map { |label| label.text.sub(/\s*\([^)]*\)\z/, '').strip }
+    assert_equal ['Prénom', 'Nom', 'E-mail', 'Mot de passe', 'Confirmation du mot de passe', 'Rôle'], fr_labels
+
+    I18n.backend.store_translations(:de, models: { account: { name: { one: 'Benutzer', other: 'Benutzer' }, attributes: { email: 'Dienst-Mail' } } })
+    I18n.locale = :de
+    assert_equal 'Benutzer', visit('/admin/accounts').at_css('h1').text
+    assert_includes visit('/admin/accounts/new').css('form.admin-form label').map(&:text).join(' '), 'Dienst-Mail'
+  ensure
+    I18n.locale = :en
+    I18n.backend.reload!
+  end
+
   it 'calls a model by its translation, on every page' do
     I18n.backend.store_translations(:en, models: { sale: { name: { one: 'Deal', other: 'Deals' } }, letter: { name: 'Mail' }, buyer: { name: { other: 'Client' } } })
     add :buyers, name: 'Ada', created_at: Time.now
