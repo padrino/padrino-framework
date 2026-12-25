@@ -2141,7 +2141,7 @@ describe 'Reloading models and other dependencies' do
         RUBY
         env = { 'RACK_ENV' => 'development', 'PADRINO_ROOT' => @dir, 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
         out, err, = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', File.expand_path('../lib', __dir__), '-e', script, chdir: @dir)
-        assert_equal "[false, false]\nfailed\n[true, true]\n", out, err
+        assert_equal "[false, false]\nfailed\n[true, true]\n", out.lines.last(3).join, err # the Gemfile can print, too
       end
     end
 
