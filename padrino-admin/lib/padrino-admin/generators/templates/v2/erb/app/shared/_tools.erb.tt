@@ -34,7 +34,7 @@
         </div>
       </div>
     </details>
-    <%%= content_tag :span, pat(:sort_added), class: 'text-body-secondary align-self-center px-1' if list.sort.nil? && list.last_added_first? && list.total_count > 1 %>
+    <%%= content_tag :span, pat(:sort_added), class: 'text-body-secondary align-self-center' if list.sort.nil? && list.last_added_first? && list.total_count > 1 %>
     <%% if list.records.any? %>
       <div class="admin-bulk d-flex align-items-center gap-2 ms-auto">
         <span class="text-body-secondary" role="status" data-bulk-status="<%%= h(pat(:selected_count)) %>"></span>

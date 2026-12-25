@@ -270,6 +270,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
     :root:has(.admin-table td :checked) .admin-main { padding-bottom: 7rem; }
   }
   @media (min-width: 992px) and (max-width: 74.99em) { .admin-bulk { inset-inline-start: 15.5rem; padding-inline: 2rem; } } /* beside the menu */
+  @media (min-width: 75em) { body:has(.admin-table td :checked) .admin-tools > span { display: none; } } /* the order leaves them its place */
 }
 /* From a ticked box to the first thing to do with it, for the keyboard. */
 @supports selector(:has(*)) { .admin-check > label:not(:has(:checked)) + .btn { display: none; } }
