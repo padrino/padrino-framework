@@ -1,7 +1,9 @@
+require 'logger'
 require 'pathname'
 require 'stringio'
 
-# Defines the log level for a Padrino project.
+# Defines the log level for a Padrino project: a level such as +info+, or the name of the
+# environment whose {Padrino::Logger::Config} to use.
 PADRINO_LOG_LEVEL = ENV['PADRINO_LOG_LEVEL'] unless defined?(PADRINO_LOG_LEVEL)
 
 # Defines the logger used for a Padrino project.
@@ -54,9 +56,10 @@ module Padrino
   end
 
   ##
-  # Padrinos internal logger, using all of Padrino log extensions.
+  # Padrinos internal logger, using all of Padrino log extensions. It is a Ruby Logger, so
+  # libraries can use it as one.
   #
-  class Logger
+  class Logger < ::Logger
     ##
     # Ruby (standard) logger levels:
     #
@@ -83,16 +86,14 @@ module Padrino
       # Generate the logging methods for {Padrino.logger} for each log level.
       #
       Padrino::Logger::Levels.each_pair do |name, number|
-        define_method(name) do |*args|
-          return if number < level
+        define_method(name) do |*args, &block|
+          return true if number < level
+          return bench(args[0], args[1], args[2], name) if args.size > 1
 
-          if args.size > 1
-            bench(args[0], args[1], args[2], name)
-          else
-            location = resolve_source_location(caller(1).shift) if enable_source_location?
-            args.unshift(location) if location
-            push(args * '', name)
-          end
+          message, *progname = block ? [block.call, *args] : args
+          location = resolve_source_location(caller(1).shift) if enable_source_location?
+          message = [location, message].join if location
+          push(message, name, *progname)
         end
 
         define_method(:"#{name}?") { number >= level }
@@ -152,8 +153,7 @@ module Padrino
       end
 
       ##
-      # Appends a message to the log. The methods yield to an optional block and
-      # the output of this block will be appended to the message.
+      # Appends a message to the log, if the logger writes that level.
       #
       # @param [String] message
       #   The message that you want write to your stream.
@@ -161,9 +161,11 @@ module Padrino
       # @param [String] level
       #   The level one of :debug, :warn etc. ...
       #
+      # @param [String] progname
+      #   The name of the program or library that logs, if any.
       #
-      def push(message = nil, level = nil)
-        add(Padrino::Logger::Levels[level], format(message, level))
+      def push(message = nil, level = nil, *progname)
+        add(Padrino::Logger::Levels[level], format(message, level), *progname)
       end
 
       ##
@@ -284,7 +286,8 @@ module Padrino
           warn: %i[default yellow],
           info: %i[default green],
           debug: %i[default cyan],
-          devel: %i[default magenta]
+          devel: %i[default magenta],
+          any: %i[default white]
         }
       end
 
@@ -307,8 +310,11 @@ module Padrino
 
     include Extensions
 
-    attr_accessor :auto_flush, :level, :log_static
-    attr_reader   :buffer, :colorize_logging, :init_args, :log
+    # A log file can't be opened again; Ruby's method would only move part of the output.
+    undef_method :reopen
+
+    attr_accessor :auto_flush, :datetime_format, :log_static
+    attr_reader   :buffer, :colorize_logging, :init_args, :stream
 
     ##
     # Configuration for a given environment, possible options are:
@@ -399,12 +405,17 @@ module Padrino
     #
     def self.setup!
       config_level = (PADRINO_LOG_LEVEL || Padrino.env || :test).to_sym # need this for PADRINO_LOG_LEVEL
+      if PADRINO_LOG_LEVEL && !Config.key?(config_level) && Levels.key?(config_level.downcase)
+        log_level = config_level.downcase
+        config_level = (Padrino.env || :test).to_sym
+      end
       config = Config[config_level]
 
       unless config
         warn("No logging configuration for :#{config_level} found, falling back to :production")
         config = Config[:production]
       end
+      config = config.merge(log_level: log_level) if log_level
 
       stream =
         case config[:stream]
@@ -440,7 +451,7 @@ module Padrino
     # @option options [Symbol] :stream ($stdout)
     #   Either an IO object or a name of a logfile. Defaults to $stdout
     #
-    # @option options [Symbol] :log_level (:production in the production environment and :debug otherwise)
+    # @option options [Symbol, String, Integer] :log_level (:debug)
     #   The log level from, e.g. :fatal or :info.
     #
     # @option options [Symbol] :auto_flush (true)
@@ -466,12 +477,13 @@ module Padrino
     #   If it's true, logger sanitizes to Encoding.default_external.
     #
     def initialize(options = {})
+      # Ruby's Logger checks the level, formats the message and passes the line to #write.
+      super(self, level: options[:log_level] || :debug, formatter: method(:format_line))
       @buffer           = []
       @auto_flush       = options.key?(:auto_flush) ? options[:auto_flush] : true
-      @level            = options[:log_level] ? Padrino::Logger::Levels[options[:log_level]] : Padrino::Logger::Levels[:debug]
-      @log              = options[:stream] || $stdout
-      @log.sync         = true
-      @format_datetime  = options[:format_datetime] || '%d/%b/%Y %H:%M:%S'
+      @stream           = options[:stream] || $stdout
+      @stream.sync      = true
+      @datetime_format  = options[:format_datetime] || '%d/%b/%Y %H:%M:%S'
       @format_message   = options[:format_message]  || '%s - %s %s'
       @log_static       = options.key?(:log_static) ? options[:log_static] : false
       @colorize_logging = options.key?(:colorize_logging) ? options[:colorize_logging] : true
@@ -486,7 +498,17 @@ module Padrino
     end
 
     ##
-    # Flush the entire buffer to the log object.
+    # Sets the lowest level to write.
+    #
+    # @param [Symbol, String, Integer] severity
+    #   One of {Levels}, by name or number, or +:unknown+.
+    #
+    def level=(severity)
+      super(severity.to_s.casecmp?('devel') ? Levels[:devel] : severity)
+    end
+
+    ##
+    # Flush the entire buffer to the stream.
     #
     def flush
       return unless @buffer.size.positive?
@@ -495,30 +517,29 @@ module Padrino
           if @sanitize_encoding
             line = line.encode(@sanitize_encoding, invalid: :replace, undef: :replace)
           elsif line.encoding != Encoding::UTF_8
-            line = line.encode(@log.external_encoding || Encoding::UTF_8, invalid: :replace, undef: :replace)
+            line = line.encode(@stream.external_encoding || Encoding::UTF_8, invalid: :replace, undef: :replace)
           end
-          @log.write(line)
+          @stream.write(line)
         end
+      ensure
         @buffer.clear
       end
     end
 
     ##
-    # Close and remove the current log object.
+    # Close and remove the current stream.
     #
     # @return [NilClass]
     #
     def close
       flush
-      @log.close if @log.respond_to?(:close) && !@log.tty?
-      @log = nil
+      @stream.close if @stream.respond_to?(:close) && !@stream.tty?
+      @stream = nil
     end
 
-    ##
-    # Adds a message to the log - for compatibility with other loggers.
-    #
-    def add(level, message = nil)
-      write(message)
+    # The formatter calls #format, so the message goes to #add as it is.
+    def push(message = nil, level = nil, *progname) # @private
+      add(Levels[level], message, *progname)
     end
 
     ##
@@ -536,7 +557,7 @@ module Padrino
     alias write <<
 
     def format(message, level)
-      datetime = @format_datetime.empty? ? '' : Time.now.strftime(@format_datetime)
+      datetime = @datetime_format.to_s.empty? ? '' : Time.now.strftime(@datetime_format)
       Kernel.format(@format_message, stylized_level(level), colorize(datetime, :yellow), message.to_s.strip)
     end
 
@@ -583,6 +604,18 @@ module Padrino
       def code_to_name(status)
         ::Rack::Utils::HTTP_STATUS_CODES[status.to_i] || ''
       end
+    end
+
+    private
+
+    def format_severity(severity)
+      severity == Levels[:devel] ? 'DEVEL' : super
+    end
+
+    def format_line(severity, _time, progname, message)
+      message = [message].join # puts the items of an array together
+      message = "#{progname}: #{message}" if progname
+      format(message, severity.downcase.to_sym)
     end
   end
 end

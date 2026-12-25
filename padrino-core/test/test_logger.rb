@@ -26,18 +26,18 @@ describe 'PadrinoLogger' do
       it 'should use stdout if stream is nil' do
         Padrino::Logger::Config[:test][:stream] = nil
         Padrino::Logger.setup!
-        assert_equal $stdout, Padrino.logger.log
+        assert_equal $stdout, Padrino.logger.stream
       end
 
       it 'should use StringIO as default for test' do
-        assert_instance_of StringIO, Padrino.logger.log
+        assert_instance_of StringIO, Padrino.logger.stream
       end
 
       it 'should use a custom stream' do
         my_stream = StringIO.new
         Padrino::Logger::Config[:test][:stream] = my_stream
         Padrino::Logger.setup!
-        assert_equal my_stream, Padrino.logger.log
+        assert_equal my_stream, Padrino.logger.stream
       end
 
       it 'should use a custom file path' do
@@ -101,6 +101,17 @@ describe 'PadrinoLogger' do
       assert_match(/logged anyways/, @log.string)
       @logger.write 'log via alias'
       assert_match(/log via alias/, @log.string)
+    end
+
+    it 'should keep logging after its stream fails to write' do
+      stream = StringIO.new
+      logger = Padrino::Logger.new(stream: stream, colorize_logging: false, format_datetime: '')
+      _, err = capture_io do
+        stream.stub(:write, ->(*) { raise Errno::EPIPE }) { assert logger.info('lost') }
+      end
+      assert_match(/Broken pipe/, err)
+      logger.info 'kept'
+      assert_equal "   INFO -  kept\n", stream.string
     end
 
     it 'should give threads that log for the first time the same mutex' do
@@ -185,7 +196,7 @@ describe 'PadrinoLogger' do
       end
       get '/'
       assert_equal 'Foo', body
-      assert_match(/GET/, Padrino.logger.log.string)
+      assert_match(/GET/, Padrino.logger.stream.string)
     end
 
     it 'should log an application\'s status code' do
@@ -194,7 +205,7 @@ describe 'PadrinoLogger' do
         get('/') { 'Foo' }
       end
       get '/'
-      assert_match(/\e\[1;9m200\e\[0m OK/, Padrino.logger.log.string)
+      assert_match(/\e\[1;9m200\e\[0m OK/, Padrino.logger.stream.string)
     end
 
     describe 'static asset logging' do
@@ -205,7 +216,7 @@ describe 'PadrinoLogger' do
         end
         get '/images/something.png'
         assert_equal 'Foo', body
-        assert_match '', Padrino.logger.log.string
+        assert_match '', Padrino.logger.stream.string
       end
 
       it 'should allow turning on static assets logging' do
@@ -216,7 +227,7 @@ describe 'PadrinoLogger' do
         end
         get '/images/something.png'
         assert_equal 'Foo', body
-        assert_match(/GET/, Padrino.logger.log.string)
+        assert_match(/GET/, Padrino.logger.stream.string)
         Padrino.logger.instance_eval { @log_static = false }
       end
     end
@@ -233,23 +244,193 @@ describe 'PadrinoLogger' do
       it 'should output under debug level' do
         Padrino.logger.instance_eval { @level = Padrino::Logger::Levels[:debug] }
         access_to_mock_app
-        assert_match(/\e\[0;36m  DEBUG\e\[0m/, Padrino.logger.log.string)
+        assert_match(/\e\[0;36m  DEBUG\e\[0m/, Padrino.logger.stream.string)
 
         Padrino.logger.instance_eval { @level = Padrino::Logger::Levels[:devel] }
         access_to_mock_app
-        assert_match(/\e\[0;36m  DEBUG\e\[0m/, Padrino.logger.log.string)
+        assert_match(/\e\[0;36m  DEBUG\e\[0m/, Padrino.logger.stream.string)
       end
 
       it 'should not output over debug level' do
         Padrino.logger.instance_eval { @level = Padrino::Logger::Levels[:info] }
         access_to_mock_app
-        assert_equal '', Padrino.logger.log.string
+        assert_equal '', Padrino.logger.stream.string
 
         Padrino.logger.instance_eval { @level = Padrino::Logger::Levels[:error] }
         access_to_mock_app
-        assert_equal '', Padrino.logger.log.string
+        assert_equal '', Padrino.logger.stream.string
       end
     end
+  end
+end
+
+describe 'Padrino::Logger used as a Ruby Logger' do
+  def logger_for(level = :debug, options = {})
+    @log = StringIO.new
+    Padrino::Logger.new({ log_level: level, stream: @log, colorize_logging: false, format_datetime: '' }.merge(options))
+  end
+
+  it 'should be a Ruby Logger that cannot open its log file again' do
+    assert_kind_of ::Logger, logger_for
+    refute_respond_to logger_for, :reopen
+  end
+
+  it 'should log the result of a block, after the progname if there is one' do
+    logger = logger_for
+    logger.warn { 'from a block' }
+    logger.error('gem') { 'with a progname' }
+    logger.unknown { 'any level' }
+    assert_equal "   WARN -  from a block\n  ERROR -  gem: with a progname\n    ANY -  any level\n", @log.string
+  end
+
+  it 'should not call the block of a message it does not write' do
+    logger = logger_for(:warn)
+    %i[info debug devel].each { |level| logger.public_send(level) { flunk "called for #{level}" } }
+    logger.add(::Logger::INFO) { flunk 'called by add' }
+    assert_empty @log.string
+  end
+
+  it 'should format what #add and #log are given and check its level' do
+    logger = logger_for(:warn)
+    logger.add(::Logger::DEBUG, 'too low')
+    logger.add(::Logger::WARN, 'message')
+    logger.log(::Logger::ERROR) { 'block' }
+    logger.add(::Logger::FATAL, nil, 'progname only')
+    logger.add(nil, 'no severity')
+    assert_equal "   WARN -  message\n  ERROR -  block\n  FATAL -  progname only\n    ANY -  no severity\n", @log.string
+  end
+
+  it 'should check the level in #push and #bench' do
+    logger = logger_for(:warn)
+    logger.push('too low', :info)
+    logger.bench('GET', Time.now, '/too-low')
+    logger.push('pushed', :warn)
+    logger.bench('GET', Time.now, '/error', :error)
+    assert_match(%r{\A   WARN -  pushed\n  ERROR -  GET \(\d\.\d{4}s\) /error\n\z}, @log.string)
+  end
+
+  it 'should return true whether it writes the message or not' do
+    logger = logger_for(:warn)
+    results = [logger.warn('a'), logger.info('b'), logger.devel('c'), logger.add(::Logger::WARN, 'd'), logger.add(::Logger::INFO, 'e')]
+    assert_equal [true], results.uniq
+  end
+
+  it 'should take a level as a symbol, a string or a number' do
+    logger = logger_for
+    { info: 1, 'warn' => 2, 'ERROR' => 3, ::Logger::DEBUG => 0, devel: -1, 'devel' => -1, unknown: 5 }.each do |level, number|
+      logger.level = level
+      assert_equal number, logger.level
+      assert_equal number, logger_for(level).level
+    end
+    logger.level = :info
+    logger.debug 'too low'
+    logger.info 'logged'
+    refute_predicate logger, :debug?
+    assert_raises(ArgumentError) { logger.level = :verbose }
+    assert_raises(ArgumentError) { logger_for(:verbose) }
+  end
+
+  it 'should change its level with #info! and the like' do
+    logger = logger_for
+    logger.error!
+    logger.warn 'too low'
+    logger.debug!
+    logger.debug 'logged'
+    assert_equal "  DEBUG -  logged\n", @log.string
+  end
+
+  it 'should hand a formatter the message as it was given' do
+    logger = logger_for
+    calls = []
+    logger.formatter = lambda do |severity, time, progname, message|
+      calls << [severity, time.class, progname, message]
+      "formatted\n"
+    end
+    logger.info(user: 1)
+    logger.warn('gem') { :block }
+    logger.devel 'below the level'
+    logger.level = :devel
+    logger.devel 'padrino'
+    assert_equal [['INFO', Time, nil, { user: 1 }], ['WARN', Time, 'gem', :block], ['DEVEL', Time, nil, 'padrino']], calls
+    assert_equal "formatted\n" * 3, @log.string
+  end
+
+  it 'should use its progname and datetime_format' do
+    logger = logger_for
+    logger.progname = 'worker'
+    logger.datetime_format = 'at'
+    logger.info 'message'
+    assert_equal 'at', logger.datetime_format
+    assert_equal "   INFO - at worker: message\n", @log.string
+  end
+
+  it 'should put the items of an array together in its own format' do
+    logger_for.info(['one ', ['two']])
+    assert_equal "   INFO -  one two\n", @log.string
+  end
+
+  it 'should add the source location to a message from a block' do
+    logger = logger_for(:debug, source_location: true)
+    Padrino.stub(:root, ->(*args) { File.join(File.expand_path('.'), *args) }) { logger.info { 'located' } }
+    assert_match(%r{INFO -  \[test/test_logger\.rb:\d+\] located\n}, @log.string)
+  end
+
+  it 'should color a message of an unknown level' do
+    logger_for(:debug, colorize_logging: true).unknown('any')
+    assert_match(/\A\e\[0;37m    ANY\e\[0m - .*any\n\z/, @log.string)
+  end
+
+  it 'should keep lines in the buffer until it is flushed when auto_flush is off' do
+    logger = logger_for(:debug, auto_flush: false)
+    logger.info { 'waiting' }
+    assert_empty @log.string
+    assert_equal ["   INFO -  waiting\n"], logger.buffer
+    logger.flush
+    assert_equal "   INFO -  waiting\n", @log.string
+  end
+
+  it 'should write to a stream that cannot be closed' do
+    stream = Class.new do
+      attr_accessor :sync
+      attr_reader :lines
+
+      def write(line)
+        (@lines ||= []) << line
+      end
+    end.new
+    Padrino::Logger.new(stream: stream, colorize_logging: false, format_datetime: '').warn('custom')
+    assert_equal ["   WARN -  custom\n"], stream.lines
+  end
+end
+
+describe 'PADRINO_LOG_LEVEL' do
+  # The variable is read when Padrino loads, so each case needs a process.
+  def configured(value, environment)
+    script = <<~'RUBY'
+      require 'padrino-core'
+      Padrino::Logger::Config[:production][:stream] = $stderr
+      Padrino::Logger::Config[:staging] = { log_level: :error, stream: $stderr }
+      Padrino.logger.fatal 'on stderr'
+      print Padrino.logger.level
+    RUBY
+    env = { 'RACK_ENV' => environment, 'PADRINO_LOG_LEVEL' => value, 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', File.expand_path('../lib', __dir__), '-e', script)
+    assert status.success?, err
+    [out, err.include?('on stderr'), err[/No logging configuration.*/]]
+  end
+
+  it 'should set the level and keep the other settings of the environment' do
+    assert_equal ['1', true, nil], configured('info', 'production')
+    assert_equal ['-1', false, nil], configured('DEVEL', 'test')
+  end
+
+  it 'should use the settings of the environment it names' do
+    assert_equal ['3', true, nil], configured('staging', 'test')
+    assert_equal ['0', false, nil], configured('test', 'production')
+  end
+
+  it 'should warn about a name that is neither' do
+    assert_equal ['2', true, 'No logging configuration for :verbose found, falling back to :production'], configured('verbose', 'test')
   end
 end
 
@@ -418,6 +599,15 @@ describe 'alternate logger: stdlib logger' do
     assert_match(/Debug message/, @log.string)
   end
 
+  it 'should pass the message, block and progname on as Ruby does' do
+    Padrino.logger.formatter = proc { |severity, _, progname, message| "#{severity} #{progname.inspect} #{message.class}\n" }
+    Padrino.logger.warn('gem') { :from_a_block }
+    Padrino.logger.info(user: 1)
+    Padrino.logger.level = :info
+    Padrino.logger.debug { flunk 'called below the level' }
+    assert_equal "WARN \"gem\" Symbol\nINFO nil Hash\n", @log.string
+  end
+
   it 'should colorize log output after colorize! is called' do
     Padrino.logger.colorize!
 
@@ -459,7 +649,7 @@ describe 'options :colorize_logging' do
       Padrino::Logger.setup!
 
       access_to_mock_app
-      assert_match(/\e\[1;9m200\e\[0m OK/, Padrino.logger.log.string)
+      assert_match(/\e\[1;9m200\e\[0m OK/, Padrino.logger.stream.string)
     end
   end
 
@@ -471,7 +661,7 @@ describe 'options :colorize_logging' do
 
     it 'should not use colorize logging' do
       access_to_mock_app
-      assert_match(/200 OK/, Padrino.logger.log.string)
+      assert_match(/200 OK/, Padrino.logger.stream.string)
     end
   end
 
@@ -508,51 +698,51 @@ describe 'options :source_location' do
 
   it 'should output source_location if :source_location is set to true' do
     stub_root { Padrino.logger.debug('hello world') }
-    assert_match(%r{\[test/test_logger\.rb:\d+\] hello world}, Padrino.logger.log.string)
+    assert_match(%r{\[test/test_logger\.rb:\d+\] hello world}, Padrino.logger.stream.string)
   end
 
   it 'should output source_location from Ruby 3.4 style backtraces' do
     stub_message = "test/test_logger.rb:269:in 'Kernel#test'"
     Padrino::Logger.logger.stub(:caller, [stub_message]) { stub_root { Padrino.logger.debug('hello new format') } }
-    assert_match(%r{\[test/test_logger\.rb:269\] hello new format}, Padrino.logger.log.string)
+    assert_match(%r{\[test/test_logger\.rb:269\] hello new format}, Padrino.logger.stream.string)
   end
 
   it 'should log without source_location from code that has no file' do
     ['(irb):1:in `<main>\'', "(eval at #{__FILE__}:1):1:in 'block'", "-e:1:in '<main>'"].each do |stub_message|
       Padrino::Logger.logger.stub(:caller, [stub_message]) { stub_root { Padrino.logger.debug('hello console') } }
     end
-    assert_equal 3, Padrino.logger.log.string.scan('hello console').size
-    refute_match(/\] hello console/, Padrino.logger.log.string)
+    assert_equal 3, Padrino.logger.stream.string.scan('hello console').size
+    refute_match(/\] hello console/, Padrino.logger.stream.string)
   end
 
   it 'should output source_location if file path is relative' do
     stub_message = "test/test_logger.rb:269:in `test'"
     Padrino::Logger.logger.stub(:caller, [stub_message]) { stub_root { Padrino.logger.debug('hello relative path') } }
-    assert_match(%r{\[test/test_logger\.rb:269\] hello relative path}, Padrino.logger.log.string)
+    assert_match(%r{\[test/test_logger\.rb:269\] hello relative path}, Padrino.logger.stream.string)
   end
 
   it 'should not output source_location if :source_location is set to false' do
     Padrino::Logger::Config[:test][:source_location] = false
     Padrino::Logger.setup!
     Padrino::Logger.logger.stub(:caller, ['(irb):1:in `<main>\'']) { stub_root { Padrino.logger.debug('hello irb') } }
-    assert_match(/hello irb/, Padrino.logger.log.string)
+    assert_match(/hello irb/, Padrino.logger.stream.string)
     stub_root { Padrino.logger.debug('hello world') }
-    assert_match(/hello world/, Padrino.logger.log.string)
-    refute_match(/\[.+?\] hello world/, Padrino.logger.log.string)
+    assert_match(/hello world/, Padrino.logger.stream.string)
+    refute_match(/\[.+?\] hello world/, Padrino.logger.stream.string)
   end
 
   it 'should not output source_location unless file path is not started with Padrino.root' do
     stub_root('/unknown/path/') { Padrino.logger.debug('hello boy') }
-    assert_match(/hello boy/, Padrino.logger.log.string)
-    refute_match(/\[.+?\] hello boy/, Padrino.logger.log.string)
+    assert_match(/hello boy/, Padrino.logger.stream.string)
+    refute_match(/\[.+?\] hello boy/, Padrino.logger.stream.string)
   end
 
   it 'should not output source_location if source file path is started with Padrino.root + vendor' do
     base_path = File.expand_path("#{__dir__}/fixtures/")
     stub_message = "#{File.expand_path("#{__dir__}/fixtures/vendor/logger.rb")}:291:in `test'"
     Padrino::Logger.logger.stub(:caller, [stub_message]) { stub_root(base_path) { Padrino.logger.debug('hello vendor') } }
-    assert_match(/hello vendor/, Padrino.logger.log.string)
-    refute_match(/\[.+?\] hello vendor/, Padrino.logger.log.string)
+    assert_match(/hello vendor/, Padrino.logger.stream.string)
+    refute_match(/\[.+?\] hello vendor/, Padrino.logger.stream.string)
   end
 end
 
