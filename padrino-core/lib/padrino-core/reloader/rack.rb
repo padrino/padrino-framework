@@ -71,12 +71,18 @@ module Padrino
 
     ##
     # What a server holds while reloading is enabled, from Padrino.application or an application's +new+: it
-    # calls what the block builds, and builds that again after each reload, with the new classes.
+    # calls what the block builds, and builds that again after each reload, with the new classes. What +wrap+ puts
+    # around it, the middleware of Padrino.use, can need a class that is gone while the code is broken: then the
+    # application answers without it, and shows the error.
     #
     # @private
     class Front
-      def initialize(reloads: true, &build)
+      ANSWER = 'padrino.reloader.answer'.freeze
+      private_constant :ANSWER
+
+      def initialize(reloads: true, wrap: :itself.to_proc, &build)
         @cooldown = COOLDOWN if reloads
+        @wrap = wrap
         @build = build
         @lock = Monitor.new
         rebuild
@@ -85,7 +91,12 @@ module Padrino
       def call(env)
         Reloader.request(@cooldown) do
           @lock.synchronize { rebuild } unless @loads == Reloader.loads || Reloader.failed?
-          @app.call(env)
+          begin
+            @wrapped.call(env)
+          rescue StandardError, ScriptError
+            raise unless Reloader.failed?
+            env.fetch(ANSWER) { answer(env) } || raise
+          end
         end
       end
 
@@ -100,7 +111,13 @@ module Padrino
         return if @loads == Reloader.loads # another request did
         loads = Reloader.loads
         @app = @build.call
+        @wrapped = @wrap.call(method(:answer))
         @loads = loads
+      end
+
+      def answer(env)
+        env[ANSWER] = nil # which stays if the application raises
+        env[ANSWER] = @app.call(env)
       end
     end
 

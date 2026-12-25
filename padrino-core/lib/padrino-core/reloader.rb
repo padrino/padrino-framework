@@ -100,34 +100,12 @@ module Padrino
     # @private
     def load_again(edited = [], app: nil)
       return if @loading # a hook asks for it
-      @loading = true
-      constants = with_silence { all_constants }
-      last = @last_load ||= last_load(constants, app)
-      last.staying.subtract(edited)
-      keep_lists { last.late_hooks.each(&:call) }
-      last.late_hooks.clear # a second try has no classes left for them
-      restore_lists(last.opening)
-      run_hooks(:before_load)
-
-      forget_columns(last.classes)
-      unload((MTIMES.keys | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
-      add_to_lists(last.lasting)
-      Padrino.require_dependencies(Padrino.dependency_paths, last.loaded_files, track: true)
-      Padrino.mounted_apps.each(&:remount)
-      loaded!
-      run_hooks(:after_load)
-
-      add_to_lists(last.later)
-      Padrino.require_dependencies(last.files - MTIMES.keys, track: true, partly: true) # some may need a controller
-      Padrino.mounted_apps.each(&:remount).each(&:setup_application!)
-      Padrino.require_dependencies(last.files - MTIMES.keys, track: true)
-      reload_locales
-      @loads = loads + 1 # for a hook that sends the application a request, too
-      keep_lists { last.later[:after_load].each(&:call) }
-      @last_load = @loading = nil
-    rescue Exception
-      @loading = nil
-      raise
+      begin
+        @loading = true
+        load_project(edited, app)
+      ensure
+        @loading = nil
+      end
     end
 
     ##
@@ -224,12 +202,14 @@ module Padrino
       end
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       removed = {}
+      settled = false
       begin
         loading_files << file
         modified = File.mtime(file)
         record_added(file) { track_required { with_silence { require(file) } } }
         MTIMES[file] = modified
         loaders[file] = loading_files.first
+        settled = true
       rescue Exception => e
         unless options[:cyclic]
           logger.exception e, :short
@@ -237,9 +217,11 @@ module Padrino
         end
         unload([file])
         retry if remove_mismatched(e, removed)
+        settled = true
         raise
       ensure
         loading_files.delete(file)
+        unload([file]) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
       end
     end
 
@@ -319,6 +301,33 @@ module Padrino
     end
 
     private
+
+    def load_project(edited, app)
+      constants = with_silence { all_constants }
+      last = @last_load ||= last_load(constants, app)
+      last.staying.subtract(edited)
+      keep_lists { last.late_hooks.each(&:call) }
+      last.late_hooks.clear # a second try has no classes left for them
+      restore_lists(last.opening)
+      run_hooks(:before_load)
+
+      forget_columns(last.classes)
+      unload((MTIMES.keys | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
+      add_to_lists(last.lasting)
+      Padrino.require_dependencies(Padrino.dependency_paths, last.loaded_files, track: true)
+      Padrino.mounted_apps.each(&:remount)
+      loaded!
+      run_hooks(:after_load)
+
+      add_to_lists(last.later)
+      Padrino.require_dependencies(last.files - MTIMES.keys, track: true, partly: true) # some may need a controller
+      Padrino.mounted_apps.each(&:remount).each(&:setup_application!)
+      Padrino.require_dependencies(last.files - MTIMES.keys, track: true)
+      reload_locales
+      @loads = loads + 1 # for a hook that sends the application a request, too
+      keep_lists { last.later[:after_load].each(&:call) }
+      @last_load = nil
+    end
 
     def last_load(constants, app)
       apps = [*reloadable_apps, *app]
@@ -564,7 +573,11 @@ module Padrino
     end
 
     def locale_files
-      files = special_files.to_a + reloadable_apps.flat_map { |app| app.respond_to?(:locale_path) ? app.locale_path : [] }
+      special_files.map { |file| File.expand_path(file) } | app_locale_files
+    end
+
+    def app_locale_files
+      files = reloadable_apps.flat_map { |app| app.respond_to?(:locale_path) ? app.locale_path : [] }
       files.map { |file| File.expand_path(file) }.uniq
     end
 
@@ -701,15 +714,23 @@ module Padrino
     end
 
     ##
-    # Has the ORM read the columns of these models again, which a migration may have changed: it keeps them, and
-    # Active Record its prepared statements too.
+    # Has the ORM read the columns of these models again, which a migration may have changed.
     #
     def forget_columns(classes)
+      answers = Hash.new do |known, database| # or each model would wait for one that is down, or busy
+        known[database] = begin
+          database.test_connection
+        rescue StandardError
+          false
+        end
+      end
+      pools = Set.new
       classes.each do |model|
         if defined?(::ActiveRecord::Base) && model < ::ActiveRecord::Base
           model.reset_column_information
-          model.connection_pool.connections.each(&:clear_cache!)
+          pools << model.connection_pool
         elsif defined?(::Sequel::Model) && model < ::Sequel::Model
+          next unless answers[model.db]
           # A look at the names takes a server far less time than its schema. SQLite answers with what it knew.
           next if model.db.database_type != :sqlite && model.columns == model.dataset.columns!
           model.db.schema(model.dataset, reload: true)
@@ -717,8 +738,25 @@ module Padrino
           parent.set_dataset(parent.dataset) unless classes.include?(parent)
         end
       rescue StandardError
-        next # a model without a table, or a database that doesn't answer
+        next # a model without a table
       end
+      pools.each { |pool| forget_statements(pool) }
+    end
+
+    ##
+    # Active Record prepares its statements for the columns of the time. Those of a connection that another
+    # thread holds stay, as clearing them can break into its query, which then waits forever on PostgreSQL:
+    # there Active Record prepares one again when it fails. With SQLite it doesn't, and this is safe.
+    #
+    def forget_statements(pool)
+      pool.synchronize do # so that no other thread takes one meanwhile
+        own = pool.active_connection?
+        pool.connections.each do |connection|
+          connection.clear_cache! if connection.requires_reloading? || connection.owner.nil? || connection.equal?(own)
+        end
+      end
+    rescue StandardError => e
+      logger.devel "Kept the prepared statements: #{e.message}"
     end
 
     ##
@@ -765,7 +803,8 @@ module Padrino
       self.special_files += locale_files
       deleted = special_files.reject { |file| File.file?(file) }
       self.special_files -= deleted
-      I18n.load_path = (I18n.load_path | special_files.to_a) - deleted # which has I18n read them again
+      deleted.each { |file| MTIMES.delete(file) }
+      I18n.load_path = (I18n.load_path | app_locale_files) - deleted # which has I18n read them again
       special_files.each { |file| update_modification_time(file) }
     end
 

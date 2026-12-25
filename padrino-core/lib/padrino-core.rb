@@ -78,8 +78,8 @@ module Padrino
     #
     def application
       warn 'WARNING! No apps are mounted. Please, mount apps in `config/apps.rb`' if Padrino.mounted_apps.empty?
-      return build_application unless Reloader.enabled?
-      Reloader::Front.new(reloads: Reloader.any_app_reloads?) { build_application }
+      return add_middleware(build_router) unless Reloader.enabled?
+      Reloader::Front.new(reloads: Reloader.any_app_reloads?, wrap: method(:add_middleware)) { build_router }
     end
 
     ##
@@ -110,6 +110,7 @@ module Padrino
     # Creates Rack stack with the router added to the middleware chain.
     #
     def add_middleware(router)
+      return router if middleware.empty?
       builder = Rack::Builder.new
       middleware.each { |mw, args, block| builder.use(mw, *args, &block) }
       builder.run(router)
@@ -197,11 +198,11 @@ module Padrino
 
     private
 
-    def build_application
+    def build_router
       router = Padrino::Router.new
       Padrino.mounted_apps.each { |app| app.map_onto(router) }
       warn_about_session_secret_in_source
-      middleware.empty? ? router : add_middleware(router)
+      router
     end
 
     ##

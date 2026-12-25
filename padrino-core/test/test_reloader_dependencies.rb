@@ -1520,8 +1520,8 @@ describe 'Reloading models and other dependencies' do
       File.write(texts, "en:\n  reloader_word: old\n")
       write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word) }\n")
       I18n.load_path |= [texts]
-      write('texts/more.yml', "en:\n  reloader_more: more\n")
-      Padrino::Reloader.special_files = [texts, "#{@dir}/texts/more.yml"]
+      write('config/settings.yml', "- not a text\n")
+      Padrino::Reloader.special_files = [texts, "#{@dir}/config/settings.yml"]
       start
       assert_equal %w[old], bodies('/words')
       File.write(texts, "en:\n  reloader_word: new\n")
@@ -1534,7 +1534,7 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[newer], bodies('/words')
       refute changed?
       assert_equal %w[new], bodies('/order')
-      assert_equal 'more', I18n.t(:reloader_more)
+      refute_includes I18n.load_path, "#{@dir}/config/settings.yml"
     ensure
       Padrino::Reloader.special_files = special_files
       FileUtils.rm_rf(gem_dir)
@@ -1936,6 +1936,15 @@ describe 'Reloading models and other dependencies' do
       write(file, source)
     end
 
+    # The lines that the script prints in a process of its own, since Active Record changes to_json for the
+    # other tests.
+    def run_apart(script, env = {})
+      env = { 'RACK_ENV' => 'development', 'PADRINO_ROOT' => @dir, 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__), **env }
+      out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', File.expand_path('../lib', __dir__), '-e', script, chdir: @dir)
+      assert_predicate status, :success?, err
+      out.lines(chomp: true)
+    end
+
     def initializer(source)
       write('config/initializers/reloader_first.rb', source)
       @paths.unshift("#{@dir}/config/initializers/*.rb")
@@ -2077,6 +2086,91 @@ describe 'Reloading models and other dependencies' do
       assert_equal 'new', visit('/order').body
     end
 
+    # Timeout throws before Ruby 3.3.
+    { 'a throw' => ['throw :reloader_stop', ->(request) { catch(:reloader_stop) { request.call } }],
+      'the end of its thread' => ['Thread.current.kill', ->(request) { Thread.new(&request).join }] }.each do |name, (stop, run)|
+      it "should finish a reload that #{name} ended" do
+        write('models/reloader_macro.rb', "class ReloaderStatus\n  extend ReloaderMacro\n  macro :status\n  #{stop} if (ReloaderRuns << 1).size == 2\nend\n")
+        start
+        edit_order
+        run.call(-> { visit('/order') })
+        assert_equal [1, 1], ReloaderRuns
+        assert_equal %w[new], bodies('/order')
+        edit_order('new', 'newer')
+        assert_equal %w[newer], bodies('/order')
+        assert_equal 4, ReloaderRuns.size
+        refute changed?
+      end
+    end
+
+    it 'should read a locale file again that was away while an edit failed' do
+      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
+      write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word, default: 'none') }\n")
+      start
+      assert_equal %w[old], bodies('/words')
+      File.delete("#{@dir}/app/locale/en.yml")
+      edit_order
+      assert_equal %w[none], bodies('/words')
+      edit_order('def label', 'raise IOError; def label')
+      capture_io { assert_raises(IOError) { visit('/words') } }
+      write('app/locale/en.yml', "en:\n  reloader_word: back\n")
+      edit_order('raise IOError; ', '')
+      assert_equal %w[back new], bodies('/words', '/order')
+    end
+
+    it 'should show the error of an edit when middleware of Padrino.use needs a class that is gone' do
+      show_exceptions
+      write('lib/reloader_gate.rb', "ReloaderGate = Struct.new(:app) do\n  def call(env) env['order'] = ReloaderOrder.new; app.call(env); end\nend\n")
+      write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.use ReloaderGate\n")
+      start
+      write('lib/reloader_word.rb', "raise IOError, 'the edit'\n")
+      assert_includes visit('/order').body, 'the edit'
+      # Nor when it needs one once the application answered.
+      write('lib/reloader_word.rb', '')
+      edit('lib/reloader_gate.rb', "env['order'] = ReloaderOrder.new; app.call(env)", 'answer = app.call(env); ReloaderOrder; answer')
+      assert_equal %w[old], bodies('/order')
+      write('lib/reloader_word.rb', "raise IOError, 'another edit'\n")
+      assert_includes visit('/order').body, 'another edit'
+      write('lib/reloader_word.rb', '')
+      assert_equal %w[old], bodies('/order')
+    end
+
+    it 'should give middleware of Padrino.use the error of an edit, and only once' do
+      page = Class.new do
+        define_method(:initialize) { |app| @app = app }
+        define_method(:call) do |env|
+          @app.call(env)
+        rescue IOError, ZeroDivisionError => e
+          ReloaderRuns << e.message
+          raise if env['PATH_INFO'] == '/again'
+          [500, {}, ["page: #{e.message}"]]
+        end
+      end
+      Padrino.use page
+      write('config/apps.rb', "Padrino.configure_apps { set :show_exceptions, false; set :raise_errors, true }\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      write('lib/reloader_word.rb', "raise IOError, 'the edit'\n")
+      assert_equal ['page: the edit'], bodies('/order')
+      assert_raises(IOError) { visit('/again') }
+      assert_equal ['the edit'] * 2, ReloaderRuns
+    end
+
+    it 'should look for new columns in a database that does not answer once, not for each model' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      require 'sequel'
+      Object.const_set(:ReloaderDB, Sequel.sqlite)
+      ReloaderDB.create_table(:notes) { primary_key :id }
+      3.times { |number| write("models/reloader_note#{number}.rb", "class ReloaderNote#{number} < Sequel::Model(ReloaderDB[:notes])\nend\n") }
+      start
+      ReloaderDB.define_singleton_method(:synchronize) do |*|
+        ReloaderRuns << 1
+        raise Sequel::PoolTimeout
+      end
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal [1], ReloaderRuns
+    end
+
     it 'should notice a file that an older one replaces' do
       start
       edit_order
@@ -2115,7 +2209,6 @@ describe 'Reloading models and other dependencies' do
         skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
         write('models/reloader_note.rb', model)
         write('lib/reloader_word.rb', '')
-        # In a process of its own, since Active Record changes to_json for the other tests.
         script = <<-RUBY
           require 'sqlite3'
           require '#{orm}'
@@ -2139,10 +2232,35 @@ describe 'Reloading models and other dependencies' do
           reload.call('# repaired')
           text.call
         RUBY
-        env = { 'RACK_ENV' => 'development', 'PADRINO_ROOT' => @dir, 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
-        out, err, = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-I', File.expand_path('../lib', __dir__), '-e', script, chdir: @dir)
-        assert_equal "[false, false]\nfailed\n[true, true]\n", out.lines.last(3).join, err # the Gemfile can print, too
+        assert_equal ['[false, false]', 'failed', '[true, true]'], run_apart(script).last(3) # the Gemfile can print, too
       end
+    end
+
+    it 'should leave the prepared statements of a connection that another thread holds' do
+      skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      write('models/reloader_note.rb', "class ReloaderNote < ActiveRecord::Base\nend\n")
+      script = <<-RUBY
+        require 'active_record'
+        require 'padrino-core'
+        Padrino.logger = Logger.new(nil)
+        ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'test.db')
+        Padrino.load!
+        connections = { 'own' => nil, 'held' => nil, 'idle' => nil }
+        checks = Queue.new
+        connections['own'] = ActiveRecord::Base.connection
+        holder = Thread.new { connections['held'] = ActiveRecord::Base.connection; checks << 1; sleep }
+        checks.pop
+        Thread.new { connections['idle'] = ActiveRecord::Base.connection; ActiveRecord::Base.connection_pool.release_connection }.join
+        connections.each do |name, connection|
+          connection.define_singleton_method(:requires_reloading?) { ENV['SQLITE'] == name } # as for other databases
+          connection.define_singleton_method(:clear_cache!) { |**| puts name }
+        end
+        File.write('models/reloader_note.rb', '# edited', mode: 'a')
+        Padrino.reload!
+        holder.kill
+      RUBY
+      assert_equal %w[idle own], run_apart(script).last(2).sort
+      assert_equal %w[held idle own], run_apart(script, 'SQLITE' => 'held').last(3).sort
     end
 
     it 'should run the file of an excluded class again only when it is edited' do
