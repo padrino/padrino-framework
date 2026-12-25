@@ -122,7 +122,7 @@ en:
       sort_and_filter: "Sort and filter"
       sort_by: "Sort by"
       sort_default: "Default order"
-      sort_added: "Last added first"
+      sort_added: "Newest first"
       sort_text_up: "%{column}, A to Z"
       sort_text_down: "%{column}, Z to A"
       sort_number_up: "%{column}, low to high"

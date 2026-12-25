@@ -23,10 +23,10 @@ describe 'A list' do
   it 'says its order where no header does, when that is known' do
     add :sales, number: 'S1', stage: 'packed'
     order = ->(path) { [visit(path).at_css('.admin-tools > span')&.text, shown.at_css('#sort option').text] }
-    assert_equal [nil, 'Last added first'], order.call('/admin/sales'), 'one record'
+    assert_equal [nil, 'Newest first'], order.call('/admin/sales'), 'one record'
     add :sales, number: 'S2', stage: 'packed'
-    assert_equal ['Last added first'] * 2, order.call('/admin/sales')
-    assert_equal [nil, 'Last added first'], order.call('/admin/sales?sort=number')
+    assert_equal ['Newest first'] * 2, order.call('/admin/sales')
+    assert_equal [nil, 'Newest first'], order.call('/admin/sales?sort=number')
     add :countries, { code: 'no', name: 'Norge' }, { code: 'se', name: 'Sverige' }
     assert_equal [nil, 'Default order'], order.call('/admin/countries')
   end
@@ -101,7 +101,7 @@ describe 'A list' do
     add_sales 1
     run_sql "UPDATE sales SET placed_at = '2026-03-04 05:06:07', total = 5"
     menu = options(visit('/admin/sales?sort=-status'), 'sort')
-    assert_equal ['Last added first', '', false], menu[0]
+    assert_equal ['Newest first', '', false], menu[0]
     assert_equal([["Status \u2193", '-status', true]], menu.select { |option| option[1].end_with?('status') })
     assert_equal(['Number, A to Z', 'Number, Z to A', 'Total, low to high', 'Total, high to low', 'Placed at, oldest first', 'Placed at, newest first'],
                  %w[number -number total -total placed_at -placed_at].map { |value| menu.find { |option| option[1] == value }&.first })
