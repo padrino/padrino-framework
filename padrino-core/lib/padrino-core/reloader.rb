@@ -578,7 +578,7 @@ module Padrino
 
     def app_locale_files
       files = reloadable_apps.flat_map { |app| app.respond_to?(:locale_path) ? app.locale_path : [] }
-      files.map { |file| File.expand_path(file) }.uniq
+      files.flatten.map { |file| File.expand_path(file) }.uniq
     end
 
     ##
@@ -733,11 +733,14 @@ module Padrino
           false
         end
       end
-      pools = Set.new
+      pools = {}.compare_by_identity
       classes.each do |model|
         if defined?(::ActiveRecord::Base) && model < ::ActiveRecord::Base
+          pool = model.connection_pool
+          next if pools[pool] == false
+          pools[pool] = false # Active Record 7.1 takes a connection for this, and waits for one
           model.reset_column_information
-          pools << model.connection_pool
+          pools[pool] = true
         elsif defined?(::Sequel::Model) && model < ::Sequel::Model
           next unless answers[model.db]
           # A look at the names takes a server far less time than its schema. SQLite answers with what it knew.
@@ -749,7 +752,7 @@ module Padrino
       rescue StandardError
         next # a model without a table
       end
-      pools.each { |pool| forget_statements(pool) }
+      pools.each_key { |pool| forget_statements(pool) }
     end
 
     ##
@@ -862,6 +865,7 @@ module Padrino
     # Tells if the file is the path itself or inside it, so /app-gem isn't inside /app.
     #
     def path_inside?(file, path)
+      path = path.to_s # a Pathname in exclude, say
       file.start_with?(path) && (file == path || file.start_with?(File.join(path, '')))
     end
 

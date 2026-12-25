@@ -139,6 +139,7 @@ describe 'Dependencies' do
 
   describe 'when reloading is disabled' do
     before do
+      Padrino.clear! # what other tests loaded and changed would count as changed here
       @enabled = Padrino::Reloader.instance_variable_get(:@enabled)
       Padrino::Reloader.enabled = false
       @log_level = Padrino::Logger::Config[:test]
@@ -148,6 +149,7 @@ describe 'Dependencies' do
     end
 
     after do
+      Padrino.clear!
       Padrino::Reloader.enabled = @enabled
       Padrino::Logger::Config[:test] = @log_level
       Padrino::Logger.setup!

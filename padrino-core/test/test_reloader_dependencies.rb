@@ -2132,6 +2132,35 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should start with a locale file that is missing' do
+      edit('app/app.rb', 'class App < Padrino::Application', "class App < Padrino::Application\n  set :locale_path, [['none.yml']]")
+      start
+      assert_equal %w[old], bodies('/order')
+    end
+
+    it 'should drop what was removed from a class that a file defines in a string' do
+      skip 'Ruby says which file evaluated the string from 3.3 on' if RUBY_VERSION < '3.3'
+      write('lib/reloader_errors.rb', "eval 'class ReloaderGone < StandardError; def old; end; end'\n")
+      start
+      assert_operator ReloaderGone, :method_defined?, :old
+      edit('lib/reloader_errors.rb', 'def old; end; ', '')
+      visit('/order')
+      refute_operator ReloaderGone, :method_defined?, :old
+    end
+
+    it 'should take Pathnames in exclude and locale_path' do
+      Padrino::Reloader.exclude << (support = Pathname.new(@dir).join('support'))
+      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
+      write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word, default: 'none') }\n")
+      edit('app/app.rb', 'class App < Padrino::Application', "class App < Padrino::Application\n  set :locale_path, Pathname.new(__dir__).glob('locale/*.yml')")
+      start
+      assert_equal %w[old], bodies('/words')
+      edit('app/locale/en.yml', 'old', 'new')
+      assert_equal %w[new], bodies('/words')
+    ensure
+      Padrino::Reloader.exclude.delete(support)
+    end
+
     it 'should read a locale file again that was away while an edit failed' do
       write('app/locale/en.yml', "en:\n  reloader_word: old\n")
       write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word, default: 'none') }\n")
@@ -2263,6 +2292,25 @@ describe 'Reloading models and other dependencies' do
         RUBY
         assert_equal ['[false, false]', 'failed', '[true, true]'], run_apart(script).last(3) # the Gemfile can print, too
       end
+    end
+
+    it 'should wait only once for the connections of a busy pool' do
+      skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      3.times { |i| write("models/reloader_note#{i}.rb", "class ReloaderNote#{i} < ActiveRecord::Base\nend\n") }
+      out = run_apart(<<-RUBY)
+        require 'active_record'
+        require 'padrino-core'
+        Padrino.logger = Logger.new(nil)
+        ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'test.db')
+        ActiveRecord::Base.define_singleton_method(:reset_column_information) do # as 7.1 does when others hold all
+          puts 'waits'
+          raise ActiveRecord::ConnectionTimeoutError
+        end
+        Padrino.load!
+        File.write('models/reloader_note1.rb', '# edited', mode: 'a')
+        Padrino.reload!
+      RUBY
+      assert_equal 1, out.count('waits')
     end
 
     it 'should leave the prepared statements of a connection that another thread holds' do

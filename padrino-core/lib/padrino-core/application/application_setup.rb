@@ -167,9 +167,10 @@ module Padrino
       def setup_locale
         return unless defined? I18n
 
-        Reloader.special_files += locale_path
-        locale_path.each { |file| Reloader::MTIMES[file] = File.mtime(file) }
-        I18n.load_path |= locale_path
+        files = locale_path.flatten.map { |file| File.expand_path(file) }
+        Reloader.special_files += files
+        files.each { |file| Reloader::MTIMES[file] = File.mtime(file) if File.file?(file) }
+        I18n.load_path |= files
         I18n.reload!
       end
 
