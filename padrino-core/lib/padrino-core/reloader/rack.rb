@@ -20,7 +20,8 @@ module Padrino
     # @private
     def request(cooldown = COOLDOWN, &block)
       serve do
-        reload_changes unless cooldown.nil? || nested_turn? || (@looked_at && Time.now < @looked_at + cooldown)
+        looked_at = @looked_at # another thread can clear it
+        reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
         track_required(&block)
       end
     end
