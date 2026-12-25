@@ -19,7 +19,8 @@ describe 'Filters' do
   # The texts by their whole key, such as "custom_errors.404.title".
   flatten = ->(all, path) { all.flat_map { |key, text| text.is_a?(Hash) ? flatten.call(text, [*path, key]) : [[[*path, key].join('.'), text]] } }
   texts = lambda do |file|
-    flatten.call(YAML.load_file(file)[File.basename(file, '.yml')]['padrino']['admin'], []).to_h
+    all = YAML.load_file(file)[File.basename(file, '.yml')]['padrino']
+    flatten.call(all['admin'].merge('admin_account' => all['admin_account']), []).to_h
   end
   # The page of these names the model already, so a language can do without it, and without its gender and case.
   without_model = %w[no_filter_results empty_list delete_many_title no_match empty_list_hint show_all count_of add_first
