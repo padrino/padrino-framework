@@ -28,8 +28,8 @@ describe 'The page of a record' do
     page = visit('/admin/buyers/show/1')
     assert_equal ['Ada', "Ada \u00B7 Sample Project Admin", %w[/admin/buyers /admin/buyers/delete/1 /admin/buyers/edit/1]],
                  [page.at_css('h1').text, page.at_css('title').text, page.css('.admin-head a').map { |link| link['href'] }]
-    assert_equal %w[ID Created], record(page, '.col-lg-4').keys
-    created = record(page, '.col-lg-4')['Created'].at_css('time')
+    assert_equal %w[ID Created], record(page, '.col-xl-4').keys
+    created = record(page, '.col-xl-4')['Created'].at_css('time')
     assert_equal 'about 2 hours ago', created.text
     assert_match(/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+\z/, created['title'])
     assert_equal '#2', visit('/admin/buyers/show/2').at_css('h1').text, 'without a name'

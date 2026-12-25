@@ -396,9 +396,9 @@ describe 'A form' do
     save('/admin/products/edit/1', 'product[title]' => 'Pencil')
     assert_equal [[1, 'Pencil']], stored('SELECT * FROM products')
     save('/admin/details/new', 'detail[product_id]' => '1', 'detail[title]' => 'HB')
-    assert_equal %w[HB 1], [visit('/admin/details/show/1').at_css('h1').text, record(shown, '.col-lg-4').values.first.text]
+    assert_equal %w[HB 1], [visit('/admin/details/show/1').at_css('h1').text, record(shown, '.col-xl-4').values.first.text]
     save('/admin/years/new', 'year[year]' => '2026', 'year[title]' => 'Now')
-    assert_equal '2026', record(visit('/admin/years/show/2026'), '.col-lg-4').values.first.text
+    assert_equal '2026', record(visit('/admin/years/show/2026'), '.col-xl-4').values.first.text
   end
 
   it 'changes the password of an account only when one was typed' do

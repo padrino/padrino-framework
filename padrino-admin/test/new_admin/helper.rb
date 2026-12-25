@@ -224,7 +224,7 @@ module ShopHelpers
   end
 
   # The values on the page of a record, or those of its +card+ about the record itself.
-  def record(page = shown, card = '.col-lg-8')
+  def record(page = shown, card = '.col-xl-8')
     page.css("#{card} .admin-record th").to_h { |head| [head.text, head.next_element] }
   end
 

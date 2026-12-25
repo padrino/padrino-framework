@@ -23,7 +23,7 @@
 </div>
 
 <div class="row g-4 admin-page">
-  <div class="col-lg-8">
+  <div class="col-xl-8">
     <div class="card">
       <table class="table mb-0 admin-record">
         <caption class="visually-hidden"><%%= h(@page_title) %></caption>
@@ -33,7 +33,7 @@
       </table>
     </div>
   </div>
-  <div class="col-lg-4">
+  <div class="col-xl-4">
     <%%= partial 'shared/related', locals: { record: @record, model: :<%= @orm.name_singular %> } %>
     <%%= partial 'shared/details', locals: { record: @record, model: :<%= @orm.name_singular %>, key: :<%= @orm.key_name %> } %>
   </div>
