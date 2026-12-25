@@ -38,6 +38,8 @@ module Padrino
         # Whether +record+ was saved. Its errors say why it wasn't.
         def save(record)
           return !!record.save unless ModelInfo.orm(record.class) == :sequel
+
+          record.db.extension(:error_sql) unless record.db.frozen? # for {.about?}
           return !!record.save(raise_on_failure: false) if new?(record)
 
           # Without this, saving a form with no changes would count as a failure.
@@ -83,6 +85,19 @@ module Padrino
         def in_use?(error)
           error?(error, 'ActiveRecord::InvalidForeignKey', 'ActiveRecord::DeleteRestrictionError',
                  'Sequel::ForeignKeyConstraintViolation', 'Mongoid::Errors::DeleteRestriction')
+        end
+
+        # Whether the statement that caused +error+ wrote to the table of +record+, and not to another one, as a callback may.
+        # An error that doesn't tell counts too, such as those of MongoDB.
+        def about?(error, record)
+          written = error.sql.to_s[/(?:INTO|UPDATE)\s+(.*)/mi, 1] if error.respond_to?(:sql)
+          return true unless written
+
+          model = record.class
+          return written.start_with?(model.quoted_table_name) unless ModelInfo.orm(model) == :sequel
+
+          tables = model.respond_to?(:cti_tables) ? model.cti_tables : [model.table_name]
+          written.start_with?(*tables.map { |table| model.db.literal(table) })
         end
 
         # Whether +error+ is the database's, not one in the app's own code.

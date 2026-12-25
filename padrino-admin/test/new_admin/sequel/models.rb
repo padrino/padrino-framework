@@ -69,6 +69,11 @@ class Parcel < Sequel::Model
     errors.add(:price, 'is below zero') if price&.negative?
   end
 
+  def after_save
+    super
+    db.run("INSERT INTO pages (title, slug) VALUES (#{code})") if title == 'Logged'
+  end
+
   def before_destroy
     errors.add(:base, 'It is on its way').then { cancel_action } if title == 'Sent'
     super

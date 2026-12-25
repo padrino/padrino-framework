@@ -21,7 +21,7 @@ describe 'A form' do
       inputs.to_h { |input| [input['name'][/\[(.*)\]/, 1], [input.name == 'input' ? input['type'] : input.name, input['step'], input['dir']].compact] }
     end
     assert_equal({ 'title' => %w[text auto], 'units' => %w[number], 'price' => %w[number any], 'weight' => %w[number any], 'sent_on' => %w[date], 'sent_at' => %w[datetime-local],
-                   'opens_at' => %w[time], 'boxes' => %w[number], 'code' => %w[text auto], 'parent_id' => %w[number] }, kinds.call('/admin/parcels/new'))
+                   'opens_at' => %w[time], 'boxes' => %w[number], 'code' => %w[text auto], 'ref' => %w[text auto], 'parent_id' => %w[number] }, kinds.call('/admin/parcels/new'))
     pages = kinds.call('/admin/pages/new')
     { 'body' => %w[textarea auto], 'state' => %w[select], 'rank' => %w[number], 'author_id' => %w[select], 'country_code' => %w[text auto],
       'author_name' => %w[text auto], 'ghost_id' => %w[number] }.each { |name, kind| assert_equal kind, pages[name], name }
@@ -137,6 +137,43 @@ describe 'A form' do
     assert_equal 1, row('pages', 1)['state']
   end
 
+  it "raises what the database says about another table, which isn't about the field of that name" do
+    add :pages, title: 'A', slug: 'a'
+    ["NULL, 'b'", "'B', 'a'"].each do |values|
+      assert_equal 500, save('/admin/parcels/new', 'parcel[title]' => 'Logged', 'parcel[code]' => values).status, values
+    end
+    assert_equal 0, stored('SELECT count(*) FROM parcels').flatten.first
+  end
+
+  it 'clears a column of a type of its own, and asks PostgreSQL whether that takes a text' do
+    add :parcels, title: 'P', ref: 'x'
+    assert_equal 302, save('/admin/parcels/edit/1', 'parcel[ref]' => '').status
+    assert_nil row('parcels', 1)['ref']
+
+    asked = []
+    answer = lambda do |sql, *|
+      asked << sql
+      raise(ON_SEQUEL ? Sequel::DatabaseError : ActiveRecord::StatementInvalid, 'invalid input syntax') if sql.include?('zz')
+    end
+    if ON_SEQUEL
+      model = Class.new(Sequel::Model(Sequel.mock(host: 'postgres', fetch: answer)[:things]))
+      model.instance_variable_set(:@db_schema, ref: { type: nil, db_type: 'uuid' }, title: { type: :string, db_type: 'text' })
+    else
+      model = Class.new(ActiveRecord::Base) { self.table_name = 'things' }
+      database = stub(adapter_name: 'PostgreSQL', quote: "'zz'")
+      database.define_singleton_method(:select_value) { |sql| answer.call(sql) }
+      types = { 'ref' => :uuid, 'title' => :text, 'place' => :point }
+      reads = types.merge('place' => nil).transform_values { |type| stub(type: type, cast: 'zz') }
+      model.stubs(columns_hash: types.transform_values { |type| stub(sql_type: type.to_s, type: type) }, connection: database)
+      model.define_singleton_method(:type_for_attribute) { |name| reads.fetch(name) }
+      model.define_singleton_method(:transaction) { |**, &block| block.call }
+    end
+    info = Padrino::Admin::ModelInfo.new(model)
+    assert_equal [false, true], [info.holds?('ref', 'zz'), info.holds?('title', 'zz')]
+    assert info.holds?('place', 'zz'), "a type of the model's own" unless ON_SEQUEL
+    assert_equal ["SELECT CAST('zz' AS uuid) IS NULL"], asked.grep(/zz/)
+  end
+
   # The databases take each of these in their own way, or not at all.
   ["a\xFF", "a\0b"].each do |typed|
     it "refuses #{typed.inspect}, which isn't text, in any field and keeps what the record had" do
@@ -220,6 +257,7 @@ describe 'A form' do
         { title: 'C', slug: 'c', team_id: 1, published_at: '2026-01-02 03:04:00', template_id: 7, author_name: "1 Main St\nOslo" }
     add :parcels, { title: 'P', units: 5, price: 1.5, weight: 2.25, sent_on: '2026-01-02', sent_at: '2026-01-02 03:04:00.5', opens_at: '2000-01-01 09:30:15.25', code: 'longer than ten' },
         { title: 'Q', units: 0, price: 0, weight: 1.0e-7, sent_at: '2026-01-02 03:04:05.000999', opens_at: '2000-01-01 09:30:00', boxes: -3, parent_id: 1 }, { title: nil }
+    run_sql 'UPDATE parcels SET weight = -9e999 WHERE id = 3'
     add :bookings, { units: 1, price: 0.1, starts_on: '2026-01-02', team_id: 1, active: false, filled: 1, open: nil },
         { units: 2, price: 100, starts_on: '2026-01-02', team_id: 1, active: true, filled: 2, country_code: 'no' }
     add :jobs, { title: 'J' }, { title: 'K', made_on: '2026-01-02', note: "a\nb", rush: false, state: 2, signed: true, size: 'xl', buyer_id: 1 }
@@ -260,11 +298,12 @@ describe 'A form' do
 
   it 'saves a field that was changed, also when only a little' do
     awkward_rows
-    changes = { 'buyers/3' => { name: 'b' }, 'pages/2' => { body: "a\r\n", slug: 'b' }, 'parcels/1' => { sent_at: '2026-01-02T03:04:01', price: '1.51' },
+    changes = { 'buyers/3' => { name: 'b' }, 'pages/2' => { body: "a\r\n", slug: 'b' }, 'parcels/1' => { sent_at: '2026-01-02T03:04:01', price: '1.51', opens_at: '09:30:15' },
                 'bookings/2' => { country_code: '', active: '0' } }
     changes.each { |path, typed| assert_equal 302, save("/admin/#{path.sub('/', '/edit/')}", typed.transform_keys { |name| "#{path[/\A[a-z]+/].chomp('s')}[#{name}]" }).status, problems.inspect }
     assert_equal ['b', "a\r\n", 'b', 1.51, nil], [row('buyers', 3)['name'], *row('pages', 2).values_at('body', 'slug'), row('parcels', 1)['price'], row('bookings', 2)['country_code']]
     assert_equal ['2026-01-02 03:04:01', 'f'], [row('parcels', 1)['sent_at'].to_s[0, 19], row('bookings', 2)['active'].to_s.sub('0', 'f')]
+    refute_includes row('parcels', 1)['opens_at'].to_s, '.25', 'a time without the fraction it had'
     # The lines of a long text joined to one, and a text that only looks like a time.
     run_sql "UPDATE pages SET body = 'x\ny', slug = '10:00:00' WHERE id = 1"
     save('/admin/pages/edit/1', 'page[body]' => 'xy', 'page[slug]' => '10:00')
@@ -276,6 +315,7 @@ describe 'A form' do
     2.times { assert_equal 302, save('/admin/bookings/new', BOOKING).status, problems.inspect }
     assert_equal [[3, 7, nil, nil]] * 2, stored('SELECT level, filled, nick, country_code FROM bookings')
     assert_equal([true] * 2, stored('SELECT open FROM bookings').map { |(open)| ['t', 1].include?(open) })
+    assert_equal 302, save('/admin/bookings/new', BOOKING.merge('booking[active]' => '0')).status, 'a box that was left alone is a No'
     before = row('bookings', 1)
     { 'units' => 'Units', 'price' => 'Price', 'starts_on' => 'Starts on', 'team_id' => 'Team', 'level' => 'Level' }.each do |column, name|
       %w[new edit/1].each do |path|

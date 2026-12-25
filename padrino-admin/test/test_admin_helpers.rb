@@ -274,7 +274,8 @@ describe 'The helpers of the new admin' do
 
     it 'should raise the other errors of a database' do
       note = @note.new
-      [error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: logs.line'), error('Mongo::Error::OperationFailure', '[13]: not authorized', 13)].each do |failure|
+      [error('ActiveRecord::NotNullViolation', 'NOT NULL constraint failed: logs.line'), error('Sequel::NotNullConstraintViolation', 'a column without a name'),
+       error('Mongo::Error::OperationFailure', '[13]: not authorized', 13)].each do |failure|
         note.failure = failure
         assert_same failure, assert_raises(StandardError) { view.admin_save(note, 'title' => 'a') }
         assert_same failure, assert_raises(StandardError) { view.admin_destroy(note) }

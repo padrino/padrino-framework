@@ -231,6 +231,16 @@ module Padrino
         orm == :sequel ? db_type(column).start_with?('text') : type_name(column) == 'text'
       end
 
+      # Whether the column takes any text, so that a blank is a value of its own there. So does an attribute without a
+      # column, or one with a type of the model's own, which reads the text.
+      def text?(column)
+        return false if measure?(column)
+        return true if orm == :mongoid || (orm == :activerecord && type_name(column) != model.columns_hash[column.to_s]&.type.to_s)
+
+        type = db_type(column)
+        type.empty? || (type.match?(/\A[a-z ]*(?:char|text|clob|string|binary|blob|bytea)/) && !type.end_with?('[]'))
+      end
+
       # Whether the column is for numbers or dates.
       def measure?(column)
         (NUMBERS + TIMES).include?(type_name(column))
@@ -245,8 +255,8 @@ module Padrino
       end
 
       ##
-      # Whether a column for numbers or dates can hold what +text+ says; any other column can. An ORM may read
-      # "12a" as 12 and 31 February as nothing or 3 March, and a database can refuse what is too large.
+      # Whether +text+ says something that the column can hold. An ORM may read "12a" as 12, 31 February as nothing or
+      # 3 March and half a UUID as nothing, and a database can refuse what is too large.
       # ceiling: of a FLOAT(4) and a TIMESTAMP of MySQL it takes more than they hold, and the database raises.
       #
       def holds?(column, text)
@@ -261,7 +271,8 @@ module Padrino
           value = read(column, text)
           day = Date._parse(text).values_at(:year, :mon, :mday)
           TIME_TEXT.match?(text) && !value.nil? && (day.include?(nil) || Date.valid_date?(*day)) && (!value.respond_to?(:year) || value.year.between?(1, 9999))
-        else true
+        when 'boolean' then true
+        else text?(column) || (!read(column, text).nil? && castable?(column, text))
         end
       rescue ArgumentError, TypeError, RangeError, EncodingError
         false
@@ -398,10 +409,30 @@ module Padrino
 
       # The database's own name for the column's type, such as "character varying(20)".
       def db_type(column)
+        sql_type(column).downcase
+      end
+
+      def sql_type(column)
         case orm
         when :activerecord then model.columns_hash[column.to_s]&.sql_type
         when :sequel then model.db_schema.dig(column.to_sym, :db_type)
-        end.to_s.downcase
+        end.to_s
+      end
+
+      # Whether the database reads +text+ as a value of the column's type, such as a UUID, an address or an amount of money.
+      # ceiling: only PostgreSQL has such types with an error for the rest; elsewhere the save raises, if the database minds.
+      def castable?(column, text)
+        connection = orm == :sequel ? model.db : model.connection
+        return true unless (orm == :sequel ? connection.database_type.to_s : connection.adapter_name).match?(/postg/i)
+
+        ask = "SELECT CAST(#{orm == :sequel ? connection.literal(text) : connection.quote(text)} AS #{sql_type(column)}) IS NULL"
+        # In a transaction, as an error would end the one that is open.
+        Records.all_or_none(model) { orm == :sequel ? connection.fetch(ask).all : connection.select_value(ask) }
+        true
+      rescue StandardError => e
+        raise unless Records.database_error?(e)
+
+        false
       end
 
       def mysql?

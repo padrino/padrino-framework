@@ -15,8 +15,9 @@ module Padrino
 
         ##
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
-        # were sent. A column whose field says what it said when the page opened isn't set, so it keeps what a field can't show:
-        # a NULL, a fraction of a second, a line break. Returns whether it was saved; if not, the record's errors say why.
+        # were sent. A column isn't set when its field says what the record has now, so it keeps what a field can't show: a NULL,
+        # a fraction of a second, a line break. A form sends all its fields, so it also puts back what somebody else changed
+        # since the page opened. Returns whether it was saved; if not, the record's errors say why.
         # Besides what the model validates, those can be:
         #
         # - a link to a record that doesn't exist, unless the record already had that link;
@@ -27,7 +28,7 @@ module Padrino
         # - a text that is longer than its column holds, unless the record already held it;
         # - a value that must be unique, or that is missing, and that only the database refused.
         #
-        # Any other error of the database is raised.
+        # Any other error of the database is raised, also such a one about another table that a callback of the model writes to.
         #
         # @param [Object] record
         #   An Active Record, Sequel or Mongoid record.
@@ -62,7 +63,7 @@ module Padrino
           saved
         rescue StandardError => e
           missing = Records.missing?(e)
-          raise unless missing || Records.duplicate?(e)
+          raise unless (missing || Records.duplicate?(e)) && Records.about?(e, record)
 
           column = e.message.dup.force_encoding(Encoding::UTF_8).scrub[missing ? MISSING_COLUMN : DUPLICATE_COLUMN] && Regexp.last_match.captures.compact.first
           column = nil unless column && record.respond_to?(column)
@@ -122,10 +123,12 @@ module Padrino
         # The texts that a field can have for a +value+, by its type. A box of one line drops line breaks.
         def admin_save_shown(info, column, value)
           return [value.to_s, value ? '1' : '0'] if [true, false].include?(value)
+          return [value.strftime('%T.%L')] if info.kind(column) == :clock && value.respond_to?(:strftime)
 
           text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(value))
           texts = [text, *(text.delete("\r\n") unless info.long_text?(column))]
-          texts += %w[%Y-%m-%d %Y-%m-%dT%T %T.%L].map { |format| value.strftime(format) } if value.respond_to?(:strftime)
+          texts += %w[%Y-%m-%d %Y-%m-%dT%T].map { |format| value.strftime(format) } if value.respond_to?(:strftime)
+          texts << '' if value.respond_to?(:finite?) && !value.finite? # a box for a number or a date is empty then
           texts
         end
 
@@ -162,10 +165,11 @@ module Padrino
 
           if info.readable?(column, typed)
             # A setter of the model's own can take other texts; those of the ORMs are in a module.
-            return typed if !info.measure?(column) || record.method("#{column}=").owner.is_a?(Class)
+            return typed if info.text?(column) || record.method("#{column}=").owner.is_a?(Class)
 
             text = typed.gsub(/\A[[:space:]]+|[[:space:]]+\z/, '')
-            return text if text.empty? || info.link_columns.value?(column)
+            return if text.empty?
+            return text if info.link_columns.value?(column)
             return info.typed(column, text) if info.holds?(column, text)
           end
 

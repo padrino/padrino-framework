@@ -27,7 +27,7 @@ end
 DB.create_table :parcels do
   primary_key :id
   String :title; Integer :units; BigDecimal :price, size: [6, 2]; Float :weight
-  Date :sent_on; DateTime :sent_at; Time :opens_at, only_time: true; Integer :boxes; String :code, size: 10
+  Date :sent_on; DateTime :sent_at; Time :opens_at, only_time: true; Integer :boxes; String :code, size: 10; column :ref, 'uuid'
   foreign_key :parent_id, :parcels, on_delete: :cascade
 end
 DB.create_table(:templates) { primary_key :id; String :name }

@@ -177,6 +177,8 @@ module ShopHelpers
     return field['value'].to_s if field['type'] == 'hidden'
 
     value = field['value'].to_s.delete("\r\n")
+    return '' if field['type'] == 'number' && !value.match?(/\A-?\d/) # such as "Infinity"
+
     %w[time datetime-local].include?(field['type']) ? value.sub(/\.0+\z/, '').sub(/(\A|T)(\d\d:\d\d):00\z/, '\1\2') : value
   end
 

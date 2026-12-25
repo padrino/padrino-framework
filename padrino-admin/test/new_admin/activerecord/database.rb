@@ -26,7 +26,7 @@ ActiveRecord::Schema.define do
   end
   create_table :parcels do |t|
     t.string :title; t.integer :units, limit: 2; t.decimal :price, precision: 6, scale: 2; t.float :weight
-    t.date :sent_on; t.datetime :sent_at; t.time :opens_at; t.integer :boxes; t.string :code, limit: 10
+    t.date :sent_on; t.datetime :sent_at; t.time :opens_at; t.integer :boxes; t.string :code, limit: 10; t.column :ref, 'uuid'
     t.integer :parent_id; t.foreign_key :parcels, column: :parent_id, on_delete: :cascade
   end
   create_table(:templates) { |t| t.string :name }

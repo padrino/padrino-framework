@@ -61,6 +61,7 @@ class Parcel < ActiveRecord::Base
     errors.add(:price, 'is below zero') if price&.negative?
   end
   before_destroy { throw(:abort, errors.add(:base, 'It is on its way')) if title == 'Sent' }
+  after_save { self.class.connection.execute("INSERT INTO pages (title, slug) VALUES (#{code})") if title == 'Logged' }
 
   def boxes=(value)
     super(value == 'a dozen' ? 12 : value)
