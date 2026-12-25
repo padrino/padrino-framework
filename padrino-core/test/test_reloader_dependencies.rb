@@ -1312,7 +1312,7 @@ describe 'Reloading models and other dependencies' do
         @apps << Padrino::Mounter.new('ReloaderShop::App', app_file: "#{@dir}/lib/reloader_shop.rb")
         ReloaderShop::App.setup_application!
       end
-      edit('lib/reloader_shop.rb', 'old', 'new')
+      edit('lib/reloader_shop.rb', "word, 'old'", "word, 'new'")
       reload
       assert_equal %w[new home], [ReloaderShop::App.word, get('/home').body]
     end
