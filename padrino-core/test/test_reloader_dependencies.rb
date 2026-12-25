@@ -27,13 +27,14 @@ describe 'Reloading models and other dependencies' do
     FileUtils.rm_rf(@dir)
   end
 
-  # Writes a file of the project, with a later modification time each time.
+  # Writes a file of the project, with a later modification time each time. Returns its path.
   def write(path, source)
     file = "#{@dir}/#{path}"
     FileUtils.mkdir_p(File.dirname(file))
     File.write(file, source)
     @clock += 1
     File.utime(@clock, @clock, file)
+    file
   end
 
   def edit(path, from, to)
@@ -63,6 +64,11 @@ describe 'Reloading models and other dependencies' do
 
   def changed?
     in_project { Padrino::Reloader.changed? }
+  end
+
+  # The error that an error page is about. Further down it quotes the code, this file included.
+  def heading(response)
+    response.body[%r{<h1>.*?</h2>}m].to_s
   end
 
   # Mounts an application of the project, from app/app.rb.
@@ -1152,7 +1158,7 @@ describe 'Reloading models and other dependencies' do
       answer = nil
       Time.stub(:now, Time.now + 60) { capture_io { answer = in_project { served.get('/home') } } }
       assert_equal 500, answer.status
-      assert_includes answer.body, 'no_such_macro'
+      assert_includes heading(answer), 'no_such_macro'
     end
 
     it 'should run a file again that a request was the first to require' do
@@ -1602,7 +1608,7 @@ describe 'Reloading models and other dependencies' do
       edit('app/controllers/order.rb', '.label }', '.label * 2 }')
       assert_equal 'newnew', visit('/order', app).body
       edit('app/controllers/order.rb', 'ReloaderShop', "raise IOError\nReloaderShop")
-      capture_io { 2.times { assert_includes visit('/order', app).body, 'IOError' } }
+      capture_io { 2.times { assert_includes heading(visit('/order', app)), 'IOError' } }
       edit('app/controllers/order.rb', "raise IOError\n", '')
       assert_equal 'newnew', visit('/order', app).body
     end
@@ -1680,6 +1686,49 @@ describe 'Reloading models and other dependencies' do
       in_project { solo.reload! }
       assert_equal 'new', visit('/solo', ReloaderSolo).body
       assert_equal 'new', visit('/solo', solo).body
+    end
+
+    # Writes an application that is loaded before config/apps.rb names it, by the block.
+    def write_widget(source = "module ReloaderWidget; NAME = 'widget'; end\nrequire_relative 'widget/app'\n")
+      write('vendor/widget.rb', source)
+      write('vendor/widget/app.rb', "module ReloaderWidget\n  class App < Padrino::Application\n    set :reload, true\n" \
+                                    "    get('/') { \"\#{word} \#{ReloaderOrder.new.label}\" }\n    helpers { def word; 'one'; end }\n  end\nend\n")
+      apps = File.read("#{@dir}/config/apps.rb")
+      write('config/apps.rb', "Padrino.mount('ReloaderWidget::App').to('/widget')\n#{apps}")
+    end
+
+    { 'config/boot.rb' => ->(file) { require(file) && Padrino::Reloader.lock! },
+      'an initializer' => ->(file) { @paths.unshift(write('config/initializers/widget.rb', "require '#{file}'\n")) } }.each do |name, load|
+      it "should load an application again that #{name} loaded and config/apps.rb only names" do
+        write_widget
+        instance_exec("#{@dir}/vendor/widget.rb", &load)
+        start
+        loads = Padrino::Reloader.loads
+        assert_equal ['one old', 'old'], bodies('/widget/', '/order')
+        assert_equal loads, Padrino::Reloader.loads
+        edit_order
+        assert_equal ['one new', 'new'], bodies('/widget/', '/order')
+        edit('vendor/widget/app.rb', "'one'", "'two'")
+        assert_equal ['two new', 'new'], bodies('/widget/', '/order')
+        edit_order('new', 'last')
+        assert_equal ['two last', 'last'], bodies('/widget/', '/order')
+        edit('config/apps.rb', '/widget', '/gadget')
+        assert_equal ['two last', 'last'], bodies('/gadget/', '/order')
+      end
+    end
+
+    it "should show the error of an application's file, not that config/apps.rb can't find it" do
+      show_exceptions
+      write_widget
+      require "#{@dir}/vendor/widget.rb"
+      Padrino::Reloader.lock!
+      start
+      edit('vendor/widget/app.rb', "    get('/')", "    ReloaderTypo\n    get('/')")
+      assert_includes heading(visit('/order')), 'ReloaderTypo'
+      edit('vendor/widget/app.rb', "    ReloaderTypo\n", '')
+      assert_equal ['one old', 'old'], bodies('/widget/', '/order')
+      edit('config/apps.rb', 'ReloaderWidget::App', 'ReloaderGone::App')
+      assert_includes heading(visit('/order')), 'Unable to locate app for &#39;ReloaderGone::App'
     end
 
     it 'should run a file ahead of its parts, which open its class again without the superclass' do
@@ -1890,8 +1939,8 @@ describe 'Reloading models and other dependencies' do
           reload = Padrino.method(:reload!)
           response = Padrino.stub(:reload!, -> { (looks += 1) && reload.call }) { capture_io { @response = visit(path) } && @response }
           assert_equal [500, 1], [response.status, looks]
-          assert_includes response.body, 'IOError'
-          in_project { assert_includes Rack::MockRequest.new(@front).get(path).body, 'IOError' }
+          assert_includes heading(response), 'IOError'
+          in_project { assert_includes heading(Rack::MockRequest.new(@front).get(path)), 'IOError' }
         end
         edit(file, "raise(IOError, 'broken'); ", '')
         assert_equal %w[old old], bodies('/order', '/admin/order'), "after #{file}"
@@ -1903,7 +1952,7 @@ describe 'Reloading models and other dependencies' do
       start
       edit('config/apps.rb', "to('/')", "to('/shop')")
       write('app/controllers/zero.rb', "class ReloaderZero <\n")
-      capture_io { assert_includes visit('/order').body, 'SyntaxError' }
+      capture_io { assert_includes heading(visit('/order')), 'SyntaxError' }
       File.delete("#{@dir}/app/controllers/zero.rb")
       assert_equal %w[old], bodies('/shop/order')
     end
@@ -2182,13 +2231,13 @@ describe 'Reloading models and other dependencies' do
       write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.use ReloaderGate\n")
       start
       write('lib/reloader_word.rb', "raise IOError, 'the edit'\n")
-      assert_includes visit('/order').body, 'the edit'
+      assert_includes heading(visit('/order')), 'the edit'
       # Nor when it needs one once the application answered.
       write('lib/reloader_word.rb', '')
       edit('lib/reloader_gate.rb', "env['order'] = ReloaderOrder.new; app.call(env)", 'answer = app.call(env); ReloaderOrder; answer')
       assert_equal %w[old], bodies('/order')
       write('lib/reloader_word.rb', "raise IOError, 'another edit'\n")
-      assert_includes visit('/order').body, 'another edit'
+      assert_includes heading(visit('/order')), 'another edit'
       write('lib/reloader_word.rb', '')
       assert_equal %w[old], bodies('/order')
     end

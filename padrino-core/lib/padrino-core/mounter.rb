@@ -35,6 +35,7 @@ module Padrino
       @app_obj   = options[:app_obj]   || app_constant || locate_app_object
 
       ensure_app_file! || ensure_app_object!
+      Reloader.record_loaded(@app_file)
       @options = options
       extend_application
 

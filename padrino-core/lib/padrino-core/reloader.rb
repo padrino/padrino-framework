@@ -126,6 +126,16 @@ module Padrino
     end
 
     ##
+    # Records the file of an application that was loaded before it's mounted, by boot.rb or an initializer say:
+    # what mounts it by its name relies on that, so a reload loads it ahead, too.
+    #
+    # @private
+    def record_loaded(file)
+      file = File.expand_path(file)
+      update_modification_time(file) if file_new?(file) && $LOADED_FEATURES.include?(file) && !feature_excluded?(file)
+    end
+
+    ##
     # The files in the order in which they loaded the last time, so that those that had to wait for another
     # then don't fail first again. A new file keeps its place ahead of the next one.
     #
@@ -340,11 +350,20 @@ module Padrino
       staying = Set.new(MTIMES.keys - (tracked_files | set_up) + locale_files + kept)
       entries = lasting_lists(staying)
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
-      app_files = (apps & [*mounted, *app]).map(&:app_file).compact.map { |file| File.expand_path(file) }
+      places = last_places
+      app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       late_hooks = without(Padrino.before_load, entries.first[:before_load] + added.dig(:before_load, :before_load).to_a)
       classes = constants.select(&:class?).map(&:value)
-      LastLoad.new(places: last_places, staying: staying, loaded: @loaded_files || Set.new, set_up: set_up,
-                   app_files: app_files, lists: entries, classes: classes, late_hooks: late_hooks)
+      LastLoad.new(places: places, staying: staying, loaded: @loaded_files || Set.new, set_up: set_up,
+                   app_files: app_files.map { |loaded| File.expand_path(loaded.app_file) }, lists: entries, classes: classes, late_hooks: late_hooks)
+    end
+
+    ##
+    # Tells if the file of the application loaded ahead of config/apps.rb, which may only name it then.
+    #
+    def ahead?(app, places)
+      place = places[File.expand_path(app.app_file)]
+      place && places.key?(apps_file) && place < places[apps_file]
     end
 
     ##

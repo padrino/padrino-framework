@@ -88,6 +88,7 @@ describe 'Reloader while serving' do
     Padrino.mount('serving_other_demo').to('/other')
     Padrino.mount('serving_third_demo').to('/third')
     Padrino.mount('serving_demo').to('/')
+    change_apps! # a test may have replaced their routes
     Padrino.reload!
     @app = Padrino.application
   end
