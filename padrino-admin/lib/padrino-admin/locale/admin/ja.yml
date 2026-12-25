@@ -88,6 +88,7 @@ ja:
       blank: "を入力してください"
       duplicate: "別のレコードがすでにこれらの値のいずれかを使用しています。"
       record_in_use: "他のレコードがまだ使用しています。"
+      nothing_selected: "先にレコードを1件以上選択してください。"
       nothing_deleted: "何も削除されていません。"
       not_deleted: "%{record} は削除できません。"
       choice_missing: "は選択肢から選んでください"
@@ -141,6 +142,8 @@ ja:
       recently_added: "最近追加されたレコード"
       totals: "合計"
       nothing_yet: "まだ何もありません。"
+      add: "新規"
+      add_model: "新規 %{model}"
       add_first: "最初のレコードを追加"
       not_saved:
         zero: "保存されませんでした。"

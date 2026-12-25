@@ -426,6 +426,46 @@ describe 'Every page' do
     I18n.reload!
   end
 
+  it 'adds a record in words that fit a name of any gender' do
+    I18n.backend.store_translations(:fr, models: { sale: { name: { one: 'commande', other: 'commandes' } } })
+    I18n.locale = :fr
+    assert_equal ['Ajouter commande'], visit('/admin/sales').css('main a[href="/admin/sales/new"]').map(&:text).uniq, 'a list without records'
+    assert_equal 'Ajouter commande', visit('/admin/sales/new').at_css('h1').text
+    assert_equal(['Ajouter', 'Ajouter commande'], visit('/admin/').at_css('main a[href="/admin/sales/new"]').then { |link| [link.text, link['aria-label']] })
+    browser.get('/admin/sales/delete')
+    refute_match(/commande/, alert)
+  ensure
+    I18n.locale = :en
+    I18n.reload!
+  end
+
+  it 'says the values of an enum in the words of the project, wherever they are shown or chosen' do
+    I18n.backend.store_translations(:en, models: { job: { values: { state: { queued: 'Waiting', done: 'Finished' }, size: { xs: 'Tiny' } } } })
+    add :jobs, { title: 'A', state: 0, size: 'xs' }, { title: 'B', state: 1, size: 'xs' }
+    page = visit('/admin/jobs')
+    assert_equal %w[Waiting Running], page.css('tbody .badge').map(&:text).grep_v('Tiny').uniq.sort.reverse
+    assert_equal(%w[All Waiting Running Finished], page.css('nav.admin-states a').map { |link| link.text[/[^\d]+/].strip })
+    assert_equal %w[Waiting Running Finished], page.css('.admin-change button[formaction*="column=state"]').map(&:text)
+    assert_includes options(page, 'change[size]').map { |option| option.first(2) }, %w[Tiny xs]
+    assert_includes options(page, 'filter[size]').map { |option| option.first(2) }, %w[Tiny xs]
+    assert_equal(['State: Waiting', 'Size: Tiny'], visit('/admin/jobs?filter[state]=queued&filter[size]=xs').css('.admin-chips .btn:not(.d-sm-none)').map { |chip| chip.text.strip })
+    assert_equal %w[Waiting Tiny], visit('/admin/jobs/show/1').css('main .badge').map(&:text)
+    assert_equal([%w[Waiting queued]], options(visit('/admin/jobs/edit/1'), 'job[state]').select(&:last).map { |option| option.first(2) })
+    assert_includes visit('/admin/').css('main a').map { |link| [link.text[/[^\d]+/].strip, address(link['href'])] }, ['Waiting', '/admin/jobs?filter[state]=queued']
+    browser.post('/admin/jobs/change_many?column=state&value=done', 'authenticity_token' => shown.at_css('[name=authenticity_token]')['value'], 'ids' => ['1'])
+    assert_match(/State: Finished\z/, alert)
+    assert_equal [2, 1], stored('SELECT state FROM jobs ORDER BY id').flatten
+
+    job = Object.const_set(:NightJob, Class.new(Job)).new
+    job.state = 'queued'
+    assert_equal 'Waiting', Nokogiri::HTML.fragment(ADMIN.new!.admin_value(job, :state)).text, 'a class that inherits from it'
+    I18n.backend.store_translations(:en, models: { night_job: { values: { state: { queued: 'Asleep' } } } })
+    assert_equal 'Asleep', Nokogiri::HTML.fragment(ADMIN.new!.admin_value(job, :state)).text
+  ensure
+    I18n.reload!
+    Object.send(:remove_const, :NightJob) if defined?(NightJob)
+  end
+
   describe 'generated for a model that the project has' do
     # Generates one in a copy of the project, and returns the lines of its controller, its form and the seeds, and what the generator said.
     def admin_for(model)

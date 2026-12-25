@@ -17,7 +17,7 @@
     <%% if list.narrowed? %>
       <a class="btn btn-outline-secondary" href="<%%= url(route, :index, admin_list_params(page: nil, q: nil, filter: nil)) %>"><%%= h(pat(:show_all, models: names)) %></a>
     <%% else %>
-      <a class="btn btn-outline-secondary" href="<%%= url(route, :new) %>"><%%= h(pat(:new_title, model: name)) %></a>
+      <a class="btn btn-outline-secondary" href="<%%= url(route, :new) %>"><%%= h(pat(:add_model, model: name)) %></a>
     <%% end %>
   </p>
 </div>

@@ -73,9 +73,10 @@ module Padrino
             (error?(error, 'Mongo::Error::OperationFailure') && error.code == 11_000)
         end
 
-        # Whether the database refused a column without a value.
+        # Whether the database refused a column without a value. Sequel has no class for how MySQL says it of one left out.
         def missing?(error)
-          error?(error, 'ActiveRecord::NotNullViolation', 'Sequel::NotNullConstraintViolation')
+          error?(error, 'ActiveRecord::NotNullViolation', 'Sequel::NotNullConstraintViolation') ||
+            (error?(error, 'Sequel::DatabaseError') && error.message.include?("doesn't have a default value"))
         end
 
         # Whether a record wasn't deleted because others still point at it.

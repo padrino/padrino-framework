@@ -162,7 +162,7 @@ describe 'Deleting' do
 
   it 'needs a record, and asks for each only once' do
     add_fifteen
-    nothing = 'You must select at least one buyer to delete.'
+    nothing = 'Select at least one record first.'
     ['', '?ids[]=99', '?ids[]=x', '?ids[a]=x'].each do |query|
       browser.get("/admin/buyers/delete#{query}")
       assert_equal [nothing, '/admin/buyers'], [alert, browser.last_request.path], query

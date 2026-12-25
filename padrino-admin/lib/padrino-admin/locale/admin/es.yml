@@ -87,6 +87,7 @@ es:
       blank: "no puede estar en blanco"
       duplicate: "Otro registro ya tiene uno de estos valores."
       record_in_use: "Otros registros todavía lo usan."
+      nothing_selected: "Selecciona primero al menos un registro."
       nothing_deleted: "No se ha eliminado nada."
       not_deleted: "No se puede eliminar %{record}."
       choice_missing: "debe ser una de las opciones"
@@ -140,6 +141,8 @@ es:
       recently_added: "Añadidos recientemente"
       totals: "Totales"
       nothing_yet: "Aún no hay nada aquí."
+      add: "Añadir"
+      add_model: "Añadir %{model}"
       add_first: "Añadir el primer registro"
       not_saved:
         zero: "No se ha guardado."

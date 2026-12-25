@@ -242,15 +242,15 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 .admin-tools .input-group { width: auto; min-width: 0; flex: 1 1 14rem; max-width: 24rem; }
 .admin-tools .form-control:placeholder-shown { text-overflow: ellipsis; }
 .admin-filters > .admin-panel { inset-inline: 0; top: 100%; margin-top: 0.25rem; max-width: 44rem; }
-@media (min-width: 1200px) { /* stays in view, above the header row, with what to do with the selected rows */
+@media (min-width: 75em) { /* 1200px, or more with larger text: stays in view, above the header row, with what to do with the selected rows */
   .admin-tools { position: sticky; top: 0; z-index: 4; flex-wrap: nowrap; padding-block: 0.5rem; margin-block: -0.5rem 0.25rem; background: var(--admin-canvas); }
 }
 /* What to do with the selected rows shows once one is ticked; a browser without :has() shows it always. */
 .admin-bulk .btn { white-space: nowrap; }
 .admin-bulk .btn-outline-danger { margin-inline-start: 0.5rem; } /* changing and deleting stay apart */
 .admin-change { position: relative; }
-.admin-change > .admin-panel { inset-inline: 0 auto; top: 100%; width: 16rem; margin-block: 0.25rem; max-height: min(70vh, 26rem); overflow-y: auto; }
-@media (min-width: 1200px) { .admin-change > .admin-panel { inset-inline: auto 0; } }
+.admin-change > .admin-panel { inset-inline: 0 auto; top: 100%; width: 16rem; margin-block: 0.25rem; max-height: min(70vh, 100vh - 10rem, 26rem); overflow-y: auto; }
+@media (min-width: 75em) { .admin-change > .admin-panel { inset-inline: auto 0; } }
 @media (max-width: 575.98px) { /* two equal buttons under the count */
   .admin-bulk { flex-wrap: wrap; align-items: stretch !important; }
   .admin-bulk > * { flex: 1 1 0; }
@@ -260,7 +260,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
 }
 @supports selector(:has(*)) {
   body:not(:has(.admin-table td :checked)) .admin-bulk { display: none !important; }
-  @media (max-width: 1199.98px) { /* at the bottom of the screen, with room under the page for it */
+  @media (max-width: 74.99em) { /* at the bottom of the screen, with room under the page for it */
     .admin-bulk {
       position: fixed; inset: auto 0 0; z-index: 1010; background: var(--bs-body-bg); border-top: 1px solid var(--bs-border-color); box-shadow: 0 -0.25rem 1rem rgb(0 0 0 / 0.07);
       padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
@@ -269,7 +269,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
     :root:has(.admin-table td :checked) { scroll-padding-bottom: 7rem; }
     :root:has(.admin-table td :checked) .admin-main { padding-bottom: 7rem; }
   }
-  @media (min-width: 992px) and (max-width: 1199.98px) { .admin-bulk { inset-inline-start: 15.5rem; padding-inline: 2rem; } } /* beside the menu */
+  @media (min-width: 992px) and (max-width: 74.99em) { .admin-bulk { inset-inline-start: 15.5rem; padding-inline: 2rem; } } /* beside the menu */
 }
 /* From a ticked box to the first thing to do with it, for the keyboard. */
 @supports selector(:has(*)) { .admin-check > label:not(:has(:checked)) + .btn { display: none; } }
@@ -316,7 +316,7 @@ details.admin-account > summary { display: flex; align-items: center; justify-co
   .table-responsive, .table-responsive-xl { scroll-padding-inline-start: 16rem; }
   .admin-table :is(.admin-check + th, th:first-child) { position: sticky; inset-inline-start: 0; z-index: 1; }
 }
-@media (min-width: 1200px) { /* the page scrolls and the header row stays in view, under the tools */
+@media (min-width: 75em) { /* the page scrolls and the header row stays in view, under the tools */
   .table-responsive-xl thead > tr > * { position: sticky; top: 3rem; z-index: 2; }
   .table-responsive-xl thead :is(.admin-check + th, th:first-child) { z-index: 3; }
 }
@@ -369,7 +369,7 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .admin-dialog[open], .admin-pop[open] > .admin-panel, .admin-main > .alert, .admin-narrow > * { animation: admin-arrive 0.18s ease-out; }
 @keyframes admin-arrive { from { opacity: 0; transform: translateY(0.375rem); } }
 
-@media (pointer: coarse) and (min-width: 1200px) { .table-responsive-xl thead > tr > * { top: 3.75rem; } } /* the tools are higher */
+@media (pointer: coarse) and (min-width: 75em) { .table-responsive-xl thead > tr > * { top: 3.75rem; } } /* the tools are higher */
 @media (pointer: coarse) { /* fingers: 44px targets, and 16px text so iOS doesn't zoom */
   .btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item { min-height: 2.75rem; }
   .btn, .page-link, .admin-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
@@ -378,10 +378,11 @@ dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .form-check-input { width: 1.25rem; height: 1.25rem; margin-top: 0; }
   .form-check { padding-left: 1.75rem; }
   .form-check .form-check-input { margin-left: -1.75rem; }
-  .admin-standing a { min-height: 2.75rem; }
+  .admin-standing a { position: relative; min-height: 2.75rem; } /* relative: over what the name above adds for the finger */
   .navbar .btn { min-width: 2.75rem; }
   .navbar-brand { padding-block: 0.5rem; }
   .list-group-item { padding-block: 0.75rem; }
+  .breadcrumb { row-gap: 1rem; } /* a name on a line of its own stays clear of the link above */
   /* Links beside text: the finger gets more than what shows. */
   .breadcrumb a, .admin-chips > a:not(.btn), .admin-table thead a, .card h2 > a, .card .d-flex > a:not(.btn) { position: relative; padding-block: 0.875rem; }
   .card h2 > a, .card .d-flex > a:not(.btn) { margin-block: -0.875rem; }

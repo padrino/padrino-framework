@@ -87,6 +87,7 @@ zh_cn:
       blank: "不能为空"
       duplicate: "另一条记录已使用其中一个值。"
       record_in_use: "其他记录仍在使用它。"
+      nothing_selected: "请先选择至少一条记录。"
       nothing_deleted: "未删除任何内容。"
       not_deleted: "无法删除 %{record}。"
       choice_missing: "必须是可选项之一"
@@ -140,6 +141,8 @@ zh_cn:
       recently_added: "最近添加"
       totals: "总计"
       nothing_yet: "这里还没有内容。"
+      add: "新建"
+      add_model: "新建 %{model}"
       add_first: "添加第一条记录"
       not_saved:
         zero: "未保存。"

@@ -43,8 +43,8 @@ module Padrino
         # @return [String] The translated word for the current locale.
         #
         # @example
-        #   # => t('padrino.admin.new_title', model: 'order line'), and in German 'Order line'
-        #   pat(:new_title, model: :order_line)
+        #   # => t('padrino.admin.add_model', model: 'order line'), and in German 'Order line'
+        #   pat(:add_model, model: :order_line)
         #
         #   # => t('padrino.admin.profile', default: 'Profile')
         #   pat(:profile)

@@ -17,43 +17,41 @@
   </header>
 
   <div class="admin-shell">
-    <nav aria-label="<%%= h(pat(:primary_navigation)) %>">
-      <div class="offcanvas-lg offcanvas-start admin-menu" id="admin-menu" tabindex="-1" aria-label="<%%= h(pat(:menu)) %>">
-        <div class="offcanvas-header">
-          <span class="offcanvas-title fw-semibold"><%= @site_name %></span>
-          <a class="btn-close" href="#main" data-bs-dismiss="offcanvas" data-bs-target="#admin-menu" aria-label="<%%= h(pat(:close)) %>"></a>
+    <nav class="offcanvas-lg offcanvas-start admin-menu" id="admin-menu" tabindex="-1" aria-label="<%%= h(pat(:primary_navigation)) %>">
+      <div class="offcanvas-header">
+        <span class="offcanvas-title fw-semibold"><%= @site_name %></span>
+        <a class="btn-close" href="#main" data-bs-dismiss="offcanvas" data-bs-target="#admin-menu" aria-label="<%%= h(pat(:close)) %>"></a>
+      </div>
+      <div class="offcanvas-body d-flex flex-column">
+        <a class="d-none d-lg-flex align-items-center gap-2 px-2 pt-1 pb-3 text-body text-decoration-none fw-semibold" href="<%%= url(:base, :index) %>"><%%= image_tag 'logo.png', class: 'admin-logo', alt: '' %> <%= @site_name %> <span class="fw-normal text-body-secondary">Admin</span></a>
+        <div class="flex-grow-1 overflow-auto p-1">
+          <ul class="nav nav-pills flex-column">
+            <li class="nav-item"><%%= admin_menu_link pat(:dashboard), url(:base, :index), request.path_info == '/' %></li>
+          </ul>
+          <input class="form-control form-control-sm mt-2" type="search" placeholder="<%%= h(pat(:find_page)) %>" aria-label="<%%= h(pat(:find_page)) %>" autocomplete="off" data-menu-find hidden>
+          <ul class="nav nav-pills flex-column mt-2" data-menu-pages>
+            <%% project_modules.each do |page| %>
+              <li class="nav-item"><%%= admin_menu_link admin_page_name(page.name), url(page.app_path), "#{request.path_info}/".start_with?("#{page.app_path}/") %></li>
+            <%% end %>
+          </ul>
         </div>
-        <div class="offcanvas-body d-flex flex-column">
-          <a class="d-none d-lg-flex align-items-center gap-2 px-2 pt-1 pb-3 text-body text-decoration-none fw-semibold" href="<%%= url(:base, :index) %>"><%%= image_tag 'logo.png', class: 'admin-logo', alt: '' %> <%= @site_name %> <span class="fw-normal text-body-secondary">Admin</span></a>
-          <div class="flex-grow-1 overflow-auto p-1">
-            <ul class="nav nav-pills flex-column">
-              <li class="nav-item"><%%= admin_menu_link pat(:dashboard), url(:base, :index), request.path_info == '/' %></li>
-            </ul>
-            <input class="form-control form-control-sm mt-2" type="search" placeholder="<%%= h(pat(:find_page)) %>" aria-label="<%%= h(pat(:find_page)) %>" autocomplete="off" data-menu-find hidden>
-            <ul class="nav nav-pills flex-column mt-2" data-menu-pages>
-              <%% project_modules.each do |page| %>
-                <li class="nav-item"><%%= admin_menu_link admin_page_name(page.name), url(page.app_path), "#{request.path_info}/".start_with?("#{page.app_path}/") %></li>
-              <%% end %>
-            </ul>
+        <%% who, email = admin_account_lines %>
+        <details class="admin-pop admin-account position-relative border-top pt-2 mt-2">
+          <summary title="<%%= h([who, email].compact.join(' ')) %>">
+            <span class="admin-mark small" aria-hidden="true"><%%= h(who[/\X/].to_s.upcase) %></span>
+            <span class="flex-grow-1 overflow-hidden lh-sm"><span class="d-block text-truncate"><%%= h(who) %></span><%% if email %> <span class="d-block text-truncate small text-body-secondary"><%%= h(email) %></span><%% end %></span>
+          </summary>
+          <div class="admin-panel shadow">
+            <a class="dropdown-item<%%= ' active' if request.path_info == '/profile' %>" href="<%%= url(:profile, :edit) %>"<%% if request.path_info == '/profile' %> aria-current="page"<%% end %>><%%= h(pat(:your_account)) %></a>
+            <hr class="dropdown-divider">
+            <div class="dropdown-header" aria-hidden="true"><%%= h(pat(:theme)) %></div>
+            <%%= partial 'shared/theme', locals: { group_class: nil, button_class: 'dropdown-item' } %>
+            <hr class="dropdown-divider">
+            <%% form_tag url(:sessions, :destroy), method: :delete do %>
+              <button class="dropdown-item"><%%= h(pat(:sign_out)) %></button>
+            <%% end %>
           </div>
-          <%% who, email = admin_account_lines %>
-          <details class="admin-pop admin-account position-relative border-top pt-2 mt-2">
-            <summary title="<%%= h([who, email].compact.join(' ')) %>">
-              <span class="admin-mark small" aria-hidden="true"><%%= h(who[/\X/].to_s.upcase) %></span>
-              <span class="flex-grow-1 overflow-hidden lh-sm"><span class="d-block text-truncate"><%%= h(who) %></span><%% if email %> <span class="d-block text-truncate small text-body-secondary"><%%= h(email) %></span><%% end %></span>
-            </summary>
-            <div class="admin-panel shadow">
-              <a class="dropdown-item<%%= ' active' if request.path_info == '/profile' %>" href="<%%= url(:profile, :edit) %>"<%% if request.path_info == '/profile' %> aria-current="page"<%% end %>><%%= h(pat(:your_account)) %></a>
-              <hr class="dropdown-divider">
-              <div class="dropdown-header" aria-hidden="true"><%%= h(pat(:theme)) %></div>
-              <%%= partial 'shared/theme', locals: { group_class: nil, button_class: 'dropdown-item' } %>
-              <hr class="dropdown-divider">
-              <%% form_tag url(:sessions, :destroy), method: :delete do %>
-                <button class="dropdown-item"><%%= h(pat(:sign_out)) %></button>
-              <%% end %>
-            </div>
-          </details>
-        </div>
+        </details>
       </div>
     </nav>
 

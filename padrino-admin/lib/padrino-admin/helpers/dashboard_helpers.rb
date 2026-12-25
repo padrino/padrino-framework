@@ -58,7 +58,7 @@ module Padrino
           count = content_tag(:span, page[:count], class: 'text-body-secondary')
           return count unless page[:new_path]
 
-          count + link_to(pat(:new), page[:new_path], class: 'ms-auto text-decoration-none', 'aria-label' => pat(:new_title, model: page[:word]))
+          count + link_to(pat(:add), page[:new_path], class: 'ms-auto text-decoration-none', 'aria-label' => pat(:add_model, model: page[:word]))
         end
 
         ##
@@ -102,7 +102,7 @@ module Padrino
           count = if found then Records.cap(found[:all])
                   else limit && records.size < limit ? [records.size, false] : all.count
                   end
-          { new_path: admin_page_path(page, :new), word: admin_model_word(model), count: admin_count(count), states: admin_dashboard_standing(page, model, names, found),
+          { new_path: admin_page_path(page, :new), word: admin_model_word(model), count: admin_count(count), states: admin_dashboard_standing(page, model, found),
             newest: records&.map { |record| dated ? [page, record, record.created_at] : admin_dashboard_record(page, record) } }
         # A model or a table that is missing, or a database that doesn't answer, is no reason to lose the other pages.
         rescue StandardError => e
@@ -110,11 +110,11 @@ module Padrino
           { new_path: nil, count: admin_no_value(pat(:not_counted)) }
         end
 
-        def admin_dashboard_standing(page, model, names, found)
+        def admin_dashboard_standing(page, model, found)
           return unless found
 
           state = page[:detail]
-          choices = admin_choices(:enum, names)
+          choices = admin_choices(model, state)
           choices << [pat(:not_set), nil] if admin_info(model).nullable?(state)
           choices.reject { |_, value| found[value]&.zero? }.map do |name, value|
             { name: name, count: (number_with_delimiter(found[value]) if found[value]), path: admin_page_path(page, :index, filter: { state => value || List::NOT_SET }) }

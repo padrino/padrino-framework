@@ -63,9 +63,8 @@ module Padrino
           info = admin_info(record.class)
           choices, value, blank =
             case info.kind(column)
-            when :enum
-              [info.enum_values(column).keys.map { |name| [Padrino::Inflections.humanize(name), name] }, admin_enum_name(record, column), pat(:not_set)]
-            when :boolean then [admin_choices(:boolean, nil), record.public_send(column).to_s, pat(:not_set)]
+            when :enum then [admin_choices(record.class, column), admin_enum_name(record, column), pat(:not_set)]
+            when :boolean then [admin_choices(record.class, column), record.public_send(column).to_s, pat(:not_set)]
             when :link then [admin_link_options(info.link(column)), record.public_send(column).to_s, true]
             else [access_control.roles.map { |role| [role.to_s, role.to_s] }, record.public_send(column).to_s, false]
             end
@@ -73,7 +72,7 @@ module Padrino
 
           # Without a blank, a browser would save the first choice for a record that has none.
           blank = value.empty? unless blank && info.nullable?(column) && !info.required?(column)
-          kept = value.empty? || choices.any? { |_, choice| choice == value } ? [] : [[admin_field_kept(info, column, value), value]]
+          kept = value.empty? || choices.any? { |_, choice| choice == value } ? [] : [[admin_field_kept(record.class, column, value), value]]
           form.select(column, admin_field_options(form, column, { options: choices + kept, value: value, include_blank: blank, class: 'form-select' }.merge(options)))
         end
 
@@ -168,9 +167,9 @@ module Padrino
 
         # What a menu shows for a value that isn't one of its choices: a name the enum no longer has, or the key of a
         # record that was deleted or that a default scope hides.
-        def admin_field_kept(info, column, value)
-          case info.kind(column)
-          when :enum then Padrino::Inflections.humanize(value)
+        def admin_field_kept(model, column, value)
+          case admin_info(model).kind(column)
+          when :enum then admin_enum_word(model, column, value)
           when :link then "##{value}"
           else value
           end

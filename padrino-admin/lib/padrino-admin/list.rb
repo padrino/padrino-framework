@@ -23,7 +23,7 @@ module Padrino
       # or :link, with the +target+ model. +text+ is what the address asks for, or nil, and +value+ what
       # the column would hold then, or nil for a text it can't hold.
       #
-      Filter = Struct.new(:column, :kind, :names, :target, :nullable, :text, :value, keyword_init: true) do
+      Filter = Struct.new(:model, :column, :kind, :names, :target, :nullable, :text, :value, keyword_init: true) do
         def applied?
           !text.nil?
         end
@@ -205,7 +205,7 @@ module Padrino
 
       def build_filter(column, text)
         info = @all.info
-        filter = Filter.new(column: column, kind: info.kind(column), nullable: info.nullable?(column), text: text)
+        filter = Filter.new(model: @model, column: column, kind: info.kind(column), nullable: info.nullable?(column), text: text)
         case filter.kind
         when :enum
           values = info.enum_values(column)

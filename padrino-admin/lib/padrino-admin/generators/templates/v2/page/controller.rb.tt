@@ -18,7 +18,7 @@
   end
 
   get :new do
-    @page_title = pat(:new_title, model: :<%= @orm.name_singular %>)
+    @page_title = pat(:add_model, model: :<%= @orm.name_singular %>)
     @record = <%= @orm.build %>
     render '<%= @orm.name_plural %>/new'
   end
@@ -29,7 +29,7 @@
       flash[:success] = admin_saved(@record)
       redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
     else
-      @page_title = pat(:new_title, model: :<%= @orm.name_singular %>)
+      @page_title = pat(:add_model, model: :<%= @orm.name_singular %>)
       render '<%= @orm.name_plural %>/new'
     end
   end
@@ -80,7 +80,7 @@
     elsif params[:id] && !@deletion.own_account
       halt 404
     else
-      flash[:error] = @deletion.own_account ? pat(:own_account) : pat(:destroy_many_error, model: :<%= @orm.name_singular %>)
+      flash[:error] = @deletion.own_account ? pat(:own_account) : pat(:nothing_selected)
       redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
     end
   end
@@ -99,7 +99,7 @@
   delete :destroy_many do
     records = admin_find_all(<%= @orm.klass_name %>, params[:ids])
     if records.empty?
-      flash[:error] = pat(:destroy_many_error, model: :<%= @orm.name_singular %>)
+      flash[:error] = pat(:nothing_selected)
     elsif admin_destroy(records)
       flash[:success] = admin_deleted(records)
     else

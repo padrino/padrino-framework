@@ -87,6 +87,7 @@ en:
       blank: "can't be blank"
       duplicate: "Another record already has one of these values."
       record_in_use: "Other records still use it."
+      nothing_selected: "Select at least one record first."
       nothing_deleted: "Nothing was deleted."
       not_deleted: "%{record} can't be deleted."
       choice_missing: "must be one of the choices"
@@ -140,6 +141,8 @@ en:
       recently_added: "Recently added"
       totals: "Totals"
       nothing_yet: "Nothing here yet."
+      add: "New"
+      add_model: "New %{model}"
       add_first: "Add the first %{model}"
       not_saved:
         zero: "The %{model} wasn't saved."

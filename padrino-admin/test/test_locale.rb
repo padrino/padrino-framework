@@ -96,6 +96,14 @@ describe 'Filters' do
     end
   end
 
+  # The hint follows "This page doesn't exist" and "This record doesn't exist", which differ in gender in these languages.
+  { 'cs' => /\AMožná byla? /, 'de' => /\b(sie|er) gelöscht/, 'fr' => /\belle\b/i, 'it' => /\APotrebbe essere/, 'lv' => /\b(tā|tas)\b/,
+    'nl' => /\bhet verwijderd/, 'pl' => /mogła|mógł/i, 'pt_br' => /\A\S+ ter sido/, 'uk' => /\b(її|його)\b/ }.each do |name, gendered|
+    it "should not give what is missing a gender in #{name}" do
+      refute_match gendered, texts.call(File.expand_path("../lib/padrino-admin/locale/admin/#{name}.yml", __dir__))['missing_hint']
+    end
+  end
+
   it 'should write a month in Chinese once' do
     date = Date.new(2026, 3, 4)
     assert_equal "2026\u5E743\u670804\u65E5", I18n.localize(date, format: :long, locale: :zh_cn)

@@ -43,9 +43,9 @@
     });
   }
 
-  /* Screen readers often skip a message that is there from the start, so it arrives once more. */
+  /* Screen readers often skip a message that is there from the start, so it arrives once more, unless someone is on it. */
   setTimeout(function () {
-    all('.alert[role="status"]').forEach(function (message) { message.append.apply(message, Array.prototype.slice.call(message.childNodes)); });
+    all('.alert[role="status"]:not(:hover, :focus-within)').forEach(function (message) { message.append.apply(message, Array.prototype.slice.call(message.childNodes)); });
   }, 500);
 
   /* The state that is shown can be past the edge of a phone. */
@@ -67,42 +67,42 @@
   /* Not on focusin: Safari doesn't focus a button that is clicked, but what is around it, before the click. */
   document.addEventListener('keyup', function (event) { if (event.key === 'Tab') closePops(document.activeElement.closest('details.admin-pop')); });
 
-  /* Ask before leaving a form whose changes aren't saved. A form that came back with errors isn't saved either. */
+  /* Ask before leaving a form with changes since it was last sent. A form that came back with errors isn't saved either. */
   var editForm = document.querySelector('form.admin-form[data-unsaved]');
+  var savedValues;
+  var formValues;
   if (editForm) {
-    var formValues = function () {
+    formValues = function () {
       var data = new FormData(editForm);
       data.delete('current_password'); /* a password manager can fill it in */
       return new URLSearchParams(data).toString();
     };
-    var savedValues = editForm.querySelector('.alert-danger') ? null : formValues();
+    savedValues = editForm.querySelector('.alert-danger') ? null : formValues();
     window.addEventListener('beforeunload', function (event) {
-      if (sent === editForm || formValues() === savedValues) return;
+      if (formValues() === savedValues) return;
       event.preventDefault();
       event.returnValue = true; /* for older browsers */
       setTimeout(ready); /* after staying */
     });
   }
 
-  /* Send a form that changes something only once, and show that it is under way until the next page is there. */
-  var sent = null;
-  var limit;
+  /* After a form that changes something is sent, a second press does nothing for five seconds, and the button shows that it is
+     under way. It goes by the time alone: not every browser tells when the page was stopped, the connection was lost, or the
+     answer went to another tab or into a file. */
+  var waiting = null;
   var spinner = document.createElement('span');
   spinner.className = 'spinner-border spinner-border-sm me-2';
   spinner.setAttribute('aria-hidden', 'true');
-  function ready() { sent = null; spinner.remove(); }
+  function ready() { clearTimeout(waiting); waiting = null; spinner.remove(); }
   window.addEventListener('submit', function (event) { /* on the window: what others do instead of sending comes first */
     var button = event.submitter;
     if (event.defaultPrevented || ((button && button.formMethod) || event.target.method) !== 'post') return;
-    if (sent) { event.preventDefault(); return; }
-    sent = event.target;
+    if (waiting) { event.preventDefault(); return; }
+    waiting = setTimeout(ready, 5000);
     if (button) button.prepend(spinner);
-    clearTimeout(limit);
-    limit = setTimeout(ready, 30000); /* an older browser doesn't say that it was stopped */
+    if (event.target === editForm) savedValues = formValues();
   });
-  /* Back to this page, or stopped with the browser's button. */
-  window.addEventListener('pageshow', ready);
-  if (window.navigation) window.navigation.addEventListener('navigateerror', ready);
+  window.addEventListener('pageshow', ready); /* back to this page */
 
   /* Row selection: select all, shift-click for a range, and how many are selected. */
   var selectAll = document.querySelector('[data-select-all]');

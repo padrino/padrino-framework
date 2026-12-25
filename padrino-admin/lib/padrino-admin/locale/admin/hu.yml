@@ -87,6 +87,7 @@ hu:
       blank: "nem lehet üres"
       duplicate: "Egy másik rekord már tartalmazza ezen értékek egyikét."
       record_in_use: "Más rekordok még használják."
+      nothing_selected: "Előbb jelöljön ki legalább egy bejegyzést."
       nothing_deleted: "Semmi sem lett törölve."
       not_deleted: "Nem törölhető: %{record}."
       choice_missing: "a választható értékek egyike kell legyen"
@@ -140,6 +141,8 @@ hu:
       recently_added: "Legutóbb hozzáadva"
       totals: "Összesen"
       nothing_yet: "Itt még nincs semmi."
+      add: "Új"
+      add_model: "Új %{model}"
       add_first: "Az első bejegyzés hozzáadása"
       not_saved:
         zero: "Nincs mentve."

@@ -87,6 +87,7 @@
       blank: "kan ikke være tomt"
       duplicate: "En annen oppføring har allerede en av disse verdiene."
       record_in_use: "Andre oppføringer bruker den fortsatt."
+      nothing_selected: "Velg minst én oppføring først."
       nothing_deleted: "Ingenting ble slettet."
       not_deleted: "%{record} kan ikke slettes."
       choice_missing: "må være et av valgene"
@@ -140,6 +141,8 @@
       recently_added: "Nylig lagt til"
       totals: "Totalt"
       nothing_yet: "Her er det ingenting ennå."
+      add: "Legg til"
+      add_model: "Legg til %{model}"
       add_first: "Legg til den første oppføringen"
       not_saved:
         zero: "Ikke lagret."

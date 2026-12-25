@@ -73,7 +73,7 @@ module Padrino
 
           state = list.state
           filters = list.applied_filters.to_h { |filter| [filter.column, filter.text] }
-          choices = [[pat(:all), nil], *admin_choices(state.kind, state.names)]
+          choices = [[pat(:all), nil], *admin_choices(state.model, state.column)]
           choices << [pat(:not_set), List::NOT_SET] if state.text == List::NOT_SET || (state.nullable && !counts[List::NOT_SET]&.zero?)
           choices.map do |name, text|
             { name: name, count: (admin_count(Records.cap(counts[text])) if counts[text]), current: state.text == text,

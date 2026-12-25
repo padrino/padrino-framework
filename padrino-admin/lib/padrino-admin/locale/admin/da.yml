@@ -87,6 +87,7 @@ da:
       blank: "skal udfyldes"
       duplicate: "En anden post har allerede en af disse værdier."
       record_in_use: "Andre poster bruger den stadig."
+      nothing_selected: "Vælg mindst én post først."
       nothing_deleted: "Intet blev slettet."
       not_deleted: "%{record} kan ikke slettes."
       choice_missing: "skal være en af valgmulighederne"
@@ -140,6 +141,8 @@ da:
       recently_added: "Senest tilføjet"
       totals: "I alt"
       nothing_yet: "Her er intet endnu."
+      add: "Tilføj"
+      add_model: "Tilføj %{model}"
       add_first: "Tilføj den første post"
       not_saved:
         zero: "Blev ikke gemt."

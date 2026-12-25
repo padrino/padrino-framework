@@ -87,6 +87,7 @@ sv:
       blank: "måste anges"
       duplicate: "En annan post har redan ett av dessa värden."
       record_in_use: "Andra poster använder den fortfarande."
+      nothing_selected: "Välj först minst en post."
       nothing_deleted: "Inget togs bort."
       not_deleted: "%{record} kan inte tas bort."
       choice_missing: "måste vara ett av alternativen"
@@ -140,6 +141,8 @@ sv:
       recently_added: "Nyligen tillagt"
       totals: "Totalt"
       nothing_yet: "Här finns inget än."
+      add: "Lägg till"
+      add_model: "Lägg till %{model}"
       add_first: "Lägg till den första posten"
       not_saved:
         zero: "Sparades inte."

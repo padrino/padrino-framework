@@ -16,7 +16,7 @@ module Padrino
           options =
             case filter.kind
             when :link then admin_link_options(filter.target)&.sort_by { |label, _| label.downcase }
-            else admin_choices(filter.kind, filter.names)
+            else admin_choices(filter.model, filter.column)
             end
           return unless options
 
@@ -71,9 +71,10 @@ module Padrino
 
         private
 
-        # The +[label, value]+ pairs of the values of an enum with these +names+, or of a yes/no column.
-        def admin_choices(kind, names)
-          return names.map { |name| [Padrino::Inflections.humanize(name), name] } if kind == :enum
+        # The +[label, value]+ pairs of the values of an enum, or of a yes/no column.
+        def admin_choices(model, column)
+          info = admin_info(model)
+          return info.enum_values(column).keys.map { |name| [admin_enum_word(model, column, name), name] } if info.enum?(column)
 
           [[pat(:value_yes), 'true'], [pat(:value_no), 'false']]
         end
@@ -84,7 +85,7 @@ module Padrino
           return admin_short_text(filter.text) if filter.value.nil?
 
           case filter.kind
-          when :enum then Padrino::Inflections.humanize(filter.text)
+          when :enum then admin_enum_word(filter.model, filter.column, filter.text)
           when :boolean then pat(filter.value ? :value_yes : :value_no)
           when :link then admin_link_name(filter.target, filter.value)
           end

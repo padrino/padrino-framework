@@ -87,6 +87,7 @@ zh_tw:
       blank: "不能為空白"
       duplicate: "另一筆記錄已使用其中一個值。"
       record_in_use: "其他記錄仍在使用它。"
+      nothing_selected: "請先選擇至少一筆記錄。"
       nothing_deleted: "未刪除任何內容。"
       not_deleted: "無法刪除 %{record}。"
       choice_missing: "必須是可選項目之一"
@@ -140,6 +141,8 @@ zh_tw:
       recently_added: "最近新增"
       totals: "總計"
       nothing_yet: "這裡還沒有內容。"
+      add: "新增"
+      add_model: "新增 %{model}"
       add_first: "新增第一筆記錄"
       not_saved:
         zero: "未儲存。"

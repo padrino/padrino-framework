@@ -255,6 +255,7 @@ describe 'The helpers of the new admin' do
         ['ActiveRecord::NotNullViolation', 'PG::NotNullViolation: ERROR:  null value in column "title" of relation "notes" violates not-null constraint'] => missing,
         ['Sequel::NotNullConstraintViolation', "Mysql2::Error: Column 'title' cannot be null"] => missing,
         ['ActiveRecord::NotNullViolation', "Mysql2::Error: Field 'title' doesn't have a default value"] => missing,
+        ['Sequel::DatabaseError', "Trilogy::ProtocolError: 1364: Field 'title' doesn't have a default value"] => missing,
         ['ActiveRecord::RecordNotUnique', 'SQLite3::ConstraintException: UNIQUE constraint failed: notes.title'] => taken,
         ['ActiveRecord::RecordNotUnique', 'SQLite3::ConstraintException: UNIQUE constraint failed: notes.title, notes.author_id'] => somewhere,
         ['Sequel::UniqueConstraintViolation', "PG::UniqueViolation: ERROR:  duplicate key value\nDETAIL:  Key (title)=(caf\xE9) already exists.".b] => taken,

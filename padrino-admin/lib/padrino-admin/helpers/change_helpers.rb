@@ -85,7 +85,7 @@ module Padrino
           info = admin_info(model)
           columns = Array(admin_answering_page(model)&.fetch(:change)).map(&:to_s)
           columns.select { |column| %i[enum boolean].include?(info.kind(column)) && info.writable?(column) }
-                 .to_h { |column| [column, admin_choices(info.kind(column), info.enum_values(column).keys)] }
+                 .to_h { |column| [column, admin_choices(model, column)] }
         end
 
         # Whether the account may open the form of the record with +key+ and send it.

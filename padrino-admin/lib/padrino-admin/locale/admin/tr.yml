@@ -87,6 +87,7 @@ tr:
       blank: "doldurulmalıdır"
       duplicate: "Başka bir kayıt bu değerlerden birini zaten kullanıyor."
       record_in_use: "Diğer kayıtlar onu hâlâ kullanıyor."
+      nothing_selected: "Önce en az bir kayıt seçin."
       nothing_deleted: "Hiçbir şey silinmedi."
       not_deleted: "%{record} silinemez."
       choice_missing: "seçeneklerden biri olmalıdır"
@@ -140,6 +141,8 @@ tr:
       recently_added: "Son eklenenler"
       totals: "Toplamlar"
       nothing_yet: "Burada henüz bir şey yok."
+      add: "Yeni"
+      add_model: "Yeni %{model}"
       add_first: "İlk kaydı ekle"
       not_saved:
         zero: "Kaydedilmedi."

@@ -43,7 +43,7 @@ module Padrino
           return admin_no_value if value.nil? || (value.is_a?(String) && admin_short_text(value).empty?)
 
           case kind
-          when :enum then return admin_badge(value)
+          when :enum then return admin_badge(value, admin_enum_word(record.class, column, value))
           when :link then return admin_link_to_record(record, column, info.link(column))
           when :clock then return admin_time(value, clock: true)
           end
@@ -86,9 +86,11 @@ module Padrino
         # +admin_badges+ give it.
         #
         # @param [String, Symbol] value
+        # @param [String] label
+        #   What the badge says, if not the value in words.
         # @return [Padrino::SafeBuffer]
         #
-        def admin_badge(value)
+        def admin_badge(value, label = nil)
           name = admin_short_text(value)
           word = name.downcase.gsub(/[^[:alnum:]]+/, '_')
           own = settings.respond_to?(:admin_badges) ? settings.admin_badges.to_h { |key, color| [key.to_s, color] } : {}
@@ -96,7 +98,7 @@ module Padrino
           look = if color == 'secondary' then ' text-body-secondary bg-body-tertiary'
                  elsif color then " text-#{color}-emphasis bg-#{color}-subtle border-#{color}-subtle"
                  end
-          content_tag(:span, Padrino::Inflections.humanize(name), class: "badge#{look}", dir: 'auto')
+          content_tag(:span, label || Padrino::Inflections.humanize(name), class: "badge#{look}", dir: 'auto')
         end
 
         ##
@@ -153,6 +155,16 @@ module Padrino
         end
 
         private
+
+        # What people read for the value +name+ of an enum: its translation, such as models.order.values.status.paid, else the
+        # name in words. A class that inherits from another has the words of that one too.
+        def admin_enum_word(model, column, name)
+          words = (@_admin_enum_words ||= {}).fetch([model, column.to_s]) do |key|
+            found = model.ancestors.grep(Class).map { |owner| I18n.t("models.#{admin_model_key(owner)}.values.#{column}", default: nil) }
+            @_admin_enum_words[key] = found.grep(Hash).reverse.inject({}, :merge)
+          end
+          words[name.to_s.to_sym] || Padrino::Inflections.humanize(admin_short_text(name))
+        end
 
         # The name of the value an enum column of +record+ holds, else that value as text.
         def admin_enum_name(record, column)
