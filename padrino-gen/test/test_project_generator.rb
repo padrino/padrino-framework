@@ -334,6 +334,19 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/gem 'padrino'/, "#{@apptmp}/sample_project/Gemfile")
     end
 
+    it 'should take the later versions of Padrino that keep to its own major version, and a prerelease as it is' do
+      { '1.2.3' => '~> 1.2', '1.0.0' => '~> 1.0', '1.0.0.rc1' => '1.0.0.rc1' }.each do |version, requirement|
+        Padrino.stubs(:version).returns(version)
+        capture_io { generate(:project, 'full', "--root=#{@apptmp}", '--orm=none') }
+        capture_io { generate(:project, 'lean', "--root=#{@apptmp}", '--api') }
+        full, api = %w[full lean].map { |name| File.read("#{@apptmp}/#{name}/Gemfile") }
+        assert_includes full, "\ngem 'padrino', '#{requirement}'\n"
+        assert_includes full, "\n#   gem 'padrino-' + g, '#{requirement}'\n"
+        assert_includes api, "\ngem 'padrino-core', '#{requirement}'\ngem 'padrino-gen', '#{requirement}'\n"
+        %w[full lean].each { |name| FileUtils.rm_rf("#{@apptmp}/#{name}") }
+      end
+    end
+
     it 'should create .keep files for empty directories that are required for running application' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--stylesheet=sass', '--orm=sequel') }
       assert_file_exists("#{@apptmp}/sample_project/tmp/.keep")

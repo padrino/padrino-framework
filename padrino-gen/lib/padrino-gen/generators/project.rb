@@ -190,6 +190,12 @@ module Padrino
         refuse_api_components(@_components, API_HINT) if options.api?
         resolve_valid_adapter if SQL_ADAPTER_ORMS.include?(@_components[:orm])
       end
+
+      # What the Gemfile asks for: this minor version or a later one, and a prerelease as it is.
+      def padrino_requirement
+        version = Gem::Version.new(Padrino.version)
+        version.prerelease? ? version.to_s : version.approximate_recommendation
+      end
     end
   end
 end

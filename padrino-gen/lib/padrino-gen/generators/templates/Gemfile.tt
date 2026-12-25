@@ -30,18 +30,18 @@ gem 'padrino-core', path: '<%= Padrino::Generators::DEV_PATH %>/padrino-core'
 gem 'padrino-support', path: '<%= Padrino::Generators::DEV_PATH %>/padrino-support'
 gem 'padrino-gen', path: '<%= Padrino::Generators::DEV_PATH %>/padrino-gen'
 <% else -%>
-gem 'padrino-core', '<%= Padrino.version %>'
-gem 'padrino-gen', '<%= Padrino.version %>'
+gem 'padrino-core', '<%= padrino_requirement %>'
+gem 'padrino-gen', '<%= padrino_requirement %>'
 <% end -%>
 <% else -%>
 # Padrino Stable Gem
-<% if options.dev? %># <% end %>gem 'padrino', '<%= Padrino.version %>'
+<% if options.dev? %># <% end %>gem 'padrino', '<%= padrino_requirement %>'
 
 # Or Padrino Edge
 # gem 'padrino', github: 'padrino/padrino-framework'
 
 # Or Individual Gems
 <% unless options.dev? %># <% end %>%w(core support gen helpers cache mailer admin).each do |g|
-<% unless options.dev? %># <% end %>  gem 'padrino-' + g, <% if options.dev? %>path: '<%= Padrino::Generators::DEV_PATH %>/padrino-' + g<% else %>'<%= Padrino.version %>'<% end %>
+<% unless options.dev? %># <% end %>  gem 'padrino-' + g, <% if options.dev? %>path: '<%= Padrino::Generators::DEV_PATH %>/padrino-' + g<% else %>'<%= padrino_requirement %>'<% end %>
 <% unless options.dev? %># <% end %>end
 <% end -%>

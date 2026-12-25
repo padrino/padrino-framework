@@ -1,0 +1,1 @@
+- NEW #TBD The Gemfile of a new project asks for `'~> 1.0'` (its minor version) instead of one exact version of Padrino, so `bundle update padrino` brings later releases of 1.x; `Gemfile.lock` keeps the version you tested. A project made before keeps its exact version, which also keeps security fixes out: change it to `gem 'padrino', '~> 1.0'` (@nesquena)
