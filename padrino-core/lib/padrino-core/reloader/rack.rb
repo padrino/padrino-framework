@@ -20,8 +20,7 @@ module Padrino
     # @private
     def request(cooldown = COOLDOWN, &block)
       serve do
-        looked_at = @looked_at # another thread can clear it
-        reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
+        reload_changes unless cooldown.nil? || nested_turn? || (@looked_at && Time.now < @looked_at + cooldown)
         track_required(&block)
       end
     end
@@ -123,12 +122,13 @@ module Padrino
 
     private
 
+    # When it is interrupted, the next request looks again at once.
     def reload_changes
       Padrino.reload!
+      @looked_at = Time.now
     rescue StandardError, ScriptError => e
       raise unless e.equal?(@error) # such as a timeout while another request's reload ran
-    ensure
-      @looked_at = (Time.now unless @unfinished && !failed?) # one that was interrupted goes on at once
+      @looked_at = Time.now
     end
   end
 end

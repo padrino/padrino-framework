@@ -82,6 +82,8 @@ module Padrino
       Thread.handle_interrupt(Object => :never) do
         in_progress = wait_for_exclusive_turn(thread, generation)
         return unless in_progress
+        @loading = nil # what a reload left that was interrupted, even in an ensure
+        loading_files.clear
         reloaded = @unfinished = false # a reload that an after_load block calls finds nothing to do
         @error = nil
         begin

@@ -600,10 +600,14 @@ module Padrino
     def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
-      files.each { |file| forget(file) }
+      remove_constants(constants, paths, modules)
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
+      files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
+    end
+
+    def remove_constants(constants, paths, modules)
       return if constants.none? { |constant| paths.include?(constant.file) }
 
       in_use = modules ? modules_in_use(constants, paths) : {}

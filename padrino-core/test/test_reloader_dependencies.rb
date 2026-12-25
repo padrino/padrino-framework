@@ -2103,6 +2103,16 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should run every file anew after a reload that was interrupted while it unloaded them' do
+      Object.const_set(:ReloaderStop, Class.new(Exception)) # rubocop:disable Lint/InheritException
+      write('models/reloader_macro.rb', "class ReloaderStatus\n  extend ReloaderMacro\n  macro :status\nend\n")
+      start
+      edit_order
+      Padrino::Reloader.stub(:modules_in_use, ->(*) { raise ReloaderStop }) { assert_raises(ReloaderStop) { visit('/order') } }
+      assert_equal %w[new], bodies('/order')
+      refute changed?
+    end
+
     it 'should read a locale file again that was away while an edit failed' do
       write('app/locale/en.yml', "en:\n  reloader_word: old\n")
       write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word, default: 'none') }\n")
