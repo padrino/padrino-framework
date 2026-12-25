@@ -326,6 +326,7 @@ describe 'What an account may see and set' do
       assert_equal 200, one.get('/admin/profile').status
       other.get('/admin/profile?theme=x')
       assert_equal '/admin/sessions/new', address(other.last_response['Location'])
+      assert_empty other.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/), 'what was typed to sign in is gone too'
       send_password(other, 'new password')
       assert_equal ['/admin/profile?theme=x', 200], [address(other.last_response['Location']), other.get('/admin/profile').status]
 
@@ -356,11 +357,15 @@ describe 'What an account may see and set' do
       ADMIN.singleton_class.send(:remove_method, :admin_password_column) unless setting.empty?
     end
 
-    it 'goes by the usual column with the digest of a password that the account has, or by the one that a setting names' do
+    it 'goes by each of the usual columns for the digest of a password that the account has, or by the one that a setting names' do
       digest = Digest::SHA256.hexdigest('x')[0, 32]
       columns = %i[crypted_password password_digest encrypted_password password_hash]
-      columns.each_with_index do |column, index|
-        assert_equal digest, mark(Struct.new(*columns.drop(index).reverse, :role).new(*Array.new(columns.size - index - 1, 'y'), 'x')), column
+      account = Struct.new(*columns, :role).new(*%w[a b c d admin])
+      columns.each do |column|
+        assert_equal digest, mark(Struct.new(column).new('x')), column
+        before = mark(account)
+        account[column] = 'new'
+        refute_equal before, mark(account), "#{column} beside the others"
       end
       other = Struct.new(:secret_word, :password_digest).new('x', 'y')
       assert_equal [digest, nil], [mark(other, :secret_word), mark(other, nil)]
@@ -394,6 +399,17 @@ describe 'What an account may see and set' do
     ensure
       ADMIN.singleton_class.send(:remove_method, :admin_password_column)
     end
+  end
+
+  it 'leaves no mark in the session of an admin that finds the account in its own way' do
+    ADMIN.current_account_from { Account.first }
+    browser = Rack::Test::Session.new(Padrino.application)
+    form = Nokogiri::HTML(browser.get('/admin/profile').body).at_css('form.admin-form')
+    browser.post(form['action'], fields(form).to_h.merge('account[name]' => 'Own way'))
+    assert_equal 'Own way', stored('SELECT name FROM accounts WHERE id = 1').flatten.first
+    assert_empty browser.last_request.session.to_hash.keys.grep(/#{ADMIN.session_id}/)
+  ensure
+    ADMIN.remove_instance_variable(:@current_account_from)
   end
 
   it 'asks the browser to keep no page of someone who is signed in, and those with a form until signing out' do
