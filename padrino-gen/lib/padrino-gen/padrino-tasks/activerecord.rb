@@ -372,6 +372,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       # Connect without the database, which may not exist; DROP DATABASE IF EXISTS doesn't need it.
       ActiveRecord::Base.establish_connection(config.merge(database: nil))
       ActiveRecord::Base.connection.drop_database config[:database]
+      ActiveRecord::Base.establish_connection(config)
     when /^sqlite/
       require 'pathname'
       path = Pathname.new(config[:database])
@@ -381,6 +382,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     when 'postgresql'
       ActiveRecord::Base.establish_connection(config.merge(database: 'postgres', schema_search_path: 'public'))
       ActiveRecord::Base.connection.drop_database config[:database]
+      ActiveRecord::Base.establish_connection(config)
     end
   end
 

@@ -96,8 +96,8 @@ describe 'ActiveRecord tasks' do
     assert_includes err, "Couldn't drop #{database}"
   end
 
-  # A boot for a server adapter whose connections are faked: connecting to a database named in
-  # +missing+ raises NoDatabaseError, and +probe_error+ is what verifying the app's connection raises.
+  # A boot for a server adapter whose connections are faked: verifying a connection
+  # raises +probe_error+, or NoDatabaseError if the database is +missing+.
   def fake_server_boot(adapter, missing:, probe_error: nil, create_error: nil, options: {})
     File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
       require 'padrino-core'
@@ -121,7 +121,6 @@ describe 'ActiveRecord tasks' do
       end
       ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
         db = config.is_a?(Hash) ? config[:database] : 'app_db'
-        raise ActiveRecord::NoDatabaseError, 'missing' if #{missing} && db == 'app_db' && $verifying.nil?
         $calls << [:connect, db]
       end
       ActiveRecord::Base.define_singleton_method(:connection) { fake }
@@ -142,9 +141,16 @@ describe 'ActiveRecord tasks' do
     refute_includes err, "Couldn't drop"
     assert_includes out, '[:connect, nil], [:drop, "app_db"]'
 
-    # The fake's database stays missing after the create, so the task's reconnect fails; the create is what counts.
-    out, = run_rake 'ar:create'
+    out, = rake 'ar:create'
     assert_includes out, '[:connect, nil], [:create, "app_db"]'
+  end
+
+  it 'should leave no later task connected to another database after ar:drop' do
+    { 'mysql2' => nil, 'postgresql' => 'postgres' }.each do |adapter, server_database|
+      fake_server_boot(adapter, missing: false)
+      out, = rake 'ar:drop'
+      assert_includes out, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
+    end
   end
 
   it 'should read the charset and collation of a trilogy database' do
