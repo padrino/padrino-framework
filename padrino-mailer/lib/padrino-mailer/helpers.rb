@@ -138,7 +138,7 @@ module Padrino
         #   end
         #
         def email(mail_attributes = {}, &block)
-          message = Padrino::Mailer.send(:build_message, _padrino_mailer, self)
+          message = Message.new(self)
           message.delivery_method(*delivery_settings)
           message.compose(respond_to?(:mailer_defaults) ? mailer_defaults : {}, mail_attributes, &block)
           message.deliver

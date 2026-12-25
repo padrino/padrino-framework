@@ -3,7 +3,7 @@ require_relative 'helper'
 describe 'Part' do
   describe 'the part' do
     it 'should use correctly parts' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views   "#{__dir__}/fixtures/views/mailers"
         to      'padrino@test.lindsaar.net'
         subject 'nested multipart'
@@ -29,14 +29,14 @@ describe 'Part' do
       assert_equal 'plain text', message.parts[0].body.decoded
       assert_equal :html, message.parts[1].content_type
       assert_equal 'This is a foo message in mailers/sample dir', message.parts[1].body.decoded.chomp
-      assert_equal :plain, message.parts[2].content_type
+      assert_equal 'text/plain', message.parts[2].content_type # the block is the message's, so the mail gem made this part
       assert_equal 'other', message.parts[2].body.decoded
 
       assert_equal 'This is a foo message in mailers/sample dir', message.html_part.body.decoded.chomp
     end
 
     it 'should works with multipart templates' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views   "#{__dir__}/fixtures/views/mailers"
         to      'padrino@test.lindsaar.net'
         subject 'nested multipart'
@@ -61,7 +61,7 @@ describe 'Part' do
     end
 
     it 'should works with less explict multipart templates' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views   "#{__dir__}/fixtures/views/mailers"
         to      'padrino@test.lindsaar.net'
         subject 'nested multipart'
@@ -81,7 +81,7 @@ describe 'Part' do
     end
 
     it 'should works with provides' do
-      message = Mail::Message.new do
+      message = Padrino::Mailer::Message.new do
         views    "#{__dir__}/fixtures/views/mailers"
         to       'padrino@test.lindsaar.net'
         subject  'nested multipart'
@@ -99,7 +99,7 @@ describe 'Part' do
     end
 
     # it 'should provide a way to instantiate a new part as you go down' do
-    #   message = Mail::Message.new do
+    #   message = Padrino::Mailer::Message.new do
     #     to           'padrino@test.lindsaar.net'
     #     subject      'nested multipart'
     #     from         'test@example.com'

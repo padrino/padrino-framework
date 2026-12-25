@@ -40,9 +40,9 @@ Bundler.require(:default, RACK_ENV)
 #
 # ## Add helpers to mailer
 #
-# Mail::Message.class_eval do
-#   include Padrino::Helpers::NumberHelpers
-#   include Padrino::Helpers::TranslationHelpers
+# [Padrino::Mailer::Message, Padrino::Mailer::Part].each do |mail|
+#   mail.include Padrino::Helpers::NumberHelpers
+#   mail.include Padrino::Helpers::TranslationHelpers
 # end
 
 ##

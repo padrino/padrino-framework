@@ -1,0 +1,141 @@
+require_relative 'helper'
+require 'open3'
+
+describe "Padrino's message and the mail gem's" do
+  # A process of its own, where this file has loaded nothing.
+  def run_script(script, *options)
+    Dir.mktmpdir do |dir|
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }
+      out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', *options, '-e', script, chdir: dir)
+      assert status.success?, err
+      [out.lines.last, err]
+    end
+  end
+
+  it "should leave the mail gem's as it is" do
+    out, err = run_script(<<~'RUBY', '-w')
+      require 'mail'
+      require 'padrino-core'
+      require 'padrino-helpers'
+      state = lambda do
+        [Mail::Message, Mail::Part].map do |mail|
+          methods = [mail, mail.singleton_class].flat_map { |owner| (owner.instance_methods + owner.private_instance_methods).map { |name| owner.instance_method(name) }.map { |method| [method.name, method.owner, method.source_location] } }
+          [mail.ancestors, mail.constants, mail.instance_variables, methods]
+        end
+      end
+      before = state.call
+      require 'padrino-mailer'
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        register Padrino::Mailer
+        set :delivery_method, :test
+        mailer(:sample) { email(:hello) { to 'a@example.com'; from 'b@example.com'; html_part { body erb('<%= 1 + 1 %>') }; add_file filename: 'a.csv', content: 'x' } }
+      end
+      app.deliver(:sample, :hello)
+      app.email { to 'a@example.com'; from 'b@example.com'; provides :plain; content_type :html; body 'b' }
+      print [Mail::TestMailer.deliveries.size, state.call == before].join('|')
+    RUBY
+    assert_equal '2|true', out
+    refute_match(/padrino-mailer.*method redefined/, err)
+  end
+
+  it "should be the mail gem's own from Mail.new and a kind of it from a mailer" do
+    mock_app do
+      register Padrino::Mailer
+      set :delivery_method, :test
+    end
+    message = @app.email { to 'a@example.com'; from 'b@example.com'; text_part 'text'; html_part { body 'html' } }
+    assert_kind_of Mail::Message, message
+    message.parts.each { |part| assert_kind_of Mail::Part, part }
+    plain = Mail.new { content_type 'text/html'; body 'html' }
+    assert_instance_of Mail::Message, plain
+    assert_equal 'text/html', plain.content_type
+    assert_equal :html, Padrino::Mailer::Message.new { content_type 'text/html' }.content_type
+  end
+
+  it 'should give templates the helpers that an app includes' do
+    out, = run_script(<<~'RUBY')
+      require 'padrino-core'
+      require 'padrino-helpers'
+      require 'padrino-mailer'
+      require 'mail'
+      module Shout
+        def shout(text)
+          text.upcase
+        end
+      end
+      module Absolute
+        def asset_path(*)
+          "https://example.com#{super}"
+        end
+      end
+      Mail::Message.include Shout
+      Padrino::Mailer::Message.include Absolute
+      Padrino::Mailer::Part.include Absolute
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Mailer
+        set :delivery_method, :test
+      end
+      template = '<%= shout("hi") %> <%= asset_path(:images, "a.png")[/[^?]+/] %>'
+      email = app.email { to 'a@example.com'; from 'b@example.com'; body erb(template) }
+      parts = app.email { to 'a@example.com'; from 'b@example.com'; html_part { body erb(template) } }
+      print [email.body, parts.html_part.body].join('|')
+    RUBY
+    assert_equal(['HI https://example.com/images/a.png'] * 2, out.split('|'))
+  end
+
+  it 'should change after a mailer built it, in another thread and as a copy' do
+    mock_app do
+      register Padrino::Mailer
+      set :delivery_method, :test
+      set :mailer_defaults, to: 'a@example.com', from: 'b@example.com'
+      mailer(:sample) { email(:hello) }
+    end
+    message = @app.registered_mailers[:sample].messages[:hello].call
+    Thread.new do
+      message.locals(name: 'Bob')
+      message.content_type(:html)
+      message.body(message.erb('Hi <%= name %>'))
+      message.dup.deliver
+    end.join
+    email = Mail.new(pop_last_delivery.encoded)
+    assert_equal ['text/html', 'Hi Bob'], [email.mime_type, email.decoded]
+  end
+
+  it 'should render ERB without erubi' do
+    views = File.expand_path('fixtures/views', __dir__)
+    Dir.mktmpdir do |stub|
+      File.write(File.join(stub, 'erubi.rb'), "raise LoadError, 'no erubi'\n")
+      out, = run_script(<<~RUBY)
+        $LOAD_PATH.unshift #{stub.inspect}
+        require 'padrino-core'
+        require 'padrino-helpers'
+        require 'padrino-mailer'
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Mailer
+          set :views, #{views.inspect}
+          set :delivery_method, :test
+          mailer(:sample) { email(:foo) { to 'a@example.com'; from 'b@example.com'; render 'foo' } }
+        end
+        app.deliver(:sample, :foo)
+        print [defined?(Erubi).inspect, Mail::TestMailer.deliveries.map(&:body)].join('|')
+      RUBY
+      assert_equal 'nil|This is a foo message in mailers/sample dir', out.strip
+    end
+  end
+
+  it 'should log the mail a mailer sends' do
+    log = StringIO.new
+    logger = Padrino.logger
+    Padrino.logger = Logger.new(log)
+    mock_app do
+      register Padrino::Mailer
+      set :delivery_method, :test
+    end
+    @app.email(to: 'a@example.com', from: 'b@example.com', body: 'logged body')
+    assert_includes log.string, 'Sending email to: a@example.com'
+    assert_includes log.string, '  logged body'
+  ensure
+    Padrino.logger = logger
+  end
+end

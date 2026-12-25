@@ -89,7 +89,7 @@ module Padrino
       def email(name, &block)
         raise "The email '#{name}' is already defined" if self.messages[name]
         self.messages[name] = proc { |*attrs|
-          message = Padrino::Mailer.send(:build_message, app.settings._padrino_mailer, self.app)
+          message = Message.new(app)
           message.mailer_name = mailer_name
           message.message_name = name
           message.delivery_method(*app.send(:delivery_settings))
