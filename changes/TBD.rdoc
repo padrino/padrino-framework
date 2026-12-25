@@ -14,4 +14,5 @@
 - FIX #TBD The `before_save` of a generated Sequel account model calls `super`, so that Sequel's plugins run; add it to the model you have (@nesquena)
 - FIX #TBD Long dates in Simplified Chinese no longer have the character for the month twice (@nesquena)
 - FIX #TBD A text in the project's or an app's locale files replaces the one that padrino-admin has for the same key, also when that file is loaded before the admin, as in `config/boot.rb`. It was ignored then (@nesquena)
+- WARN #TBD The texts of the new admin are under `padrino.admin` too. If you call `pat` in pages of your own with a word that padrino-admin had no text for and your locale files don't have either, it can now show a text of the new admin: `pat(:add)` says "New", `pat(:saved)` "%{record} was saved.". Put your text for that word in your locale files, for example `padrino.admin.saved` (@nesquena)
 - FIX #TBD `padrino g admin_page` stops with a message for a Sequel model without a table in a project that sets `require_valid_table = false`. It made pages without any field (@nesquena)

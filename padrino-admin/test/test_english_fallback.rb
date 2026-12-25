@@ -4,7 +4,6 @@ describe 'EnglishFallback' do
   before do
     @config = I18n.config
     @backend = I18n.backend
-    @available = I18n.available_locales
     I18n.available_locales = %i[en de fr]
     I18n.backend = I18n::Backend::Simple.new
     I18n.backend.store_translations(:en, blank: "can't be blank", only: 'English', length: 'at least %{count}', months: %w[Jan])
@@ -14,7 +13,7 @@ describe 'EnglishFallback' do
   after do
     I18n.config = @config
     I18n.backend = @backend
-    I18n.available_locales = @available
+    I18n.available_locales = nil
     I18n.locale = :en
   end
 

@@ -134,7 +134,7 @@ describe 'The helpers of the new admin' do
     view.instance_variable_set(:@_admin_list, stub(records: [row], state: nil))
     view.stubs(admin_info: stub(kind: nil))
     columns = row.members
-    wrapped = columns.drop(1).select { |column| Nokogiri::HTML.fragment(view.admin_list_cell(row, column, columns)).children.first['class'].split.include?('text-wrap') }
+    wrapped = columns.drop(1).select { |column| Nokogiri::HTML("<table><tr>#{view.admin_list_cell(row, column, columns)}</tr></table>").at_css('td')['class'].split.include?('text-wrap') }
     assert_equal %i[paid_on], wrapped
   end
 
@@ -144,6 +144,13 @@ describe 'The helpers of the new admin' do
     assert_equal [['In transit', nil], ['On hold <b>', nil]], ['in_transit', 'on hold <b>'].map(&look)
     view.settings.stubs(admin_badges: { in_transit: 'success' })
     assert_equal ['In transit', 'text-success-emphasis'], look.call('In transit')
+  end
+
+  it 'should call what was added last by the model of its page, also a record of a subclass' do
+    car = Class.new { def self.name; 'Car'; end }.new
+    view.extend(Padrino::Admin::Helpers::DashboardHelpers).stubs(admin_dashboard_record: {}, admin_record_key: 1)
+    shown = view.send(:admin_dashboard_recent, [{ path: '/vehicles', newest: [[{ model: 'Vehicle' }, car, Time.now]] }])
+    assert_equal(['Vehicle'], shown.map { |record| record[:model] })
   end
 
   it 'should give no two values of an enum the same colour, unless the app does' do
@@ -161,6 +168,7 @@ describe 'The helpers of the new admin' do
     assert_equal %w[success primary], colors.call('in_transit', 'delivered', badges: { 'in_transit' => 'success' })
     assert_equal %w[success success primary], colors.call('in_transit', 'on_its_way', 'delivered', badges: { 'in_transit' => 'success', 'on_its_way' => 'success' })
     assert_equal %w[secondary success primary], colors.call('paid', 'shipped', 'odd', badges: { 'odd' => 'primary' })
+    assert_equal %w[success primary], colors.call('in_transit', 'delivered', badges: { in_transit: :success })
   end
 
   it 'should show the values of an enum in those colours' do
@@ -407,6 +415,19 @@ describe 'The helpers of the new admin' do
       I18n.backend.store_translations(:sk, hello: 'Ahoj')
       I18n.available_locales = nil
       assert_equal ['Member'] * 2, in_admin(:sk) { [view.admin_model_name(:account), I18n.t('models.account.name.one')] }, 'a language that neither has'
+    end
+
+    it 'should have one text only for one record, and pass over what is no text' do
+      I18n.backend.store_translations(:en, models: { letter: { name: 'Mail' }, parcel: { name: { few: 'A', many: 'B' } } })
+      assert_equal %w[Mail Mail letters Letters], [view.admin_model_name(:letter), view.admin_model_word(:letter), view.admin_model_word(:letter, 2), view.admin_page_name(:letters)]
+      assert_equal %w[Parcel parcel parcels], [view.admin_model_name(:parcel), view.admin_model_word(:parcel), view.admin_model_word(:parcel, 2)]
+    end
+
+    it 'should be there in a project that has no English' do
+      I18n.available_locales = %i[de]
+      assert_equal %w[Konto Buyer], in_admin(:de) { [view.admin_model_name(:account), view.admin_model_name(:buyer)] }
+    ensure
+      I18n.available_locales = nil
     end
 
     it "should follow the project's own fallbacks, and none for a text that must be in one language" do

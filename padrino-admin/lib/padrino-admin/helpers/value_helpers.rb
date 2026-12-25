@@ -167,7 +167,7 @@ module Padrino
         end
 
         def admin_own_badges
-          settings.respond_to?(:admin_badges) ? settings.admin_badges.to_h { |key, color| [key.to_s, color] } : {}
+          settings.respond_to?(:admin_badges) ? settings.admin_badges.to_h { |key, color| [key.to_s, color.to_s] } : {}
         end
 
         # The colours of the values of an enum. Of those that {BADGES} gives the same, the last in the order of the enum
