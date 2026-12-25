@@ -21,7 +21,9 @@ module Padrino
     SERVING = :padrino_reloader_serving
     WAITING = :padrino_reloader_waiting
     RELOADING = :padrino_reloader_reloading
-    private_constant :SERVING, :WAITING, :RELOADING
+    # The number of these that one fiber serves, each inside the one before, in a variable of the fiber.
+    DEPTH = :padrino_reloader_depth
+    private_constant :SERVING, :WAITING, :RELOADING, :DEPTH
 
     ##
     # How long, in seconds, a reload waits for the requests in progress to finish (3 by default).
@@ -116,17 +118,22 @@ module Padrino
           wait_at_gate while @writing || @writers_waiting.positive?
         end
         change_turn(thread, SERVING, thread.thread_variable_get(SERVING).to_i + 1)
+        Thread.current[DEPTH] = Thread.current[DEPTH].to_i + 1
       end
     end
 
+    ##
+    # Tells if the request is part of another one: not of one that its thread serves beside it, as with Falcon.
+    #
     def nested_turn?
-      Thread.current.thread_variable_get(SERVING) > 1
+      Thread.current[DEPTH] > 1
     end
 
     def give_serving_turn(thread)
       at_gate do
         serving = thread.thread_variable_get(SERVING) - 1
         change_turn(thread, SERVING, (serving if serving.positive?))
+        Thread.current[DEPTH] -= 1
         @gate_changed.broadcast if @readers.zero?
       end
     end

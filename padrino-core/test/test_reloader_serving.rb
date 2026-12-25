@@ -318,6 +318,18 @@ describe 'Reloader while serving' do
     assert_equal 3, reloads
   end
 
+  it 'reloads for a request while its thread serves another one, as Falcon does' do
+    before = ServingDemo
+    ServingHold.on_hold = -> { Fiber.yield }
+    long = Fiber.new { request('/hold') }
+    long.resume
+    change_apps!
+    assert_equal [200, 'served'], Fiber.new { request('/') }.resume
+    refute_same before, ServingDemo
+  ensure
+    long.resume
+  end
+
   it 'leaves a change made during a request to the next request' do
     classes = []
     test = self

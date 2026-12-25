@@ -657,6 +657,10 @@ module Padrino
     end
     private_constant :Constant
 
+    # What Ruby gives as the file of code in a string: before 3.3, it doesn't say which file evaluated it.
+    EVALUATED = /\A\(eval(?: at (?<file>.+):\d+)?\)/.freeze
+    private_constant :EVALUATED
+
     ##
     # Every constant, of gems too, since the project can define some in their modules. Those inside a class or
     # module come ahead of it.
@@ -674,6 +678,7 @@ module Padrino
         named = ::Module === value && name_of.bind_call(value) == path
         file  = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
         file  = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
+        file  = file[EVALUATED, :file] || file if file
         all_constants(value, "#{path}::", found, within: within) if named && !::Object.equal?(value) && (within.nil? || within.match?(file))
         found << Constant.new(namespace, name, path, file, value, named)
       rescue NameError # JRuby lists Java constants that it can't get
@@ -750,14 +755,12 @@ module Padrino
     ##
     # Active Record prepares its statements for the columns of the time. Those of a connection that another
     # thread holds stay, as clearing them can break into its query, which then waits forever on PostgreSQL:
-    # there Active Record prepares one again when it fails. With SQLite it doesn't, and this is safe.
+    # there Active Record prepares one again when it fails. With SQLite it doesn't, and this is safe. (It
+    # clears this thread's own as it forgets the columns.)
     #
     def forget_statements(pool)
       pool.synchronize do # so that no other thread takes one meanwhile
-        own = pool.active_connection?
-        pool.connections.each do |connection|
-          connection.clear_cache! if connection.requires_reloading? || connection.owner.nil? || connection.equal?(own)
-        end
+        pool.connections.each { |connection| connection.clear_cache! if connection.requires_reloading? || connection.owner.nil? }
       end
     rescue StandardError => e
       logger.devel "Kept the prepared statements: #{e.message}"
@@ -774,14 +777,14 @@ module Padrino
 
     ##
     # Removes the class of a "superclass mismatch" that the file which raised it had defined itself:
-    # a private class, or one of a file run with +load+, which #unload doesn't find. Returns whether
-    # the file can run again. +removed+ has those of its earlier tries, which each try defines again.
+    # a private class, or one of a file run with +load+ or of a string, which #unload doesn't find. Returns
+    # whether the file can run again. +removed+ has those of its earlier tries, which each try defines again.
     #
     def remove_mismatched(error, removed)
       location = error.backtrace_locations&.first if error.is_a?(TypeError)
       name = error.message[/superclass mismatch for class (?:\S+::)?([^\s:]+)/, 1] if location
       return if name.nil? || removed.key?(name)
-      removed[name] = [location.path, location.absolute_path].grep(project_file_pattern)
+      removed[name] = [location.path, location.absolute_path].grep(Regexp.union(project_file_pattern, EVALUATED))
       gone = []
       modules = { ::Object => '' }.compare_by_identity
       with_silence { all_constants }.each { |constant| modules[constant.value] ||= "#{constant.path}::" if constant.named }

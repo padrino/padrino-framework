@@ -2113,6 +2113,25 @@ describe 'Reloading models and other dependencies' do
       refute changed?
     end
 
+    it 'should run every file anew after a reload that was interrupted before it could tidy up' do
+      start
+      edit_order
+      Padrino::Reloader.instance_variable_set(:@loading, true)
+      Padrino::Reloader.send(:loading_files) << "#{@dir}/models/reloader_order.rb"
+      assert_equal %w[new], bodies('/order')
+    end
+
+    it 'should replace a class that a file defines in a string' do
+      write('lib/reloader_errors.rb', "class ReloaderFault < StandardError; end\n%w[Gone Shut].each { |name| eval \"class Reloader\#{name} < ReloaderFault; end\" }\n")
+      start
+      [%w[old new], %w[new old]].each do |from, to|
+        edit_order(from, to)
+        assert_equal [to], bodies('/order')
+        assert_same ReloaderFault, ReloaderGone.superclass
+        assert_same ReloaderFault, ReloaderShut.superclass
+      end
+    end
+
     it 'should read a locale file again that was away while an edit failed' do
       write('app/locale/en.yml', "en:\n  reloader_word: old\n")
       write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { I18n.t(:reloader_word, default: 'none') }\n")
