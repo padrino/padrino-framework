@@ -153,22 +153,27 @@ describe 'A form' do
     asked = []
     answer = lambda do |sql, *|
       asked << sql
-      raise(ON_SEQUEL ? Sequel::DatabaseError : ActiveRecord::StatementInvalid, 'invalid input syntax') if sql.include?('zz')
+      raise(ON_SEQUEL ? Sequel::DatabaseError : ActiveRecord::StatementInvalid, 'invalid input syntax') if sql.include?('zz') && !sql.include?('macaddr')
     end
     if ON_SEQUEL
       model = Class.new(Sequel::Model(Sequel.mock(host: 'postgres', fetch: answer)[:things]))
       model.instance_variable_set(:@db_schema, ref: { type: nil, db_type: 'uuid' }, title: { type: :string, db_type: 'text' }, size: { type: nil, db_type: '"Size"' },
-                                               tags: { type: nil, db_type: 'text[]' }, units: { type: :boolean, db_type: 'boolean' })
+                                               tags: { type: nil, db_type: 'text[]' })
     else
       model = Class.new(ActiveRecord::Base) { self.table_name = 'things' }
       database = stub(adapter_name: 'PostgreSQL', quote: "'zz'")
       database.define_singleton_method(:select_value) { |sql| answer.call(sql) }
-      types = { 'ref' => :uuid, 'title' => :text, 'place' => :point, 'size' => :enum, 'tags' => :text, 'other' => :uuid }
+      types = { 'ref' => :uuid, 'title' => :text, 'place' => :point, 'size' => :enum, 'tags' => :text, 'other' => :macaddr }
       reads = types.merge('place' => nil).to_h { |name, type| [name, stub(type: type, cast: ('zz' unless name == 'other'))] }
       names = { 'size' => '"Size"', 'tags' => 'text[]' }
       model.stubs(columns_hash: types.to_h { |name, type| [name, stub(sql_type: names.fetch(name, type.to_s), type: type)] }, connection: database)
       model.define_singleton_method(:type_for_attribute) { |name| reads.fetch(name) }
-      model.define_singleton_method(:transaction) { |requires_new: false, &block| (asked << 'SAVEPOINT' if requires_new) && block.call }
+      model.define_singleton_method(:transaction) do |requires_new: false, &block|
+        asked << 'SAVEPOINT' if requires_new
+        block.call
+      rescue ActiveRecord::Rollback
+        nil
+      end
     end
     info = Padrino::Admin::ModelInfo.new(model)
     assert_equal [false, true], [info.holds?('ref', 'zz'), info.holds?('title', 'zz')]
@@ -182,7 +187,7 @@ describe 'A form' do
     ON_SEQUEL ? model.db.transaction { info.holds?('ref', 'zz') } : info.holds?('ref', 'zz')
     asked.concat(model.db.sqls) if ON_SEQUEL
     assert_includes asked.join("\n"), 'SAVEPOINT', 'the transaction that is open goes on after an error'
-    refute info.holds?('other', 'zz'), 'what the ORM makes nothing of' unless ON_SEQUEL
+    refute info.holds?('other', 'zz'), 'nothing for the ORM, though the database takes it' unless ON_SEQUEL
   end
 
   it 'keeps the word for a value that the enum no longer has, in the menu' do
