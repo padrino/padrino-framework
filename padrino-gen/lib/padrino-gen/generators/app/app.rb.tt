@@ -7,6 +7,9 @@ module <%= @project_name %>
     register Padrino::Helpers
 <% end -%>
 <% if api_project? -%>
+    # JSON bodies in params, errors as JSON, and the helpers json, bearer_token and bearer_token?
+    register Padrino::Api
+
     # CSRF protection follows sessions, because without a session it rejects every request.
     # `enable :sessions` here turns on both, except in the test environment. For another session
     # store, give the :sessions setting `use:` and `config:` options rather than a `use` line.

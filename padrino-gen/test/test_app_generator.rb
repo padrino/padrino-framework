@@ -75,6 +75,7 @@ describe 'AppGenerator' do
       assert_no_match_in_file(/set :sessions/, app_file)
       # An older api project turns CSRF on for every app, so the app settles it itself.
       assert_match_in_file(/^\s*set :protect_from_csrf, proc \{ sessions\? && Padrino\.env != :test \}$/, app_file)
+      assert_match_in_file(/^\s*register Padrino::Api$/, app_file)
     end
 
     it 'should write a tiny app without mailers in an api project' do

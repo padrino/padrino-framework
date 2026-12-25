@@ -6,6 +6,8 @@ require 'padrino-core/application/authenticity_token'
 require 'padrino-core/application/application_setup'
 require 'padrino-core/application/params_protection'
 
+Padrino.autoload :Api, 'padrino-core/application/api'
+
 module Padrino
   ##
   # Subclasses of this become independent Padrino applications

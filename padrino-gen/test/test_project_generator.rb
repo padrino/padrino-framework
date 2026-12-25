@@ -171,6 +171,7 @@ describe 'ProjectGenerator' do
       capture_io { generate(:project, 'sample_project', '--api', "--root=#{@apptmp}") }
       assert_no_match_in_file(/set :sessions/, "#{@apptmp}/sample_project/app/app.rb")
       assert_match_in_file(/^\s*set :protect_from_csrf, proc \{ sessions\? && Padrino\.env != :test \}$/, "#{@apptmp}/sample_project/config/apps.rb")
+      assert_match_in_file(/^\s*register Padrino::Api$/, "#{@apptmp}/sample_project/app/app.rb")
     end
 
     it 'should take padrino-support from the checkout in a --dev api project' do
