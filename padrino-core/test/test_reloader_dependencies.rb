@@ -2202,7 +2202,76 @@ describe 'Reloading models and other dependencies' do
         assert_equal 'a b c z 0', visit('/marks').body
       end
       File.rename("#{@dir}/lib/reloader_a.rb", "#{@dir}/lib/reloader_b.rb")
-      assert_equal 'a c z b 0', visit('/marks').body # as it may be needed, though a restart brings it earlier
+      assert_equal 'a c b z 0', visit('/marks').body # a restart gives a b c z: the renamed file is a new one
+    end
+
+    it 'should keep the order in which an initializer and what it requires add to Padrino' do
+      write_marks
+      extra = write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'b')\n")
+      from_lib = write('lib/reloader_z.rb', "Padrino.use(ReloaderMarks, 'd')\n")
+      add = "Padrino.use(ReloaderMarks, '%s')\n"
+      initializer("#{add % 'a'}require '#{extra}'\n#{add % 'c'}require '#{from_lib}'\n#{add % 'e'}")
+      write('lib/reloader_a.rb', add % 'f')
+      start
+      assert_equal 'a b c d e f 0', visit('/marks').body
+      2.times do |number|
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal 'a b c d e f 0', visit('/marks').body
+      end
+      edit('lib/reloader_z.rb', "'d')", "'d')\nraise 'reloader'")
+      assert_raises(RuntimeError) { visit('/marks') }
+      edit('lib/reloader_z.rb', "\nraise 'reloader'", '')
+      assert_equal 'a b c d e f 0', visit('/marks').body
+    end
+
+    it 'should call the hooks of an initializer behind those of the file of lib that it requires' do
+      write('app/controllers/hooks.rb', "ReloaderShop::App.get(:hooks) { ReloaderSettings.price }\n")
+      settings = write('lib/reloader_settings.rb', "module ReloaderSettings\n  class << self; attr_accessor :rate, :price; end\nend\nPadrino.after_load { ReloaderSettings.rate = 2 }\n")
+      initializer("require '#{settings}'\nPadrino.after_load { ReloaderSettings.price = (ReloaderSettings.rate * 5).to_s }\n")
+      start
+      assert_equal '10', visit('/hooks').body
+      edit_order
+      assert_equal '10', visit('/hooks').body
+    end
+
+    it 'should keep the settings of a file of config when another file comes to require it' do
+      write('config/reloader_extra.rb', "Padrino.configure_apps { set :extra, true }\n")
+      write('app/controllers/extra.rb', "ReloaderShop::App.get(:extra) { settings.respond_to?(:extra).to_s }\n")
+      line = "require '#{@dir}/config/reloader_extra'\n"
+      write('lib/reloader_b.rb', line)
+      write('lib/reloader_a.rb', "# first\n")
+      start
+      assert_equal 'true', visit('/extra').body
+      edit('lib/reloader_a.rb', "# first\n", line)
+      assert_equal 'true', visit('/extra').body
+      File.rename("#{@dir}/lib/reloader_b.rb", "#{@dir}/lib/reloader_c.rb")
+      assert_equal 'true', visit('/extra').body
+      File.delete("#{@dir}/lib/reloader_a.rb")
+      edit_order
+      assert_equal 'true', visit('/extra').body
+    end
+
+    it 'should put what a file of config adds ahead of the others back there' do
+      write_marks
+      extra = write('config/reloader_extra.rb', "Padrino.middleware.unshift([ReloaderMarks, ['a'], nil])\nPadrino.middleware.insert(1, [ReloaderMarks, ['b'], nil])\n" \
+                                                "Padrino.middleware.push([ReloaderMarks, ['d'], nil], [ReloaderMarks, ['e'], nil])\n")
+      write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'c')\nrequire '#{extra}'\nPadrino.middleware.concat([[ReloaderMarks, ['f'], nil]])\n")
+      start
+      assert_equal 'a b c d e f 0', visit('/marks').body
+      2.times do |number|
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal 'a b c d e f 0', visit('/marks').body
+      end
+    end
+
+    it 'should not bring back what was removed from the lists' do
+      write_marks
+      extra = write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'a')\nPadrino.use(ReloaderMarks, 'b')\n")
+      write('lib/reloader_a.rb', "require '#{extra}'\n")
+      start
+      in_project { Padrino.middleware.delete_if { |_, (mark)| mark == 'a' } }
+      edit_order
+      assert_equal 'b 0', visit('/marks').body
     end
 
     it 'should add once what a file of lib adds that an initializer requires' do

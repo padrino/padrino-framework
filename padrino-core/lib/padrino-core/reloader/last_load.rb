@@ -10,15 +10,17 @@ module Padrino
       # place of each file in the order of that load, for those that no folder of Padrino.dependency_paths has.
       attr_reader :staying, :set_up, :places
 
-      # The entries of Padrino's lists (see Reloader::LISTS) that no reloaded file or hook adds again: those from
-      # ahead of Padrino.load!, those of the files that ran during it (initializers) and those from after it.
-      attr_reader :opening, :lasting, :later
+      # The Journal of that load, with what Padrino's lists had, and what of that isn't in it.
+      attr_reader :journal, :lists, :untold
 
       # The classes of the project.
       attr_reader :classes
 
       # The before_load hooks that didn't run at the boot, since they were added later: they run ahead of a reload.
       attr_reader :late_hooks
+
+      # The after_load hooks that are only called once the applications are set up, since they were added later.
+      attr_reader :later_hooks
 
       ##
       # +direct+ has the places of the files that no other one required, +parts+ those that a file which runs again
@@ -27,7 +29,7 @@ module Padrino
       # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, direct:, parts:, staying:, required:, loaded:, set_up:, app_files:, lists:, brought:, classes:, late_hooks:)
+      def initialize(places:, direct:, parts:, staying:, required:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:)
         @places = places
         @direct = direct
         @parts = parts
@@ -35,27 +37,14 @@ module Padrino
         @required = required
         @loaded = loaded
         @set_up = set_up
+        @ahead = ahead
         @app_files = app_files
-        @opening, @lasting, @later = lists
-        @brought = brought
+        @journal = journal
+        @lists = lists
+        @untold = untold
         @classes = classes
         @late_hooks = late_hooks
-      end
-
-      ##
-      # Starts a try: nothing is back yet of what the files that stay added as others required them.
-      #
-      def start
-        @missing = @brought.dup
-      end
-
-      ##
-      # Takes what they added as this file, or these hooks, had added that many entries: without a number, what is
-      # still missing of it, and of all without a file, as when that one was deleted or renamed.
-      #
-      def take_back(source = nil, count = nil)
-        places = @missing.keys.select { |place| [source || place[0], count || place[1]] == place }
-        places.map { |place| @missing.delete(place) }
+        @later_hooks = later_hooks
       end
 
       ##
@@ -69,13 +58,16 @@ module Padrino
       ##
       # The files of Padrino.dependency_paths with those that boot.rb or a file of config loaded, each behind
       # the ones that had loaded ahead of it: a file that opens a model again needs the model first. A part that
-      # another file requires comes with that one, which may have to wait for others.
+      # another file requires comes with that one, which may have to wait for others. What an initializer required
+      # comes first.
       #
       def boot_files(dependencies)
-        behind = (loaded_files - dependencies - @parts.to_a).group_by do |file|
+        ahead = @ahead & dependencies
+        dependencies -= ahead
+        behind = (loaded_files - ahead - dependencies - @parts.to_a).group_by do |file|
           dependencies.rindex { |other| @direct.key?(other) && @direct[other] < places.fetch(file, -1) }
         end
-        [*behind[nil], *dependencies.flat_map.with_index { |file, index| [file, *behind[index]] }]
+        [*ahead, *behind[nil], *dependencies.flat_map.with_index { |file, index| [file, *behind[index]] }]
       end
 
       ##
