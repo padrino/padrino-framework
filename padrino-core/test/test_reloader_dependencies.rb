@@ -3308,6 +3308,25 @@ describe 'Reloading models and other dependencies' do
       I18n.locale = language || :en
     end
 
+    it 'should let a thread follow the default language still, also after an edit that fails' do
+      config = I18n.config
+      default = I18n.default_locale
+      I18n.config = I18n::Config.new
+      write('lib/zeta.rb', "I18n.default_locale = :de\n")
+      start
+      write('lib/zeta.rb', "I18n.default_locale = :es\nReloaderMistyped\n")
+      assert_raises(NameError) { visit('/order') }
+      I18n.default_locale = :fr
+      assert_equal :fr, I18n.locale
+      write('lib/zeta.rb', "I18n.default_locale = :es\n")
+      visit('/order')
+      I18n.default_locale = :fr
+      assert_equal :fr, I18n.locale
+    ensure
+      I18n.default_locale = default
+      I18n.config = config
+    end
+
     it 'should ignore a hook that asks for a reload when only a text changed' do
       mount_with_texts('Gem')
       write('Gem/locale/en.yml', word('gem'))
@@ -3392,8 +3411,36 @@ describe 'Reloading models and other dependencies' do
       visit('/order')
       assert Object.const_defined?(:ReloaderTwo)
       write('config/apps.rb', [ahead, mounts.first].join)
-      visit('/order')
-      refute Object.const_defined?(:ReloaderTwo)
+      2.times do |number|
+        visit('/order')
+        refute Object.const_defined?(:ReloaderTwo)
+        write('lib/zeta.rb', "# #{number}\n")
+      end
+    end
+
+    it 'should show the error of a file that only an application which does not reload requires, until it is fixed' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate; OF = 'old'; end\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/rate'\nclass ReloaderGem")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate::OF }\n")
+      start
+      visit('/rate')
+      edit('services/rate.rb', "'old'", 'ReloaderMistyped')
+      assert_match(/ReloaderMistyped/, assert_raises(NameError) { visit('/rate') }.message)
+      edit('services/rate.rb', 'ReloaderMistyped', "'new'")
+      assert_equal %w[new], bodies('/rate')
+    end
+
+    it 'should run again what a part of an application that does not reload requires for a file of lib' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate; OF = 'rate'; end\n")
+      write('Gem/money.rb', "require_relative '../services/rate'\nmodule ReloaderMoney; end\n")
+      write('lib/alpha.rb', "require_relative '../Gem/money'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate::OF }\n")
+      start
+      visit('/rate')
+      edit_order
+      assert_equal %w[rate], bodies('/rate')
     end
 
     it 'should run again what a file requires next to an application that does not reload' do

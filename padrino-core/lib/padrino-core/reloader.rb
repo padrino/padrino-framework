@@ -421,8 +421,8 @@ module Padrino
         @last_language = I18n.locale
       ensure
         I18n.config = config
-        I18n.locale = @last_language if follows && config.locale != @last_language
       end
+      I18n.locale = @last_language if follows && config.locale != @last_language # or it follows the default already
     end
 
     def load_project(edited, app)
@@ -449,7 +449,7 @@ module Padrino
         Padrino.require_dependencies(file, track: true, partly: true)
       end
       run_hooks(:before_load)
-      Padrino.require_dependencies(last.boot_files(dependency_files) | dependency_files, track: true)
+      Padrino.require_dependencies(last.boot_files(dependency_files), track: true)
       Padrino.mounted_apps.each(&:remount)
       loaded!
       run_hooks(:after_load)
@@ -520,16 +520,16 @@ module Padrino
     end
 
     ##
-    # The files that may come with nothing that runs again: those that the file of an application which stays
-    # required or, as Ruby doesn't tell these apart, those of the file that loaded the application with +require+.
+    # The files that may come with nothing that runs again: those that a file of an application which stays
+    # required or, as Ruby doesn't tell these apart, those of the file that loaded that one with +require+.
     # Most come with a file that runs again, after all.
     #
     def adrift_files(steady, apps)
-      stay = steady.map(&:first).uniq.select { |file| steady_file?(file, steady) }
-      loaded_by = stay.map { |file| chains.fetch(file, []).last }.compact
+      loaded = chains.slice(*MTIMES.keys)
+      loaded_by = loaded.keys.select { |file| steady_file?(file, steady) && !dependency?(file) }.map { |file| loaded[file].last }
       apps = apps.map { |app| app.app_file && File.expand_path(app.app_file) }
-      chains.keys.select do |file|
-        *others, last = chains[file]
+      loaded.keys.select do |file|
+        *others, last = loaded[file]
         mounted = last == file && apps.include?(file) # or no longer: then it doesn't load
         others << last unless last == file
         loaded_by.include?(others.last) && !mounted
