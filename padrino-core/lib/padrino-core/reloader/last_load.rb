@@ -25,9 +25,6 @@ module Padrino
       # The after_load hooks that are only called once the applications are set up, since they were added later.
       attr_reader :later_hooks
 
-      # The files of texts, in the order of I18n.load_path.
-      attr_reader :locales
-
       # The folders of the applications that were mounted, with whether each reloads, if one doesn't.
       attr_reader :steady
 
@@ -37,7 +34,7 @@ module Padrino
       # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, parts:, staying:, again:, own:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, locales:, steady:)
+      def initialize(places:, parts:, staying:, again:, own:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:)
         @places = places
         @parts = parts
         @staying = staying
@@ -54,7 +51,6 @@ module Padrino
         @classes = classes
         @late_hooks = late_hooks
         @later_hooks = later_hooks
-        @locales = locales
         @steady = steady
       end
 

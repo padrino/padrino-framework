@@ -3040,6 +3040,64 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[three two two two three], [*answers, visit('/word').body]
     end
 
+    it 'should put a file of texts back in its place that was away while only a text changed' do
+      mount_with_texts('Api')
+      write('Api/locale/en.yml', word('api'))
+      start
+      last = write('texts/last.yml', word('last'))
+      I18n.load_path << last
+      Padrino::Reloader.special_files << last
+      answers = [visit('/word').body]
+      File.rename(last, "#{last}.away")
+      edit('Api/locale/en.yml', 'api', 'edited')
+      answers << visit('/word').body
+      File.rename("#{last}.away", last)
+      edit('Api/locale/en.yml', 'edited', 'again')
+      assert_equal %w[last edited last], [*answers, visit('/word').body]
+    end
+
+    it 'should put the first file of texts of an application where a start does' do
+      mount_with_texts('Api', 'Two')
+      hook = write('texts/hook.yml', word('hook'))
+      Padrino.after_load { I18n.load_path += [hook] }
+      start
+      I18n.load_path << write('texts/late.yml', "en:\n  reloader_late: late\n")
+      write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { I18n.t(:reloader_late) }\n")
+      answers = [visit('/word').body]
+      write('Two/locale/en.yml', "#{word('two')}  reloader_late: early\n")
+      answers << visit('/word').body
+      write('Api/locale/en.yml', word('api'))
+      assert_equal %w[hook two two late], [*answers, *bodies('/word', '/late')]
+    end
+
+    it 'should follow the files of a list with no other texts' do
+      mount_with_texts('Api')
+      file = write('Api/locale/a.yml', word('one'))
+      I18n.load_path = []
+      start
+      answers = [visit('/word').body]
+      File.delete(file)
+      write('Api/locale/b.yml', word('two'))
+      assert_equal %w[one two], [*answers, visit('/word').body]
+      assert_equal ["#{@dir}/Api/locale/b.yml"], I18n.load_path.grep(/Api/)
+    end
+
+    it 'should keep the texts of an application that does not reload when a reload failed ahead of its mount' do
+      mounts = mount_with_texts('Api')
+      mount_with_texts('Gem', reload: false)
+      %w[Api Gem].each { |name| edit("#{name}/app.rb", "#{name}/locale/*.yml", 'shared/*.yml') }
+      write('shared/en.yml', word('shared'))
+      start
+      answers = [visit('/word').body]
+      edit('config/apps.rb', "Padrino.mount('ReloaderGem'", "raise 'stop'\nPadrino.mount('ReloaderGem'")
+      source = File.read("#{@dir}/config/apps.rb")
+      first, rest = source.split("raise 'stop'\n")
+      write('config/apps.rb', "#{mounts.first}raise 'stop'\n#{first.sub(mounts.first, '')}#{rest.sub(mounts.first, '')}")
+      capture_io { assert_raises(RuntimeError) { visit('/order') } }
+      write('config/apps.rb', "#{first}#{rest}".sub(mounts.first, ''))
+      assert_equal %w[shared shared], [*answers, visit('/word').body]
+    end
+
     it 'should leave an application that does not reload as it is when it changes along with a model that fails' do
       mount_with_texts('Gem', reload: false)
       write('Gem/controllers/list.rb', "ReloaderGem.get(:list) { 'list' }\n")

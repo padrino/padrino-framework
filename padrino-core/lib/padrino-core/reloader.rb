@@ -3,6 +3,7 @@ require 'padrino-core/reloader/journal'
 require 'padrino-core/reloader/last_load'
 require 'padrino-core/reloader/list'
 require 'padrino-core/reloader/rack'
+require 'padrino-core/reloader/texts'
 require 'padrino-core/reloader/turns'
 
 module Padrino
@@ -86,12 +87,11 @@ module Padrino
       return load_again(code) if code.any? || @last_load # as when the new file that failed is deleted
 
       excluded.each { |file| safe_load(file) }
+      restore_texts
       keep_lists do
-        locales = locale_order
         Padrino.before_load.each(&:call)
-        reload_locales if texts.any?
         Padrino.after_load.each(&:call)
-        order_locales(locales)
+        reload_texts
       end
     end
 
@@ -187,6 +187,14 @@ module Padrino
     end
 
     ##
+    # The order of the files of texts.
+    #
+    # @private
+    def texts
+      @texts ||= Texts.new
+    end
+
+    ##
     # What the files and hooks of a project add to.
     #
     LISTS = %i[before_load after_load global_configurations middleware mounted_apps dependency_paths gems modules].freeze
@@ -211,8 +219,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
-      @known_locales = @missing_locales = nil
-      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = nil
+      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = nil
     end
 
     ##
@@ -365,11 +372,10 @@ module Padrino
     private
 
     def load_project(edited, app)
-      forget_deleted_locales # ahead of a file that reads a text as it loads
+      restore_texts # ahead of a file that reads a text as it loads
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
-      I18n.load_path -= app_locale_files - locale_files_of(Padrino.mounted_apps.map(&:app_obj) - reloadable_apps) if defined?(I18n) # each adds its own again
       keep_lists { last.late_hooks.each(&:call) }
       last.late_hooks.clear # a second try has no classes left for them
       restore_lists(last.lists)
@@ -394,10 +400,10 @@ module Padrino
       journal.finish
       Padrino.mounted_apps.each(&:remount).each(&:setup_application!)
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
-      reload_locales
+      I18n.reload! if defined?(I18n)
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
-      order_locales(last.locales)
+      reload_texts
       record_deleted(last)
       @last_load = nil
     end
@@ -431,7 +437,7 @@ module Padrino
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
-                   late_hooks: late_hooks, later_hooks: later_hooks, locales: locale_order, steady: steady_folders)
+                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady_folders)
     end
 
     ##
@@ -735,7 +741,8 @@ module Padrino
     end
 
     def app_locale_files
-      locale_files_of(reloadable_apps).uniq
+      apps = reloadable_apps.select { |app| app.respond_to?(:locale_path) }
+      apps.flat_map(&:locale_path).flatten.map { |file| File.expand_path(file) }.uniq
     end
 
     ##
@@ -998,84 +1005,22 @@ module Padrino
     end
 
     ##
-    # Reads the texts again, without those of deleted files.
+    # Leaves out the files of texts that are gone, and what a reload that failed had added.
     #
-    def reload_locales
+    def restore_texts
       return unless defined?(I18n)
-      self.special_files += locale_files
-      reloadable_apps.each { |app| app.send(:setup_locale) if app.respond_to?(:setup_locale, true) }
+      texts.restore(Padrino.mounted_apps.map(&:app_obj), failed: !@last_load.nil?)
+    end
+
+    ##
+    # Puts the files of texts in order and reads them again.
+    #
+    def reload_texts
+      return unless defined?(I18n)
+      texts.arrange(Padrino.mounted_apps.map(&:app_obj))
       I18n.reload!
-      forget_deleted_locales
-      special_files.each { |file| update_modification_time(file) }
-    end
-
-    ##
-    # Puts these files of texts back in their order, as the last one that has a text counts. A new one of an
-    # application comes next to the other ones of the applications, which follow the order of the mounts.
-    #
-    def order_locales(files)
-      return unless defined?(I18n)
-      now = last_ones(I18n.load_path.flatten)
-      own = last_ones(locale_files_of(Padrino.mounted_apps.map(&:app_obj))) & now
-      ordered = insert_new(now, insert_new(own, files & now))
-      places = Set.new(own)
-      ordered.map! { |file| places.include?(file) ? own.shift : file }
-      I18n.load_path = ordered unless I18n.load_path == ordered
-    end
-
-    ##
-    # The files with the others of the list, each ahead of the one that follows it there or, at the end, behind
-    # the last one that both have.
-    #
-    def insert_new(list, files)
-      last = (list & files).last or return files
-      ahead, behind = list.slice_after(last).to_a
-      found = files.dup.insert(files.index(last) + 1, *behind)
-      ahead.each_cons(2).reverse_each { |file, follower| found.insert(found.index(follower), file) unless found.include?(file) }
-      found
-    end
-
-    def locale_files_of(apps)
-      expand_files(apps.map { |app| app.respond_to?(:locale_path) ? app.locale_path : [] })
-    end
-
-    def expand_files(files)
-      files.flatten.map { |file| File.expand_path(file) }
-    end
-
-    ##
-    # The files of texts in the order that counts, with those that are gone in their old place.
-    #
-    def locale_order
-      defined?(I18n) ? insert_new(@known_locales || [], last_ones(I18n.load_path.flatten)) : []
-    end
-
-    ##
-    # The files without their earlier places: the last one counts.
-    #
-    def last_ones(files)
-      files.reverse.uniq.reverse
-    end
-
-    ##
-    # Takes the files of texts that are gone out of I18n.load_path, where I18n would stop at them. One that boot.rb
-    # added, say, takes its place again if it comes back, as when you switch branches.
-    #
-    def forget_deleted_locales
-      return unless defined?(I18n)
-      deleted = special_files.reject { |file| File.file?(file) }
-      deleted.each { |file| MTIMES.delete(file) }
-      self.special_files -= deleted
-      back = missing_locales.select { |file| File.file?(file) }
-      gone = I18n.load_path.flatten.reject { |file| File.file?(file) }
-      return if gone.empty? && back.empty?
-      @known_locales = locale_order
-      missing_locales.subtract(back).merge(gone - deleted)
-      I18n.load_path = @known_locales & (I18n.load_path.flatten - gone + back)
-    end
-
-    def missing_locales
-      @missing_locales ||= Set.new
+      self.special_files += app_locale_files
+      special_files.each { |file| File.file?(file) ? update_modification_time(file) : MTIMES.delete(file) }
     end
 
     ###
