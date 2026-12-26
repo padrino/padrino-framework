@@ -199,6 +199,20 @@ describe 'Padrino loaded state' do
     assert Padrino.loaded?
   end
 
+  it 'loads the files of a module that is added after clear!' do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p("#{dir}/lib")
+      File.write("#{dir}/lib/padrino_added_module.rb", "PADRINO_ADDED_MODULE = true\n")
+      Padrino.clear!
+      Padrino.modules << Module.new { define_singleton_method(:dependency_paths) { ["#{dir}/lib/*.rb"] } }
+      Padrino.load!
+      assert defined?(PADRINO_ADDED_MODULE)
+    ensure
+      Padrino.modules.clear
+      Object.send(:remove_const, :PADRINO_ADDED_MODULE) if defined?(PADRINO_ADDED_MODULE)
+    end
+  end
+
   it 'is not loaded in any thread after clear!' do
     jobs = Queue.new
     results = Queue.new

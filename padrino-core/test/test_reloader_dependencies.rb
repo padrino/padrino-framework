@@ -1506,6 +1506,22 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['edited false false'], bodies('/words')
     end
 
+    it 'should load code that reads a text, edited while a locale file goes' do
+      require 'i18n'
+      texts = I18n.load_path.dup
+      I18n.load_path |= [write('config/texts.yml', "en:\n  reloader_word: word\n")]
+      write('app/locale/more.yml', "en:\n  reloader_more: more\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(I18n.t(:reloader_word, locale: :en).to_sym) { ReloaderOrder.new.label }\n")
+      start
+      assert_equal 200, visit('/word').status
+      File.delete("#{@dir}/app/locale/more.yml")
+      I18n.reload! # as each application does that sets up its texts
+      edit('models/reloader_order.rb', 'def label', "def label\n    return 'new'")
+      assert_equal 'new', visit('/word').body
+    ensure
+      I18n.load_path = texts
+    end
+
     it 'should find the texts of a new locale file, and drop those of a deleted one' do
       write('lib/reloader_run.rb', "ReloaderRuns << 1\n")
       write('app/locale/en.yml', "en:\n  reloader_word: old\n")
@@ -2759,13 +2775,13 @@ describe 'Reloading models and other dependencies' do
     it 'should load first what an initializer loads through a file that stays' do
       initializer("require '#{write('parts/extra.rb', "require '#{@dir}/lib/reloader_b'\n")}'\n")
       write('lib/reloader_a.rb', "ReloaderB\nPadrino.configure_apps { set :names, ReloaderB::NAMES }\n")
-      write('lib/reloader_b.rb', "class ReloaderB; NAMES = 'b'; end\nReloaderRuns << :b\n")
+      write('lib/reloader_b.rb', "class ReloaderB; NAMES = 'b'; end\nPadrino.after_load { ReloaderRuns << :hook }\nReloaderRuns << :b\n")
       write('app/controllers/names.rb', "ReloaderRuns << :app\nReloaderShop::App.get(:names) { settings.names }\n")
       start
       2.times do |number|
         ReloaderRuns.clear
         edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
-        assert_equal ['b', [:b, :app]], [visit('/names').body, ReloaderRuns]
+        assert_equal ['b', %i[b hook app]], [visit('/names').body, ReloaderRuns]
       end
     end
 
@@ -2828,6 +2844,7 @@ describe 'Reloading models and other dependencies' do
         in_project { Padrino::Reloader.journal.steps.size }
       end
       assert_equal(*[2, 8].map(&reloads))
+      next if RUBY_ENGINE == 'jruby' # its garbage collection leaves some classes for later
       GC.start
       assert_operator ObjectSpace.each_object(Class).count { |kept| kept.name == 'ReloaderKept' }, :<, 5
     end

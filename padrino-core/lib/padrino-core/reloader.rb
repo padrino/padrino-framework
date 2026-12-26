@@ -370,6 +370,7 @@ module Padrino
     private
 
     def load_project(edited, app)
+      forget_deleted_locales # ahead of a file that reads a text as it loads
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
@@ -1012,11 +1013,18 @@ module Padrino
     def reload_locales
       return unless defined?(I18n)
       self.special_files += locale_files
+      forget_deleted_locales
+      I18n.load_path |= app_locale_files # which has I18n read them again
+      special_files.each { |file| update_modification_time(file) }
+    end
+
+    def forget_deleted_locales
+      return unless defined?(I18n)
       deleted = special_files.reject { |file| File.file?(file) }
+      return if deleted.empty?
       self.special_files -= deleted
       deleted.each { |file| MTIMES.delete(file) }
-      I18n.load_path = (I18n.load_path | app_locale_files) - deleted # which has I18n read them again
-      special_files.each { |file| update_modification_time(file) }
+      I18n.load_path -= deleted
     end
 
     ###
