@@ -2774,6 +2774,18 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should load an application ahead of the file of lib that only names it, as an initializer did' do
+      write('sub/main.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\n  get('/') { 'one' }\nend\n")
+      write('lib/reloader_a.rb', "Padrino.mount('ReloaderApi').to('/api')\n")
+      initializer("require '#{@dir}/sub/main'\n")
+      start
+      assert_equal 'one', visit('/api/').body
+      edit_order
+      assert_equal 'one', visit('/api/').body
+      edit('sub/main.rb', 'one', 'two')
+      assert_equal 'two', visit('/api/').body
+    end
+
     it 'should load a file of lib that loads its own folder' do
       write('lib/reloader_a.rb', "Padrino.require_dependencies('#{@dir}/lib/**/*.rb')\nReloaderRuns << ReloaderB.name\n")
       write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
@@ -2862,6 +2874,29 @@ describe 'Reloading models and other dependencies' do
         assert_equal ['api app app', 1], [visit('/word').body, I18n.load_path.flatten.count(hook)]
         edit(*(number == 1 ? ['app/locale/en.yml', "en:\n", "en:\n  x: 1\n"] : ['models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label"]))
       end
+    end
+
+    it 'should put the texts of a new file and of applications mounted in another order where a start does' do
+      word = ->(name) { "en:\n  reloader_word: #{name}\n" }
+      app = ->(name) { "class Reloader#{name} < Padrino::Application\n  set :reload, true\nend\n" }
+      mounts = %w[Api Two Six].to_h do |name|
+        write("#{name}/locale/en.yml", word.call(name))
+        [name, "Padrino.mount('Reloader#{name}', app_file: '#{write("#{name}/app.rb", app.call(name))}').to('/#{name}')\n"]
+      end
+      shop = File.read("#{@dir}/config/apps.rb")
+      write('config/apps.rb', "#{mounts['Api']}#{mounts['Two']}#{shop}")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      start
+      words = [visit('/word').body]
+      write('Api/locale/zz.yml', word.call('new'))
+      words << visit('/word').body
+      edit('models/reloader_order.rb', 'def label', "def try; end\n  def label")
+      words << visit('/word').body
+      [%w[Api Six Two], %w[Two Api]].each do |names|
+        write('config/apps.rb', "#{mounts.values_at(*names).join}#{shop}")
+        words << visit('/word').body
+      end
+      assert_equal %w[Two Two Two Two new], words
     end
 
     it 'should add no more than at the start what a file adds that another one requires in a folder that is a symlink' do

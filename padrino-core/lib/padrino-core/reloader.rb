@@ -276,32 +276,23 @@ module Padrino
 
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
-    # Tells which these are.
+    # Tells which these are. A file of +config+ that loaded later may have required one: that won't run again.
     #
     def track_required(required = [])
       count = $LOADED_FEATURES.size
       yield
     ensure
-      loaded_since(count).reverse_each do |file, by_another|
+      files = $LOADED_FEATURES.drop(count)
+      gems = gem_folders
+      last = files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
+      files.each_with_index do |file, index|
+        by_another = last && index <= last
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
         required << file
         update_modification_time(file)
         loaders[file] = loading_files.first
         own_files << file if by_another
         parts << file unless by_another || loading_files.include?(file)
-      end
-    end
-
-    ##
-    # The files that Ruby loaded since then, the last first, with whether another one than the first may have required
-    # each: a file of +config+ that loaded later, which won't run again.
-    #
-    def loaded_since(count)
-      by_another = false
-      gems = gem_folders
-      $LOADED_FEATURES.drop(count).reverse.map do |file|
-        by_another ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
-        [file, by_another]
       end
     end
 
@@ -420,8 +411,9 @@ module Padrino
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
       app_files = apps.select do |loaded|
         next if loaded.app_file.nil?
-        next ahead?(loaded, places) || loaded == app if [nil, apps_file].include?(mounted_by[loaded])
-        !run_again?(mounted_by[loaded], staying, again) # or that file loads the application, if it still mounts it
+        mounts = mounted_by[loaded]
+        next true if mounts ? !run_again?(mounts, staying, again) : loaded == app
+        ahead?(loaded, places, mounts || apps_file) # or that file loads the application, if it still mounts it
       end
       app_files.map! { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = journal.behind(:before_load, :before_load).flat_map(&:added)
@@ -497,11 +489,11 @@ module Padrino
     end
 
     ##
-    # Tells if the file of the application loaded ahead of config/apps.rb, which may only name it then.
+    # Tells if the file of the application loaded ahead of the one that mounts it, which may only name it then.
     #
-    def ahead?(app, places)
+    def ahead?(app, places, mounts)
       place = places[File.expand_path(app.app_file)]
-      place && places.key?(apps_file) && place < places[apps_file]
+      place && places.key?(mounts) && place < places[mounts]
     end
 
     ##
@@ -735,8 +727,7 @@ module Padrino
     end
 
     def app_locale_files
-      files = reloadable_apps.flat_map { |app| app.respond_to?(:locale_path) ? app.locale_path : [] }
-      files.flatten.map { |file| File.expand_path(file) }.uniq
+      expand_files(reloadable_apps.map { |app| app.respond_to?(:locale_path) ? app.locale_path : [] }).uniq
     end
 
     ##
@@ -1011,11 +1002,19 @@ module Padrino
 
     ##
     # Puts these files of texts back in their order, as the last one that has a text counts. Those that the
-    # reload added come behind them.
+    # reload added come behind them, but those of the applications follow the order of the mounts, as at a start.
     #
     def order_locales(files)
       now = locale_order
-      I18n.load_path = (files & now) | now unless now == files
+      apps = Padrino.mounted_apps.map(&:app_obj).select { |app| app.respond_to?(:locale_path) }
+      own = apps.reduce([]) { |others, app| (others - (paths = expand_files(app.locale_path))) | paths } & now
+      places = Set.new(own)
+      ordered = ((files & now) | now).map { |file| places.include?(file) ? own.shift : file }
+      I18n.load_path = ordered unless now == ordered
+    end
+
+    def expand_files(files)
+      files.flatten.map { |file| File.expand_path(file) }
     end
 
     def locale_order
