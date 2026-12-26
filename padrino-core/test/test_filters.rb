@@ -2522,19 +2522,22 @@ describe 'Filters' do
         before('/private/*') { raise ArgumentError }
         error(ArgumentError) { 'private' }
         not_found { "nothing on page #{params[:page]}" }
-        get('/passed') { "parent #{params[:page]}" }
       end
       routes = proc do
         get('/posts/?:page?') { "page #{params.fetch('page')}" }
         get('/passed') { pass }
       end
-      sinatra = Class.new(Class.new(Sinatra::Base, &define), &routes)
-      parent = Class.new(Class.new(Sinatra::Base, &define)) { register Padrino::Routing }
-      apps = [Class.new(Sinatra::Base) { class_eval(&define); register Padrino::Routing; class_eval(&routes) }, Class.new(parent, &routes)]
+      passed = proc { get('/passed') { "parent #{params[:page]}" } }
+      parents = [proc {}, proc { register Padrino::Routing }].map do |register|
+        Class.new(Sinatra::Base) { [define, register, passed].each { |part| class_eval(&part) } }
+      end
+      sinatra, padrino = parents.map { |parent| Class.new(parent, &routes) }
+      grandparent = Class.new(Sinatra::Base, &define)
+      child = Class.new(grandparent) { register Padrino::Routing; class_eval(&routes); class_eval(&passed) }
 
       { '/posts' => 'page 1', '/posts/3' => 'page 3', '/posts?page=2' => 'page 2', '/old/7' => 'page 7', '/private/any' => 'private',
         '/none' => 'nothing on page 1', '/passed' => 'parent 1' }.each do |url, expected|
-        [sinatra, *apps].each do |app|
+        [sinatra, padrino, child].each do |app|
           events.clear
           assert_equal expected, Rack::MockRequest.new(app).get(url).body, url
           assert_equal [url[/[^?]+/]], events
