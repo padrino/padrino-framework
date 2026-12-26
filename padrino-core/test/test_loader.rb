@@ -45,11 +45,12 @@ describe 'Padrino loaded state' do
 
   it 'loads the files of a module that a before_load block registers' do
     Dir.mktmpdir do |dir|
-      file = File.join(File.realpath(dir), 'lib', 'late.rb')
+      dir = File.realpath(dir)
+      file = File.join(dir, 'lib', 'late.rb')
       FileUtils.mkdir_p(File.dirname(file))
       File.write(file, "$late_loads = $late_loads.to_i + 1\n")
       late = Module.new { extend Padrino::Module }
-      late.define_singleton_method(:root) { |*args| File.join(File.dirname(file, 2), *args) }
+      late.define_singleton_method(:root) { |*args| File.join(dir, *args) }
       Padrino.before_load { Padrino.modules << late }
       Padrino.load!
       assert_equal 1, $late_loads
