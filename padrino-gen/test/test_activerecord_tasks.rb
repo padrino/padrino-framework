@@ -69,6 +69,25 @@ describe 'ActiveRecord tasks' do
     assert_match(/create_table "widgets"/, schema)
   end
 
+  it 'should migrate the database of the environment after a task that creates or drops others' do
+    path = proc { |name| File.join(@root, 'db', "#{name}.db") }
+    configs = { development: %i[first second], test: %i[test] }.transform_values do |names|
+      names.to_h { |name| [name, { adapter: 'sqlite3', database: path[name] }] }
+    end
+    File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
+      require 'padrino-core'
+      require 'active_record'
+      ActiveRecord::Base.configurations = #{configs.inspect}
+      ActiveRecord::Base.establish_connection(:development)
+    RUBY
+    [%w[ar:migrate], %w[ar:create ar:migrate], %w[ar:create:all ar:migrate], %w[ar:drop:all ar:migrate], %w[ar:drop ar:migrate]].each do |tasks|
+      FileUtils.rm_f(%w[first second test].map(&path))
+      rake(*tasks)
+      migrated = %w[first second test].select { |name| File.exist?(path[name]) && File.binread(path[name]).include?('CREATE TABLE "widgets"') }
+      assert_equal %w[first], migrated, tasks.inspect
+    end
+  end
+
   it 'should exit with an error when ar:create cannot create the database' do
     blocker = File.join(@root, 'blocker')
     File.write(blocker, '')
@@ -152,11 +171,11 @@ describe 'ActiveRecord tasks' do
       fake_server_boot(adapter, missing: false)
       File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
         ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
-          $calls << [:connect, config && config[:database]]
+          $calls << [:connect, config.is_a?(Hash) ? config[:database] : 'app_db']
         end
       RUBY
       %w[ar:drop ar:drop:all].each do |task|
-        assert_includes rake(task).first, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
+        assert_includes rake(task).first, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]"
       end
       File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
         fake.define_singleton_method(:drop_database) { |_| raise ActiveRecord::StatementInvalid, 'in use' }

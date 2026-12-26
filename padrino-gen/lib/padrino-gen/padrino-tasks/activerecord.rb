@@ -29,6 +29,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
           # Only connect to local databases
           local_database?(config) { create_database(config) }
         end
+        connect_to_environment
       end
     end
 
@@ -37,6 +38,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       with_database(Padrino.env) do |config|
         create_database(config)
       end
+      connect_to_environment
     end
 
     def create_database(config)
@@ -117,6 +119,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
             catch_error(:drop, e, config)
           end
         end
+        connect_to_environment
       end
     end
 
@@ -127,6 +130,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       rescue StandardError => e
         catch_error(:drop, e, config)
       end
+      connect_to_environment
     end
 
     def local_database?(config, &block)
@@ -464,6 +468,14 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     db_configs.each do |db_config|
       yield configuration_hash(db_config)
     end
+  end
+
+  ##
+  # Points Active Record at the database of the environment, the first if it has several, as the generated
+  # config/database.rb does, for the tasks that run after the ones that connect to other databases.
+  #
+  def connect_to_environment
+    ActiveRecord::Base.establish_connection(Padrino.env) if ActiveRecord::Base.configurations.configs_for(env_name: Padrino.env.to_s).any?
   end
 
   def dump_targets(env_name)
