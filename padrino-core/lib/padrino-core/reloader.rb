@@ -1003,7 +1003,8 @@ module Padrino
 
     ##
     # Puts these files of texts back in their order, as the last one that has a text counts. A new one comes where a
-    # start has it: ahead of the one that follows it now or, as the last one, behind the one that it follows.
+    # start has it: ahead of the one that follows it now or, as the last one, behind the one that it follows. Those
+    # of the applications follow the order of the mounts.
     #
     def order_locales(files)
       return unless defined?(I18n)
@@ -1013,6 +1014,10 @@ module Padrino
         follower = now[index + 1]
         ordered.insert(follower ? ordered.index(follower) : ordered.size - ordered.reverse.index((now & ordered).last).to_i, file)
       end
+      apps = Padrino.mounted_apps.map(&:app_obj).select { |app| app.respond_to?(:locale_path) }
+      own = last_ones(apps.flat_map { |app| expand_files(app.locale_path) }) & ordered
+      places = Set.new(own)
+      ordered.map! { |file| places.include?(file) ? own.shift : file }
       I18n.load_path = ordered unless I18n.load_path == ordered
     end
 
@@ -1020,10 +1025,15 @@ module Padrino
       files.flatten.map { |file| File.expand_path(file) }
     end
 
-    # Without one's earlier places: the last one counts.
-    #
     def locale_order
-      defined?(I18n) ? I18n.load_path.flatten.reverse.uniq.reverse : []
+      defined?(I18n) ? last_ones(I18n.load_path.flatten) : []
+    end
+
+    ##
+    # The files without their earlier places: the last one counts.
+    #
+    def last_ones(files)
+      files.reverse.uniq.reverse
     end
 
     def forget_deleted_locales

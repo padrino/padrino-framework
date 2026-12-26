@@ -2907,7 +2907,7 @@ describe 'Reloading models and other dependencies' do
       assert_operator counts.last, :<=, 2, 'the list grows with each reload'
     end
 
-    it 'should put the texts of a new file of an application where a start does' do
+    it 'should put the texts of a new file and of applications mounted in another order where a start does' do
       word = ->(name) { "en:\n  reloader_word: #{name}\n" }
       mounts = %w[Api Two].map do |name|
         write("#{name}/locale/en.yml", word.call(name))
@@ -2926,7 +2926,9 @@ describe 'Reloading models and other dependencies' do
         answers << visit('/word').body
       end
       File.delete("#{@dir}/Two/locale/zz.yml")
-      assert_equal ['Two last', 'Two last', 'Two last', 'newer last', 'newer last', 'Two last'], [*answers, visit('/word').body]
+      answers << visit('/word').body
+      edit('config/apps.rb', mounts.join, mounts.reverse.join)
+      assert_equal ['Two last', 'Two last', 'Two last', 'newer last', 'newer last', 'Two last', 'new last'], [*answers, visit('/word').body]
     end
 
     it 'should put the texts of a file that lib or a controller starts to add where a start does' do
