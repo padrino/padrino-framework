@@ -103,7 +103,7 @@ fr:
       delete_many_title: "Supprimer les enregistrements sélectionnés (%{count}) ?"
       and_more: "et %{count} de plus"
       delete_links: "Enregistrements liés"
-      delete_links_too: "Supprimé aussi"
+      delete_links_note: "Certains d'entre eux peuvent aussi être supprimés."
       first_steps_title: "Ajoutez votre première page"
       first_steps: "Créez un modèle et une page pour le gérer. Dans le dossier du projet, lancez :"
       search_columns: "Rechercher dans %{columns}"

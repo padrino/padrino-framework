@@ -104,7 +104,7 @@ ja:
       delete_many_title: "選択したレコード（%{count}件）を削除しますか？"
       and_more: "他%{count}件"
       delete_links: "関連レコード"
-      delete_links_too: "一緒に削除"
+      delete_links_note: "これらの一部も削除される場合があります。"
       first_steps_title: "最初のページを追加しましょう"
       first_steps: "モデルと、それを管理するページを作成します。プロジェクトのフォルダーで次を実行してください："
       search_columns: "検索: %{columns}"

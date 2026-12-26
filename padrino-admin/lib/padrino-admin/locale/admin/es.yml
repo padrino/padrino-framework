@@ -103,7 +103,7 @@ es:
       delete_many_title: "¿Eliminar los registros seleccionados (%{count})?"
       and_more: "y %{count} más"
       delete_links: "Registros vinculados"
-      delete_links_too: "También se elimina"
+      delete_links_note: "Es posible que algunos de ellos también se eliminen."
       first_steps_title: "Añade tu primera página"
       first_steps: "Crea un modelo y una página para gestionarlo. En la carpeta del proyecto, ejecuta:"
       search_columns: "Buscar en %{columns}"

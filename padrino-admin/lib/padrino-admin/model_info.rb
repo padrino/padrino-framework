@@ -31,14 +31,13 @@ module Padrino
 
       # The records of +model+ whose +column+ points at the owner of the association +name+.
       Children = Struct.new(:name, :model, :column)
-      # The records of +model+ that point at an owner through its has_many or has_one +name+, and whether deleting the
-      # owner deletes them (+deleted+), as the model or a foreign key says. They hold the owner's +owner_key+ in +column+
-      # and, when they can point at several kinds of records, its kind as +type+ says. +query+ finds those of one owner
-      # when the association has conditions of its own.
-      Dependents = Struct.new(:name, :model, :column, :type, :owner_key, :deleted, :query) do
+      # The records of +model+ that point at an owner through its has_many or has_one +name+. They hold the owner's
+      # +owner_key+ in +column+ and, when they can point at several kinds of records, its kind as +type+ says. +query+
+      # finds those of one owner when the association has conditions of its own.
+      Dependents = Struct.new(:name, :model, :column, :type, :owner_key, :query) do
         # How many point at the +owners+, as {Records#count}.
         def count(owners)
-          return Records.cap(owners.sum { |owner| Records.of(query.call(owner)).count.first }) if query
+          return Records.total(owners.map { |owner| Records.of(query.call(owner)).count }) if query
 
           keys = owners.map { |owner| owner.public_send(owner_key) }.compact
           Records.of(model).where({ column => keys }.merge(type || {})).count
@@ -420,17 +419,13 @@ module Padrino
           query = own_query(name, reflection) unless whole?(reflection)
           next unless query || whole?(reflection)
 
-          Dependents.new(name.to_s, target, column, type, owner_key.to_s, deletes?(reflection), query)
+          Dependents.new(name.to_s, target, column, type, owner_key.to_s, query)
         rescue StandardError
           nil
         end
-        # Several can give the same records, such as all comments and the latest: what one of them deletes counts for all.
-        @dependents = found.group_by { |one| [one.model, one.column, one.type, one.owner_key] }.flat_map do |(target, column, _, owner_key), same|
-          parts, whole = same.partition(&:query)
-          cascade = whole.none? { |one| one.deleted == false } && cascades?(target, column, owner_key)
-          same.each { |one| one.deleted ||= cascade }
-          all = whole.find(&:deleted) || whole.first
-          all ? [*(parts.select(&:deleted) unless all.deleted), all] : parts
+        # Several can give the same records, such as all comments and the latest.
+        @dependents = found.group_by { |one| [one.model, one.column, one.type, one.owner_key] }.flat_map do |_, same|
+          same.reject(&:query).first(1).then { |whole| whole.empty? ? same : whole }
         end
       end
 
@@ -583,40 +578,6 @@ module Padrino
         return orm != :sequel if key.nil?
 
         !key.is_a?(Array) && key.to_s == primary_key
-      end
-
-      # Whether the model says that deleting a record deletes those of the association, or nil when it says nothing.
-      def deletes?(reflection)
-        return (reflection.options[:dependent] || nil)&.to_s&.start_with?('destroy', 'delete') unless orm == :sequel
-        return unless model.respond_to?(:association_dependencies)
-
-        actions = model.association_dependencies
-        return true if actions.values_at(:before_delete, :before_destroy).compact.flatten.include?(reflection[:dataset_method])
-
-        false if (actions[:before_nullify] || []).any? { |method, _| [reflection[:remove_all_method], reflection[:setter_method]].include?(method) }
-      end
-
-      # Whether the database deletes the records of +target+ whose +column+ has the +owner_key+ of a deleted one.
-      def cascades?(target, column, owner_key)
-        case orm
-        when :activerecord
-          target.connection.foreign_keys(target.table_name).any? { |key| [key.column.to_s, key.primary_key.to_s, key.on_delete] == [column, owner_key, :cascade] }
-        when :sequel
-          target.db.foreign_key_list(target.table_name).any? do |key|
-            # Without its own columns, the key points at the primary key.
-            key[:columns] == [column.to_sym] && (key[:key] || [model.primary_key]) == [owner_key.to_sym] && key.fetch(:on_delete) { mysql_delete_rule(target.db, key[:name]) } == :cascade
-          end
-        else false
-        end
-      rescue StandardError, NotImplementedError # a database that can't list them
-        false
-      end
-
-      # Sequel lists the foreign keys of MySQL without what they do.
-      def mysql_delete_rule(database, name)
-        rule = database.fetch('SELECT DELETE_RULE AS delete_rule FROM information_schema.REFERENTIAL_CONSTRAINTS ' \
-                              'WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = ?', name.to_s).get(:delete_rule)
-        rule&.downcase&.tr(' ', '_')&.to_sym
       end
 
       # Whether an association gives every record that points at its owner, whatever its order.

@@ -103,7 +103,7 @@ uk:
       delete_many_title: "Видалити вибрані записи (%{count})?"
       and_more: "і ще %{count}"
       delete_links: "Пов’язані записи"
-      delete_links_too: "Також буде видалено"
+      delete_links_note: "Деякі з них теж може бути видалено."
       first_steps_title: "Додайте першу сторінку"
       first_steps: "Створіть модель і сторінку для керування нею. У теці проєкту виконайте:"
       search_columns: "Пошук: %{columns}"

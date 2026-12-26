@@ -103,7 +103,7 @@ nl:
       delete_many_title: "De geselecteerde records (%{count}) verwijderen?"
       and_more: "en nog %{count}"
       delete_links: "Gekoppelde records"
-      delete_links_too: "Wordt ook verwijderd"
+      delete_links_note: "Sommige hiervan worden mogelijk ook verwijderd."
       first_steps_title: "Voeg uw eerste pagina toe"
       first_steps: "Maak een model en een pagina om het te beheren. Voer in de map van uw project uit:"
       search_columns: "Zoeken in %{columns}"

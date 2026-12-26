@@ -103,7 +103,7 @@ hu:
       delete_many_title: "Törli a kijelölt rekordokat (%{count})?"
       and_more: "és még %{count}"
       delete_links: "Kapcsolódó rekordok"
-      delete_links_too: "Ez is törlődik"
+      delete_links_note: "Ezek közül néhány szintén törlődhet."
       first_steps_title: "Adja hozzá az első oldalt"
       first_steps: "Hozzon létre egy modellt és egy oldalt a kezeléséhez. A projekt mappájában futtassa:"
       search_columns: "Keresés: %{columns}"

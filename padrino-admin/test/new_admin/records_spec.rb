@@ -131,23 +131,23 @@ describe 'Deleting' do
     add :claims, buyer_id: 2
   end
 
-  it 'names the records first, then those that point at them, and which of these are deleted too' do
+  it 'names the records first, then those that point at them' do
     add_fifteen
     page = visit('/admin/buyers/delete/1')
     trail = page.css('.breadcrumb li').map { |item| item.text.strip }
     assert_equal ['Delete B01 <b>é</b>?', ['Buyers', 'B01 <b>é</b>']], [page.at_css('h1').text, trail]
     assert_empty page.css('#admin-delete ul:not(.list-group)')
-    assert_equal ['Letters: 1 Deleted too', 'Sales: 2', 'Visits: 1'], links
-    assert_empty links(visit('/admin/buyers/delete/15'))
+    note = 'Some of these may be deleted too.'
+    assert_equal [['Letters: 1', 'Sales: 2', 'Visits: 1'], 1], [links.sort, page.text.scan(note).size]
+    assert_equal [[], 0], [links(visit('/admin/buyers/delete/15')), shown.text.scan(note).size]
 
     query = (1..15).map { |id| "ids[]=#{id}" }.join('&')
     page = visit("/admin/buyers/delete?#{query}&ids[]=99&ids[]=1x&ids[]=1")
     assert_equal ['Delete 15 buyers?', (1..10).map { |i| format('B%02d <b>é</b>', i) } + ['and 5 more']], [page.at_css('h1').text, page.css('#admin-delete ul:not(.list-group) li').map(&:text)]
-    claims = "Claims: 1#{' Deleted too' if ON_SEQUEL}"
-    assert_equal ['Letters: 1 Deleted too', *(claims if ON_SEQUEL), 'Sales: 4', 'Visits: 2', *(claims unless ON_SEQUEL)], links
+    assert_equal ['Claims: 1', 'Letters: 1', 'Sales: 4', 'Visits: 2'], links.sort
     %w[sales letters visits claims].each { |table| assert_equal 1, queries(table).size, table }
     assert_equal (1..15).map(&:to_s), fields(page.at_css('#admin-delete')).select { |name, _| name == 'ids[]' }.map(&:last)
-    assert_equal ['Letters: 1 Deleted too', 'Other records'], links(visit('/admin/buyers/delete/1', 'editor')), 'an account that may open only the letters'
+    assert_equal ['Letters: 1', 'Other records'], links(visit('/admin/buyers/delete/1', 'editor')), 'an account that may open only the letters'
 
     run_sql "INSERT INTO remarks (about_type, about_id) VALUES ('Buyer', 5), ('Sale', 5)" unless ON_SEQUEL
     run_sql 'UPDATE buyers SET manager_id = 5 WHERE id = 6'
@@ -155,6 +155,7 @@ describe 'Deleting' do
     add :letters, { title: 'R', type: 'Reminder' }
     add :claims, buyer_id: 2
     assert_equal ['Claims: 2'], links(visit('/admin/letters/delete/2')), 'what only this kind of letter has'
+    assert_equal ['Claims: 2'], links(visit('/admin/letters/delete?ids[]=1&ids[]=2')), 'also next to one of another kind'
   end
 
   it 'needs a record, and asks for each only once' do
@@ -180,12 +181,12 @@ describe 'Deleting' do
     add :memos, { title: 'open', holding_id: 1 }, { title: 'done', holding_id: 1 }, { title: 'done', holding_id: 2 }
     add :leases, holding_id: 1
     add :badges, holding_id: 1
-    assert_equal ['Done memos: 1 Deleted too', 'Lease: 1 Deleted too', 'Badge: 1'], links(visit('/admin/holdings/delete/1'))
-    assert_equal ['Done memos: 2 Deleted too', 'Lease: 1 Deleted too'], links(visit('/admin/holdings/delete?ids[]=1&ids[]=2&ids[]=3')).first(2)
+    assert_equal ['Done memos: 1', 'Lease: 1', 'Badge: 1'], links(visit('/admin/holdings/delete/1'))
+    assert_equal ['Done memos: 2', 'Lease: 1'], links(visit('/admin/holdings/delete?ids[]=1&ids[]=2&ids[]=3')).first(2)
     assert_equal ['Holding H1 was deleted.', [1, 3], [], [nil]], [delete('holdings/1'), left('memos'), left('leases'), stored('SELECT holding_id FROM badges').flatten]
   end
 
-  it 'says what foreign keys delete too, and offers the button also when something can prevent it' do
+  it 'offers the button also when something can prevent the delete' do
     add :buyers, *(1..4).map { |i| { name: "B#{i}" } }
     add :claims, buyer_id: 1
     add :dues, { buyer_id: 2 }, { buyer_id: 3 }
@@ -195,8 +196,7 @@ describe 'Deleting' do
       page = visit("/admin/buyers/delete/#{id}")
       [links, page.css('#admin-delete button').size]
     end
-    claims = ON_SEQUEL ? 'Claims: 1 Deleted too' : 'Claims: 1'
-    assert_equal [[[claims], 1], [['Dues: 1'], 1], [['Marks: 1 Deleted too', 'Dues: 1'], 1], [['Marks: 1 Deleted too', 'Pins: 1'], 1]], seen
+    assert_equal [[['Claims: 1'], 1], [['Dues: 1'], 1], [['Dues: 1', 'Marks: 1'], 1], [['Marks: 1', 'Pins: 1'], 1]], seen
     assert_equal ON_SEQUEL ? 'Buyer B1 was deleted.' : "Buyer B1 can't be deleted. Other records still use it.", delete('buyers/1')
     assert_equal ["Buyer B2 can't be deleted. Other records still use it.", 'Buyer B4 was deleted.'], [delete('buyers/2'), delete('buyers/4')]
     assert_equal [[*(1 unless ON_SEQUEL), 2, 3], [3], [nil]], [left('buyers'), stored('SELECT buyer_id FROM marks').flatten, stored('SELECT buyer_id FROM pins').flatten]
@@ -205,7 +205,7 @@ describe 'Deleting' do
   it 'tells the records that point at one from those that point at the same as it does' do
     add :parcels, { title: 'Box' }, { title: 'Bag', parent_id: 1 }, { title: 'Jar', parent_id: 1 }, { title: 'Lid', parent_id: 2 }
     seen = [1, 2].map { |id| links(visit("/admin/parcels/delete/#{id}")) }
-    assert_equal [['Parts: 2 Deleted too'], ['Parts: 1 Deleted too', 'Siblings: 2']], seen
+    assert_equal [['Parts: 2'], ['Siblings: 2', 'Parts: 1']], seen
     assert_equal ['Parcel Bag was deleted.', [1, 3]], [delete('parcels/2'), left('parcels')]
   end
 

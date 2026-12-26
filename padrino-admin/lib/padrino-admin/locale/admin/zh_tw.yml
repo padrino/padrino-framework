@@ -103,7 +103,7 @@ zh_tw:
       delete_many_title: "刪除所選記錄（%{count}）？"
       and_more: "以及另外 %{count} 筆"
       delete_links: "關聯記錄"
-      delete_links_too: "一併刪除"
+      delete_links_note: "其中部分記錄可能也會被刪除。"
       first_steps_title: "新增您的第一個頁面"
       first_steps: "建立一個模型以及管理它的頁面。在專案資料夾中執行："
       search_columns: "搜尋：%{columns}"

@@ -103,7 +103,7 @@ en:
       delete_many_title: "Delete %{count} %{models}?"
       and_more: "and %{count} more"
       delete_links: "Linked records"
-      delete_links_too: "Deleted too"
+      delete_links_note: "Some of these may be deleted too."
       first_steps_title: "Add your first page"
       first_steps: "Create a model and a page to manage it. In your project's folder, run:"
       search_columns: "Search %{columns}"

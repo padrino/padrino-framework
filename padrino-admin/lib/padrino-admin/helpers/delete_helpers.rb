@@ -10,11 +10,10 @@ module Padrino
         NAMED_RECORDS = 10
 
         ##
-        # What is about to be deleted: the +records+ and their +ids+, as text. They leave out the person's own account
-        # and what it would be deleted with, and +own_account+ says that there were such. +title+ is the question for the
-        # page. +names+ are those of the first records, and +more+ says how many others there are. +links+ has the name of
-        # each association with records that point at them, with their number, and whether these are deleted too, as the
-        # model or the database says; those come first.
+        # What is about to be deleted: the +records+ and their +ids+, as text. They leave out the person's own account,
+        # and +own_account+ says that it was among them. +title+ is the question for the page. +names+ are those of the
+        # first records, and +more+ says how many others there are. +links+ has the name of each association with records
+        # that point at them, with their number.
         #
         Deletion = Struct.new(:records, :ids, :own_account, :title, :names, :more, :links, keyword_init: true)
 
@@ -26,13 +25,13 @@ module Padrino
         # @return [Deletion]
         #
         def admin_deletion(model, keys)
-          own, records = admin_find_all(model, keys).partition { |record| admin_deletes_own_account?(record) }
+          own, records = admin_find_all(model, keys).partition { |record| admin_own_account?(record) }
           names = records.first(NAMED_RECORDS).map { |record| admin_record_label(record, admin_page_of(model)&.fetch(:title)) }
           title = if records.one? then pat(:delete_title, model: names.first)
                   else pat(:delete_many_title, count: records.size, models: admin_model_word(model, 2))
                   end
           Deletion.new(records: records, ids: records.map { |record| admin_record_key(record).to_s }, own_account: own.any?, title: title,
-                       names: names, more: records.size - names.size, links: admin_links(model, records))
+                       names: names, more: records.size - names.size, links: admin_links(records))
         end
 
         ##
@@ -45,7 +44,7 @@ module Padrino
         #
         def admin_destroy(records)
           records = [records].flatten
-          @_admin_destroy_error = (pat(:own_account) if records.any? { |record| admin_deletes_own_account?(record) })
+          @_admin_destroy_error = (pat(:own_account) if records.any? { |record| admin_own_account?(record) })
           return false if @_admin_destroy_error
 
           model = records.first.class
@@ -92,45 +91,26 @@ module Padrino
 
         private
 
-        # Whether +record+ is the person's own account, or one that the account is deleted with.
-        def admin_deletes_own_account?(record)
-          account = current_account
-          admin_own_account?(record) || admin_info(record.class).dependents.any? do |dependents|
-            next unless dependents.deleted && dependents.query.nil? && dependents.model <=> account.class
-
-            { dependents.column => record.public_send(dependents.owner_key) }.merge(dependents.type || {}).all? do |column, value|
-              !value.nil? && account.respond_to?(column) && account.public_send(column) == value
-            end
-          end
-        end
-
         def admin_account_stored?
           model = current_account.class
           !admin_info(model).orm.nil? && !admin_find(model, admin_record_key(current_account).to_s).nil?
         end
 
         # One count for each association. What the account may not open is there without its name and number.
-        def admin_links(model, records)
-          return [] if records.empty?
-
+        def admin_links(records)
+          counts = Hash.new { |all, name| all[name] = [] }
           # A class that inherits from the page's model can have associations of its own.
-          model = records.first.class if records.map(&:class).uniq.one?
-          links = admin_info(model).dependents.filter_map do |dependents|
-            next unless (count = admin_dependents_count(dependents, records))
-
-            hidden = !admin_names_open?(dependents.model)
-            [hidden ? pat(:other_records) : "#{admin_column_name(admin_model_key(model), dependents.name)}: #{count}", dependents.deleted]
+          records.group_by(&:class).each do |model, some|
+            admin_info(model).dependents.each do |dependents|
+              count = dependents.count(some)
+              name = admin_names_open?(dependents.model) ? admin_column_name(admin_model_key(model), dependents.name) : pat(:other_records)
+              counts[name] << count if count.first.positive?
+            rescue StandardError # a table that is missing
+              next
+            end
           end
-          links.uniq.partition(&:last).flatten(1)
-        end
-
-        # How many records point at +records+, or nil without any.
-        def admin_dependents_count(dependents, records)
-          count = dependents.count(records)
-          admin_count(count) if count.first.positive?
-        # A table that is missing.
-        rescue StandardError
-          nil
+          hidden = counts.delete(pat(:other_records)) && pat(:other_records)
+          [*counts.map { |name, found| "#{name}: #{admin_count(Records.total(found))}" }, *hidden]
         end
 
         # Why the model didn't delete +record+, or nothing when it doesn't say.

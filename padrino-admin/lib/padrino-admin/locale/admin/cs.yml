@@ -103,7 +103,7 @@ cs:
       delete_many_title: "Smazat vybrané záznamy (%{count})?"
       and_more: "a další (%{count})"
       delete_links: "Propojené záznamy"
-      delete_links_too: "Smaže se také"
+      delete_links_note: "Některé z nich mohou být smazány také."
       first_steps_title: "Přidejte první stránku"
       first_steps: "Vytvořte model a stránku pro jeho správu. Ve složce projektu spusťte:"
       search_columns: "Hledat: %{columns}"

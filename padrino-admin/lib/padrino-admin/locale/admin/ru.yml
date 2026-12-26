@@ -104,7 +104,7 @@ ru:
       delete_many_title: "Удалить выбранные записи (%{count})?"
       and_more: "и ещё %{count}"
       delete_links: "Связанные записи"
-      delete_links_too: "Тоже будет удалено"
+      delete_links_note: "Некоторые из них тоже могут быть удалены."
       first_steps_title: "Добавьте первую страницу"
       first_steps: "Создайте модель и страницу для управления ею. В папке проекта выполните:"
       search_columns: "Поиск: %{columns}"

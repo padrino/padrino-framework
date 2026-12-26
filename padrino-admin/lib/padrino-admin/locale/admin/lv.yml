@@ -103,7 +103,7 @@ lv:
       delete_many_title: "Dzēst atlasītos ierakstus (%{count})?"
       and_more: "un vēl %{count}"
       delete_links: "Saistītie ieraksti"
-      delete_links_too: "Tiks dzēsts arī"
+      delete_links_note: "Daži no tiem arī var tikt dzēsti."
       first_steps_title: "Pievienojiet pirmo lapu"
       first_steps: "Izveidojiet modeli un lapu tā pārvaldībai. Projekta mapē palaidiet:"
       search_columns: "Meklēt: %{columns}"

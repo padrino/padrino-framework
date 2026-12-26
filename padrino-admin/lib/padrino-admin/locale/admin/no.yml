@@ -103,7 +103,7 @@
       delete_many_title: "Slette de valgte postene (%{count})?"
       and_more: "og %{count} til"
       delete_links: "Tilknyttede poster"
-      delete_links_too: "Slettes også"
+      delete_links_note: "Noen av disse kan også bli slettet."
       first_steps_title: "Legg til din første side"
       first_steps: "Lag en modell og en side for å administrere den. Kjør dette i prosjektmappen:"
       search_columns: "Søk i %{columns}"

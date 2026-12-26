@@ -103,7 +103,7 @@ tr:
       delete_many_title: "Seçili kayıtlar silinsin mi (%{count})?"
       and_more: "ve %{count} tane daha"
       delete_links: "Bağlı kayıtlar"
-      delete_links_too: "Bu da silinir"
+      delete_links_note: "Bunların bazıları da silinebilir."
       first_steps_title: "İlk sayfanızı ekleyin"
       first_steps: "Bir model ve onu yönetecek bir sayfa oluşturun. Proje klasöründe şunu çalıştırın:"
       search_columns: "Ara: %{columns}"

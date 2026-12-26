@@ -103,7 +103,7 @@ pl:
       delete_many_title: "Usunąć zaznaczone rekordy (%{count})?"
       and_more: "i jeszcze %{count}"
       delete_links: "Powiązane rekordy"
-      delete_links_too: "Też zostanie usunięte"
+      delete_links_note: "Niektóre z nich też mogą zostać usunięte."
       first_steps_title: "Dodaj pierwszą stronę"
       first_steps: "Utwórz model i stronę do zarządzania nim. W folderze projektu uruchom:"
       search_columns: "Szukaj: %{columns}"

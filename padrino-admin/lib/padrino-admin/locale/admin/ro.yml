@@ -103,7 +103,7 @@ ro:
       delete_many_title: "Ștergeți înregistrările selectate (%{count})?"
       and_more: "și încă %{count}"
       delete_links: "Înregistrări asociate"
-      delete_links_too: "Se șterge și"
+      delete_links_note: "Unele dintre acestea pot fi și ele șterse."
       first_steps_title: "Adăugați prima pagină"
       first_steps: "Creați un model și o pagină pentru a-l administra. În dosarul proiectului, rulați:"
       search_columns: "Căutare în %{columns}"

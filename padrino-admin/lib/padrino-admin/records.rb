@@ -115,6 +115,12 @@ module Padrino
           [[number, COUNT_CAP].min, number > COUNT_CAP]
         end
 
+        # The sum of +counts+, each as {#count} gives it.
+        def total(counts)
+          number, more = cap(counts.sum(&:first))
+          [number, more || counts.any?(&:last)]
+        end
+
         private
 
         # By name, as a project has only one of these ORMs.

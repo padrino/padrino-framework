@@ -103,7 +103,7 @@ zh_cn:
       delete_many_title: "删除所选记录（%{count}）？"
       and_more: "以及另外 %{count} 条"
       delete_links: "关联记录"
-      delete_links_too: "一并删除"
+      delete_links_note: "其中部分记录可能也会被删除。"
       first_steps_title: "添加您的第一个页面"
       first_steps: "创建一个模型和用于管理它的页面。在项目文件夹中运行："
       search_columns: "搜索：%{columns}"

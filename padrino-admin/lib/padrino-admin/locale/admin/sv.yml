@@ -103,7 +103,7 @@ sv:
       delete_many_title: "Ta bort de valda posterna (%{count})?"
       and_more: "och %{count} till"
       delete_links: "Länkade poster"
-      delete_links_too: "Tas också bort"
+      delete_links_note: "Några av dem kan också tas bort."
       first_steps_title: "Lägg till din första sida"
       first_steps: "Skapa en modell och en sida för att hantera den. Kör i projektets mapp:"
       search_columns: "Sök i %{columns}"
