@@ -1,0 +1,69 @@
+<%%# Above a list: search, sort and filters in one form, what to do with the selected rows, the links to each state, and what is applied. %>
+<%% if list.records.any? || list.narrowed? %>
+  <%% states = admin_list_states(list) %>
+  <%% menus, others = list.filters.map { |filter| [filter, (admin_filter_options(filter) unless states.any? && filter == list.state)] }.partition(&:last) %>
+  <%% count = menus.count { |filter, _| filter.applied? } %>
+  <%% kept = { filter: others.to_h { |filter, _| [filter.column, filter.text] }.compact } # what the menu can't set, such as the state that the links show %>
+  <form class="admin-tools" method="get" action="<%%= url(route, :index) %>" role="search" autocomplete="off">
+    <%% if list.searchable? %>
+      <%% search = pat(:search_columns, columns: admin_column_words(model, list.searchable_columns)) %>
+      <div class="input-group">
+        <input class="form-control" type="search" name="q" value="<%%= h(list.query) %>" placeholder="<%%= h(search) %>" aria-label="<%%= h(search) %>" maxlength="200" dir="auto">
+        <button class="btn btn-outline-secondary"><%%= h(pat(:search)) %></button>
+      </div>
+    <%% end %>
+    <details class="admin-pop admin-filters<%%= ' d-sm-none' if menus.empty? %>">
+      <summary class="btn btn-outline-secondary"><%%= admin_icon(:filter) %> <span class="d-sm-none"><%%= h(pat(:sort_and_filter)) %></span><span class="d-none d-sm-inline"><%%= h(pat(:filters)) %></span><%%= " (#{count})" if count > 0 %></summary>
+      <div class="admin-panel p-3 shadow">
+        <div class="row g-3">
+          <div class="col-12 d-sm-none">
+            <label class="form-label" for="sort"><%%= h(pat(:sort_by)) %></label>
+            <%%= select_tag :sort, id: 'sort', options: admin_list_sort_options(model, list), selected: list.sort.to_s, class: 'form-select' %>
+          </div>
+          <%% menus.each do |filter, options| %>
+            <div class="col-sm-6 col-lg-4">
+              <label class="form-label" for="filter-<%%= filter.column %>"><%%= h(admin_column_name(model, filter.column)) %></label>
+              <%%= select_tag "filter[#{filter.column}]", id: "filter-#{filter.column}", options: options, selected: filter.text, include_blank: pat(:any), class: 'form-select' %>
+            </div>
+          <%% end %>
+          <%%= admin_hidden_fields(kept) %>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+          <button class="btn btn-primary"><%%= h(pat(:apply_filters)) %></button>
+          <a class="btn btn-outline-secondary" href="<%%= url(route, :index, admin_list_params(kept.merge(page: nil, sort: nil))) %>"><%%= h(pat(:clear)) %></a>
+        </div>
+      </div>
+    </details>
+    <%%= content_tag :span, pat(:sort_added), class: 'text-body-secondary align-self-center' if list.sort.nil? && list.last_added_first? && list.total_count > 1 %>
+    <%% if list.records.any? %>
+      <div class="admin-bulk d-flex align-items-center gap-2 ms-auto">
+        <span class="text-body-secondary" role="status" data-bulk-status="<%%= h(pat(:selected_count)) %>"></span>
+        <%%= partial 'shared/change', locals: { list: list, route: route } %>
+        <%% if admin_list_delete?(route) %>
+          <button class="btn btn-outline-danger" id="delete-selected" form="bulk" data-bulk><%%= h(pat(:delete_selected)) %></button>
+        <%% end %>
+      </div>
+    <%% end %>
+  </form>
+  <form id="bulk" method="get" action="<%%= url(route, :delete) %>" data-delete-dialog><%%= admin_hidden_fields(admin_list_params) %></form>
+
+  <%% if states.any? %>
+    <nav class="nav nav-underline admin-states" aria-label="<%%= h(admin_column_name(model, list.state.column)) %>">
+      <%% states.each do |state| %>
+        <a class="nav-link<%%= ' active' if state[:current] %>"<%%= ' aria-current="true"'.html_safe if state[:current] %> href="<%%= url(route, :index, state[:params]) %>"><%%= h(state[:name]) %><%%= h(' ') + content_tag(:span, state[:count]) if state[:count] %></a>
+      <%% end %>
+    </nav>
+  <%% end %>
+
+  <%% chips = admin_list_chips(model, list) %>
+  <%% phone = chips.all? { |chip| chip[:on_phones] } # nothing but the order, which others see in the headers %>
+  <%% if chips.any? %>
+    <p class="admin-chips d-flex flex-wrap align-items-center gap-2 mb-3<%%= ' d-sm-none' if phone %>">
+      <%%= content_tag :span, pat(:count_of, count: number_with_delimiter(list.total_count), total: admin_count(list.count_all), models: names), class: 'text-body-secondary' unless phone %>
+      <%% chips.each do |chip| %>
+        <a class="btn btn-sm btn-outline-secondary rounded-pill text-break<%%= ' d-sm-none' if chip[:on_phones] %>" href="<%%= url(route, :index, chip[:params]) %>" aria-label="<%%= h(pat(:remove_filter, filter: chip[:text])) %>"><%%= h(chip[:text]) %> <%%= admin_icon(:x) %></a>
+      <%% end %>
+      <%%= link_to pat(:clear_filters), url(route, :index) unless phone %>
+    </p>
+  <%% end %>
+<%% end %>

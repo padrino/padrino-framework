@@ -22,6 +22,7 @@ class <%= @model_name %> < Sequel::Model
   # Callbacks
   def before_save
     encrypt_password
+    super
   end
 
   ##

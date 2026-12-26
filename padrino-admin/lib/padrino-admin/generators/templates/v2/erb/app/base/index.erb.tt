@@ -1,0 +1,84 @@
+<%% dashboard = admin_dashboard %>
+<%% pages = dashboard[:pages] %>
+<%% many = dashboard[:many] %>
+<%% feed = dashboard[:recent] || admin_new_project? %>
+<%% cards, others = pages.partition { |page| page[:states]&.any? } %>
+<%% cards += others unless feed # when no model says when its records were added, each page has its own newest ones %>
+<div class="admin-head"><h1><%%= h(@page_title) %></h1></div>
+
+<%% if cards.any? %>
+  <div class="row row-cols-1 <%%= feed ? 'admin-stated row-cols-xl-2' : many ? 'row-cols-sm-2 row-cols-xl-3 row-cols-xxl-4' : 'row-cols-md-2 row-cols-xxl-3' %> g-3 g-xl-4 mb-4">
+    <%% cards.each do |page| %>
+      <div class="col">
+        <section class="card h-100">
+          <div class="card-body flex-grow-0 d-flex flex-wrap align-items-baseline gap-2">
+            <h2 class="h6 mb-0 mw-100"><a class="d-block text-truncate text-body text-decoration-none" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a></h2>
+            <%%= admin_dashboard_count(page) %>
+            <%%= admin_dashboard_states(page) %>
+          </div>
+          <%% if page[:newest] && page[:newest].empty? %>
+            <p class="card-body border-top text-body-secondary mb-0"><%%= h(pat(:nothing_yet)) %> <%%= link_to pat(:add_first, model: page[:word]), page[:new_path] if page[:new_path] %></p>
+          <%% elsif page[:newest] %>
+            <div class="list-group list-group-flush border-top">
+              <%% page[:newest].each do |record| %>
+                <a class="list-group-item list-group-item-action d-flex align-items-center justify-content-between gap-3" href="<%%= record[:path] || page[:path] %>"><span class="text-truncate" dir="auto"><%%= h(record[:name]) %></span> <span class="text-body-secondary text-nowrap"><%%= record[:detail] %></span></a>
+              <%% end %>
+            </div>
+          <%% end %>
+        </section>
+      </div>
+    <%% end %>
+  </div>
+<%% end %>
+
+<%% if feed %>
+  <div class="row g-4 align-items-start">
+    <div class="<%%= many ? 'col-xl-6' : 'col-xl-8' %>">
+      <%% if admin_new_project? %>
+        <div class="card card-body">
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <span class="admin-mark fs-5" aria-hidden="true"><%%= admin_icon(:plus) %></span>
+            <h2 class="h6 mb-0"><%%= h(pat(:first_steps_title)) %></h2>
+          </div>
+          <p class="text-body-secondary"><%%= h(pat(:first_steps)) %></p>
+          <pre class="mb-0 p-2 border rounded bg-body-tertiary"><code>bundle exec padrino g model product name:string price:decimal
+<%- unless orm == :mongoid -%>
+bundle exec rake db:migrate
+<%- end -%>
+bundle exec padrino g admin_page product<%= " -a #{@admin_path}" unless @admin_path == 'admin' %></code></pre>
+        </div>
+      <%% else %>
+        <section class="card admin-feed">
+          <h2 class="card-header h6"><%%= h(pat(:recently_added)) %></h2>
+          <div class="list-group list-group-flush">
+            <%% dashboard[:recent].each do |record| %>
+              <a class="list-group-item list-group-item-action d-flex flex-wrap flex-sm-nowrap align-items-center column-gap-2" href="<%%= record[:path] %>">
+                <span class="text-truncate fw-medium" dir="auto"><%%= h(record[:name]) %></span>
+                <%%= record[:detail] %>
+                <span class="col-12 col-sm-auto ms-sm-auto small text-body-secondary text-nowrap"><%%= h(record[:model]) %> &middot; <%%= admin_time_ago(record[:time], day: true) %></span>
+              </a>
+            <%% end %>
+          </div>
+          <%% if dashboard[:recent].empty? %>
+            <p class="card-body text-body-secondary mb-0"><%%= h(pat(:nothing_yet)) %></p>
+          <%% end %>
+        </section>
+      <%% end %>
+    </div>
+    <%% if others.any? %>
+      <div class="<%%= many ? 'col-xl-6' : 'col-xl-4' %>">
+        <section class="card">
+          <h2 class="card-header h6"><%%= h(pat(:totals)) %></h2>
+          <div class="<%%= many ? 'row row-cols-1 row-cols-sm-2 g-0' : 'list-group list-group-flush' %>">
+            <%% others.each do |page| %>
+              <div class="<%%= many ? 'col border-bottom px-3 py-2' : 'list-group-item' %> d-flex align-items-baseline gap-2">
+                <a class="text-body fw-medium text-decoration-none text-truncate" href="<%%= page[:path] %>"><%%= h(page[:name]) %></a>
+                <%%= admin_dashboard_count(page) %>
+              </div>
+            <%% end %>
+          </div>
+        </section>
+      </div>
+    <%% end %>
+  </div>
+<%% end %>

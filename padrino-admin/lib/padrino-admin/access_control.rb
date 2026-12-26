@@ -19,8 +19,11 @@ module Padrino
           app.register Padrino::Admin unless app.extensions.include?(Padrino::Admin)
           app.set :admin_model, 'Account' unless app.respond_to?(:admin_model)
           Padrino::Auth.setup(app, Padrino::Admin::AccessControl::Base)
-          app.helpers Padrino::Admin::Helpers::AuthenticationHelpers
-          app.helpers Padrino::Admin::Helpers::ViewHelpers
+          helpers = Padrino::Admin::Helpers
+          app.helpers helpers::AuthenticationHelpers, helpers::ViewHelpers, helpers::RecordHelpers, helpers::ValueHelpers, helpers::LinkHelpers,
+                      helpers::ListHelpers, helpers::FilterHelpers, helpers::FieldHelpers, helpers::SaveHelpers, helpers::DeleteHelpers, helpers::ChangeHelpers,
+                      helpers::DashboardHelpers, helpers::ThemeHelpers
+          app.extend Padrino::Admin::Pages
         end
         alias included registered
 
@@ -76,10 +79,12 @@ module Padrino
       # Project Module class.
       #
       class ProjectModule
-        attr_reader :name, :options
+        attr_reader :name, :options, :app_path
 
+        # +app_path+ is the path inside the app, for +url+, which adds what {#path} adds.
         def initialize(name, path, options = {})
           @name, @path, @options = name, path, options
+          @app_path = path
         end
 
         ##

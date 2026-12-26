@@ -1,0 +1,23 @@
+<%%# What points at the record: the newest of each has_many of its model that has a page in this admin, and the way to all of them. %>
+<%% related = admin_link_children(record) %>
+<%% if related.any? %>
+  <section class="card admin-feed mb-4">
+    <h2 class="card-header h6"><%%= h(pat(:related_records)) %></h2>
+    <div class="list-group list-group-flush">
+      <%% related.each do |children| %>
+        <%% if children[:count] == '0' %>
+          <span class="list-group-item d-flex justify-content-between text-body-secondary"><%%= h(admin_column_name(model, children[:name])) %> <span>0</span></span>
+        <%% else %>
+          <h3 class="list-group-item mb-0 pb-1 border-bottom-0 small text-body-secondary"><%%= h(admin_column_name(model, children[:name])) %></h3>
+          <%% children[:newest].each do |child| %>
+            <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="<%%= child[:path] || children[:path] %>">
+              <span class="text-truncate" dir="auto"><%%= h(child[:name]) %></span> <%%= child[:detail] %>
+              <span class="ms-auto small text-body-secondary text-nowrap"><%%= admin_time_ago(child[:time], day: true) %></span>
+            </a>
+          <%% end %>
+          <a class="list-group-item list-group-item-action d-flex justify-content-between" href="<%%= children[:path] %>"><span class="text-primary-emphasis"><%%= h(pat(:show_all, models: admin_column_words(model, [children[:name]]))) %></span> <span class="text-body-secondary"><%%= h(children[:count]) %> <%%= admin_icon(:chevron) %></span></a>
+        <%% end %>
+      <%% end %>
+    </div>
+  </section>
+<%% end %>

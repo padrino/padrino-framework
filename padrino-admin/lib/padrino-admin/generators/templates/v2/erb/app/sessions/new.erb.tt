@@ -1,0 +1,25 @@
+<div class="text-center mb-4">
+  <%%= image_tag 'logo.png', class: 'admin-logo', alt: '' %>
+  <h1 class="h4 mt-3 mb-0"><%%= h(pat(:sign_in_to, site: '<%= @site_name %>')) %></h1>
+</div>
+
+<%% if @signed_out %>
+  <div class="alert alert-warning" role="alert"><strong class="d-block"><%%= h(pat('custom_errors.401.title')) %></strong> <%%= h(pat('custom_errors.401.description')) %></div>
+<%% end %>
+<%% { error: 'alert-danger', warning: 'alert-warning', success: 'alert-success', notice: 'border bg-body-tertiary' }.each do |type, look| %>
+  <%% next if flash[type].to_s.empty? %>
+  <div class="alert <%%= look %>" role="<%%= type == :error ? 'alert' : 'status' %>"><%%= admin_flash(flash[type]) %></div>
+<%% end %>
+
+<%% email = params[:email].to_s %>
+<%% form_tag url(:sessions, :create), class: 'card card-body p-4' do %>
+  <div class="mb-3">
+    <label class="form-label" for="email"><%%= h(pat('login.email')) %></label>
+    <%%= email_field_tag :email, id: 'email', value: email, class: 'form-control', autocomplete: 'username', required: true, autofocus: email.empty? %>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="password"><%%= h(pat('login.password')) %></label>
+    <%%= password_field_tag :password, id: 'password', class: 'form-control', autocomplete: 'current-password', required: true, autofocus: !email.empty? %>
+  </div>
+  <button class="btn btn-primary w-100"><%%= h(pat(:sign_in)) %></button>
+<%% end %>

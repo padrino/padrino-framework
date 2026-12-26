@@ -1,0 +1,118 @@
+<%
+  title = @orm.display_column
+  detail = @orm.detail_column
+  label = "admin_record_label(@record#{", :#{title.name}" if title})"
+-%>
+<%= @app_name %>::<%= @admin_name %>.controllers :<%= @orm.name_plural %> do
+  # `fields` has every field that a form of this controller can set: for a new one in _form, add it here too. One that
+  # sends a list, a hash or a file goes last, as in `fields: [:name, { tags: [] }]`.
+  admin_page '<%= @orm.klass_name %>'<%= ", title: :#{title.name}" if title %><%= ", detail: :#{detail.name}" if detail %><%= ", change: #{@orm.change_columns.inspect}" if @orm.change_columns.any? %>,
+             fields: <%= @orm.form_columns.map { |column| column[:name].to_sym }.inspect %>
+
+  get :index do
+    @page_title = admin_page_name(:<%= @orm.name_plural %>)
+    # A scope here narrows this list only, not the first page, menus or counts: to keep records from an account, use the
+    # model's default scope or a role without this page.
+    @list = admin_list(<%= @orm.list_scope %>, sort: <%= @orm.sortable_columns.inspect %><%= @orm.searchable_columns.any? ? ", search: #{@orm.searchable_columns.inspect}" : '' %><%= ", filter: #{@orm.filterable_columns.inspect}" if @orm.filterable_columns.any? %>)
+    render '<%= @orm.name_plural %>/index'
+  end
+
+  get :new do
+    @page_title = pat(:add_model, model: admin_model_word(:<%= @orm.name_singular %>))
+    @record = <%= @orm.build %>
+    render '<%= @orm.name_plural %>/new'
+  end
+
+  post :create do
+    @record = <%= @orm.build %>
+    if admin_save(@record, params[:<%= @orm.name_param %>])
+      flash[:success] = admin_saved(@record)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
+    else
+      @page_title = pat(:add_model, model: admin_model_word(:<%= @orm.name_singular %>))
+      render '<%= @orm.name_plural %>/new'
+    end
+  end
+
+  # Where a form that couldn't be saved leaves the browser.
+  get :create do
+    redirect url(:<%= @orm.name_plural %>, :new, admin_list_params)
+  end
+
+  get :update, with: :id do
+    redirect url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: params[:id]))
+  end
+
+  get :show, with: :id do
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    @page_title = <%= label %>
+    render '<%= @orm.name_plural %>/show'
+  end
+
+  get :edit, with: :id do
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    @record_name = <%= label %>
+    @page_title = pat(:edit_record, record: @record_name)
+    render '<%= @orm.name_plural %>/edit'
+  end
+
+  put :update, with: :id do
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    @record_name = <%= label %>
+    @page_title = pat(:edit_record, record: @record_name)
+    if admin_save(@record, params[:<%= @orm.name_param %>])
+      flash[:success] = admin_saved(@record)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
+    else
+      render '<%= @orm.name_plural %>/edit'
+    end
+  end
+
+  # Asks before deleting the record in the path, or the ones selected in the list.
+  get :delete, map: '/<%= @orm.name_plural %>/delete(/:id)?' do
+    @deletion = admin_deletion(<%= @orm.klass_name %>, params[:id] || params[:ids])
+    if @deletion.records.any?
+      @page_title = @deletion.title
+      render 'shared/delete', locals: { route: :<%= @orm.name_plural %>, name: admin_model_word(:<%= @orm.name_singular %>), names: admin_page_name(:<%= @orm.name_plural %>) }
+    elsif params[:id] && !@deletion.own_account
+      halt 404
+    else
+      flash[:error] = @deletion.own_account ? pat(:own_account) : pat(:nothing_selected)
+      redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+    end
+  end
+
+  delete :destroy, with: :id do
+    @record = admin_find(<%= @orm.klass_name %>, params[:id])
+    halt 404 unless @record
+    if admin_destroy(@record)
+      flash[:success] = admin_deleted(@record)
+    else
+      flash[:error] = admin_destroy_error
+    end
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+  end
+
+  delete :destroy_many do
+    records = admin_find_all(<%= @orm.klass_name %>, params[:ids])
+    if records.empty?
+      flash[:error] = pat(:nothing_selected)
+    elsif admin_destroy(records)
+      flash[:success] = admin_deleted(records)
+    else
+      flash[:error] = admin_destroy_error
+    end
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+  end
+<%- if @orm.change_columns.any? -%>
+
+  # Sets one of the `change` columns above for the records selected in the list.
+  post :change_many do
+    admin_change(<%= @orm.klass_name %>, params).each { |type, message| flash[type] = message }
+    redirect url(:<%= @orm.name_plural %>, :index, admin_list_params)
+  end
+<%- end -%>
+end

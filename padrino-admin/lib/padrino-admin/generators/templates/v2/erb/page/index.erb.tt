@@ -1,0 +1,54 @@
+<%
+  one = @orm.name_singular
+  label = "admin_record_label(record#{", :#{@orm.display_column.name}" if @orm.display_column})"
+-%>
+<%%# The columns of the list. To change them, take a line out or add one, such as :id, with any column of the model.
+     The first one links to the record. The controller says which ones sort. %>
+<%% columns = [
+<%- @orm.list_columns.each do |column| -%>
+     <%= column.name.to_sym.inspect %>,
+<%- end -%>
+   ] %>
+<div class="admin-head">
+  <h1><%%= h(@page_title) %></h1>
+  <a class="btn btn-primary" href="<%%= url(:<%= @orm.name_plural %>, :new, admin_list_params) %>"><%%= h(pat(:add_model, model: admin_model_word(:<%= one %>))) %></a>
+</div>
+
+<%% selectable = admin_list_selectable?(:<%= @orm.name_plural %>, @list) %>
+<%%= partial 'shared/tools', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, names: admin_model_word(:<%= one %>, 2) } %>
+
+<%% if @list.records.empty? %>
+  <%%= partial 'shared/empty', locals: { list: @list, route: :<%= @orm.name_plural %>, model: :<%= one %>, name: admin_model_word(:<%= one %>), names: admin_model_word(:<%= one %>, 2) } %>
+<%% else %>
+  <div class="card">
+    <div class="table-responsive<%%= '-xl' if columns.size < 8 %>">
+      <table class="table table-hover align-middle mb-0 admin-table">
+        <caption class="visually-hidden"><%%= h(@page_title) %></caption>
+        <thead>
+          <tr>
+            <%% if selectable %>
+              <td class="admin-check"><label hidden><input class="form-check-input" type="checkbox" autocomplete="off" aria-label="<%%= h(pat(:select_all)) %>" data-select-all></label><%%= admin_list_jump %></td>
+            <%% end %>
+            <%% columns.each do |column| %>
+              <%%= admin_list_sort_header(:<%= @orm.name_plural %>, column, admin_column_name(:<%= one %>, column), columns) %>
+            <%% end %>
+            <td class="admin-actions d-none d-sm-table-cell"></td>
+          </tr>
+        </thead>
+        <tbody>
+          <%% @list.records.each do |record| %>
+            <%% name = <%= label %> %>
+            <tr id="<%%= h("row-#{record.<%= @orm.key_name %>}") %>">
+              <%%= content_tag :td, admin_list_check_box(record, name), class: 'admin-check' if selectable %>
+              <%% columns.each do |column| %>
+                <%%= admin_list_cell(record, column, columns, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: record.<%= @orm.key_name %>))) %>
+              <%% end %>
+              <td class="admin-actions text-end d-none d-sm-table-cell"><a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: record.<%= @orm.key_name %>)) %>" aria-label="<%%= h("#{pat(:edit)} #{name}") %>"><%%= h(pat(:edit)) %></a></td>
+            </tr>
+          <%% end %>
+        </tbody>
+      </table>
+    </div>
+    <%%= admin_list_pagination(:<%= @orm.name_plural %>, @list) %>
+  </div>
+<%% end %>

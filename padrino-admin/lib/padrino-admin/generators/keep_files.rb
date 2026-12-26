@@ -50,6 +50,30 @@ module Padrino
           raise Thor::Error, "#{path} has no authenticate method and no input is left to confirm replacing it. " \
                              'Add the method to the model, or run the generator in a terminal to choose whether to replace the file.'
         end
+
+        ##
+        # Returns which of +wanted+ aren't columns of the account +model+, and says what that means: none of them when the
+        # model or its table can't be read, as before the migration runs.
+        #
+        def missing_columns(model, wanted)
+          account = Padrino::Admin::Generators::Orm.new(model, orm)
+          known = begin
+            account.columns.map { |column| column.name.to_s }
+          rescue StandardError
+            []
+          end
+          if known.empty?
+            say "The columns of #{account.klass_name} can't be read yet, so its pages get the usual fields. If it has others, run its migration, then this again.", :yellow
+            return []
+          end
+
+          missing = wanted - known
+          if missing.include?('role') && !account.klass.method_defined?(:role)
+            say "#{account.klass_name} has no column `role`, so nobody can open /#{account.name_plural} or another page of the admin's menu: " \
+                'add that column, or a method `role` that says :admin for those who may.', :yellow
+          end
+          missing
+        end
       end
     end
   end

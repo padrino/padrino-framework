@@ -1,0 +1,12 @@
+<div class="admin-head">
+  <div>
+    <nav aria-label="<%%= h(pat(:breadcrumb)) %>"><ol class="breadcrumb small mb-1">
+      <li class="breadcrumb-item"><a href="<%%= url(:<%= @orm.name_plural %>, :index, admin_list_params) %>"><%%= h(admin_page_name(:<%= @orm.name_plural %>)) %></a></li>
+    </ol></nav>
+    <h1><%%= h(@page_title) %></h1>
+  </div>
+</div>
+
+<%% form_for @record, url(:<%= @orm.name_plural %>, :create, admin_list_params), as: :<%= @orm.name_param %>, method: :post, class: 'admin-form', 'data-unsaved' => '' do |f| %>
+  <%%= partial '<%= @orm.name_plural %>/form', locals: { f: f, back: url(:<%= @orm.name_plural %>, :index, admin_list_params) } %>
+<%% end %>

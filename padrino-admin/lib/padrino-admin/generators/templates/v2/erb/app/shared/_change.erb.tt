@@ -1,0 +1,29 @@
+<%%# The menu that sets one field of the selected rows. The columns it has are those of `change:` in the controller. %>
+<%% fields = admin_change_fields(list) %>
+<%% if fields.any? %>
+  <%%# Enter on a check box presses the first button of its form: this one, which does nothing, not one of the menu. %>
+  <button form="bulk" formmethod="dialog" hidden></button>
+  <details class="admin-pop admin-change">
+    <summary class="btn btn-outline-secondary dropdown-toggle" id="change-selected"><%%= h(pat(:change_selected)) %></summary>
+    <div class="admin-panel shadow">
+      <%% fields.each do |field| %>
+        <%% id = "change-#{field[:column]}" %>
+        <%%= '<hr class="dropdown-divider">'.html_safe unless field == fields.first %>
+        <%% if field[:many] %>
+          <label class="dropdown-header" for="<%%= id %>"><%%= h(field[:name]) %></label>
+          <div class="input-group input-group-sm">
+            <%%= select_tag "change[#{field[:column]}]", id: id, form: 'bulk', options: field[:options], include_blank: pat(:select), class: 'form-select' %>
+            <%%= admin_change_button(route, pat(:save), field[:column], class: 'btn btn-outline-secondary') %>
+          </div>
+        <%% else %>
+          <div class="dropdown-header" id="<%%= id %>"><%%= h(field[:name]) %></div>
+          <div role="group" aria-labelledby="<%%= id %>">
+            <%% field[:options].each do |label, value| %>
+              <%%= admin_change_button(route, label, field[:column], value, class: 'dropdown-item') %>
+            <%% end %>
+          </div>
+        <%% end %>
+      <%% end %>
+    </div>
+  </details>
+<%% end %>

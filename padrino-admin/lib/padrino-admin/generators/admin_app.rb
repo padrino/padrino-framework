@@ -20,11 +20,7 @@ module Padrino
 
       # Look for custom template files in a generators folder under the project root.
       def source_paths
-        if File.exist? destination_root('generators', 'templates')
-          [destination_root('generators').to_s, __dir__]
-        else
-          [__dir__]
-        end
+        admin_source_paths(__dir__)
       end
 
       desc "Description:\n\n\tpadrino-gen admin generates a new Padrino Admin application"
@@ -32,7 +28,7 @@ module Padrino
       class_option :skip_migration, type: :boolean, aliases: '-s', default: false
       class_option :root,           type: :string,  aliases: '-r', default: '.', desc: 'The root destination'
       class_option :destroy,        type: :boolean, aliases: '-d', default: false
-      class_option :renderer,       type: :string,  aliases: '-e',                     desc: 'Rendering engine (erb, haml, slim)'
+      class_option :renderer,       type: :string,  aliases: '-e',                     desc: 'Rendering engine (new admins support only erb)'
       class_option :admin_model,    type: :string,  aliases: '-m', default: 'Account', desc: 'The name of model for access controlling'
       class_option :admin_name,     type: :string,  aliases: '-a', default: 'admin',   desc: 'The admin application name and path'
 
@@ -51,18 +47,26 @@ module Padrino
             exit 1
           end
 
-          tmp_ext = options[:renderer] || fetch_component_choice(:renderer)
+          # setup admin app name
+          @admin_name = options[:admin_name].classify
+          @admin_path = options[:admin_name].underscore
+
+          # A plain app (g app admin) or a missing one: an admin app has access control once generated.
+          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
+          uses_new_ui = first_install || admin_ui == CURRENT_ADMIN_UI
+
+          # New admins have ERB pages, whatever the project renders with.
+          default_ext = options[:destroy] && admin_ui != CURRENT_ADMIN_UI ? fetch_component_choice(:admin_renderer) : ('erb' if uses_new_ui)
+          tmp_ext = options[:renderer] || default_ext || fetch_component_choice(:renderer)
           unless supported_ext.include?(tmp_ext.to_sym)
-            say "<= You are using '#{tmp_ext}' and for admin we only support '#{supported_ext.join(', ')}'. Please use #{supported_ext.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
+            choices = uses_new_ui ? [:erb] : supported_ext
+            say "<= You are using '#{tmp_ext}' and for admin we only support '#{choices.join(', ')}'. Please use #{choices.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
             exit 1
           end
 
           # Get the app's namespace.
           @app_name = fetch_app_name
-
-          # setup admin app name
-          @admin_name = options[:admin_name].classify
-          @admin_path = options[:admin_name].underscore
+          @site_name = @app_name.underscore.split('_').map(&:capitalize).join(' ')
 
           # Setup Admin Model
           @model_name     = options[:admin_model].classify
@@ -74,25 +78,31 @@ module Padrino
           # The model generator applies the project's test component.
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
-          # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
+          if !options[:destroy] && uses_new_ui && tmp_ext.to_sym != :erb
+            say "<= Admin templates in #{tmp_ext} are no longer supported: new admins have ERB pages. " \
+                "Leave out -e #{tmp_ext}; the rest of the project can keep using #{tmp_ext}.", :yellow
+            exit 1
+          end
 
           stop_for_model_without_login(model_path) if first_install && !options[:destroy]
 
-          if !options[:destroy] && tmp_ext.to_sym != :erb
-            say "Admin templates in #{tmp_ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
-                'Pass -e erb (or --renderer=erb) to generate ERB admin templates now; existing views keep working at runtime.', :yellow
+          if !options[:destroy] && !uses_new_ui && tmp_ext.to_sym != :erb
+            say "Admin templates in #{tmp_ext} are deprecated: new admins use ERB templates, while existing #{tmp_ext} admins keep their templates and continue to work at runtime.", :yellow
           end
 
-          store_component_choice(:admin_renderer, tmp_ext)
+          unless options[:destroy]
+            # admin_renderer is for the admins generated before admin_ui, so a new admin leaves it alone.
+            store_component_choice(:admin_renderer, tmp_ext) unless uses_new_ui
+            store_admin_ui(CURRENT_ADMIN_UI, @admin_path) if first_install
+          end
 
           self.behavior = :revoke if options[:destroy]
 
           empty_directory destination_root(@admin_path)
 
-          directory 'templates/app',       destination_root(@admin_path)
-          directory 'templates/assets',    destination_root('public', @admin_path)
-          template  'templates/app.rb.tt', destination_root("#{@admin_path}/app.rb")
+          directory 'app',       destination_root(@admin_path)
+          directory 'assets',    destination_root('public', @admin_path)
+          template  'app.rb.tt', destination_root("#{@admin_path}/app.rb")
           mounted = /^\s*Padrino\.mount\W+#{@app_name}::#{@admin_name}\b/
           if options[:destroy] || !line_in_file?(destination_root('config/apps.rb'), mounted)
             inject_into_file destination_root('config/apps.rb'), <<~RUBY, before: %r{^Padrino.mount.*\.to\('/'\)$}
@@ -114,35 +124,43 @@ module Padrino
 
           Padrino::Generators::Model.start(params) if options[:destroy] || !model_exists
           column = Struct.new(:name, :type)
-          columns = %i[id name surname email].map { |col| column.new(col) }
+          columns = [column.new(:id, :integer)] + %i[name surname email].map { |col| column.new(col, :string) }
+          @missing_columns = uses_new_ui && model_exists ? missing_columns(@model_singular, %w[name surname email role]) : []
           column_fields = [
             { name: :name,                  field_type: :text_field },
             { name: :surname,               field_type: :text_field },
-            { name: :email,                 field_type: :text_field },
+            { name: :email,                 field_type: :text_field, inputmode: uses_new_ui ? 'email' : nil },
             { name: :password,              field_type: :password_field },
             { name: :password_confirmation, field_type: :password_field },
-            { name: :role,                  field_type: :text_field }
+            { name: :role,                  field_type: uses_new_ui ? :select : :text_field }
           ]
+          columns.reject! { |col| @missing_columns.include?(col.name.to_s) }
+          column_fields.reject! { |field| @missing_columns.include?(field[:name].to_s) }
 
           controller = destination_root("#{@admin_path}/controllers/#{@model_plural}.rb")
           controller_before = File.binread(controller) if File.exist?(controller)
 
           unless options[:destroy]
             admin_app = Padrino::Generators::AdminPage.new([@model_singular], root: options[:root], destroy: options[:destroy], admin_model: @model_singular, admin_name: options[:admin_name])
-            admin_app.default_orm = Padrino::Admin::Generators::Orm.new(@model_singular, orm, columns, column_fields)
+            orm_class = uses_new_ui ? Padrino::Admin::Generators::PageModel : Padrino::Admin::Generators::Orm
+            admin_app.default_orm = orm_class.new(@model_singular, orm, columns, column_fields)
             admin_app.invoke_all
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists
+          template "account/#{orm}.rb.tt", model_path, force: !model_exists
 
-          # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
-          seed_destination = destination_root('db', 'seeds.rb')
-          seed_backup      = destination_root('db/seeds.old')
-          if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
-            run "mv #{seed_destination} #{seed_backup}"
+          # The seeds ask for the email of the first account. Those of the admin model stay in place; moving others aside
+          # never replaces an earlier move.
+          seeded = !@missing_columns.include?('email')
+          if seeded
+            seed_destination = destination_root('db', 'seeds.rb')
+            seed_backup      = destination_root('db/seeds.old')
+            if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
+              run "mv #{seed_destination} #{seed_backup}"
+            end
+            template 'account/seeds.rb.tt', seed_destination
           end
-          template 'templates/account/seeds.rb.tt', seed_destination
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -150,15 +168,22 @@ module Padrino
           empty_directory destination_root("#{@admin_path}/views/layouts")
           empty_directory destination_root("#{@admin_path}/views/sessions")
           empty_directory destination_root("#{@admin_path}/views/errors")
+          empty_directory destination_root("#{@admin_path}/views/profile") if uses_new_ui
+          empty_directory destination_root("#{@admin_path}/views/shared") if uses_new_ui
 
-          template "templates/#{ext}/app/base/index.#{ext}.tt",          destination_root("#{@admin_path}/views/base/index.#{ext}")
-          template "templates/#{ext}/app/layouts/application.#{ext}.tt", destination_root("#{@admin_path}/views/layouts/application.#{ext}")
-          template "templates/#{ext}/app/layouts/error.#{ext}.tt",       destination_root("#{@admin_path}/views/layouts/error.#{ext}")
-          template "templates/#{ext}/app/sessions/new.#{ext}.tt",        destination_root("#{@admin_path}/views/sessions/new.#{ext}")
+          template "#{ext}/app/base/index.#{ext}.tt",          destination_root("#{@admin_path}/views/base/index.#{ext}")
+          template "#{ext}/app/layouts/application.#{ext}.tt", destination_root("#{@admin_path}/views/layouts/application.#{ext}")
+          template "#{ext}/app/layouts/error.#{ext}.tt",       destination_root("#{@admin_path}/views/layouts/error.#{ext}")
+          template "#{ext}/app/sessions/new.#{ext}.tt",        destination_root("#{@admin_path}/views/sessions/new.#{ext}")
+          template "#{ext}/app/profile/edit.#{ext}.tt",        destination_root("#{@admin_path}/views/profile/edit.#{ext}") if uses_new_ui
+          (uses_new_ui ? %w[_change _details _empty _related _theme _tools delete] : []).each do |name|
+            template "#{ext}/app/shared/#{name}.#{ext}.tt", destination_root("#{@admin_path}/views/shared/#{name}.#{ext}")
+          end
           # Custom error.
-          template "templates/#{ext}/app/errors/403.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/403.#{ext}")
-          template "templates/#{ext}/app/errors/404.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/404.#{ext}")
-          template "templates/#{ext}/app/errors/500.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/500.#{ext}")
+          template "#{ext}/app/errors/expired.#{ext}.tt",      destination_root("#{@admin_path}/views/errors/expired.#{ext}") if uses_new_ui
+          template "#{ext}/app/errors/403.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/403.#{ext}")
+          template "#{ext}/app/errors/404.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/404.#{ext}")
+          template "#{ext}/app/errors/500.#{ext}.tt",          destination_root("#{@admin_path}/views/errors/500.#{ext}")
 
           gemfile = destination_root('Gemfile')
           unless options[:destroy]
@@ -172,10 +197,14 @@ module Padrino
           # TODO FIXME This doesn't make much sense in here. Review.
           # gsub_file destination_root("admin/views/#{@model_plural}/_form.#{ext}"), "f.text_field :role, class: :text_field", "f.select :role, options: access_control.roles"
 
+          if self.behavior == :revoke
+            remove_admin_ui(@admin_path)
+            return
+          end
+
           # Destroy account only if not logged in: the page template checks it, a project's own copy may not.
           controller_after = File.binread(controller) if File.exist?(controller)
           gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
-          return if self.behavior == :revoke
 
           instructions = []
           instructions << "Run 'bundle'"
@@ -184,7 +213,7 @@ module Padrino
             instructions << "Run 'bundle exec rake db:migrate'"
           end
           instructions << "Run 'bundle exec rake mi:create_indexes'" if orm == :mongoid
-          instructions << "Run 'bundle exec rake db:seed'"
+          instructions << (seeded ? "Run 'bundle exec rake db:seed'" : "Create the first #{@model_name} in 'bundle exec padrino console': without a column `email`, db/seeds.rb has none")
           instructions << "Visit the admin panel in the browser at '/#{@admin_path}'"
           instructions.map! { |i| "  #{instructions.index(i) + 1}) #{i}" }
 

@@ -1,0 +1,416 @@
+/* Admin theme on top of Bootstrap 5.3.
+ * 1. Colours and type: Bootstrap's own variables, for light and dark
+ * 2. Bootstrap parts: buttons, fields, tables and menus pointed at those colours
+ * 3. Admin parts: the few things Bootstrap has no component for (.admin-*)
+ * <html data-bs-theme="light|dark"> sets the theme; without it the page follows the system. */
+
+/* Imported, so that Bootstrap never applies alone: its icons are data: images, which a strict policy refuses. The
+ * layout preloads it. */
+@import "bootstrap.min.css";
+
+/* ---- 1. Colours and type ---- */
+
+:root {
+  scroll-behavior: auto; /* jump, don't glide */
+  scroll-padding-top: 6rem; /* clear of what stays at the top */
+
+  --bs-body-font-size: 0.875rem;
+  --bs-body-line-height: 1.45;
+  --bs-border-radius-lg: 0.5rem;
+  --bs-heading-color: inherit;
+
+  /* Browsers without light-dark(), from before the middle of 2024, get Bootstrap's own colours. */
+  --admin-accent: var(--bs-link-hover-color);
+  --admin-button: var(--admin-accent);
+  --admin-button-hover: var(--admin-accent);
+  --admin-button-text: var(--bs-body-bg);
+  --admin-canvas: var(--bs-tertiary-bg);
+  --admin-field: var(--bs-secondary-color);
+  --admin-selected: var(--bs-secondary-bg);
+}
+
+@supports (color: light-dark(#000, #fff)) {
+  :root {
+    color-scheme: light dark; /* light-dark(light, dark) picks by this */
+
+    /* The two colours to change. Everything else follows from them. */
+    --admin-accent: light-dark(#4f46e5, #a5b4fc); /* links, the current page, focus, ticks, selected rows */
+    --admin-button: var(--admin-accent); /* the main button on a page */
+    --admin-button-text: light-dark(#fff, #14132b);
+
+    --admin-button-hover: color-mix(in srgb, var(--admin-button) 82%, var(--bs-body-bg));
+    --admin-canvas: light-dark(#f7f6f3, #121211); /* page behind the cards */
+    --admin-field: light-dark(#8c8c85, #7a7a74); /* edges of fields and buttons, 3:1 or more */
+    --admin-selected: color-mix(in srgb, var(--admin-accent) 10%, var(--bs-body-bg));
+
+    --bs-body-color: light-dark(#1b1b19, #ecece8);
+    --bs-body-bg: light-dark(#fff, #1a1a19);
+    --bs-emphasis-color: light-dark(#000, #fff);
+    --bs-secondary-color: light-dark(#5c5c56, #a5a59f);
+    --bs-secondary-bg: light-dark(#e9e9e5, #2d2d2b);
+    --bs-tertiary-color: light-dark(#6b6b65, #95958f);
+    --bs-tertiary-bg: light-dark(#f1f1ee, #222221);
+    --bs-border-color: light-dark(#e3e3de, #2d2d2b);
+    --bs-border-color-translucent: var(--bs-border-color);
+    --bs-primary: var(--admin-accent);
+    --bs-link-color: var(--admin-accent);
+    --bs-link-hover-color: color-mix(in srgb, var(--admin-accent) 75%, var(--bs-body-color));
+    --bs-focus-ring-color: var(--admin-accent);
+    --bs-code-color: var(--bs-body-color);
+    --bs-highlight-color: var(--bs-body-color);
+    --bs-highlight-bg: light-dark(#fff3cd, #5c4717);
+    --bs-form-valid-color: var(--bs-success-text-emphasis);
+    --bs-form-valid-border-color: var(--bs-success-text-emphasis);
+    --bs-form-invalid-color: var(--bs-danger-text-emphasis);
+    --bs-form-invalid-border-color: var(--bs-danger-text-emphasis);
+
+    /* Alert and badge tints: text, background, border. */
+    --bs-danger-text-emphasis: light-dark(#a3221b, #ff8f85);
+    --bs-danger-bg-subtle: light-dark(#fdf1ef, #2c1614);
+    --bs-danger-border-subtle: light-dark(#f0c4bf, #6b2a25);
+    --bs-success-text-emphasis: light-dark(#17693b, #6fcf97);
+    --bs-success-bg-subtle: light-dark(#edf7f0, #13241a);
+    --bs-success-border-subtle: light-dark(#b9dcc6, #23503a);
+    --bs-warning-text-emphasis: light-dark(#7a4f00, #e5b454);
+    --bs-warning-bg-subtle: light-dark(#fdf5e2, #2a2110);
+    --bs-warning-border-subtle: light-dark(#ecd49a, #5c4717);
+    --bs-primary-text-emphasis: var(--admin-accent);
+    --bs-primary-bg-subtle: var(--admin-selected);
+    --bs-primary-border-subtle: color-mix(in srgb, var(--admin-accent) 35%, var(--bs-body-bg));
+    --bs-info-text-emphasis: var(--bs-primary-text-emphasis);
+    --bs-info-bg-subtle: var(--bs-primary-bg-subtle);
+    --bs-info-border-subtle: var(--bs-primary-border-subtle);
+    --bs-secondary-text-emphasis: var(--bs-secondary-color);
+    --bs-secondary-bg-subtle: var(--bs-tertiary-bg);
+    --bs-secondary-border-subtle: var(--bs-border-color);
+    --bs-light-text-emphasis: var(--bs-secondary-color);
+    --bs-light-bg-subtle: var(--bs-body-bg);
+    --bs-light-border-subtle: var(--bs-border-color);
+    --bs-dark-text-emphasis: var(--bs-body-color);
+    --bs-dark-bg-subtle: var(--bs-secondary-bg);
+    --bs-dark-border-subtle: var(--admin-field);
+
+    /* Bootstrap mixes these with an opacity, so they are plain numbers: light here, dark below. */
+    --bs-body-color-rgb: 27, 27, 25;
+    --bs-body-bg-rgb: 255, 255, 255;
+    --bs-emphasis-color-rgb: 0, 0, 0;
+    --bs-secondary-color-rgb: 92, 92, 86;
+    --bs-secondary-bg-rgb: 233, 233, 229;
+    --bs-tertiary-color-rgb: 107, 107, 101;
+    --bs-tertiary-bg-rgb: 241, 241, 238;
+    --bs-link-color-rgb: 79, 70, 229;
+    --bs-link-hover-color-rgb: 66, 59, 178;
+  }
+  [data-bs-theme="light"] { color-scheme: light; }
+  @media screen { /* paper is light */
+    [data-bs-theme="dark"] { /* keep in step with the next block */
+      color-scheme: dark;
+      --bs-body-color-rgb: 236, 236, 232; --bs-body-bg-rgb: 26, 26, 25; --bs-emphasis-color-rgb: 255, 255, 255;
+      --bs-secondary-color-rgb: 165, 165, 159; --bs-secondary-bg-rgb: 45, 45, 43; --bs-tertiary-color-rgb: 149, 149, 143;
+      --bs-tertiary-bg-rgb: 34, 34, 33; --bs-link-color-rgb: 165, 180, 252; --bs-link-hover-color-rgb: 183, 194, 247;
+    }
+  }
+  @media screen and (prefers-color-scheme: dark) {
+    :root:not([data-bs-theme]) {
+      --bs-body-color-rgb: 236, 236, 232; --bs-body-bg-rgb: 26, 26, 25; --bs-emphasis-color-rgb: 255, 255, 255;
+      --bs-secondary-color-rgb: 165, 165, 159; --bs-secondary-bg-rgb: 45, 45, 43; --bs-tertiary-color-rgb: 149, 149, 143;
+      --bs-tertiary-bg-rgb: 34, 34, 33; --bs-link-color-rgb: 165, 180, 252; --bs-link-hover-color-rgb: 183, 194, 247;
+    }
+  }
+}
+
+body { background: var(--admin-canvas); font-variant-numeric: tabular-nums; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+a, a:hover { color: var(--bs-link-color); text-underline-offset: 2px; }
+a:hover { color: var(--bs-link-hover-color); }
+
+/* One focus ring for everything, in the accent colour. */
+:focus-visible, .btn:focus-visible, .form-control:focus, .form-select:focus, .form-check-input:focus,
+.page-link:focus, .btn-close:focus, .nav-link:focus-visible {
+  outline: 2px solid var(--admin-accent); outline-offset: 2px; box-shadow: none;
+}
+.form-control:focus, .form-select:focus { outline-offset: 0; border-color: var(--admin-accent); }
+.admin-menu:focus-visible { outline: 0; } /* the drawer takes the focus when it opens, but does nothing itself */
+
+/* ---- 2. Bootstrap parts ---- */
+
+.btn { --bs-btn-font-size: 0.875rem; --bs-btn-font-weight: 500; --bs-btn-padding-y: 0.3125rem; }
+.btn:active { transform: translateY(1px); }
+.btn-primary {
+  --bs-btn-color: var(--admin-button-text); --bs-btn-bg: var(--admin-button); --bs-btn-border-color: var(--admin-button);
+  --bs-btn-hover-color: var(--admin-button-text); --bs-btn-hover-bg: var(--admin-button-hover); --bs-btn-hover-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-active-color: var(--admin-button-text); --bs-btn-active-bg: var(--bs-btn-hover-bg); --bs-btn-active-border-color: var(--bs-btn-hover-bg);
+}
+.btn-outline-secondary, .btn-outline-danger {
+  --bs-btn-color: var(--bs-body-color); --bs-btn-border-color: var(--admin-field); --bs-btn-bg: var(--bs-body-bg);
+  --bs-btn-hover-color: var(--bs-body-color); --bs-btn-hover-bg: var(--bs-tertiary-bg); --bs-btn-hover-border-color: var(--admin-field);
+  --bs-btn-active-color: var(--bs-body-color); --bs-btn-active-bg: var(--bs-secondary-bg); --bs-btn-active-border-color: var(--bs-body-color);
+  --bs-btn-disabled-color: var(--bs-secondary-color); --bs-btn-disabled-border-color: var(--bs-border-color);
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--bs-danger-text-emphasis); --bs-btn-hover-color: var(--bs-danger-text-emphasis); --bs-btn-active-color: var(--bs-danger-text-emphasis);
+}
+.btn:disabled { opacity: 1; } /* greyed by colour, so the label stays readable */
+
+.form-control, .form-select { font-size: 0.875rem; border-color: var(--admin-field); }
+.form-label, .form-check-label { font-weight: 550; margin-bottom: 0.25rem; }
+/* Bootstrap draws these with data: images, which a Content-Security-Policy of default-src 'self' blocks. */
+.form-select, .form-select.is-invalid:not([multiple]):not([size]) {
+  background-image: url("../images/select-arrow.svg"); background-position: right 0.75rem center; background-size: 16px 12px; padding-right: 2.25rem;
+}
+.form-control.is-invalid { background-image: none; padding-right: 0.75rem; }
+.form-check-input[type], .form-check-input[type]:checked, .form-check-input[type]:indeterminate { /* the browser's own tick, in the accent */
+  appearance: auto; accent-color: var(--admin-accent); background: none; border: 0;
+}
+.btn-close { background-image: url("../images/close.svg"); --bs-btn-close-opacity: 1; filter: none; }
+@media (scripting: none) { .alert .btn-close { display: none; } } /* it needs JavaScript */
+
+.card { --bs-card-border-radius: var(--bs-border-radius-lg); --bs-card-cap-bg: transparent; --bs-card-cap-padding-y: 0.625rem; overflow: clip; box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
+.card .table > * > tr > :first-child { padding-inline-start: 1rem; }
+.card .table > * > tr > :last-child { padding-inline-end: 1rem; }
+.badge { --bs-badge-font-size: 0.8125rem; --bs-badge-font-weight: 500; --bs-badge-color: var(--bs-body-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; border: 1px solid var(--bs-border-color); background: var(--bs-body-bg); }
+.pagination { --bs-pagination-color: var(--bs-body-color); --bs-pagination-active-color: var(--admin-accent); --bs-pagination-active-bg: var(--admin-selected); --bs-pagination-active-border-color: var(--bs-border-color); --bs-pagination-disabled-bg: transparent; }
+.page-item.active .page-link { font-weight: 600; }
+.nav-pills { --bs-nav-pills-link-active-color: var(--admin-accent); --bs-nav-pills-link-active-bg: var(--admin-selected); --bs-nav-link-color: var(--bs-body-color); --bs-nav-link-hover-color: var(--bs-body-color); --bs-nav-link-padding-y: 0.3125rem; --bs-nav-link-padding-x: 0.5rem; }
+.nav-pills .nav-link { border: 1px solid transparent; overflow-wrap: anywhere; } /* the border shows in forced colours */
+.nav-pills .nav-link:not(.active):hover { background: var(--bs-secondary-bg); }
+.nav-pills .nav-link.active { font-weight: 600; }
+.list-group { --bs-list-group-action-color: var(--bs-body-color); }
+.breadcrumb { overflow-wrap: anywhere; }
+.breadcrumb a { color: var(--bs-secondary-color); }
+/* Bootstrap's .dropdown-menu for a <details>. Under that name Bootstrap's script would take the arrow keys and Escape. */
+.admin-panel {
+  --bs-dropdown-item-padding-x: 1rem; --bs-dropdown-item-padding-y: 0.25rem;
+  --bs-dropdown-link-color: var(--bs-body-color); --bs-dropdown-link-hover-color: var(--bs-body-color); --bs-dropdown-link-hover-bg: var(--bs-tertiary-bg);
+  --bs-dropdown-link-active-color: var(--admin-accent); --bs-dropdown-link-active-bg: var(--admin-selected);
+  --bs-dropdown-divider-margin-y: 0.5rem; --bs-dropdown-divider-bg: var(--bs-border-color);
+  --bs-dropdown-header-padding-x: 1rem; --bs-dropdown-header-padding-y: 0.5rem; --bs-dropdown-header-color: var(--bs-secondary-color);
+  position: absolute; z-index: 1000; min-width: 10rem; padding: 0.5rem 0;
+  background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-color: light-dark(#e3e3de, #4a4a46); border-radius: var(--bs-border-radius);
+}
+.alert, .invalid-feedback { overflow-wrap: anywhere; }
+.alert li > a { padding-block: 0.375rem; } /* as high as its line, for a finger, without moving the text */
+
+.table { --bs-table-color: var(--bs-body-color); --bs-table-hover-bg: var(--bs-tertiary-bg); --bs-table-hover-color: var(--bs-body-color); }
+.table > thead { --bs-table-bg: var(--bs-tertiary-bg); font-size: 0.8125rem; }
+.table > thead th { font-weight: 500; color: var(--bs-secondary-color); }
+.table > thead a { color: inherit; text-decoration: none; }
+.table > thead a:hover, th[aria-sort$="ending"] > a { color: var(--bs-body-color); }
+th[aria-sort$="ending"] > a { font-weight: 600; }
+th[aria-sort$="ending"] > a::after { color: var(--admin-accent); }
+th[aria-sort="ascending"] > a::after { content: "\a0\2191"; }
+th[aria-sort="descending"] > a::after { content: "\a0\2193"; }
+th[aria-sort="none"] > a::after { content: "\a0\2195"; content: "\a0\2195" / ""; opacity: 0.5; font-size: 0.875em; } /* it sorts too */
+th[aria-sort="none"] > a:is(:hover, :focus-visible)::after { opacity: 1; }
+.table > tbody > tr:last-child > * { border-bottom: 0; }
+.table td a, .table th a { text-decoration: none; } /* a link on its own in a cell; those in a sentence keep their line */
+.table :is(td, th) a:is(:hover, :focus-visible) { text-decoration: underline; }
+
+/* ---- 3. Admin parts ---- */
+
+.admin-icon { width: 1em; height: 1em; vertical-align: -0.125em; }
+.admin-logo { width: 1.75rem; height: 1.75rem; border-radius: 50%; }
+/* A letter or an icon in a round of the accent's tint. */
+.admin-mark { display: inline-grid; place-items: center; flex: none; width: 2em; height: 2em; border-radius: 50%; background: var(--admin-selected); color: var(--admin-accent); font-weight: 600; line-height: 1; }
+
+/* Shell: menu beside the page from 992px, a drawer below (Bootstrap's .offcanvas-lg). */
+.admin-menu { --bs-offcanvas-bg: var(--admin-canvas); --bs-offcanvas-width: min(18rem, 85vw); }
+.admin-menu:target { visibility: visible; transform: none; } /* opens from a plain #admin-menu link */
+.admin-main { min-width: 0; padding: 1rem; }
+.admin-main > .alert { max-width: 40rem; }
+@media (min-width: 992px) {
+  .admin-shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); }
+  .admin-menu { position: sticky; top: 0; height: 100vh; }
+  .admin-menu .offcanvas-body { height: 100%; padding: 0.75rem 0.25rem; }
+  .admin-main { min-height: 100vh; padding: 1.5rem 2rem 3rem; border-inline-start: 1px solid var(--bs-border-color); }
+}
+.admin-head { display: flex; flex-wrap: wrap; align-items: end; align-items: last baseline; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 1.25rem; }
+.admin-head h1 { margin: 0; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+
+/* A <details> whose content opens over the page: the filters of a list, and the account in the menu. */
+.admin-pop > summary { display: block; list-style: none; }
+.admin-pop > summary::-webkit-details-marker { display: none; }
+.admin-pop[open] > summary { background: var(--bs-secondary-bg); }
+details.admin-account > summary { display: flex; align-items: center; justify-content: flex-start; min-height: 2.75rem; gap: 0.5rem; padding: 0.375rem 0.5rem; border-radius: var(--bs-border-radius); cursor: pointer; }
+.admin-account > summary:hover { background: var(--bs-secondary-bg); }
+.admin-account > summary::after { content: ""; flex: none; width: 0.4rem; height: 0.4rem; margin: 0.2rem 0.25rem 0; border: solid var(--bs-secondary-color); border-width: 1.5px 1.5px 0 0; transform: rotate(-45deg); }
+.admin-account[open] > summary::after { margin-top: -0.2rem; transform: rotate(135deg); }
+.admin-account > .admin-panel { inset-inline: 0; bottom: 100%; margin-bottom: 0.25rem; max-height: calc(100vh - 5rem); overflow-y: auto; }
+.admin-account .dropdown-item { white-space: normal; }
+
+/* List: search, filters, chips, table. */
+.admin-tools { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.admin-tools .input-group { width: auto; min-width: 0; flex: 1 1 14rem; max-width: 24rem; }
+.admin-tools .form-control:placeholder-shown { text-overflow: ellipsis; }
+.admin-filters > .admin-panel { inset-inline: 0; top: 100%; margin-top: 0.25rem; max-width: 44rem; }
+@media (min-width: 75em) { /* 1200px, or more with larger text: stays in view, above the header row, with what to do with the selected rows */
+  .admin-tools { position: sticky; top: 0; z-index: 4; flex-wrap: nowrap; padding-block: 0.5rem; margin-block: -0.5rem 0.25rem; background: var(--admin-canvas); }
+}
+/* What to do with the selected rows shows once one is ticked; a browser without :has() shows it always. */
+.admin-bulk .btn { white-space: nowrap; }
+.admin-bulk .btn-outline-danger { margin-inline-start: 0.5rem; } /* changing and deleting stay apart */
+.admin-change { position: relative; }
+.admin-change > .admin-panel { inset-inline: 0 auto; top: 100%; width: 16rem; margin-block: 0.25rem; max-height: min(70vh, 100vh - 10rem, 26rem); overflow-y: auto; }
+@media (min-width: 75em) { .admin-change > .admin-panel { inset-inline: auto 0; } }
+@media (max-width: 575.98px) { /* two equal buttons under the count */
+  .admin-bulk { flex-wrap: wrap; align-items: stretch !important; }
+  .admin-bulk > * { flex: 1 1 0; }
+  .admin-bulk > [role="status"] { flex-basis: 100%; }
+  .admin-bulk .btn { width: 100%; padding-inline: 0.5rem; white-space: normal; }
+  .admin-bulk .dropdown-toggle { display: flex; align-items: center; justify-content: center; } /* the arrow stays beside a text of two lines */
+}
+@supports selector(:has(*)) {
+  body:not(:has(.admin-table td :checked)) .admin-bulk { display: none !important; }
+  @media (max-width: 74.99em) { /* at the bottom of the screen, with room under the page for it */
+    .admin-bulk {
+      position: fixed; inset: auto 0 0; z-index: 1010; background: var(--bs-body-bg); border-top: 1px solid var(--bs-border-color); box-shadow: 0 -0.25rem 1rem rgb(0 0 0 / 0.07);
+      padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    }
+    .admin-change > .admin-panel { top: auto; bottom: 100%; }
+    :root:has(.admin-table td :checked) { scroll-padding-bottom: 7rem; }
+    :root:has(.admin-table td :checked) .admin-main { padding-bottom: 7rem; }
+  }
+  @media (min-width: 992px) and (max-width: 74.99em) { .admin-bulk { inset-inline-start: 15.5rem; padding-inline: 2rem; } } /* beside the menu */
+  @media (min-width: 75em) { body:has(.admin-table td :checked) .admin-tools > span { display: none; } } /* the order leaves them its place */
+}
+/* From a ticked box to the first thing to do with it, for the keyboard. */
+@supports selector(:has(*)) { .admin-check > label:not(:has(:checked)) + .btn { display: none; } }
+.admin-check .btn:focus { position: absolute; z-index: 3; margin: -0.3rem 0.5rem; text-decoration: none; }
+.admin-change .dropdown-item { white-space: normal; overflow-wrap: anywhere; }
+.admin-change .input-group { padding: 0.25rem 1rem; }
+/* The states of the records, one click each: Bootstrap's .nav-underline, which scrolls sideways when it doesn't fit. */
+.admin-states {
+  --bs-nav-underline-gap: 1.25rem; --bs-nav-link-padding-y: 0.25rem; --bs-nav-link-color: var(--bs-secondary-color); --bs-nav-link-hover-color: var(--bs-body-color);
+  --bs-nav-underline-link-active-color: var(--admin-accent);
+  flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+  padding: 0.25rem; margin: -0.25rem -0.25rem 0.5rem; scroll-padding-inline: 0.25rem; /* room for the focus ring */
+}
+.admin-states .nav-link { font-weight: 500; }
+.admin-states .nav-link[aria-current] { font-weight: 600; }
+.admin-states .nav-link > span { margin-inline-start: 0.125rem; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--bs-secondary-color); }
+
+.admin-table :is(th, td) { max-width: 16rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.admin-table thead th { white-space: normal; }
+.admin-table tbody th { min-width: 5rem; font-weight: 600; }
+.admin-table tbody th a { color: var(--bs-body-color); text-decoration: underline 1px var(--bs-primary-border-subtle); text-underline-offset: 3px; }
+.admin-table tbody th a:is(:hover, :focus-visible) { color: var(--admin-accent); text-decoration-color: currentColor; }
+/* Names and texts give way when a table is short of room: one line, with an ellipsis. Numbers and dates never do, but with several dates the later ones put the time under the date. */
+.admin-table tbody :is(th, td) > [dir="auto"]:not(.badge) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all;
+}
+.admin-table td.text-wrap { min-width: 7rem; }
+.admin-table .text-end { padding-inline-end: 1.25rem; }
+.admin-table .admin-actions { width: 4.5rem; }
+.admin-actions a { color: var(--bs-secondary-color); }
+.admin-table tr:hover .admin-actions a { color: var(--admin-accent); }
+.admin-table tr:has(td :checked) { --bs-table-bg: var(--admin-selected); --bs-table-hover-bg: var(--admin-selected); }
+.admin-table tr:target { scroll-margin-top: 45vh; } /* the row just saved: clear of the header, and green for a few seconds */
+.admin-table tr:target > * { animation: admin-saved 4.5s ease-in; }
+@keyframes admin-saved { from, 67% { background-color: var(--bs-success-bg-subtle); } }
+.admin-check { position: relative; -webkit-user-select: none; user-select: none; } /* a shift-click ticks a range and selects no text */
+.admin-check label::before { content: ""; position: absolute; inset: 0; } /* the label fills the cell, under its box: Firefox ignores a shift-click on a label */
+.admin-check input { position: relative; }
+.admin-table .admin-check { width: 2.75rem; min-width: 2.75rem; overflow: visible; }
+.admin-table tbody > tr > * { height: 2.625rem; }
+.card-footer { position: relative; z-index: 2; } /* over the pinned cell's bottom edge */
+.admin-table thead > tr > * { box-shadow: inset 0 -1px var(--bs-border-color); }
+.table-responsive > .admin-table { width: max-content; min-width: 100%; } /* many columns: each as wide as it needs */
+@media (min-width: 576px) { /* when a table scrolls sideways, the name stays */
+  .table-responsive, .table-responsive-xl { scroll-padding-inline-start: 16rem; }
+  .admin-table :is(.admin-check + th, th:first-child) { position: sticky; inset-inline-start: 0; z-index: 1; }
+}
+@media (min-width: 75em) { /* the page scrolls and the header row stays in view, under the tools */
+  .table-responsive-xl thead > tr > * { position: sticky; top: 3rem; z-index: 2; }
+  .table-responsive-xl thead :is(.admin-check + th, th:first-child) { z-index: 3; }
+}
+@media (max-width: 575.98px) { /* phones: the name, the state, and the other values under them, across the row */
+  .table-responsive, .table-responsive-xl { container-type: inline-size; --admin-width: calc(100cqi - 2.75rem); }
+  .admin-table tbody > tr > * { vertical-align: baseline; }
+  .admin-table tbody th { position: relative; width: 100%; overflow: visible; }
+  .admin-table th ~ * { text-align: end; }
+  .admin-table tbody th > [dir="auto"]:not(.badge) { -webkit-line-clamp: 2; word-break: normal; overflow-wrap: anywhere; }
+  .admin-table .badge { max-width: 40cqi; }
+  .admin-more { /* whole values, as many as fit in two lines */
+    width: calc(var(--admin-width) - 1.5rem); margin-block-start: 0.25rem; margin-inline-end: calc(1.5rem - var(--admin-width)); /* no part of the column's width */
+    display: flex; flex-wrap: wrap; column-gap: 0.75rem; max-height: 3em; line-height: 1.5; overflow: hidden;
+    font-size: 0.8125rem; font-weight: 400; color: var(--bs-secondary-color);
+  }
+  .admin-more bdi { position: relative; max-width: calc(100% + 0.75rem); margin-inline-start: -0.75rem; padding-inline-start: 0.75rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: inherit; unicode-bidi: plaintext; }
+  .admin-more bdi::before { content: "\b7"; content: "\b7" / ""; position: absolute; inset-inline-start: 0; width: 0.75rem; text-align: center; } /* out of view at the start of a line */
+}
+
+.admin-record th { width: 32%; font-weight: 400; color: var(--bs-secondary-color); }
+.admin-record td { overflow-wrap: anywhere; }
+.admin-long { max-width: 65ch; white-space: pre-line; }
+pre { white-space: pre-wrap; }
+.admin-form { max-width: 42rem; }
+.row > * > .admin-form { max-width: none; }
+@supports selector(:has(*)) { /* what saves the form stays in view, but on a small screen, where it would cover too much */
+  @media screen and (min-width: 576px) and (min-height: 30rem) {
+    .admin-form .card-footer { position: sticky; bottom: 0; background-color: var(--bs-body-bg); }
+    :root:has(.admin-form .card-footer) { scroll-padding-bottom: 8rem; } /* what has the focus isn't under it, also when it has two lines */
+  }
+}
+.admin-page { max-width: 66rem; }
+.row.admin-page { max-width: calc(66rem + var(--bs-gutter-x)); } /* its cards end where the buttons above them do */
+.admin-narrow { width: min(24rem, 100%); margin: 12vh auto 2rem; }
+.admin-narrow .admin-logo { width: 3rem; height: 3rem; }
+body:has(> .admin-narrow) { background-image: radial-gradient(42rem 26rem at 50% 0, var(--admin-selected), transparent); background-repeat: no-repeat; }
+
+.admin-feed .list-group-item { padding-block: 0.625rem; }
+.admin-feed .badge { flex-shrink: 0; }
+.admin-feed time { font-variant-numeric: tabular-nums; }
+/* The first page: the models with states, two beside each other and none alone, with a figure for each state. */
+.admin-stated > :last-child:nth-child(odd) { width: 100%; }
+.admin-standing { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(4.75rem, 100% / 7), 1fr)); row-gap: 0.5rem; }
+.admin-standing a { padding-inline-end: 0.5rem; font-size: 0.8125rem; line-height: 1.25; text-decoration: none; }
+.admin-standing a:hover { text-decoration: underline; }
+.admin-standing b { display: block; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--bs-body-color); }
+section.card { transition: border-color 0.15s, box-shadow 0.15s; } /* cards made of links answer the pointer */
+section.card:has(a):is(:hover, :focus-within) { border-color: var(--bs-primary-border-subtle); box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.07); }
+
+dialog.admin-dialog { width: min(30rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius-lg); background: var(--bs-body-bg); color: var(--bs-body-color); }
+dialog.admin-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+#admin-delete h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.admin-dialog #admin-delete h1 { font-size: 1.25rem; }
+
+/* What opens, arrives: a dialog, a panel, a message, the sign-in card. */
+.admin-dialog[open], .admin-pop[open] > .admin-panel, .admin-main > .alert, .admin-narrow > * { animation: admin-arrive 0.18s ease-out; }
+@keyframes admin-arrive { from { opacity: 0; transform: translateY(0.375rem); } }
+
+@media (pointer: coarse) and (min-width: 75em) { .table-responsive-xl thead > tr > * { top: 3.75rem; } } /* the tools are higher */
+@media (pointer: coarse) { /* fingers: 44px targets, and 16px text so iOS doesn't zoom */
+  .btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item { min-height: 2.75rem; }
+  .btn, .page-link, .admin-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
+  .nav-link, .dropdown-item { display: flex; align-items: center; gap: 0.25rem; }
+  .form-control, .form-select { font-size: 1rem; }
+  .form-check-input { width: 1.25rem; height: 1.25rem; margin-top: 0; }
+  .form-check { padding-left: 1.75rem; }
+  .form-check .form-check-input { margin-left: -1.75rem; }
+  .admin-standing a { position: relative; min-height: 2.75rem; } /* relative: over what the name above adds for the finger */
+  .navbar .btn { min-width: 2.75rem; }
+  .navbar-brand { padding-block: 0.5rem; }
+  .list-group-item { padding-block: 0.75rem; }
+  .breadcrumb { row-gap: 1rem; } /* a name on a line of its own stays clear of the link above */
+  /* Links beside text: the finger gets more than what shows. */
+  .breadcrumb a, .admin-chips > a:not(.btn), .admin-table thead a, .card h2 > a, .card .d-flex > a:not(.btn) { position: relative; padding-block: 0.875rem; }
+  .card h2 > a, .card .d-flex > a:not(.btn) { margin-block: -0.875rem; }
+  .card .d-flex > a.ms-auto { padding-inline-start: 1rem; }
+  .admin-table tr > :is(th, td) { height: 2.75rem; }
+  .admin-table tbody th > a::after { content: ""; position: absolute; inset: 0; z-index: 1; width: var(--admin-width, 100%); } /* the whole row opens the record on a phone, elsewhere this cell */
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  .admin-table tr:target { --bs-table-bg: var(--bs-success-bg-subtle); }
+}
+@media (forced-colors: active) {
+  .nav-pills .nav-link.active, .page-item.active .page-link { border-color: Highlight; }
+  .admin-states .nav-link:not(.active) { border-color: Canvas; } /* its line is there in the colour of the page */
+  .dropdown-item.active, .btn.active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .admin-table tr:has(td :checked) { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+@media print {
+  :root, [data-bs-theme] { color-scheme: light; }
+  .admin-menu, .navbar, .admin-tools, .admin-chips, .admin-check, .admin-actions, .pagination, .btn { display: none !important; }
+  .admin-shell { display: block; } .admin-main { padding: 0; border: 0; }
+  .admin-table :is(th, td) { position: static !important; max-width: none; white-space: normal; }
+}

@@ -49,7 +49,7 @@ describe 'Smoke::Combination' do
 
   it 'derives admin?' do
     refute combo('orm' => 'none', 'adapter' => nil).admin?
-    refute combo('renderer' => 'liquid').admin?
+    assert combo('renderer' => 'liquid').admin?
     assert combo({}).admin?
   end
 

@@ -1,0 +1,59 @@
+<%
+  model = ":#{@orm.name_singular}"
+  form_fields = @orm.form_columns
+-%>
+<%%# The fields people can change: take out those they shouldn't, here and in `fields`. One that you add here is saved once `fields` in controllers/<%= @orm.name_plural %>.rb has it. %>
+<%%= admin_field_error_summary(f, <%= model %>) %>
+<div class="card">
+  <div class="card-body">
+<% form_fields.each_with_index do |column, index| -%>
+<%
+  name = ":#{column[:name]}"
+  label = "f.label #{name}, caption: admin_field_caption(f, #{model}, #{name})"
+  autofocus = ', autofocus: true' if index == 0
+  width = @orm.field_width(column)
+-%>
+<% if column[:field_type] == :check_box -%>
+    <div class="mb-3">
+      <div class="form-check">
+        <%%= f.check_box <%= name %>, admin_field_options(f, <%= name %>, class: 'form-check-input'<%= autofocus %>) %>
+        <%%= <%= label %>, class: 'form-check-label' %>
+      </div>
+      <%%= admin_field_error(f, <%= name %>) %>
+    </div>
+<% elsif column[:field_type] == :select -%>
+    <div class="mb-3<%= " #{width}" if width %>">
+      <%%= <%= label %>, class: 'form-label' %>
+      <%%= admin_field_select(f, <%= name %><%= autofocus %>) %>
+      <%%= admin_field_error(f, <%= name %>) %>
+    </div>
+<% elsif column[:field_type] == :password_field -%>
+    <div class="mb-3<%= " #{width}" if width %>">
+      <%%= <%= label %>, class: 'form-label' %>
+      <%%= f.password_field <%= name %>, admin_field_options(f, <%= name %>, value: nil, class: 'form-control', autocomplete: 'new-password', 'aria-describedby' => f.object.id && '<%= @orm.name_param %>_password_hint'<%= autofocus %>) %>
+      <%%= admin_field_error(f, <%= name %>) %>
+<% if column[:name].to_sym == :password -%>
+      <%% if f.object.id %>
+        <div id="<%= @orm.name_param %>_password_hint" class="form-text"><%%= h(pat(:password_hint)) %></div>
+      <%% end %>
+<% end -%>
+    </div>
+<% else -%>
+<% time_zone = column[:field_type] == :datetime_local_field -%>
+    <div class="mb-3<%= " #{width}" if width %>">
+      <%%= <%= label %>, class: 'form-label' %>
+      <%%= f.<%= column[:field_type] %> <%= name %>, admin_field_options(f, <%= name %>, class: 'form-control'<%- if %i[text_field text_area].include?(column[:field_type]) -%>, dir: 'auto'<%- end -%><%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if time_zone -%>, 'aria-describedby' => '<%= @orm.name_param %>_<%= column[:name] %>_hint'<%- end -%><%= autofocus %>) %>
+      <%%= admin_field_error(f, <%= name %>) %>
+<% if time_zone -%>
+      <%%= admin_field_time_zone(f, <%= name %>) %>
+<% end -%>
+    </div>
+<% end -%>
+<% end -%>
+  </div>
+  <div class="card-footer d-flex flex-wrap gap-2">
+    <button class="btn btn-primary"><%%= h(pat(:save)) %></button>
+    <button class="btn btn-outline-secondary" name="save_and_continue" value="1"><%%= h(pat(:save_and_edit)) %></button>
+    <a class="btn btn-link" href="<%%= back %>"><%%= h(pat(:cancel)) %></a>
+  </div>
+</div>

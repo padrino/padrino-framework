@@ -1,0 +1,41 @@
+<%= @app_name %>::<%= @admin_name %>.controllers :profile do
+  get :edit, map: '/profile' do
+    @page_title = pat(:your_account)
+    @record = <%= @model_name %>.find_by_id(current_account.id) || current_account
+    render 'profile/edit'
+  end
+
+  put :update, map: '/profile' do
+    @page_title = pat(:your_account)
+    @record = <%= @model_name %>.find_by_id(current_account.id) || current_account
+    raw = params[:<%= @model_singular %>]
+    permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation').select { |_, value| value.is_a?(String) } : {}
+    permitted.select! { |field, _| @record.respond_to?("#{field}=") }
+
+    changing_email = permitted.key?('email') && permitted['email'].to_s != @record.email.to_s
+    changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?
+    password_missing = changing_password && permitted['password'].to_s.scrub.strip.empty?
+    unless changing_password
+      permitted.delete('password')
+      permitted.delete('password_confirmation')
+    end
+
+    current_password = params[:current_password].to_s.scrub.delete("\0")
+    @current_password_error = nil
+    if changing_email || changing_password
+      if current_password.empty?
+        @current_password_error = pat(:current_password_hint)
+      elsif !admin_own_password?(current_password)
+        @current_password_error = pat(:current_password_invalid)
+      end
+    end
+
+    if admin_save(@record, permitted, !@current_password_error && !password_missing, permitted.keys)
+      flash[:success] = pat(changing_password ? :password_changed : :profile_updated)
+      redirect url(:profile, :edit)
+    else
+      @record.errors.add(:password, <%= orm == :sequel ? "'cannot be blank'" : ':blank' %>) if password_missing
+      render 'profile/edit'
+    end
+  end
+end
