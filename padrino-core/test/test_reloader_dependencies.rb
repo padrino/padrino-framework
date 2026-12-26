@@ -2478,6 +2478,17 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should forget an autoload that a file of lib no longer has' do
+      write_service
+      write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
+      start
+      assert_equal %w[rateold], bodies('/rate')
+      write('lib/reloader_word.rb', '')
+      visit('/order')
+      refute Object.const_defined?(:ReloaderRate, false)
+    end
+
     it 'should find a class that moves into lib after an edit of something else' do
       mount_with_texts('Gem', reload: false)
       write_service
@@ -3278,6 +3289,7 @@ describe 'Reloading models and other dependencies' do
         I18n.locale
       end
       I18n.locale = :fr
+      in_project { ReloaderShop::App.new }
       edit('lib/zeta.rb', ':de', ':es')
       visit('/order')
       assert_equal %i[es de fr], [*languages, I18n.locale]
