@@ -52,6 +52,12 @@ describe 'ActiveRecord tasks' do
     File.join(@root, 'db', 'development.db')
   end
 
+  # Asks the database: new tables can still be in a file next to it.
+  def migrated?(path)
+    require 'sqlite3'
+    SQLite3::Database.new(path) { |db| return db.execute("SELECT 1 FROM sqlite_master WHERE name = 'widgets'").any? }
+  end
+
   def use_database(path)
     boot = File.join(@root, 'config', 'boot.rb')
     File.write(boot, File.read(boot).sub("Padrino.root('db', 'development.db')", path.inspect))
@@ -98,7 +104,7 @@ describe 'ActiveRecord tasks' do
 
   # A boot for a server adapter whose connections are faked: verifying a connection
   # raises +probe_error+, or NoDatabaseError if the database is +missing+.
-  def fake_server_boot(adapter, missing:, probe_error: nil, create_error: nil, options: {})
+  def fake_server_boot(adapter, missing:, probe_error: nil, create_error: nil, connected: true, options: {})
     File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
       require 'padrino-core'
       require 'active_record'
@@ -119,13 +125,14 @@ describe 'ActiveRecord tasks' do
       fake.define_singleton_method(:create_database) do |name, *|
         #{create_error ? "raise #{create_error}, 'create'" : '$calls << [:create, name]'}
       end
+      current = #{connected ? "{ database: 'app_db' }" : 'nil'}
       ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
-        db = config.is_a?(Hash) ? config[:database] : 'app_db'
-        $calls << [:connect, db]
+        current = config.is_a?(Hash) ? config : { database: 'app_db' }
+        $calls << [:connect, current[:database]]
       end
       ActiveRecord::Base.define_singleton_method(:connection) { fake }
       %i[connection_config connection_db_config].each do |name|
-        ActiveRecord::Base.define_singleton_method(name) { { database: 'app_db' } }
+        ActiveRecord::Base.define_singleton_method(name) { current || raise(ActiveRecord::ConnectionNotEstablished) }
       end
       at_exit { $stdout.puts "CALLS \#{$calls.inspect}" }
     RUBY
@@ -156,19 +163,40 @@ describe 'ActiveRecord tasks' do
     end
   end
 
+  it 'should leave the database of the environment to later tasks if only models connect' do
+    fake_server_boot('postgresql', missing: false, connected: false)
+    out, = rake 'ar:drop', 'ar:create'
+    assert_match(/\[:drop, "app_db"\], \[:connect, "app_db"\].*\[:connect, "app_db"\]\]$/, out)
+    refute_match(/\[:connect, "postgres"\]\]$/, out)
+  end
+
+  it "should go back to the app's own connection after a task that failed" do
+    fake_server_boot('postgresql', missing: false)
+    File.write(File.join(@root, 'Rakefile'), <<~RUBY, mode: 'a')
+      task(failing: :skeleton) do
+        with_database(:development) { ActiveRecord::Base.establish_connection(database: 'other') && raise('failed') }
+      rescue RuntimeError
+        nil
+      end
+    RUBY
+    out, = rake 'failing'
+    assert_includes out, '[:connect, "other"], [:connect, "app_db"]]'
+    assert_includes rake('ar:charset').first, 'CALLS []' # it never left
+  end
+
   it 'should migrate the database of the environment after creating or dropping others' do
     boot = File.join(@root, 'config', 'boot.rb')
     File.write(boot, File.read(boot).sub(' } }', " }, test: { adapter: 'sqlite3', database: Padrino.root('db', 'test.db') } }"))
     2.times do
       rake 'ar:drop:all', 'ar:create:all', 'ar:migrate'
-      assert_includes File.binread(database), 'widgets'
-      refute_includes File.binread(File.join(@root, 'db', 'test.db')), 'widgets'
+      assert migrated?(database)
+      refute migrated?(File.join(@root, 'db', 'test.db'))
     end
 
     File.write(boot, File.read(boot).sub('{ development: {', '{ development: { primary: {').sub(' }, test: {', ' }, animals: {').sub(' } }', ' } } }'))
     rake 'ar:drop', 'ar:create', 'ar:migrate'
-    assert_includes File.binread(database), 'widgets'
-    refute_includes File.binread(File.join(@root, 'db', 'test.db')), 'widgets'
+    assert migrated?(database)
+    refute migrated?(File.join(@root, 'db', 'test.db'))
   end
 
   it 'should read the charset and collation of a trilogy database' do
