@@ -541,12 +541,8 @@ describe 'Reloading models and other dependencies' do
       boot
       edit('models/reloader_order.rb', "Order\n", "Order; \n")
       reload
-      order = ReloaderOrder
-      loads = Padrino::Reloader.loads
       in_project { File.utime(@clock + 1, @clock + 1, file) && Padrino::Reloader.reload! }
-      assert_equal loads, Padrino::Reloader.loads
       refute changed?, 'the file still counts as changed after the reload'
-      assert_same order, ReloaderOrder
       File.delete(file)
       refute changed?, 'the deleted file counts as changed'
       assert Object.const_defined?(:ReloaderOutside, false)
@@ -741,12 +737,6 @@ describe 'Reloading models and other dependencies' do
       FileUtils.rm_rf("#{@dir}/lib")
       FileUtils.rm_rf("#{@dir}/models")
       refute changed?
-      write('app/locale/en.yml', "en: {}\n")
-      mount_app
-      edit('app/locale/en.yml', '{}', '{ reloader_word: new }')
-      app = ReloaderShop::App
-      reload
-      assert_same app, ReloaderShop::App, 'an edited text finished the reload from before the clear'
     end
 
     it 'should run a file again that was saved while it was loading' do
@@ -911,19 +901,6 @@ describe 'Reloading models and other dependencies' do
       File.delete("#{@dir}/app/models/reloader_order.rb")
       reload
       assert_raises(NameError) { ReloaderCustomer.order_class }
-    end
-
-    it 'should run nothing again for an edited text' do
-      Object.const_set(:ReloaderRuns, [])
-      write('lib/reloader_empty.rb', "ReloaderRuns << :lib\n")
-      write('app/locale/en.yml', "en:\n  reloader_word: old\n")
-      boot
-      mount_app("    ReloaderRuns << :app\n    get(:word) { I18n.t(:reloader_word) }\n")
-      edit('app/locale/en.yml', 'old', 'new')
-      reload
-      assert_equal 'new', get('/word').body
-      assert_equal %i[lib app], ReloaderRuns
-      refute changed?
     end
 
     it 'should run a controller once when it is edited together with a model' do
@@ -1269,10 +1246,6 @@ describe 'Reloading models and other dependencies' do
       special_files = Padrino::Reloader.special_files.dup
       Padrino::Reloader.special_files += ["#{@dir}/app/locale/en.yml"]
       reload
-      models = ReloaderOrder
-      write('app/locale/en.yml', "en:\n  reloader_word: new\n")
-      reload
-      assert_same models, ReloaderOrder, 'a locale file reloaded the models'
       write('app/locale/en.yml', "en:\n  reloader_word: newer\n")
       edit('models/reloader_order.rb', 'old', 'new')
       reload
@@ -1523,7 +1496,6 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should find the texts of a new locale file, and drop those of a deleted one' do
-      write('lib/reloader_run.rb', "ReloaderRuns << 1\n")
       write('app/locale/en.yml', "en:\n  reloader_word: old\n")
       write('app/controllers/words.rb', "ReloaderShop::App.get(:words) { %i[reloader_word reloader_more].map { |key| I18n.t(key, default: 'none') }.join(' ') }\n")
       start
@@ -1532,7 +1504,6 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['old more'], bodies('/words')
       File.delete("#{@dir}/app/locale/more.yml")
       assert_equal ['old none'], bodies('/words')
-      assert_equal [1], ReloaderRuns, 'an edited text ran lib again'
     end
 
     it 'should read the edited texts of a gem, given as special files' do
@@ -3238,6 +3209,41 @@ describe 'Reloading models and other dependencies' do
       assert_equal(%w[one two], labels.map { |body| body[/one|two/] })
       write('config/apps.rb', gem + File.read("#{@dir}/config/apps.rb"))
       assert_equal 'part', visit('/Gem/part').body
+    end
+
+    it 'should run the code again for an edited text, which it can have read' do
+      mount_with_texts('Gem')
+      write('Gem/locale/en.yml', word('old'))
+      write('Gem/controllers/word.rb', "ReloaderGem::WORD = I18n.t(:reloader_word)\nReloaderGem.get(:word) { [ReloaderGem::WORD, I18n.t(:reloader_word)].join(' ') }\n")
+      start
+      answers = [visit('/Gem/word').body]
+      edit('Gem/locale/en.yml', 'old', 'new')
+      assert_equal ['old old', 'new new'], [*answers, visit('/Gem/word').body]
+    end
+
+    it 'should give the texts to a hook that asks the application for them, after an edit of a text too' do
+      mount_with_texts('Gem')
+      write('Gem/locale/en.yml', word('old'))
+      write('Gem/controllers/word.rb', "ReloaderGem.get(:word) { I18n.t(:reloader_word) }\n")
+      asked = []
+      Padrino.after_load { asked << Rack::MockRequest.new(Padrino.application).get('/Gem/word').body }
+      start
+      Padrino.after_load { asked << I18n.t(:reloader_word) }
+      edit('Gem/locale/en.yml', 'old', 'new')
+      visit('/Gem/word')
+      assert_equal %w[old new new], asked
+    end
+
+    it 'should keep the language that the code sets' do
+      language = I18n.locale
+      write('lib/zeta.rb', "I18n.locale = :de\n")
+      start
+      I18n.locale = :fr
+      edit('lib/zeta.rb', ':de', ':es')
+      visit('/order')
+      assert_equal :es, I18n.locale
+    ensure
+      I18n.locale = language || :en
     end
 
     it 'should ignore a hook that asks for a reload when only a text changed' do

@@ -76,25 +76,17 @@ module Padrino
     end
 
     ##
-    # Loads the code of the project again if any of it changed: models, lib, config/apps.rb and the
-    # applications. An edited text (a locale file) is only read again.
+    # Loads the code of the project again: models, lib, config/apps.rb and the applications. An edited text (a
+    # locale file) does the same, as the code can have read it.
     #
     def reload!
       refused, changed = changed_files.partition { |file| refused_files.include?(file) }
       refused.each { |file| skip_untracked(file) }
-      changed -= locale_files
-      excluded, code = changed.partition { |file| feature_excluded?(file) }
-      return load_again(code) if code.any? || @last_load # as when the new file that failed is deleted
-
-      excluded.each { |file| safe_load(file) }
-      once do
-        keep_lists do
-          Padrino.before_load.each(&:call)
-          Padrino.after_load.each(&:call)
-          Padrino.mounted_apps.each { |mounted| add_texts(mounted.app_obj) }
-          reload_texts
-        end
-      end
+      return if changed.empty? && refused.any? && !@last_load
+      code = changed - locale_files
+      excluded, edited = code.partition { |file| feature_excluded?(file) }
+      excluded.each { |file| safe_load(file) } if edited.empty? && !@last_load
+      load_again(edited)
     end
 
     ##
@@ -105,7 +97,13 @@ module Padrino
     #
     # @private
     def load_again(edited = [], app: nil)
-      once { load_project(edited, app) }
+      return if @loading # a hook asks for it
+      begin
+        @loading = true
+        in_first_language { without_app_texts { load_project(edited, app) } }
+      ensure
+        @loading = nil
+      end
     end
 
     ##
@@ -392,30 +390,21 @@ module Padrino
     private
 
     ##
-    # Runs a reload, unless one of its hooks asks for it.
-    #
-    def once(&block)
-      return if @loading
-      begin
-        @loading = true
-        in_first_language { without_app_texts(&block) }
-      ensure
-        @loading = nil
-      end
-    end
-
-    ##
     # Runs the block in the language of the start, not that of the last request this thread answered: only an
-    # application may have texts in that one, and then I18n finds none until it's set up.
+    # application may have texts in that one, and then I18n finds none until it's set up. The thread keeps its own
+    # unless the code sets one.
     #
     def in_first_language
       return yield unless defined?(I18n)
-      language = I18n.config
+      first = @first_language || I18n::Config.new
+      last = I18n.config
       begin
-        I18n.config = @first_language ? @first_language.dup : I18n::Config.new
+        I18n.config = first.dup
         yield
+        chosen = I18n.locale unless I18n.locale == first.locale
       ensure
-        I18n.config = language
+        I18n.config = last
+        I18n.locale = chosen if chosen
       end
     end
 
