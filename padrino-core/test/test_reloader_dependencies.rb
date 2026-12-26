@@ -3508,12 +3508,12 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old new], answers + bodies('/line')
     end
 
-    it 'should load what a file of lib needs that only an application which does not reload requires' do
+    it 'should load what a model needs that only an application which does not reload requires' do
       mount_with_texts('Gem', reload: false)
       write('services/rate.rb', "class ReloaderRate; OF = 'old'; end\n")
       edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/rate'\nclass ReloaderGem")
       write('lib/alpha.rb', "require_relative '../Gem/app'\n")
-      write('lib/beta.rb', "ReloaderRuns << (defined?(ReloaderRate) ? :beta : :missing)\nReloaderBeta = ReloaderRate::OF\n")
+      write('models/beta.rb', "ReloaderRuns << (defined?(ReloaderRate) ? :beta : :missing)\nReloaderBeta = ReloaderRate::OF\n")
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderBeta }\n")
       start
       answers = bodies('/rate')

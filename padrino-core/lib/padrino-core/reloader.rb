@@ -135,13 +135,11 @@ module Padrino
     end
 
     ##
-    # Records what loads with +autoload+, ahead of the files that may name it (see #lasting_autoloads).
+    # Records what loads with +autoload+, ahead of the files that may name it.
     #
     # @private
     def record_autoloads(**options)
-      known = autoloads.dup # such as those of lib
       with_silence { all_constants(**options) }
-      autoloads.each { |path, feature| lasting_autoloads[path] = feature unless known.key?(path) }
     end
 
     ##
@@ -245,9 +243,9 @@ module Padrino
       @stayed = nil # whose files are unloaded too
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = @steady_autoloads = nil
+      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -493,8 +491,6 @@ module Padrino
       # The file of a constant to keep runs again only when it's edited itself.
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
-      # ceiling: gives back those of files that run again too, as nothing tells which file an autoload is from.
-      @steady_autoloads = steady.any? ? autoloads.dup : {}
       staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
@@ -886,6 +882,7 @@ module Padrino
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
       remove_constants(constants, paths, modules)
+      remove_autoloads(paths) if modules
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
@@ -915,10 +912,19 @@ module Padrino
       gone = {}.compare_by_identity # what is inside these goes with them
       going.reverse_each do |constant|
         gone[constant.value] = true if constant.named
-        remove_from(constant.namespace, constant.name, constant.path) unless gone[constant.namespace]
+        remove_from(constant.namespace, constant.name, constant.path, paths) unless gone[constant.namespace]
       end
 
       staying.each { |constant| reset_concern(constant.value) if paths.include?(constant.file) && concern?(constant.value) }
+    end
+
+    # Removes what these files leave to +autoload+, which they declare again if they still want it.
+    def remove_autoloads(paths)
+      autoloads.reject! do |_, declared|
+        next unless paths.include?(declared.file)
+        module_call(declared.namespace, :remove_const, declared.name) if module_call(declared.namespace, :autoload?, declared.name, false)
+        true
+      end
     end
 
     def forget(file)
@@ -948,6 +954,10 @@ module Padrino
     end
     private_constant :Constant
 
+    # What +autoload+ finds, and the file that said so.
+    Autoload = Struct.new(:namespace, :name, :feature, :file)
+    private_constant :Autoload
+
     # What Ruby gives as the file of code in a string: before 3.3, it doesn't say which file evaluated it.
     EVALUATED = /\A\(eval(?: at (?<file>.+):\d+)?\)/.freeze
     private_constant :EVALUATED
@@ -965,12 +975,15 @@ module Padrino
       constants.bind_call(namespace, false).each do |name|
         path = "#{prefix}#{name}"
         feature = autoload.bind_call(namespace, name, false)
-        next autoloads[path] = feature if feature
-        value = get.bind_call(namespace, name, false)
-        named = ::Module === value && name_of.bind_call(value) == path
         file  = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
         file  = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
         file  = file[EVALUATED, :file] || file if file
+        if feature
+          autoloads[path] = Autoload.new(namespace, name, feature, file) unless file == __FILE__ # see #remove_from
+          next
+        end
+        value = get.bind_call(namespace, name, false)
+        named = ::Module === value && name_of.bind_call(value) == path
         all_constants(value, "#{path}::", found, within: within) if named && !::Object.equal?(value) && (within.nil? || within.match?(file))
         found << Constant.new(namespace, name, path, file, value, named)
       rescue NameError # JRuby lists Java constants that it can't get
@@ -1095,28 +1108,21 @@ module Padrino
       gone.include?(name)
     end
 
-    def remove_from(namespace, name, path)
+    ##
+    # Removes a constant, which +autoload+ finds again unless the file that said so is among those that go.
+    #
+    def remove_from(namespace, name, path, files = [])
       module_call(namespace, :remove_const, name)
-      feature = @steady_autoloads&.fetch(path, nil)
-      feature = nil unless feature && File.file?(feature_path(feature))
-      feature = lasting_autoloads.fetch(path, feature)
-      module_call(namespace, :autoload, name, feature) if feature
+      declared = autoloads[path]
+      module_call(namespace, :autoload, name, declared.feature) if declared && !files.include?(declared.file)
       logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
     end
 
     ##
-    # The feature that each constant to load with +autoload+ comes from, by its path.
+    # What each constant to load with +autoload+ comes from, by its path.
     #
     def autoloads
       @autoloads ||= {}
-    end
-
-    ##
-    # Those of boot.rb, the before_load hooks and the initializers, which don't run again: a constant that goes
-    # gets it back, as at the boot.
-    #
-    def lasting_autoloads
-      @lasting_autoloads ||= {}
     end
 
     ##
@@ -1124,7 +1130,7 @@ module Padrino
     #
     def autoloaded_files(files)
       names = files.map { |file| File.basename(file, '.rb') }
-      features = autoloads.values.select { |feature| names.include?(File.basename(feature, '.rb')) }
+      features = autoloads.values.map(&:feature).select { |feature| names.include?(File.basename(feature, '.rb')) }
       features.map { |feature| feature_path(feature) }
     end
 
