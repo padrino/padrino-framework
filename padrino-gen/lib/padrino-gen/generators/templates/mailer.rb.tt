@@ -6,8 +6,7 @@
 #   to           user.email
 #   subject      'Welcome to the site!'
 #   locals       name: name
-#   content_type 'text/html'       # optional, defaults to plain/text
-#   via          :sendmail         # optional, to smtp if defined, otherwise sendmail
+#   content_type :html             # optional, defaults to :plain
 #   render       'registration_email'
 # end
 #
