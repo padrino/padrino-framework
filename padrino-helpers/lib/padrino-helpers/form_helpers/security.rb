@@ -50,7 +50,7 @@ module Padrino
           app = settings
           return app.protect_from_csrf if app.respond_to?(:protect_from_csrf)
 
-          respond_to?(:env) && !env['rack.session'].nil?
+          respond_to?(:env) && !env.nil? && !env['rack.session'].nil?
         end
 
         ##

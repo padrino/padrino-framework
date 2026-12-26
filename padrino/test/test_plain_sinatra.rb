@@ -9,8 +9,9 @@ describe 'Padrino in a plain Sinatra app' do
   LIBS = Dir[File.expand_path('../../padrino-*/lib', __dir__)].freeze
 
   # What the last line of +code+ gives. The app is App; +get+ and +post+ request a page of it.
-  def in_sinatra(code, libs: LIBS)
+  def in_sinatra(code, without: nil)
     script = <<~RUBY
+      $LOAD_PATH.reject! { |path| path.include?(#{without.inspect}) } if #{!without.nil?}
       require 'sinatra/base'
       require 'rack/mock'
       class App < Sinatra::Base
@@ -32,8 +33,8 @@ describe 'Padrino in a plain Sinatra app' do
       Dir.mkdir("#{dir}/posts")
       File.write("#{dir}/posts/show.erb", '<%= "<i>" %><%= post %>')
       File.write("#{dir}/app.rb", script)
-      env = { 'RACK_ENV' => 'test', 'PADRINO_LOG_LEVEL' => nil }
-      out, err, status = Open3.capture3(env, RbConfig.ruby, *libs.flat_map { |lib| ['-I', lib] }, "#{dir}/app.rb", chdir: dir)
+      env = { 'RACK_ENV' => 'test', 'PADRINO_LOG_LEVEL' => nil, 'PADRINO_ROOT' => nil }
+      out, err, status = Open3.capture3(env, RbConfig.ruby, *LIBS.flat_map { |lib| ['-I', lib] }, "#{dir}/app.rb", chdir: dir)
       assert status.success?, err
       out[/RESULT:(.*)\z/m, 1]
     end
@@ -49,6 +50,11 @@ describe 'Padrino in a plain Sinatra app' do
     assert_equal 2, html.scan('<form ').size
     assert_includes html, 'name="name"'
     refute_includes html, 'authenticity_token'
+  end
+
+  it 'should build forms outside a request' do
+    result = in_sinatra("require 'padrino-helpers'\n#{FORM}\nApp.new!.form_tag('/') { 'x' }")
+    assert_equal '<form action="/" accept-charset="UTF-8" method="post">x</form>', result
   end
 
   it 'should build forms with the token that Rack::Protection checks' do
@@ -96,7 +102,7 @@ describe 'Padrino in a plain Sinatra app' do
   end
 
   it 'should mail a text without padrino-helpers' do
-    result = in_sinatra(<<~RUBY, libs: LIBS.reject { |lib| lib.include?('padrino-helpers') })
+    result = in_sinatra(<<~RUBY, without: 'padrino-helpers')
       #{MAILER}
       App.get('/') { email(from: 'a@b.c', to: 'd@e.f', body: 'hello').body.to_s }
       get('/').body

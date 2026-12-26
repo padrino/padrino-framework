@@ -1,10 +1,5 @@
 require 'mail'
 require 'padrino-support/utils'
-begin
-  require 'padrino-helpers' # renders the templates
-rescue LoadError => e
-  raise unless e.path == 'padrino-helpers' # without that gem, a message can still have a body of its own
-end
 
 module Mail # @private
   class Message # @private
