@@ -59,7 +59,7 @@ describe 'Padrino::Api' do
       it 'should answer 400 to a body that is not JSON, without running the route' do
         ran = false
         json_app { post('/') { ran = true } }
-        ['{', '{"a":NaN}', "\xFF", "{\"a\":\"\xFF\"}", "\xEF\xBB\xBF{}"].each do |bad|
+        ['{', '{"a":NaN}', "\xFF", "{\"a\":\"\xFF\"}", "\xEF\xBB\xBF{}", "\0"].each do |bad|
           send_json(:post, '/', bad)
           assert_equal [400, 'application/json', { 'error' => 'The request body is not valid JSON' }], answer
         end
@@ -220,6 +220,7 @@ describe 'Padrino::Api' do
         assert_match(/RuntimeError.*visible/, answer.body)
 
         app = Class.new(base) do
+          set :environment, :development
           set :show_exceptions, false
           register Padrino::Api
         end
@@ -274,6 +275,7 @@ describe 'Padrino::Api' do
         json_app do
           get('/xml') { halt 422, { 'content-type' => 'application/xml' }, '<error/>' }
           get('/text') { halt 422, '<title> is required' }
+          get('/header') { halt 422, '<header> is missing' }
           get('/plain') { halt 409, { 'content-type' => 'text/plain' }, 'taken' }
           get('/empty') { content_type(:csv) && halt(401) }
           get('/page') { halt 404, params[:page] }
@@ -286,6 +288,9 @@ describe 'Padrino::Api' do
         assert_equal ['application/xml', '<error/>'], [last_response.media_type, body]
         get '/text'
         assert_equal [422, 'application/json', { 'error' => '<title> is required' }], answer
+        assert_nil headers['www-authenticate']
+        get '/header'
+        assert_equal [422, 'application/json', { 'error' => '<header> is missing' }], answer
         get '/problem'
         assert_equal [422, 'application/problem+json', { 'title' => 'Invalid' }], answer
         get '/plain'

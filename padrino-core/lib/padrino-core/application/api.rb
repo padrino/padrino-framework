@@ -68,7 +68,7 @@ module Padrino
         text = response.body.map(&:b).join.force_encoding(Encoding::UTF_8).scrub
         return text if json?(text, response['content-type'])
 
-        if text.empty? || text.match?(/\A\s*<(!doctype|!--|\?xml|html|head|body|h1)/i)
+        if text.empty? || text.match?(/\A\s*<(!doctype|!--|\?xml|(html|head|body|h1)\b)/i)
           text = Rack::Utils::HTTP_STATUS_CODES.fetch(response.status, 'Error')
         elsif exception && text == Rack::Utils.escape_html(exception.message)
           text = exception.message # Sinatra escapes the message of its own errors for HTML.
@@ -104,7 +104,7 @@ module Padrino
           json = text.dup.force_encoding(Encoding::UTF_8)
           raise JSON::ParserError, 'invalid UTF-8' unless json.valid_encoding?
 
-          fields = json.strip.empty? ? {} : JSON.parse(json)
+          fields = json.match?(/\A\s*\z/) ? {} : JSON.parse(json)
           fields.is_a?(Hash) ? fields : { '_json' => fields }
         end
       rescue JSON::ParserError

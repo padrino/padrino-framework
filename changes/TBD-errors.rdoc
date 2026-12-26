@@ -1,1 +1,1 @@
-- FIX #TBD In production, an `error do ... end` block of a parent class answers for its subclasses too, as it does in development. Each subclass answered with Padrino's own page instead (@nesquena)
+- FIX #TBD In production, an `error do ... end` block of a parent class answers for its subclasses too. Each subclass answered with Padrino's own page instead (@nesquena)
