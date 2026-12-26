@@ -2194,6 +2194,7 @@ describe 'Reloading models and other dependencies' do
 
     it 'should leave a file that an autoload finds until it is needed again' do
       write_service
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
       Object.autoload(:ReloaderRate, "#{@dir}/services/reloader_rate.rb")
       start
       assert_equal %w[rateold], bodies('/rate')
@@ -2203,6 +2204,36 @@ describe 'Reloading models and other dependencies' do
       write('services/reloader_rate.rb', "class ReloaderRate\n  def self.of; 'back'; end\nend\n")
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
       assert_equal %w[back], bodies('/rate')
+    end
+
+    { 'config/boot.rb' => ->(source) { require(write('config/boot.rb', source)) }, 'an initializer' => ->(source) { initializer(source) } }.each do |place, set|
+      it "should keep an autoload of #{place} that a file of lib used as it loaded" do
+        write_service
+        write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
+        Padrino::Reloader.exclude << "#{@dir}/config/initializers"
+        instance_exec("Object.autoload(:ReloaderRate, '#{@dir}/services/reloader_rate')\n", &set)
+        write('lib/reloader_word.rb', "ReloaderRate.name\n")
+        start
+        assert_equal %w[rateold], bodies('/rate')
+        write('lib/reloader_word.rb', "# doesn't need it now\n")
+        assert_equal %w[rateold], bodies('/rate')
+      ensure
+        Padrino::Reloader.exclude.delete("#{@dir}/config/initializers")
+      end
+    end
+
+    it 'should bring back a file that an initializer loads, also once no other requires it' do
+      write_service
+      initializer("require '#{@dir}/services/reloader_rate'\n")
+      write('lib/reloader_word.rb', "require '#{@dir}/services/reloader_rate'\n")
+      start
+      edit_order
+      assert_equal %w[ratenew], bodies('/rate')
+      write('lib/reloader_word.rb', "# doesn't need it now\n")
+      2.times do
+        assert_equal %w[ratenew], bodies('/rate')
+        edit('models/reloader_order.rb', "'new'", "'new' ")
+      end
     end
 
     it 'should bring back a file that one which stays required' do
