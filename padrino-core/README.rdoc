@@ -127,7 +127,7 @@ You can also do more complex route alias definitions:
   # app/controllers/example.rb
   SimpleApp.controllers :posts do
     get :index do
-      ...
+      # url generated is '/posts'
     end
 
     get :show, with: :id do
@@ -140,8 +140,8 @@ as well as mapping the route aliases to an explicit url:
 
   # app/controllers/example.rb
   SimpleApp.controllers do
-    get :index, :map => '/index' do
-      ...
+    get :index, map: '/index' do
+      # url generated is '/index'
     end
 
     get :account, map: '/the/accounts/:name/and/:id' do

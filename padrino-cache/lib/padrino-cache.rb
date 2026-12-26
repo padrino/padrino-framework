@@ -10,7 +10,7 @@ module Padrino
     # Returns the caching engine.
     #
     # @example
-    #   # with: Padrino.cache = Padrino::Cache.new(:File, dir: /my/cache/path)
+    #   # with: Padrino.cache = Padrino::Cache.new(:File, dir: '/my/cache/path')
     #   Padrino.cache['val'] = 'test'
     #   Padrino.cache['val'] # => 'test'
     #   Padrino.cache.delete('val')

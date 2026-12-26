@@ -335,7 +335,8 @@ do our user a favor and instantly re-render the feed.
         username = params[:username]
 
         # check here that the visitor may delete this tweet
-        Tweet.first(username: username, id: params[:id]).destroy
+        tweet = Tweet.first(username: username, id: params[:id]) || halt(404)
+        tweet.destroy
         expire("feed_for_#{username}")
 
         redirect url(:tweets, :feed, username: username)

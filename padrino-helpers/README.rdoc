@@ -24,18 +24,21 @@ such as within a layout. One such popular example is including assets onto the l
 
 Added to a template, this will capture the includes from the block and allow them to be yielded into the layout:
 
-  <%# app/views/layout.erb %>
+  <%# app/views/layouts/application.erb %>
   <head>
     <title>Example</title>
     <%= stylesheet_link_tag 'style' %>
     <%= yield_content :assets %>
   </head>
+  <body>
+    <%= yield %>
+  </body>
 
 This will automatically insert the contents of the block (in this case a stylesheet include) into the
 location the content is yielded within the layout. You can also check if content exists for a block using
 <tt>content_for?(:assets)</tt> which returns true if content exists.
 
-The capture_html and the concat_content methods allow content to be manipulated and stored for use in building
+The capture_html and the concat_safe_content methods allow content to be manipulated and stored for use in building
 additional helpers accepting blocks or displaying information in a template. One example is the use of
 these in constructing a simplified 'form_tag' helper which accepts a block.
 
@@ -43,11 +46,11 @@ these in constructing a simplified 'form_tag' helper which accepts a block.
   def form_tag(url, options={}, &block)
     # ... truncated ...
     inner_form_html = capture_html(&block)
-    concat_content '<form>' + inner_form_html + '</form>'
+    concat_safe_content '<form>' + inner_form_html + '</form>'
   end
 
 This will capture the template body passed into the form_tag block and then append the content
-to the template through the use of <tt>concat_content</tt>. Note have been built to work for both haml and erb
+to the template through the use of <tt>concat_safe_content</tt>, which doesn't escape it: escape what your visitors wrote. Both have been built to work for both haml and erb
 templates using the same syntax.
 
 For more information on using output helpers, check out the guide for
@@ -203,10 +206,10 @@ There is also an alias for escape_html called <tt>h</tt> for even easier usage w
 Format helpers also includes a number of useful text manipulation functions such as <tt>simple_format</tt>,
 <tt>pluralize</tt>, <tt>word_wrap</tt>, <tt>truncate</tt> and <tt>truncate_words</tt>.
 
-  simple_format("hello\nworld") # => "<p>hello<br/>world</p>"
+  simple_format("hello\nworld") # => "<p>hello\n<br />world</p>"
   pluralize(2, 'person') => '2 people'
-  word_wrap('Once upon a time', line_width: 8) => "Once upon\na time"
-  truncate("Once upon a time in a world far far away", length: 8) => "Once upon..."
+  word_wrap('Once upon a time', line_width: 8) => "Once\nupon a\ntime"
+  truncate("Once upon a time in a world far far away", length: 8) => "Once ..."
   truncate_words("Once upon a time in a world far far away", length: 4) => "Once upon a time..."
 
 These helpers can be invoked from any route or view within your application.
