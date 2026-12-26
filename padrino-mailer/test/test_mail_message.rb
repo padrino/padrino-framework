@@ -69,6 +69,26 @@ describe "Padrino's message and the mail gem's" do
     assert_equal '[[[Message, Part]], [true, true]]', out
   end
 
+  it 'should give helpers to the emails of every app, their parts included' do
+    out, = run_script(<<~'RUBY')
+      require 'padrino-core'
+      require 'padrino-helpers'
+      require 'padrino-mailer'
+      Padrino::Mailer.helpers(Module.new { def shout(text); text.upcase; end }) { def signature; 'The team'; end }
+      Padrino::Mailer.helpers Padrino::Helpers::NumberHelpers
+      app = Sinatra.new(Padrino::Application) { register Padrino::Mailer; set :delivery_method, :test }
+      message = app.email do
+        to 'a@example.com'
+        from 'b@example.com'
+        subject shout('hi')
+        text_part { body erb('<%= signature %> <%= number_to_currency(5) %>') }
+        html_part { body erb('<b><%= shout(signature) %></b>') }
+      end
+      print [message.subject, message.text_part.body.to_s, message.html_part.body.to_s, Mail.new.respond_to?(:signature)].inspect
+    RUBY
+    assert_equal '["HI", "The team $5.00", "<b>THE TEAM</b>", false]', out
+  end
+
   it 'should find a template that changed its engine while the app reloads templates' do
     Dir.mktmpdir do |views|
       folder = File.join(views, 'mailers', 'sample')

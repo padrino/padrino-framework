@@ -45,6 +45,27 @@ module Padrino
       end
       alias included registered
 
+      ##
+      # Gives the templates and blocks of every email methods of their own, as +helpers+
+      # does for the pages of an app.
+      #
+      # @param [Array<Module>] extensions Modules with the helpers.
+      # @yield Defines helpers.
+      #
+      # @example In config/boot.rb
+      #   Padrino::Mailer.helpers Padrino::Helpers::NumberHelpers do
+      #     def signature
+      #       'The Padrino team'
+      #     end
+      #   end
+      #
+      def helpers(*extensions, &block)
+        [Message, Part].each do |mail|
+          mail.include(*extensions) if extensions.any?
+          mail.class_eval(&block) if block
+        end
+      end
+
       private
 
       # Stays out of the app's ancestors, where Message and Part would hide classes of the app with

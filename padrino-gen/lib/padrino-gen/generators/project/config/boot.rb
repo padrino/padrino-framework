@@ -40,10 +40,7 @@ Bundler.require(:default, RACK_ENV)
 #
 # ## Add helpers to mailer
 #
-# [Padrino::Mailer::Message, Padrino::Mailer::Part].each do |mail|
-#   mail.include Padrino::Helpers::NumberHelpers
-#   mail.include Padrino::Helpers::TranslationHelpers
-# end
+# Padrino::Mailer.helpers Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers
 
 ##
 # Require initializers before all other dependencies.
