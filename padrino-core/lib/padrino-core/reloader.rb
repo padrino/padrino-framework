@@ -418,18 +418,16 @@ module Padrino
       staying = Set.new(project_files(all) - (tracked_files | set_up) + locale_files + kept)
       mounted = lasting(journal.steps, :mounted_apps, staying).map(&:app_obj)
       places = last_places
-      direct = places.select { |file, _| [nil, file].include?(loaders[file]) }
-      own_files.merge(direct.keys)
+      own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
       own_files.subtract(autoloaded_files(own_files))
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = journal.behind(:before_load, :before_load).flat_map(&:added)
       later_hooks = lasting(journal.behind(:after_load, :after_load), :after_load, staying)
       classes = constants.select(&:class?).map(&:value)
-      required = (places.keys - own_files.to_a).to_h { |file| [file, loaders[file]] }
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
-      LastLoad.new(places: places, direct: direct, parts: parts.dup, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
+      LastLoad.new(places: places, parts: parts.dup, staying: staying, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes, late_hooks: late_hooks, later_hooks: later_hooks)
     end
 
@@ -796,7 +794,8 @@ module Padrino
         next unless $LOADED_FEATURES.include?(file)
         while (other = left_out[file].first)
           yield other unless $LOADED_FEATURES.include?(other)
-          left_out[file].shift # behind that: one that has to wait comes again
+          loaders[other] = file # which has the place that a reload loads it in
+          left_out[file].shift # only now, as it may have to wait
         end
         left_out.delete(file)
       end

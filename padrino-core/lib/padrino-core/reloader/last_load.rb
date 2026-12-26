@@ -23,18 +23,17 @@ module Padrino
       attr_reader :later_hooks
 
       ##
-      # +direct+ has the places of the files that no other one required, +parts+ those that a file which runs again
-      # requires again, whatever else loaded them, +required+
-      # the files that another one requires, with that one, and those that +autoload+ finds,
+      # +parts+ has the files that a file which runs again requires again, whatever else loaded them, +own+ those
+      # that a reload loads itself, +loaders+ the file that required each,
       # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, direct:, parts:, staying:, required:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:)
+      def initialize(places:, parts:, staying:, own:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:)
         @places = places
-        @direct = direct
         @parts = parts
         @staying = staying
-        @required = required
+        @own = own
+        @loaders = loaders
         @loaded = loaded
         @set_up = set_up
         @ahead = ahead
@@ -65,7 +64,9 @@ module Padrino
         ahead = @ahead & dependencies
         dependencies -= ahead
         behind = (loaded_files - ahead - dependencies - @parts.to_a).group_by do |file|
-          dependencies.rindex { |other| @direct.key?(other) && @direct[other] < places.fetch(file, -1) }
+          loader = @loaders[file]
+          next dependencies.index(loader) if loader != file && dependencies.include?(loader)
+          dependencies.rindex { |other| [nil, other].include?(@loaders[other]) && places.fetch(other, Float::INFINITY) < places.fetch(file, -1) }
         end
         [*ahead, *behind[nil], *dependencies.flat_map.with_index { |file, index| [file, *behind[index]] }]
       end
@@ -76,7 +77,7 @@ module Padrino
       #
       def files
         others = places.keys - staying.to_a - @set_up
-        others.select! { |file| !@required.key?(file) || staying.include?(@required[file]) }
+        others.select! { |file| @own.include?(file) || staying.include?(@loaders[file]) }
         (@app_files | others).sort_by.with_index { |file, index| [places.fetch(file, -1), index] }
       end
     end

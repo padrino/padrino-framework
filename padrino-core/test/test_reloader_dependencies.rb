@@ -2784,6 +2784,60 @@ describe 'Reloading models and other dependencies' do
       ensure
         Padrino::Reloader.enabled = true
       end
+
+      it "should keep the application that a file mounts ahead of naming a class of a later one#{' in production' unless reloads}" do
+        Padrino::Reloader.enabled = reloads
+        write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n") unless reloads
+        write('api/app.rb', "class ReloaderApi < Padrino::Application\n  get('/') { 'api' }\nend\n")
+        write('lib/reloader_a.rb', "Padrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\nPadrino.after_load { ReloaderB }\nReloaderB\n")
+        write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
+        start
+        2.times do |number|
+          assert_equal %w[api /api /], [visit('/api/').body, *@apps.map(&:uri_root)]
+          edit('lib/later/reloader_b.rb', 'end', "def try#{number}; end; end") if reloads
+        end
+      ensure
+        Padrino::Reloader.enabled = true
+      end
+
+      it "should load a part of a class again with the class, whatever else it requires#{' in production' unless reloads}" do
+        Padrino::Reloader.enabled = reloads
+        write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n") unless reloads
+        write('config/reloader_rates.rb', "ReloaderRuns << :rates\n")
+        write('lib/reloader_a.rb', "class ReloaderA\n  require_relative 'reloader_a/tax'\n  require_relative '../config/reloader_rates'\n  include ReloaderB\nend\n")
+        write('lib/reloader_a/tax.rb', "class ReloaderA\n  class Tax; end\nend\n")
+        write('lib/reloader_a/last/reloader_b.rb', "module ReloaderB; end\n")
+        write('app/controllers/tax.rb', "ReloaderShop::App.get(:tax) { ReloaderA::Tax.name }\n")
+        start
+        assert_equal ['ReloaderA::Tax', [:rates]], [visit('/tax').body, ReloaderRuns]
+      ensure
+        Padrino::Reloader.enabled = true
+      end
+    end
+
+    it 'should load again what a file of config required for one that has to wait, with the class of that one' do
+      extra = write('config/reloader_extra.rb', "require '#{write('parts/reloader_part.rb', "class ReloaderPart < ReloaderB; end\n")}'\n")
+      write('lib/reloader_a.rb', "class ReloaderB; end\nrequire '#{extra}'\nReloaderC\n")
+      write('lib/later/reloader_c.rb', "class ReloaderC; end\n")
+      write('app/controllers/part.rb', "ReloaderShop::App.get(:part) { (ReloaderPart.superclass.equal?(ReloaderB)).to_s }\n")
+      start
+      2.times do |number|
+        assert_equal 'true', visit('/part').body
+        edit('lib/later/reloader_c.rb', 'end', "def try#{number}; end; end")
+      end
+    end
+
+    it 'should show the text of the application that sets up last, also when an earlier one has the same file' do
+      shared = write('shared_texts/en.yml', "en:\n  reloader_word: shared\n")
+      write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :locale_path, ['#{shared}', '#{write('api/en.yml', "en:\n  reloader_word: api\n")}']\nend\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\n#{File.read("#{@dir}/config/apps.rb")}")
+      edit('app/app.rb', 'class App < Padrino::Application', "class App < Padrino::Application\n  set :locale_path, ['#{shared}']")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      start
+      2.times do |number|
+        assert_equal 'shared', visit('/word').body
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+      end
     end
 
     it 'should leave alone the same block of an earlier file when it takes back that of a file that failed' do
