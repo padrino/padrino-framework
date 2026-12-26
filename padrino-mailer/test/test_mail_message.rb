@@ -199,7 +199,7 @@ describe "Padrino's message and the mail gem's" do
           set :views, #{views.inspect}
           set :delivery_method, :test
           mailer(:sample) { email(:foo) { to 'a@example.com'; from 'b@example.com'; render 'foo' } }
-          mailer(:named) { %w[name name.plain].each { |file| email(file) { views #{stub.inspect}; render "/\#{file}" } } }
+          mailer(:named) { %w[name name.plain].each { |file| email(file) { to 'a@example.com'; from 'b@example.com'; views #{stub.inspect}; render "/\#{file}" } } }
         end
         app.deliver(:sample, :foo)
         %w[name name.plain].each { |file| app.deliver(:named, file) }
