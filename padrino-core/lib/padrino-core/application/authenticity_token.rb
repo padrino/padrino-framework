@@ -9,7 +9,7 @@ module Padrino
       @app = app
       @except = options[:except]
       @except = Array(@except) unless @except.is_a?(Proc)
-      require 'padrino-core/application/routing' if @except.is_a?(Array) && @except.any?
+      require 'padrino-core/application/routing' unless @except.is_a?(Proc) || @except.empty?
       super
     end
 
@@ -22,8 +22,8 @@ module Padrino
     end
 
     def except?(env)
-      return false unless @except
       return @except.call(env) if @except.is_a?(Proc)
+      return false if @except.empty?
 
       # A request is excepted only if every form of the path that can reach a route is. This
       # middleware has no route to ask for a format, so the forms without one count too, unless

@@ -182,6 +182,20 @@ describe 'Padrino in a plain Sinatra app' do
     assert_equal '403 200', result
   end
 
+  it 'should protect every path without a list of exceptions' do
+    ['', ', except: []', ', except: nil', ', except: ->(env) { false }'].each do |options|
+      result = in_sinatra(<<~RUBY)
+        require 'padrino-core/application/authenticity_token'
+        App.enable :sessions
+        App.use Padrino::AuthenticityToken#{options}
+        App.get('/') { 'home' }
+        App.post('/') { 'posted' }
+        [get('/').status, post('/').status].join(' ')
+      RUBY
+      assert_equal '200 403', result, options
+    end
+  end
+
   it 'should log requests' do
     result = in_sinatra(<<~RUBY)
       require 'stringio'
