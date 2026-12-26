@@ -3048,7 +3048,7 @@ describe 'Reloading models and other dependencies' do
       edit('Gem/app.rb', 'set :reload, false', "set :reload, false\n  set :other, 1")
       source = File.read("#{@dir}/models/reloader_order.rb")
       write('models/reloader_order.rb', "#{source}end\n")
-      assert_raises(SyntaxError) { visit('/Gem/list') }
+      capture_io { assert_raises(SyntaxError) { visit('/order') } }
       write('models/reloader_order.rb', source)
       assert_equal %w[list list], answers + bodies('/Gem/list')
     end

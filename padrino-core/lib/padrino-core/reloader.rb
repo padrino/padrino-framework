@@ -1071,7 +1071,7 @@ module Padrino
       return if gone.empty? && back.empty?
       @known_locales = locale_order
       missing_locales.subtract(back).merge(gone - deleted)
-      I18n.load_path = I18n.load_path.flatten - gone + back
+      I18n.load_path = @known_locales & (I18n.load_path.flatten - gone + back)
     end
 
     def missing_locales
