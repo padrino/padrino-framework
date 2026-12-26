@@ -520,7 +520,7 @@ module Padrino
     def brought_files(steady)
       files = $LOADED_FEATURES & MTIMES.keys # in the order in which they finished
       apps = files & Padrino.mounted_apps.map { |app| File.expand_path(app.app_file) }
-      steadies = steady.reject(&:last).map(&:first)
+      steadies = steady.reject(&:last).map(&:first) - [apps_file] # which runs again, also if it holds the application
       brought = (files & steadies).flat_map do |app_file|
         chain = chains[app_file]
         ahead = files.take(files.index(app_file)).reverse.take_while { |file| chain && chains[file].equal?(chain) && !apps.include?(file) }
