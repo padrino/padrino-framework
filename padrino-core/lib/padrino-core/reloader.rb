@@ -255,6 +255,7 @@ module Padrino
       begin
         loading_files << file
         modified = File.mtime(file)
+        take_back(journal.left_by(file))
         journal.record(file) { track_required(required) { with_silence { require(file) } } }
         MTIMES[file] = modified
         loaders[file] = loading_files.first
@@ -266,13 +267,13 @@ module Padrino
         end
         # With what it required, which may have opened its class again or added to Padrino. What it loaded with
         # require_dependencies has finished, and others may need it.
-        unload([file, *required])
+        give_up(file, required)
         retry if remove_mismatched(e, removed)
         settled = true
         raise
       ensure
         loading_files.delete(file)
-        unload([file, *required]) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
+        give_up(file, required) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
       end
     end
 
@@ -309,9 +310,10 @@ module Padrino
       features = $LOADED_FEATURES.dup
       begin
         loading_files << file
+        take_back(journal.left_by(file))
         required = journal.record(file) { with_silence { require(file) } }
       rescue Exception
-        app ? unload([file]) : rollback_untracked(file, $LOADED_FEATURES - features)
+        app ? give_up(file, []) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       ensure
         loading_files.delete(file)
@@ -621,6 +623,7 @@ module Padrino
     #
     def rollback_untracked(file, features)
       features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
+      journal.leave(file, features)
       features.each { |feature| $LOADED_FEATURES.delete(feature) }
       files = Set.new(features << file)
       Object.constants.each do |name|
@@ -744,17 +747,30 @@ module Padrino
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false, keep: false)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
-      added = journal.of(files)
+      added = keep ? [] : journal.of(files)
       remove_constants(constants, paths, modules)
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
       files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
-      added.each { |step| step.undone = true }
-      drop = added.flat_map(&:added)
+      take_back(added)
+    end
+
+    ##
+    # Removes what a file that failed and those it required had defined. What they added to Padrino stays until the
+    # file runs again: when it waits for another one, an application may load ahead of that, and needs the settings.
+    #
+    def give_up(file, required)
+      journal.leave(file, required)
+      unload([file, *required], keep: true)
+    end
+
+    def take_back(steps)
+      steps.each { |step| step.undone = true }
+      drop = steps.flat_map(&:added)
       lists { |_, list| list.replace(without(list, drop)) } if drop.any?
     end
 

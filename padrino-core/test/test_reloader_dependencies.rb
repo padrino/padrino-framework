@@ -2732,6 +2732,24 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    [true, false].each do |reloads|
+      it "should give an application the settings of a file that waits for another one, #{reloads ? 'and again after an edit' : 'in production'}" do
+        Padrino::Reloader.enabled = reloads
+        add = "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:%s] }\n"
+        write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
+        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
+        write('lib/reloader_a.rb', "#{add % 'a'}ReloaderB\n")
+        write('lib/reloader_b.rb', "#{add % 'b'}class ReloaderB; end\n")
+        start
+        (reloads ? 3 : 1).times do |number|
+          edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label") if number.positive?
+          assert_equal ['a b', 2], [visit('/names').body, in_project { Padrino.global_configurations.size }]
+        end
+      ensure
+        Padrino::Reloader.enabled = true
+      end
+    end
+
     it 'should put a new line of a file that an initializer requires ahead of what follows in the initializer' do
       write_marks
       file = write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\n")

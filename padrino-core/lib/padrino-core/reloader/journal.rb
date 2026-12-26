@@ -16,7 +16,7 @@ module Padrino
       # The +sources+ are the files and hooks that were running then, the innermost first; +number+ tells the
       # additions of that one apart.
       #
-      Step = Struct.new(:sources, :number, :list, :way, :arguments, :added, :undone) do
+      Step = Struct.new(:sources, :number, :list, :way, :arguments, :added, :undone, :left) do
         def place
           [sources.first, number]
         end
@@ -105,6 +105,20 @@ module Padrino
       #
       def of(files)
         @steps.select { |step| step.added && !step.undone && files.include?(step.owner) }
+      end
+
+      ##
+      # Notes that this file failed, so that what it and those it required added goes once it runs again.
+      #
+      def leave(file, required)
+        of([file, *required]).each do |step|
+          step.settle
+          step.left = file
+        end
+      end
+
+      def left_by(file)
+        @steps.select { |step| step.left && !step.undone && [step.left, step.owner].include?(file) }
       end
 
       ##
