@@ -86,12 +86,14 @@ module Padrino
       # * false_value: attributes with a "false" keyword (HTML, and the WAI-ARIA true/false, tristate and
       #   token states), so +false+ is written rather than dropped.
       # * nonce: +true+ writes the request's #csp_nonce, and nothing outside a request.
+      # * text: a Hash is written as text instead of expanding into nested attributes.
       ATTRIBUTE_RULES = {
         **attribute_rules.call(:boolean, BOOLEAN_ATTRIBUTES),
         **attribute_rules.call(:class, %i[class]),
         **attribute_rules.call(:empty_value, %i[autocorrect crossorigin popover preload translate]),
         **attribute_rules.call(:false_value, false_value_attributes),
-        **attribute_rules.call(:nonce, %i[nonce])
+        **attribute_rules.call(:nonce, %i[nonce]),
+        **attribute_rules.call(:text, %i[value])
       }.freeze
       private_constant :ATTRIBUTE_RULES
 
@@ -537,7 +539,7 @@ module Padrino
           name = TagHelpers.html_attribute_name(key)
           name = '_' if name.empty?
           all <<
-            if value.is_a?(Hash)
+            if value.is_a?(Hash) && rule != :text
               nested_values(name, value)
             elsif rule == :boolean && !value.is_a?(String) && !value.is_a?(Symbol)
               %(#{name}="#{name}" )
