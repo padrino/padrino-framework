@@ -442,8 +442,8 @@ module Padrino
             pending.each do |routes|
               routes.each do |(route, dest)|
                 route.to(&dest)
-                route.before_filters.flatten!
-                route.after_filters.flatten!
+                route.before_filters.flatten!(1)
+                route.after_filters.flatten!(1)
               end
             end
             @deferred_routes = nil
@@ -1151,7 +1151,7 @@ module Padrino
 
       def filter!(type, base = settings)
         filter! type, base.superclass if base.superclass.respond_to?(:filters)
-        base.filters[type].each { |block| instance_eval(&block) }
+        base.filters[type].each { |block| run_filter(block) }
       end
 
       # Runs the app's before filters for the route being tried. Each runs to its end at most once
@@ -1161,11 +1161,29 @@ module Padrino
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
           next if @_ran_filters[block]
-          next if Filter::SKIPPED.equal?(instance_eval(&block))
+          next if Filter::SKIPPED.equal?(run_filter(block))
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
         end
+      end
+
+      def run_filter(filter)
+        return instance_eval(&filter) unless filter.is_a?(Array)
+
+        pattern, conditions, block = filter
+        before_keys = @params.keys
+        kept = nil
+        ran = false
+        process_route(pattern, conditions) do |app, values|
+          block[app, values]
+          ran = true
+        ensure
+          kept = @params.slice(*before_keys)
+        end
+        ran ? nil : Filter::SKIPPED
+      ensure
+        kept&.each { |k, v| @params[k] = v unless @params.key?(k) }
       end
 
       # Returns only the route- and controller-level filters on +route_list+, excluding app-level

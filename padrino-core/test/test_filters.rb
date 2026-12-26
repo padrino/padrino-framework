@@ -2414,5 +2414,119 @@ describe 'Filters' do
       assert_equal 'handled', body
       assert_equal [:parent_before, :child_before, :error, [:parent_after, 500], [:child_after, 500]], events
     end
+
+    it 'runs Sinatra before and after filters added before register Padrino::Routing once in order with pattern and conditions' do
+      events = []
+      @app = Class.new(Sinatra::Base) do
+        set :environment, :test
+        before { events << :sin_before; params.delete(:drop_me) }
+        before('/users/:id') { |id| events << [:sin_pattern, id, params[:id]] }
+        before('/admin/:section') { |section| events << [:sin_admin, section] }
+        before(agent: /Bot/) { events << :sin_bot }
+        after { events << [:sin_after, response.status] }
+        after('/users/:id') { |id| response['X-User'] = id }
+
+        register Padrino::Routing
+
+        before { events << :pad_before }
+        after { events << :pad_after }
+
+        controller :items do
+          before { events << :ctrl_before }
+          get(:show, map: '/items/:id') { "item=#{params[:id]}" }
+        end
+
+        get(:first_user, map: '/users/:id') { events << :route1; pass }
+        get(:second_user, map: '/users/:id') { events << :route2; "id=#{params[:id]},drop=#{params[:drop_me]}" }
+        get(:admin, map: '/admin/settings') { "sec=#{params[:section]}" }
+      end
+
+      get '/users/42?drop_me=gone'
+      assert_equal 200, status
+      assert_equal 'id=42,drop=', body
+      assert_equal '42', last_response.headers['X-User']
+      assert_equal [:sin_before, [:sin_pattern, '42', '42'], :pad_before, :route1, :route2, [:sin_after, 200], :pad_after], events
+
+      events.clear
+      get '/admin/settings', {}, 'HTTP_USER_AGENT' => 'TestBot/1.0'
+      assert_equal 200, status
+      assert_equal 'sec=', body
+      assert_nil last_response.headers['X-User']
+      assert_equal [:sin_before, [:sin_admin, 'settings'], :sin_bot, :pad_before, [:sin_after, 200], :pad_after], events
+
+      events.clear
+      get '/items/7'
+      assert_equal 200, status
+      assert_equal 'item=7', body
+      assert_equal [:sin_before, :pad_before, :ctrl_before, [:sin_after, 200], :pad_after], events
+    end
+
+    it 'supports halt and pass inside Sinatra before filters added before register Padrino::Routing' do
+      events = []
+      @app = Class.new(Sinatra::Base) do
+        set :environment, :test
+        before('/secret') { events << :blocked; halt 403, 'denied' }
+        before('/passer') { events << :passed; pass; events << :unreachable }
+        register Padrino::Routing
+        get(:secret, map: '/secret') { events << :secret_route; 'ok' }
+        get(:passer, map: '/passer') { events << :passer_route; 'ok' }
+      end
+
+      get '/secret'
+      assert_equal 403, status
+      assert_equal 'denied', body
+      assert_equal [:blocked], events
+
+      events.clear
+      get '/passer'
+      assert_equal 200, status
+      assert_equal 'ok', body
+      assert_equal %i[passed passer_route], events
+    end
+
+    it 'runs Sinatra parent class filters and Padrino::Flash registered before Padrino::Routing' do
+      events = []
+      parent = Class.new(Sinatra::Base) do
+        set :environment, :test
+        before { events << :parent_sin_before }
+        after { events << :parent_sin_after }
+      end
+      @app = Class.new(parent) do
+        enable :sessions
+        register Padrino::Flash
+        register Padrino::Routing
+        before { events << :child_pad_before }
+        after { events << :child_pad_after }
+        post(:save, map: '/save') { redirect '/done', notice: 'saved!' }
+        get(:done, map: '/done') { "n=#{flash[:notice]}" }
+      end
+
+      post '/save'
+      assert_equal 302, status
+      assert_equal %i[parent_sin_before child_pad_before parent_sin_after child_pad_after], events
+
+      get '/done'
+      assert_equal 200, status
+      assert_equal 'n=saved!', body
+      get '/done'
+      assert_equal 'n=', body
+    end
+
+    it 'runs Sinatra::Base.before filters with a Padrino::Application without breaking it' do
+      events = []
+      Sinatra::Base.before { events << :base_before }
+      filter = Sinatra::Base.filters[:before].last
+      @app = Class.new(Padrino::Application) do
+        before { events << :app_before }
+        get(:hi, map: '/hi') { 'hi' }
+      end
+
+      get '/hi'
+      assert_equal 200, status
+      assert_equal 'hi', body
+      assert_equal %i[base_before app_before], events
+    ensure
+      Sinatra::Base.filters[:before].delete(filter) if filter
+    end
   end
 end
