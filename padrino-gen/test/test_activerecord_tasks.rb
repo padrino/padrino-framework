@@ -178,10 +178,11 @@ describe 'ActiveRecord tasks' do
       rescue RuntimeError
         nil
       end
+      task(staying: :skeleton) { with_database(:development) {} }
     RUBY
     out, = rake 'failing'
     assert_includes out, '[:connect, "other"], [:connect, "app_db"]]'
-    assert_includes rake('ar:charset').first, 'CALLS []' # it never left
+    assert_includes rake('staying').first, 'CALLS []'
   end
 
   it 'should migrate the database of the environment after creating or dropping others' do
