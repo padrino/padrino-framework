@@ -206,6 +206,27 @@ describe 'Mail::Message deprecation' do
     end
   end
 
+  it 'should not warn when the mail gem makes a part of the body for a file' do
+    out, err = run_script(<<~RUBY)
+      require 'padrino-core'
+      require 'padrino-helpers'
+      require 'padrino-mailer'
+      require 'padrino-mailer/mime'
+      require 'padrino-mailer/ext'
+      $VERBOSE = nil
+      app = Class.new(Padrino::Application) do
+        register Padrino::Mailer
+        set :delivery_method, :test
+        mailer(:sample) { email(:file) { from 'd@e.f'; to 'a@b.c'; body 'hi'; add_file filename: 'a.csv', content: 'x' } }
+      end
+      app.deliver(:sample, :file)
+      own = Mail.new { body 'own'; add_file filename: 'a.csv', content: 'x' }
+      print [Mail::TestMailer.deliveries.last, own].map { |m| m.parts.first.decoded }.join('|')
+    RUBY
+    assert_equal 'hi|own', out
+    refute_includes err, deprecation
+  end
+
   it "should not warn for the mail gem's own text_part and html_part blocks" do
     out, err = run_script(<<~RUBY)
       require 'padrino-core'

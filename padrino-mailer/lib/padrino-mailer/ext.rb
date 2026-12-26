@@ -364,6 +364,7 @@ module Mail # @private
     #   content_type       # => :html
     #
     def content_type_with_symbol(value = nil)
+      warn_mail_message_deprecation if value.is_a?(Symbol)
       self.content_type = value if value
       Padrino::Mailer::Mime.mime_type(content_type_without_symbol)
     end
@@ -372,7 +373,6 @@ module Mail # @private
 
     # Mail also gives what the reader returned to the part it makes of the body when a file is added.
     def content_type_with_symbol=(value)
-      warn_mail_message_deprecation if value.is_a?(Symbol)
       self.content_type_without_symbol = Padrino::Mailer::Mime::MIME_TYPES.key(value.to_s.to_sym) || value
     end
     alias content_type_without_symbol= content_type=
