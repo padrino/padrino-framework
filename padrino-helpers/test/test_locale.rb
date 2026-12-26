@@ -1,6 +1,8 @@
 require_relative 'helper'
 
 describe 'Locale Helpers' do
+  include Padrino::Helpers::FormatHelpers
+
   same_as_english = {
     'de' => ['1 Minute'],
     'fr' => ['1 minute', '%{count} minutes']
@@ -58,6 +60,21 @@ describe 'Locale Helpers' do
           refute_equal en_value.downcase, value.downcase, "#{name}.#{key} left in English: #{value.inspect}"
         end
         refute_match(/\b(almost|years)\b/i, value, "#{name}.#{key} contains English word: #{value.inspect}")
+      end
+    end
+  end
+
+  # These languages have one form for 2 to 4 and another for 5 and more, but I18n only tells one from other.
+  it 'should have words that fit every count in Russian, Ukrainian and Polish' do
+    { ru: ['%d мин.', '%d дн.', 'чуть менее %d лет', 'из-за %d ошибок'],
+      uk: ['%d хв.', '%d дн.', 'майже %d р.', 'через помилки (%d)'],
+      pl: ['%d min', '%d dni', 'nieco poniżej %d lat', 'z powodu %d błędów'] }.each do |locale, texts|
+      [3, 5].each do |count|
+        distances = [count * 60, count * 86_400, ((count * 365) - 30) * 86_400].map do |seconds|
+          distance_of_time_in_words(Time.at(0), Time.at(seconds), false, locale: locale)
+        end
+        distances << I18n.t('models.errors.template.header', model: 'x', count: count, locale: locale)[/(?:из-за|через|z powodu).*/]
+        assert_equal(texts.map { |text| format(text, count) }, distances)
       end
     end
   end

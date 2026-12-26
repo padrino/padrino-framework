@@ -44,6 +44,16 @@ describe 'Locale Words' do
         refute_includes english_only_months, month.downcase, "#{name} month_names left in English: #{month.inspect}"
       end
 
+      # A short name has letters of the full one, in their order: 'mrt' for 'maart', not 'Fev' for 'Février'.
+      # The Chinese months are numbers.
+      %w[day month].each do |unit|
+        data['date']["#{unit}_names"].zip(data['date']["abbr_#{unit}_names"]).each do |full, short|
+          next if short.nil? || short.to_s.match?(/\d/)
+
+          assert_match(/#{short.downcase.chars.map { |char| Regexp.escape(char) }.join('.*')}/, full.downcase)
+        end
+      end
+
       array = data['support']['array']
       if array['two_words_connector']
         refute_equal english['support']['array']['two_words_connector'], array['two_words_connector'], "#{name} two_words_connector"

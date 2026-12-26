@@ -80,12 +80,12 @@ pl:
         other: "około %{count} lat"
       almost_x_years:
         one:   "prawie rok"
-        few:   "prawie %{count} lata"
-        other: "prawie %{count} lat"
+        few:   "nieco poniżej %{count} lat"
+        other: "nieco poniżej %{count} lat"
       over_x_years:
         one:   "ponad rok"
-        few:   "ponad %{count} lata"
-        other: "ponad %{count} lat"
+        few:   "powyżej %{count} lat"
+        other: "powyżej %{count} lat"
   models:
     errors:
       template:
