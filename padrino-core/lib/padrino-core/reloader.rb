@@ -201,11 +201,6 @@ module Padrino
       end
     end
 
-    # @private
-    def list_name(list)
-      LISTS.find { |name| Padrino.public_send(name).equal?(list) }
-    end
-
     ##
     # Unloads the files loaded so far, but for those of applications.
     #

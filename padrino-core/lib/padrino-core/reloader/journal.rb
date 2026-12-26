@@ -23,7 +23,7 @@ module Padrino
 
         # The one that adds these entries again when it runs again: a file that failed doesn't count.
         def owner
-          @owner || sources.find { |source| !source.is_a?(String) || $LOADED_FEATURES.include?(source) } || sources.last
+          @owner || sources.find { |source| !source.is_a?(String) || $LOADED_FEATURES.include?(source) }
         end
 
         def settle
@@ -46,7 +46,7 @@ module Padrino
         @running = []
         @coming = []
         @lasting = {}.compare_by_identity
-        @places = Hash.new { |places, place| places[place] = [] }
+        @places = {} # with no block, which would keep the last journal
         @hooks = []
         @next = 0
         return unless last
@@ -56,7 +56,7 @@ module Padrino
           stays = yield(step.owner)
           next if stays && step.undone
           step = step.only(present) if stays
-          stays ? @lasting[step] = true : @places[step.place] << @coming.size
+          stays ? @lasting[step] = true : (@places[step.place] ||= []) << @coming.size
           @hooks << @coming.size if step.number == :start && step.sources.first.is_a?(Symbol)
           @coming << step
         end
@@ -78,10 +78,9 @@ module Padrino
       # Notes what the block adds to a list.
       #
       def add(list, method, arguments, &addition)
-        name = Reloader.list_name(list)
-        return yield if @adding || name.nil?
-        step = Step.new(sources, nil, name, method, arguments, entries(method, arguments))
-        step.number = @steps.count { |other| other.added && !other.undone && other.sources.first == step.sources.first }
+        return yield if @adding || list.name.nil?
+        step = Step.new(sources, nil, list.name, method, arguments, entries(method, arguments))
+        step.number = @steps.count { |other| other.added && other.sources.first == step.sources.first }
         follow(step, &addition)
       end
 

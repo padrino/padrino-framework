@@ -25,7 +25,7 @@ module Padrino
     #   end
     #
     def before_load(&block)
-      @_before_load ||= Reloader::List.new
+      @_before_load ||= Reloader::List.new(:before_load)
       @_before_load << block if block_given?
       @_before_load
     end
@@ -45,7 +45,7 @@ module Padrino
     #   end
     #
     def after_load(&block)
-      @_after_load ||= Reloader::List.new
+      @_after_load ||= Reloader::List.new(:after_load)
       @_after_load << block if block_given?
       @_after_load
     end
@@ -73,8 +73,9 @@ module Padrino
         @_called_from = first_caller
         Padrino.logger
         Reloader.lock!
+        dependency_paths # with those of the modules so far: one that a hook registers adds its own
         known = modules.dup
-        Reloader.run_hooks(:before_load) # which reads the paths: a module that a hook registers adds its own
+        Reloader.run_hooks(:before_load)
         dependency_paths.concat((modules - known).flat_map(&:dependency_paths))
         require_dependencies(*dependency_paths)
         Reloader.loaded!
@@ -216,7 +217,7 @@ module Padrino
     #   Padrino.dependency_paths << "#{Padrino.root}/uploaders/*.rb"
     #
     def dependency_paths
-      @_dependency_paths ||= Reloader::List.new(default_dependency_paths + modules_dependency_paths)
+      @_dependency_paths ||= Reloader::List.new(:dependency_paths, default_dependency_paths + modules_dependency_paths)
     end
 
     private

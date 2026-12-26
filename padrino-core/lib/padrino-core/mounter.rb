@@ -270,7 +270,7 @@ module Padrino
     #   the mounted padrino applications (MountedApp objects)
     #
     def mounted_apps
-      @mounted_apps ||= Reloader::List.new
+      @mounted_apps ||= Reloader::List.new(:mounted_apps)
     end
 
     ##
