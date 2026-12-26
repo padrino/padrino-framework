@@ -20,7 +20,7 @@ module Padrino
         # since the page opened. Returns whether it was saved; if not, the record's errors say why.
         # Besides what the model validates, those can be:
         #
-        # - a link to a record that doesn't exist, unless the record already had that link;
+        # - a link to a record that doesn't exist, as a foreign key would refuse it, unless the record already had that link;
         # - an enum value that the model has no name for, unless the record already held it;
         # - bytes that aren't text, a list or a hash for a field that takes none, another role for the person's own
         #   account, and a number or a date that isn't one, or that the column can't hold. The record keeps the value it
