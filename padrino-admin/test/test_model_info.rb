@@ -57,7 +57,7 @@ describe 'ModelInfo' do
     it 'should refuse the keys of links that no document has' do
       author = model(:MongoAuthor)
       author.define_singleton_method(:unscoped) do
-        Class.new { def where(key); Struct.new(:exists?).new(key.fetch(:_id) { raise } == 1); end }.new
+        Class.new { def where(key); self.class.new.tap { |rows| rows.instance_variable_set(:@found, [key.fetch(:_id) { raise }] & [1]) }; end; def limit(_); self; end; def pluck(_); @found; end }.new
       end
       relations = { 'author' => ['BelongsTo', author, 'author_id'], 'subject' => ['BelongsTo', nil, 'subject_id', {}, true], 'editors' => ['HasMany', author, 'editor_id'] }
       ticket = info(model(:MongoTicket, relations: relations.transform_values { |values| relation.new(*values) }))

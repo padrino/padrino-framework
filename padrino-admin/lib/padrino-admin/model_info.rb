@@ -449,10 +449,15 @@ module Padrino
         nil
       end
 
+      # Whether a row has the +key+. Nil if it can't be told, as for a dataset that isn't a table, or as the row that
+      # the database found has another key: MySQL finds 12 by "12a", which Sequel leaves as it is.
       def row?(rows, name, key)
         rows = rows.where(name => key)
-        orm == :sequel ? !rows.empty? : rows.exists?
-      rescue StandardError # it can't be told, as for a dataset that isn't a table
+        found = orm == :sequel ? rows.get(name) : rows.limit(1).pluck(name).first
+        return false if found.nil?
+
+        true if found == key || found.to_s.casecmp?(key.to_s)
+      rescue StandardError
         nil
       end
 

@@ -232,7 +232,13 @@ describe 'The helpers of the new admin' do
       author = Class.new do
         include document
         def self.unscoped; self; end
-        def self.where(key); %w[7 zz].include?(key[:_id]) ? raise(ArgumentError, 'no answer') : Struct.new(:exists?).new(key[:_id] == 'known'); end
+
+        def self.where(key)
+          raise ArgumentError, 'no answer' if %w[7 zz].include?(key[:_id])
+
+          found = { 'known' => 'known', '8a' => 8, '8' => 8 }[key[:_id]]
+          Class.new { define_singleton_method(:limit) { |_| self }; define_singleton_method(:pluck) { |_| [found].compact } }
+        end
       end
       link = Struct.new(:name, :foreign_key, :polymorphic?) do
         define_method(:klass) { author }
@@ -279,6 +285,8 @@ describe 'The helpers of the new admin' do
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '7'), 'nobody knows'
       refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz'), 'nor can the column hold it'
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known'), 'in the table, whatever a number looks like'
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '8'), 'the same key as a number'
+      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => '8a'), 'the database found another key'
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')
       note.define_singleton_method(:author_id=) { |key| super(key&.downcase) }
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'Known'), 'as the model writes it'

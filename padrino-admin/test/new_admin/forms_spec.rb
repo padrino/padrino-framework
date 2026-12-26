@@ -74,7 +74,7 @@ describe 'A form' do
     typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
     [[:returns, Buyer.new], [:returns, Buyer.first], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
       Page.any_instance.stubs(:author).public_send(*answer)
-      ['99999', '9' * 30, '1a'].each do |missing|
+      ['99999', '9' * 30, '1a', '1.0'].each do |missing|
         save('/admin/pages/new', typed.merge('page[author_id]' => missing))
         assert_equal [['Author must match an existing record', '#page_author_id']], problems
       end
