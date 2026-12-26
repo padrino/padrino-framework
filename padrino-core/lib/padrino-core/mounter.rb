@@ -202,6 +202,7 @@ module Padrino
       return if padrino_application?
       @app_obj.extend ApplicationExtension
       @app_obj.mounter_options = @options
+      @app_obj.shows_reload_error = Reloader.app_reloads?(@app_obj)
     end
 
     ##

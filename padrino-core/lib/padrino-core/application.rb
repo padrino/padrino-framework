@@ -96,7 +96,7 @@ module Padrino
                       'Padrino::Reloader.enabled = true before Padrino.load!'
           return false
         end
-        Reloader.load_again(app: settings)
+        Reloader.exclusively(always: true) { Reloader.load_again(app: settings) }
         true
       end
 

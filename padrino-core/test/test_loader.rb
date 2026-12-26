@@ -43,6 +43,24 @@ describe 'Padrino loaded state' do
     refute other_load
   end
 
+  it 'loads the files of a module that a before_load block registers' do
+    Dir.mktmpdir do |dir|
+      file = File.join(File.realpath(dir), 'lib', 'late.rb')
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, "$late_loads = $late_loads.to_i + 1\n")
+      late = Module.new { extend Padrino::Module }
+      late.define_singleton_method(:root) { |*args| File.join(File.dirname(file, 2), *args) }
+      Padrino.before_load { Padrino.modules << late }
+      Padrino.load!
+      assert_equal 1, $late_loads
+      assert_equal 1, Padrino.dependency_paths.count("#{File.dirname(file)}/**/*.rb")
+    ensure
+      Padrino.modules.delete(late)
+      $LOADED_FEATURES.delete(file)
+      $late_loads = nil
+    end
+  end
+
   it 'runs the load hooks once when two threads call load! together' do
     before_calls = 0
     after_calls = 0

@@ -71,11 +71,11 @@ module Padrino
     # max_wait seconds have passed. If it fails, the code counts as changed, for the next request
     # to go on with what is left of the reload. Called from a request, the request gives up its turn while it
     # waits and takes it back afterwards. Returns without running the block if another thread
-    # reloaded the changes meanwhile, so one edit causes one reload.
+    # reloaded the changes meanwhile, so one edit causes one reload. With +always+ it runs the block in any case.
     #
-    def exclusively(&block)
-      generation = @generation
-      return unless changed?
+    def exclusively(always: false, &block)
+      generation = @generation unless always
+      return unless always || changed?
       thread = Thread.current
       if thread.thread_variable_get(RELOADING)
         yield
@@ -141,8 +141,8 @@ module Padrino
     ##
     # Waits until no request or other reload runs, or max_wait seconds have passed while only
     # requests run, then marks a reload as running and returns the number of requests still in
-    # progress. Returns nil if another reload ends meanwhile, once no reload runs. The thread
-    # gives up its own turn while it waits.
+    # progress. Returns nil if another reload than the one of that generation ends meanwhile, once no
+    # reload runs; without a generation it waits for the turn. The thread gives up its own turn while it waits.
     #
     def wait_for_exclusive_turn(thread, generation)
       at_gate do
@@ -152,7 +152,7 @@ module Padrino
         begin
           limit = max_wait
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + limit if limit&.finite?
-          until @generation != generation
+          until generation && @generation != generation
             left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) if deadline
             break taken = true unless @writing || (@readers.positive? && (left.nil? || left.positive?))
             # ConditionVariable#wait refuses a timeout past Time's range; the loop checks again on waking.

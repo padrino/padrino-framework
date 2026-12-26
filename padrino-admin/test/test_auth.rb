@@ -206,7 +206,7 @@ describe 'Padrino::Auth current_account_from' do
       register Padrino::Auth
       current_account_from { Account.first }
     end
-    # What Padrino::Application#reload! does before it loads the app file again, now without the hook.
+    # The app's file runs again in the same class, now without the hook.
     @app.reset!
     @app.reset_router!
     @app.instance_eval do
@@ -346,7 +346,7 @@ describe 'registering Padrino::Auth and AccessControl' do
       get '/'
       assert_equal 401, last_response.status
       assert_equal 1, @app.filters[:before].size
-      # What Padrino::Application#reload! does before it loads the app file again.
+      # The app's file runs again in the same class.
       @app.reset!
       @app.reset_router!
       @app.instance_eval(&file)
@@ -377,7 +377,7 @@ describe 'registering Padrino::Auth and AccessControl' do
         get('/') { 'home' }
       end
       @app = Sinatra.new(Padrino::Application) { instance_eval(&file) }
-      # What Padrino::Application#reload! does before it loads the app file again.
+      # The app's file runs again in the same class.
       @app.reset!
       @app.reset_router!
       @app.instance_eval(&file)
@@ -438,7 +438,7 @@ describe 'Padrino::Auth in a subclass of an app' do
     app.access_control.instance_variable_get(:@authorizations).size
   end
 
-  # What Padrino::Application#reload! does: reset!, reset_router!, then the app file again.
+  # Runs the app's file again in the same class.
   def reload(app, &file)
     app.reset!
     app.reset_router!

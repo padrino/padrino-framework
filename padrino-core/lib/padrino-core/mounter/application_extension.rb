@@ -2,7 +2,7 @@ module Padrino
   class Mounter
     module ApplicationExtension
       attr_accessor :uri_root, :mounter_options, :cascade
-      attr_writer :public_folder
+      attr_writer :public_folder, :shows_reload_error
 
       def dependencies
         return [] unless app_file
@@ -38,10 +38,11 @@ module Padrino
       end
 
       ##
-      # Raises the error of a reload that failed, as Reloader::Rack does in a Padrino application.
+      # Raises the error of a reload that failed, as Reloader::Rack does in a Padrino application, unless
+      # the application comes from a gem, say, and so stays as it is.
       #
       def call(env)
-        Reloader.raise_error
+        Reloader.raise_error if @shows_reload_error
         super
       end
 

@@ -148,6 +148,18 @@ module Padrino
     end
 
     ##
+    # Tells if the application reloads when the code changes: one that a file of the project defines, unless it
+    # says otherwise (+set :reload, false+). Any other is a Rack application like those of a gem, and stays.
+    #
+    # @private
+    def app_reloads?(app)
+      file, = constant_location(constant_name(app)) if ::Module === app
+      file &&= File.expand_path(file)
+      return false unless file && project_file_pattern.match?(file)
+      app.respond_to?(:reload) ? app.reload? : enabled?
+    end
+
+    ##
     # Tells if any of the mounted applications reloads.
     #
     # @private
@@ -213,6 +225,7 @@ module Padrino
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       removed = {}
       settled = false
+      features = $LOADED_FEATURES.dup
       begin
         loading_files << file
         modified = File.mtime(file)
@@ -225,13 +238,14 @@ module Padrino
           logger.exception e, :short
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
-        unload([file])
+        # With what it loaded meanwhile, which may have opened its class again, or added to Padrino.
+        unload([file, *($LOADED_FEATURES - features)])
         retry if remove_mismatched(e, removed)
         settled = true
         raise
       ensure
         loading_files.delete(file)
-        unload([file]) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
+        unload([file, *($LOADED_FEATURES - features)]) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
       end
     end
 
@@ -461,13 +475,13 @@ module Padrino
 
     ##
     # Runs the block, and records what the file, or the hooks of that name, add to these meanwhile: that goes
-    # when they run again.
+    # when they run again. What a file that they load adds is only that file's.
     #
     def record_added(source)
       before = lists
       yield
     ensure
-      entries = lists { |name, list| without(list, before[name]) }
+      entries = lists { |name, list| without(list, before[name] + added.values.flat_map { |others| others[name] }) }
       added[source] = entries if entries.values.any?(&:any?)
     end
 
@@ -1047,17 +1061,6 @@ module Padrino
 
     def reloading_apps
       Padrino.mounted_apps.map(&:app_obj).select { |app| app_reloads?(app) }
-    end
-
-    ##
-    # Tells if the application reloads when the code changes: one that a file of the project defines, unless it
-    # says otherwise (+set :reload, false+). Any other is a Rack application like those of a gem, and stays.
-    #
-    def app_reloads?(app)
-      file, = constant_location(constant_name(app)) if ::Module === app
-      file &&= File.expand_path(file)
-      return false unless file && project_file_pattern.match?(file)
-      app.respond_to?(:reload) ? app.reload? : enabled?
     end
 
     ##

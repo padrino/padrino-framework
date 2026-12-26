@@ -1918,6 +1918,9 @@ describe 'Reloading models and other dependencies' do
       start
       paths = %w[/order /web /plain /desk/ /lambda]
       assert_equal %w[old ReloaderGem::Web plain desk lambda], bodies(*paths)
+      capture_io { edit_order('def label', 'raise IOError; def label') && assert_raises(IOError) { visit('/order') } }
+      assert_equal %w[ReloaderGem::Web plain desk lambda], bodies(*paths.drop(1))
+      edit_order('raise IOError; ', '')
       edit_order
       assert_equal %w[new ReloaderGem::Web plain desk lambda], bodies(*paths)
       edit('config/apps.rb', '/plain', '/simple')
@@ -2594,6 +2597,59 @@ describe 'Reloading models and other dependencies' do
       write('app/locale/en.yml', "en:\n  reloader_word: back\n")
       edit_order('raise IOError; ', '')
       assert_equal %w[back new], bodies('/words', '/order')
+    end
+
+    it 'should add once what a file of a folder that an initializer loads adds, after any edit' do
+      initializer("Padrino.require_dependencies('#{@dir}/config/extra/*.rb')\n")
+      write('config/extra/a.rb', "Padrino.configure_apps { ReloaderRuns << 1 }\nPadrino.after_load { ReloaderRuns << 2 }\n")
+      start
+      assert_equal [1, 2], ReloaderRuns
+      2.times do
+        ReloaderRuns.clear
+        edit('models/reloader_order.rb', "'old'", "'old' ")
+        assert_equal %w[old], bodies('/order')
+        assert_equal [1, 2], ReloaderRuns
+      end
+    end
+
+    it 'should keep what a file adds to the class of the one that requires it, which has to wait' do
+      write('models/reloader_order.rb', "class ReloaderOrder\n  require_relative 'reloader_order/totals'\n  include ReloaderPriced\n  def label; total; end\nend\n")
+      write('models/reloader_order/totals.rb', "class ReloaderOrder\n  def total; 'old'; end\nend\n")
+      write('models/reloader_order/priced.rb', "module ReloaderPriced; end\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      edit('models/reloader_order/totals.rb', 'old', 'new')
+      assert_equal %w[new], bodies('/order')
+    end
+
+    it 'should keep what a file adds that one requires which has to wait' do
+      write('lib/reloader_a.rb', "require_relative 'reloader_b'\nReloaderWord\n")
+      write('lib/reloader_b.rb', "Padrino.configure_apps { ReloaderRuns << 1 }\nPadrino.after_load { ReloaderRuns << 2 }\n")
+      write('lib/reloader_word.rb', "ReloaderWord = 1\n")
+      start
+      assert_equal [1, 2], ReloaderRuns
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal [1, 2] * 2, ReloaderRuns
+    end
+
+    it 'should reload with MyApp.reload! once the requests in progress are done, and show its error' do
+      write('app/controllers/slow.rb', "ReloaderShop::App.get(:slow) { ReloaderRuns << :in; sleep 0.2; ReloaderOrder.new.label }\n")
+      start
+      in_project do
+        slow = Thread.new { Rack::MockRequest.new(@front).get('/slow').body }
+        Thread.pass until ReloaderRuns.any?
+        order = ReloaderOrder
+        ReloaderShop::App.reload!
+        assert_equal 'old', slow.value
+        refute_same order, ReloaderOrder
+      end
+      failing = true
+      Padrino.after_load { raise IOError, 'the hook' if failing }
+      2.times { assert_raises(IOError) { in_project { ReloaderShop::App.reload! } } }
+      assert_raises(IOError) { visit('/order') }
+      failing = false
+      assert_equal %w[old], bodies('/order')
     end
 
     it 'should show the error of an edit when middleware of Padrino.use needs a class that is gone' do
