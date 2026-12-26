@@ -3311,6 +3311,25 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should run the project again when config/apps.rb holds an application that does not reload' do
+      write('config/apps.rb', <<-RUBY + File.read("#{@dir}/config/apps.rb"))
+        ReloaderRuns << :apps
+        class ReloaderInline < Padrino::Application
+          set :reload, false
+          get(:inline) { 'inline' }
+        end
+        Padrino.mount('ReloaderInline').to('/in')
+        require_relative '../services/word'
+      RUBY
+      write('services/word.rb', "ReloaderRuns << :word\nReloaderWord = Struct.new(:text)\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { ReloaderWord.new(ReloaderOrder.new.label).text }\n")
+      start
+      answers = bodies('/in/inline', '/word')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[inline old inline new], answers + bodies('/in/inline', '/word')
+      assert_equal %i[apps word apps word], ReloaderRuns
+    end
+
     it 'should load an application first that one which does not reload inherits from' do
       gem = mount_with_texts('Gem', reload: false).first
       edit('Gem/app.rb', 'class ReloaderGem < Padrino::Application', "require_relative '../base/app'\nclass ReloaderGem < ReloaderBase")
