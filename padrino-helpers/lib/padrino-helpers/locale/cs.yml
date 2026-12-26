@@ -62,14 +62,14 @@ cs:
     distance_in_words:
       half_a_minute: "půl minutou"
       less_than_x_seconds:
-        one:   "méně než sekundou"
-        other: "méně než %{count} sekundami"
+        one:   "asi před sekundou"
+        other: "asi před %{count} sekundami"
       x_seconds:
         one:   "sekundou"
         other: "%{count} sekundami"
       less_than_x_minutes:
-        one:   "necelou minutou"
-        other: "méně než %{count} minutami"
+        one:   "před necelou minutou"
+        other: "před ani ne %{count} minutami"
       x_minutes:
         one:   "minutou"
         other: "%{count} minutami"
@@ -89,7 +89,7 @@ cs:
         one:   "asi rokem"
         other: "asi %{count} roky"
       over_x_years:
-        one:   "více než rokem"
+        one:   "více než před rokem"
         other: "více než %{count} roky"
       almost_x_years:
         one:   "skoro rokem"
