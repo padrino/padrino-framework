@@ -114,6 +114,7 @@ module Padrino
     # @private
     def run_hooks(name)
       record_added(name) { Padrino.public_send(name).each(&:call) }
+      record_autoloads if name == :before_load && @loaded_files.nil? && enabled?
     end
 
     ##
@@ -123,15 +124,17 @@ module Padrino
     def loaded!
       @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
       @loaded_lists = lists
-      record_autoloads if any_app_reloads?
+      with_silence { all_constants(within: project_file_pattern) } if any_app_reloads?
     end
 
     ##
-    # Records what loads with +autoload+, ahead of the files that may name it (see #autoloads).
+    # Records what loads with +autoload+, ahead of the files that may name it (see #lasting_autoloads).
     #
     # @private
-    def record_autoloads
-      with_silence { all_constants(within: project_file_pattern) }
+    def record_autoloads(**options)
+      known = autoloads.dup # such as those of lib
+      with_silence { all_constants(**options) }
+      autoloads.each { |path, feature| lasting_autoloads[path] = feature unless known.key?(path) }
     end
 
     ##
@@ -179,7 +182,7 @@ module Padrino
     def clear!
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, added, loaders, own_files, autoloads].each(&:clear)
+      [MTIMES, untracked_files, added, loaders, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
       @last_load = @loaded_files = @loaded_lists = @deleted_files = @error = @looked_at = nil
     end
@@ -197,7 +200,6 @@ module Padrino
     #
     def lock!
       locked_files.merge($LOADED_FEATURES)
-      record_autoloads if enabled?
     end
 
     ##
@@ -206,6 +208,7 @@ module Padrino
     def safe_load(file, options = {})
       began_at = Time.now
       file     = figure_path(file)
+      own_files << file if loading_files.empty? && !options[:app] # also when another one required it already
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
@@ -254,8 +257,9 @@ module Padrino
       yield
     ensure
       stays = false # a file of the project that loaded later, and may have required it, doesn't run again
+      gems = gem_folders
       $LOADED_FEATURES.drop(count).reverse.each do |file|
-        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root)
+        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
         required[file] = stays
       end
@@ -350,7 +354,8 @@ module Padrino
       run_hooks(:after_load)
 
       add_to_lists(last.later)
-      Padrino.require_dependencies(last.files - MTIMES.keys, track: true, partly: true) # some may need a controller
+      waiting = last.files - MTIMES.keys - listed_files(reloadable_apps)
+      Padrino.require_dependencies(waiting, track: true, partly: true) # some may need a controller
       Padrino.mounted_apps.each(&:remount).each(&:setup_application!)
       Padrino.require_dependencies(last.files - MTIMES.keys, track: true)
       reload_locales
@@ -373,7 +378,7 @@ module Padrino
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
       places = last_places
       own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
-      own_files.subtract(autoloads.values.map { |feature| figure_path(feature.sub(/(\.rb)?\z/, '.rb')) })
+      own_files.subtract(autoloaded_files(own_files))
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = without(Padrino.before_load, entries.first[:before_load] + added.dig(:before_load, :before_load).to_a)
@@ -512,7 +517,7 @@ module Padrino
     def require_excluded(file)
       required = record_added(file) { require(file) }
       update_modification_time(file) if File.file?(file)
-      record_autoloads if required
+      record_autoloads(within: project_file_pattern) if required
       required
     end
 
@@ -920,16 +925,32 @@ module Padrino
 
     def remove_from(namespace, name, path)
       module_call(namespace, :remove_const, name)
-      module_call(namespace, :autoload, name, autoloads[path]) if autoloads.key?(path)
+      module_call(namespace, :autoload, name, lasting_autoloads[path]) if lasting_autoloads.key?(path)
       logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
     end
 
     ##
-    # The feature that each constant to load with +autoload+ comes from, by its path. A constant that goes gets it
-    # back, as at the boot, since what called +autoload+ doesn't run again if it's boot.rb or an initializer.
+    # The feature that each constant to load with +autoload+ comes from, by its path.
     #
     def autoloads
       @autoloads ||= {}
+    end
+
+    ##
+    # Those of boot.rb, the before_load hooks and the initializers, which don't run again: a constant that goes
+    # gets it back, as at the boot.
+    #
+    def lasting_autoloads
+      @lasting_autoloads ||= {}
+    end
+
+    ##
+    # The files among these that +autoload+ finds.
+    #
+    def autoloaded_files(files)
+      names = files.map { |file| File.basename(file, '.rb') }
+      features = autoloads.values.select { |feature| names.include?(File.basename(feature, '.rb')) }
+      features.map { |feature| figure_path(feature.sub(/(\.rb)?\z/, '.rb')) }
     end
 
     ##

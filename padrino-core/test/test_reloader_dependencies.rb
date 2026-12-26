@@ -2194,6 +2194,79 @@ describe 'Reloading models and other dependencies' do
       capture_io { assert_raises(NameError) { visit('/rate') } }
     end
 
+    { 'config/boot.rb loads after Padrino.load!' => ->(files) { [boot, in_project { Padrino.require_dependencies(files) }] },
+      'an initializer loads' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") } }.each do |place, load|
+      it "should load a file of a folder that #{place}, also once no other of the folder requires it" do
+        write('services/base.rb', "class ReloaderBase\n  def self.word; 'base'; end\nend\n")
+        write('services/abc.rb', "require_relative 'base'\n")
+        write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderBase.word }\n")
+        instance_exec("#{@dir}/services/*.rb", &load)
+        start
+        assert_equal %w[base], bodies('/rate')
+        write('services/abc.rb', '')
+        assert_equal %w[base], bodies('/rate')
+        File.delete("#{@dir}/services/abc.rb")
+        assert_equal %w[base], bodies('/rate')
+      end
+    end
+
+    it 'should load the controllers in their order when one comes back after a failed reload' do
+      { a: 'page', b: ':any' }.each do |name, path|
+        write("app/controllers/#{name}.rb", "ReloaderShop::App.get('/#{path}') { '#{name}' }\n")
+      end
+      source = File.read("#{@dir}/app/controllers/b.rb")
+      start
+      assert_equal %w[a b], bodies('/page', '/other')
+      File.delete("#{@dir}/app/controllers/b.rb")
+      capture_io { write('lib/reloader_word.rb', "raise IOError\n") && assert_raises(IOError) { visit('/page') } }
+      write('app/controllers/b.rb', source)
+      write('lib/reloader_word.rb', '')
+      assert_equal %w[a b], bodies('/page', '/other')
+    end
+
+    it 'should not load a file again that no other requires, also if that one loads a gem of the project later' do
+      %w[one two].each { |name| write("services/#{name}.rb", "class ReloaderRate\n  def word; '#{name}'; end\nend\n") }
+      write('vendor/bundle/gems/pay/pay.rb', "module ReloaderPay; end\n")
+      write('lib/reloader_word.rb', "require_relative '../services/one'\nrequire '#{@dir}/vendor/bundle/gems/pay/pay'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.new.word }\n")
+      Gem.stub(:path, ["#{@dir}/vendor/bundle"]) do
+        Padrino::Reloader.exclude << "#{@dir}/vendor/bundle"
+        start
+        assert_equal %w[one], bodies('/rate')
+        edit('lib/reloader_word.rb', 'one', 'two')
+        assert_equal %w[two], bodies('/rate')
+      end
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/vendor/bundle")
+    end
+
+    it 'should find a class that moves into lib from a file that lib loaded by autoload' do
+      write_service
+      write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
+      start
+      assert_equal %w[rateold], bodies('/rate')
+      write('lib/reloader_word.rb', '')
+      File.delete("#{@dir}/services/reloader_rate.rb")
+      write('lib/reloader_rate.rb', "class ReloaderRate\n  def self.of; 'moved'; end\nend\n")
+      2.times do
+        assert_equal %w[moved], bodies('/rate')
+        edit('lib/reloader_rate.rb', "'moved'", "'moved' ")
+      end
+    end
+
+    it "should keep an autoload that boot.rb adds to a gem's module, for a model that names it as it loads" do
+      Rack.autoload(:ReloaderRate, "#{@dir}/services/reloader_rate")
+      write('services/reloader_rate.rb', "module Rack\n  class ReloaderRate; def self.of; 'rate'; end; end\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  RATE = Rack::ReloaderRate\n  def label; RATE.of; end\nend\n")
+      start
+      assert_equal %w[rate], bodies('/order')
+      write('lib/reloader_word.rb', "# edited\n")
+      assert_equal %w[rate], bodies('/order')
+    ensure
+      Rack.send(:remove_const, :ReloaderRate) if Rack.const_defined?(:ReloaderRate, false)
+    end
+
     it 'should leave a file that an autoload finds until it is needed again' do
       write_service
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
