@@ -232,11 +232,12 @@ module Padrino
     # Unloads the files loaded so far, but for those of applications.
     #
     def clear!
+      @stayed = nil # whose files are unloaded too
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @stayed = @loaded_files = @deleted_files = @error = @looked_at = @texts = nil
+      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = nil
     end
 
     ##
@@ -251,7 +252,7 @@ module Padrino
     # still runs again, but the constants it defined stay.
     #
     def lock!
-      @first_language = I18n.config.dup if defined?(I18n)
+      remember_language
       locked_files.merge($LOADED_FEATURES)
     end
 
@@ -282,6 +283,7 @@ module Padrino
         journal.record(file) { track_required(required) { with_silence { require(file) } } }
         MTIMES[file] = modified
         loaders[file] = loading_files.first
+        chains[file] = loading_files.to_a
         settled = true
       rescue Exception => e
         unless options[:cyclic]
@@ -310,14 +312,19 @@ module Padrino
     ensure
       files = $LOADED_FEATURES.drop(count)
       gems = gem_folders
+      chain = loading_files.to_a
       last = files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
       files.each_with_index do |file, index|
         by_another = last && index <= last
-        loaders[file] ||= loading_files.first if MTIMES.key?(file) && !by_another # an application that it mounted as well
+        if MTIMES.key?(file) && !by_another # an application that it mounted as well
+          loaders[file] ||= loading_files.first
+          chains[file] ||= chain
+        end
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
         required << file
         update_modification_time(file)
         loaders[file] = loading_files.first
+        chains[file] = chain
         own_files << file if by_another
         parts << file unless by_another || loading_files.include?(file)
       end
@@ -475,14 +482,21 @@ module Padrino
       constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems
       # The file of a constant to keep runs again only when it's edited itself.
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
-      staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
+      steady = steady_folders
+      brought = brought_files(steady)
+      # ceiling: gives back those of files that run again too, as nothing tells which file an autoload is from.
+      lasting_autoloads.merge!(autoloads) { |_, feature, _| feature } if steady.any?
+      staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept + (brought - set_up))
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
+      # Ahead of what mounts the application that stays, which won't require them for those behind it.
+      brought.each { |file| places[file] = places[loaders[file]] - 0.5 if places.key?(loaders[file]) }
       own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
       own_files.subtract(autoloaded_files(own_files))
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
       app_files = apps.select do |loaded|
         next if loaded.app_file.nil?
+        next true if brought.include?(File.expand_path(loaded.app_file)) # the one that stays won't load it
         mounts = mounted_by[loaded]
         next true if mounts ? !run_again?(mounts, staying, again) : loaded == app
         (early_files | ahead_files | own_files).include?(File.expand_path(loaded.app_file)) # or that file loads the application, if it still mounts it
@@ -493,9 +507,28 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
-      LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
-                   app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
-                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady_folders, apps: mounted_applications)
+      LastLoad.new(places: places, parts: parts - brought, staying: staying, again: again, own: own_files + brought, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
+                   set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
+                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
+    end
+
+    ##
+    # The files outside of lib and the like that the file of an application which stays brought in: they stay with
+    # it, until one is edited itself. For an application that a plain +require+ loaded, these are the files that
+    # finished right ahead of its own.
+    #
+    def brought_files(steady)
+      files = $LOADED_FEATURES & MTIMES.keys # in the order in which they finished
+      apps = files & Padrino.mounted_apps.map { |app| File.expand_path(app.app_file) }
+      steadies = steady.reject(&:last).map(&:first)
+      brought = (files & steadies).flat_map do |app_file|
+        chain = chains[app_file]
+        ahead = files.take(files.index(app_file)).reverse.take_while { |file| chain && chains[file].equal?(chain) && !apps.include?(file) }
+        ahead | files.select { |file| chains[file]&.include?(app_file) }
+      end
+      # Another application that it required loads its own files.
+      others = (apps & brought) - steadies
+      brought.reject { |file| dependency?(file) || (others - [file]).any? { |other| path_inside?(file, File.dirname(other)) } }
     end
 
     ##
@@ -599,7 +632,15 @@ module Padrino
       ahead_files.merge($LOADED_FEATURES.drop(features).reject { |feature| feature_excluded?(feature) }.grep(project_file_pattern)) if required
       update_modification_time(file) if File.file?(file)
       record_autoloads(within: project_file_pattern) if required
+      remember_language unless @loaded_files
       required
+    end
+
+    ##
+    # The language that config/boot.rb and the initializers leave, which don't run again.
+    #
+    def remember_language
+      @first_language = I18n.config.dup if defined?(I18n)
     end
 
     ##
@@ -649,6 +690,13 @@ module Padrino
     #
     def loaders
       @loaders ||= {}
+    end
+
+    ##
+    # The files being loaded as each one was, the outermost first.
+    #
+    def chains
+      @chains ||= {}
     end
 
     ##
@@ -751,9 +799,9 @@ module Padrino
       return @last_load.steady if @last_load # one that failed can have ended ahead of a mount
       folders = Padrino.mounted_apps.flat_map do |app|
         reloads = reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)
-        [app.app_root, File.dirname(app.app_file), app.app_file].map { |path| [File.expand_path(path), reloads] }
+        [app.app_root, app.app_file].map { |path| [File.expand_path(path), reloads] }
       end
-      folders |= (@stayed || []).reject { |folder, _| folders.any? { |mounted, _| mounted == folder } }
+      folders |= @stayed || []
       return [] if folders.all?(&:last)
       folders.sort_by { |folder, reloads| [-folder.size, reloads ? 0 : 1] }
     end

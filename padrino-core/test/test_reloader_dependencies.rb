@@ -3191,7 +3191,25 @@ describe 'Reloading models and other dependencies' do
       answers << visit('/Gem/word?lang=xx').body
       write('Gem/locale/xx.yml', "xx:\n  reloader_word: gem two\n")
       assert_equal ['nonenone gem', 'nonenone gem', 'nonenone gem two'], [*answers, visit('/Gem/word?lang=xx').body]
+      edit('models/reloader_order.rb', 'new', 'newer')
+      reload
       assert_equal :xx, I18n.locale
+    ensure
+      I18n.locale = language || :en
+    end
+
+    it 'should load the code in the language that an initializer sets, on each reload' do
+      language = I18n.locale
+      initializer("I18n.locale = :de\n")
+      write('lib/zeta.rb', "ReloaderSeen = I18n.locale\nI18n.locale = :fr\n")
+      start
+      seen = [ReloaderSeen]
+      %w[old one two].each_cons(2) do |from, to|
+        edit('models/reloader_order.rb', from, to)
+        reload
+        seen << ReloaderSeen
+      end
+      assert_equal %i[de de de], seen
     ensure
       I18n.locale = language || :en
     end
@@ -3272,6 +3290,68 @@ describe 'Reloading models and other dependencies' do
         assert_equal 'part', visit('/Gem/part').body
         assert_equal ["#{@dir}/alt", 'gem'], ReloaderSeen
       end
+    end
+
+    ['', "require_relative '../Gem/app'\n"].each do |ahead|
+      it "should keep what the file of an application that does not reload brought in#{', which config/apps.rb requires' unless ahead.empty?}" do
+        mount_with_texts('Gem', reload: false)
+        write('config/apps.rb', ahead + File.read("#{@dir}/config/apps.rb"))
+        write('services/pay.rb', "require_relative 'rate'\nclass ReloaderPay; def self.go; ReloaderRate.go; end; end\n")
+        write('services/rate.rb', "class ReloaderRate; def self.go; 'old'; end; end\n")
+        write('services/late.rb', "ReloaderLate = 'late'\n")
+        edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/pay'\nautoload :ReloaderLate, '#{@dir}/services/late.rb'\nclass ReloaderGem")
+        write('Gem/controllers/pay.rb', "ReloaderGem.get(:pay) { [ReloaderPay.go, ReloaderLate].join(' ') }\n")
+        start
+        answers = bodies('/Gem/pay')
+        [%w[models/reloader_order.rb old one], %w[services/rate.rb old new], %w[models/reloader_order.rb one two]].each do |change|
+          edit(*change)
+          answers << visit('/Gem/pay').body
+        end
+        assert_equal ['old late', 'old late', 'new late', 'new late'], answers
+      end
+    end
+
+    it 'should load an application first that one which does not reload inherits from' do
+      gem = mount_with_texts('Gem', reload: false).first
+      edit('Gem/app.rb', 'class ReloaderGem < Padrino::Application', "require_relative '../base/app'\nclass ReloaderGem < ReloaderBase")
+      write('base/app.rb', "class ReloaderBase < Padrino::Application\n  set :reload, true\nend\n")
+      write('two/app.rb', "class ReloaderTwo < ReloaderBase\n  get(:order) { ReloaderOrder.new.label }\nend\n")
+      mounts = %w[Two Base].map { |name| "Padrino.mount('Reloader#{name}', app_file: '#{@dir}/#{name.downcase}/app.rb').to('/#{name}')\n" }
+      edit('config/apps.rb', gem, [gem, *mounts].join)
+      write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
+      start
+      answers = bodies('/Two/order')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[old new], [*answers, visit('/Two/order').body]
+    end
+
+    it 'should forget the files of an application that does not reload with the others' do
+      mount_with_texts('Gem', reload: false)
+      part = write('Gem/controllers/part.rb', "ReloaderGem.get(:part) { 'part' }\n")
+      start
+      edit('models/reloader_order.rb', 'old', 'new')
+      visit('/order')
+      assert_includes $LOADED_FEATURES, part
+      in_project { Padrino.clear! }
+      refute_includes $LOADED_FEATURES, part
+    end
+
+    it 'should give a class the root of the start while it is defined, and what it inherits afterwards' do
+      gem = mount_with_texts('Gem', reload: false).first
+      three = write('three/app.rb', <<-RUBY)
+        class ReloaderOwn < ReloaderGem; set :root, '/own'; end
+        class ReloaderSub < ReloaderOwn; SEEN = root; end
+        class ReloaderLoose < ReloaderGem; end
+        class ReloaderThree < Padrino::Application
+          set :reload, true
+          get(:roots) { [ReloaderSub::SEEN, ReloaderLoose.root].join(' ') }
+        end
+      RUBY
+      edit('config/apps.rb', gem, "#{gem.sub("app.rb'", "app.rb', app_root: '#{@dir}/alt'")}Padrino.mount('ReloaderThree', app_file: '#{three}').to('/three')\n")
+      start
+      answers = [visit('/three/roots').body]
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal ["/own #{@dir}/alt"] * 2, [*answers, visit('/three/roots').body]
     end
 
     it 'should give a class that inherits from ones that do not reload the root it has at the start' do
