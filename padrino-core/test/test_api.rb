@@ -226,6 +226,66 @@ describe 'Padrino::Api' do
         refute app.show_exceptions
       end
 
+      it 'should answer with a block for every exception in development' do
+        parent = Class.new(base) do
+          set :environment, :development
+          set :host_authorization, {}
+          set :dump_errors, false
+          error { json(code: 'broken') }
+        end
+        app = Class.new(parent) do
+          set :environment, :development
+          register Padrino::Api
+          get('/') { raise 'secret' }
+        end
+        answer = Rack::MockRequest.new(app).get('/')
+        assert_equal [500, '{"code":"broken"}'], [answer.status, answer.body]
+      end
+
+      it 'should hide exceptions once the environment is production' do
+        define = proc do
+          set :host_authorization, {}
+          set :dump_errors, false
+          set :environment, :development
+          register Padrino::Api
+          get('/') { raise 'secret' }
+        end
+        same = Class.new(base, &define)
+        same.set :environment, :production
+        child = Class.new(Class.new(base, &define)) { set :environment, :production }
+        [same, child].each do |app|
+          assert_equal '{"error":"Internal Server Error"}', Rack::MockRequest.new(app).get('/').body
+        end
+      end
+
+      it 'should answer with a Hash as its JSON' do
+        json_app do
+          get('/') { { ok: true } }
+          get('/halt') { halt 422, error: 'title is required', field: 'title' }
+        end
+        get '/'
+        assert_equal [200, 'application/json', { 'ok' => true }], answer
+        get '/halt'
+        assert_equal [422, 'application/json', { 'error' => 'title is required', 'field' => 'title' }], answer
+      end
+
+      it 'should leave errors with another type alone, and texts that only look like a page' do
+        json_app do
+          get('/xml') { halt 422, { 'content-type' => 'application/xml' }, '<error/>' }
+          get('/text') { halt 422, '<title> is required' }
+          get('/problem') do
+            content_type 'application/problem+json'
+            halt 422, json(title: 'Invalid')
+          end
+        end
+        get '/xml'
+        assert_equal ['application/xml', '<error/>'], [last_response.media_type, body]
+        get '/text'
+        assert_equal [422, 'application/json', { 'error' => '<title> is required' }], answer
+        get '/problem'
+        assert_equal [422, 'application/problem+json', { 'title' => 'Invalid' }], answer
+      end
+
       it 'should pass options on to the object' do
         json_app do
           note = Object.new
