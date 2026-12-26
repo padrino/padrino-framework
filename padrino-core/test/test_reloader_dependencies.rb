@@ -3208,6 +3208,48 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should read the texts of the code in the language of the start, not of the last visitor' do
+      mount_with_texts('Gem')
+      write('Gem/locale/xx.yml', "xx:\n  reloader_word: gem\n")
+      edit('Gem/app.rb', "class ReloaderGem < Padrino::Application\n", "class ReloaderGem < Padrino::Application\n  before { I18n.locale = params[:lang] }\n  get(:word) { [ReloaderSeen, I18n.t(:reloader_word)].join(' ') }\n")
+      write('lib/zeta.rb', "ReloaderSeen = I18n.with_locale(:en) { I18n.t(:reloader_word, default: 'none') } + I18n.t(:reloader_word, default: 'none')\n")
+      start
+      language = I18n.locale
+      answers = [visit('/Gem/word?lang=xx').body]
+      edit('models/reloader_order.rb', 'old', 'new')
+      answers << visit('/Gem/word?lang=xx').body
+      write('Gem/locale/xx.yml', "xx:\n  reloader_word: gem two\n")
+      assert_equal ['nonenone gem', 'nonenone gem', 'nonenone gem two'], [*answers, visit('/Gem/word?lang=xx').body]
+      assert_equal :xx, I18n.locale
+    ensure
+      I18n.locale = language || :en
+    end
+
+    it 'should leave an application that does not reload alone once it is not mounted' do
+      gem = mount_with_texts('Gem', reload: false).first
+      write('Gem/controllers/part.rb', "ReloaderGem.get(:part) { 'part' }\n")
+      start
+      edit('config/apps.rb', gem, '')
+      visit('/order')
+      labels = %w[old one two].each_cons(2).map do |from, to|
+        edit('models/reloader_order.rb', from, to)
+        visit('/order').body
+      end
+      assert_equal %w[one two], labels.map { |body| body[/one|two/] }
+      write('config/apps.rb', gem + File.read("#{@dir}/config/apps.rb"))
+      assert_equal 'part', visit('/Gem/part').body
+    end
+
+    it 'should ignore a hook that asks for a reload when only a text changed' do
+      mount_with_texts('Gem')
+      write('Gem/locale/en.yml', word('gem'))
+      Padrino.after_load { Padrino.reload! }
+      start
+      assert_equal 'gem', visit('/word').body
+      write('Gem/locale/en.yml', word('gem two'))
+      assert_equal 'gem two', visit('/word').body
+    end
+
     it 'should leave an application that does not reload alone while the code loads' do
       mount_with_texts('Gem', reload: false)
       write('Gem/locale/en.yml', word('gem'))

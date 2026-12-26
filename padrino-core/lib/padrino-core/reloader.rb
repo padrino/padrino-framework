@@ -87,7 +87,7 @@ module Padrino
       return load_again(code) if code.any? || @last_load # as when the new file that failed is deleted
 
       excluded.each { |file| safe_load(file) }
-      without_app_texts do
+      once do
         keep_lists do
           Padrino.before_load.each(&:call)
           Padrino.after_load.each(&:call)
@@ -105,13 +105,7 @@ module Padrino
     #
     # @private
     def load_again(edited = [], app: nil)
-      return if @loading # a hook asks for it
-      begin
-        @loading = true
-        without_app_texts { load_project(edited, app) }
-      ensure
-        @loading = nil
-      end
+      once { load_project(edited, app) }
     end
 
     ##
@@ -244,7 +238,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = nil
+      @journal = @last_load = @stayed = @loaded_files = @deleted_files = @error = @looked_at = @texts = nil
     end
 
     ##
@@ -259,6 +253,7 @@ module Padrino
     # still runs again, but the constants it defined stay.
     #
     def lock!
+      @first_language = I18n.config.dup if defined?(I18n)
       locked_files.merge($LOADED_FEATURES)
     end
 
@@ -396,6 +391,34 @@ module Padrino
 
     private
 
+    ##
+    # Runs a reload, unless one of its hooks asks for it.
+    #
+    def once(&block)
+      return if @loading
+      begin
+        @loading = true
+        in_first_language { without_app_texts(&block) }
+      ensure
+        @loading = nil
+      end
+    end
+
+    ##
+    # Runs the block in the language of the start, not that of the last request this thread answered: only an
+    # application may have texts in that one, and then I18n finds none until it's set up.
+    #
+    def in_first_language
+      return yield unless defined?(I18n)
+      language = I18n.config
+      begin
+        I18n.config = @first_language ? @first_language.dup : I18n::Config.new
+        yield
+      ensure
+        I18n.config = language
+      end
+    end
+
     def load_project(edited, app)
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
@@ -408,6 +431,7 @@ module Padrino
       with_own_roots { load_files(last, constants) }
       finish_apps(last)
       record_deleted(last)
+      @stayed = last.steady.reject(&:last)
       @last_load = nil
     end
 
@@ -731,7 +755,8 @@ module Padrino
     end
 
     ##
-    # The folders and files of the mounted applications, the innermost first, if any of them stays.
+    # The folders and files of the mounted applications, the innermost first, if any of them stays. One that stays
+    # does so when it's no longer mounted, too: its class is still there.
     #
     def steady_folders
       return @last_load.steady if @last_load # one that failed can have ended ahead of a mount
@@ -739,6 +764,7 @@ module Padrino
         reloads = reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)
         [app.app_root, File.dirname(app.app_file), app.app_file].map { |path| [File.expand_path(path), reloads] }
       end
+      folders |= (@stayed || []).reject { |folder, _| folders.any? { |mounted, _| mounted == folder } }
       return [] if folders.all?(&:last)
       folders.sort_by { |folder, reloads| [-folder.size, reloads ? 0 : 1] }
     end
