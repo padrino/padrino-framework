@@ -2927,7 +2927,8 @@ describe 'Reloading models and other dependencies' do
         write('config/apps.rb', "#{mounts.values_at(*names).join}#{shop}")
         words << visit('/word').body
       end
-      assert_equal %w[Two Two Two Two new], words
+      last = Dir.glob("#{@dir}/Api/locale/*.yml").last # Ruby 2.7 doesn't sort them
+      assert_equal %w[Two Two Two Two] + [last.end_with?('zz.yml') ? 'new' : 'Api'], words
     end
 
     it 'should add no more than at the start what a file adds that another one requires in a folder that is a symlink' do
