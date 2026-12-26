@@ -85,8 +85,7 @@ module Padrino
         @wrap = wrap
         @build = build
         @lock = Monitor.new
-        rebuild
-        Reloader.started!
+        Reloader.follow_language { rebuild }
       end
 
       def call(env)

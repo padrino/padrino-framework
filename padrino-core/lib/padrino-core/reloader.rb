@@ -112,6 +112,7 @@ module Padrino
     # @private
     def run_hooks(name)
       journal.record(name) { Padrino.public_send(name).each(&:call) }
+      @last_language = I18n.locale if name == :after_load && !@loading && defined?(I18n)
       record_autoloads if name == :before_load && @loaded_files.nil? && enabled?
     end
 
@@ -127,11 +128,13 @@ module Padrino
     end
 
     ##
-    # Records the language that the code left once the server has set the applications up (see #in_first_language).
+    # Runs the block, which sets the applications up, and records the language if they set one (see #in_first_language).
     #
     # @private
-    def started!
-      @last_language ||= I18n.locale if defined?(I18n)
+    def follow_language
+      language = I18n.locale if defined?(I18n)
+      yield
+      @last_language = I18n.locale if defined?(I18n) && I18n.locale != language
     end
 
     ##
@@ -412,7 +415,7 @@ module Padrino
     def in_first_language
       return yield unless defined?(I18n)
       config = I18n.config
-      follows = [nil, config.locale].include?(@last_language) # nil: no application has answered yet
+      follows = config.locale == @last_language
       begin
         I18n.config = @first_language ? @first_language.dup : I18n::Config.new
         yield
@@ -494,8 +497,8 @@ module Padrino
       staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
-      own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
-      own_files.subtract(autoloaded_files(own_files))
+      # What a request required isn't among them: the next one requires it again.
+      own_files.merge(places.keys.select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
       app_files = apps.select do |loaded|
         next if loaded.app_file.nil?
@@ -1088,7 +1091,8 @@ module Padrino
 
     ##
     # Removes the class of a "superclass mismatch" that the file which raised it had defined itself:
-    # a private class, or one of a file run with +load+ or of a string, which #unload doesn't find. Returns
+    # a private class, or one of a file run with +load+ or of a string, which #unload doesn't find. Or one that a
+    # part of that file had opened, as a reload loaded the part itself, ahead of it. Returns
     # whether the file can run again. +removed+ has those of its earlier tries, which each try defines again.
     #
     def remove_mismatched(error, removed)
@@ -1098,7 +1102,11 @@ module Padrino
       removed[name] = [location.path, location.absolute_path].grep(Regexp.union(project_file_pattern, EVALUATED))
       gone = []
       modules = { ::Object => '' }.compare_by_identity
-      with_silence { all_constants }.each { |constant| modules[constant.value] ||= "#{constant.path}::" if constant.named }
+      constants = with_silence { all_constants }
+      parts = constants.select { |constant| constant.name.to_s == name && @last_load&.adrift&.include?(constant.file) }.map(&:file)
+      return unload(parts) || true if parts.any?
+
+      constants.each { |constant| modules[constant.value] ||= "#{constant.path}::" if constant.named }
       modules.to_a.product(removed.to_a) do |(namespace, prefix), (constant, files)|
         next unless files.include?(module_call(namespace, :const_source_location, constant, false)&.first)
         next if kept?(Constant.new(namespace, constant, "#{prefix}#{constant}", files.first))
@@ -1123,19 +1131,6 @@ module Padrino
     #
     def autoloads
       @autoloads ||= {}
-    end
-
-    ##
-    # The files among these that +autoload+ finds.
-    #
-    def autoloaded_files(files)
-      names = files.map { |file| File.basename(file, '.rb') }
-      features = autoloads.values.map(&:feature).select { |feature| names.include?(File.basename(feature, '.rb')) }
-      features.map { |feature| feature_path(feature) }
-    end
-
-    def feature_path(feature)
-      figure_path(feature.sub(/(\.rb)?\z/, '.rb'))
     end
 
     ##

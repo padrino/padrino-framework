@@ -1655,6 +1655,20 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[line new true], bodies('/line', '/paid', '/kept')
     end
 
+    it 'should leave a class to the request that requires it, with a part that opens it again' do
+      write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  require_relative 'rate/word'\nend\n")
+      write('services/rate/word.rb', "class ReloaderRate\n  def self.word; 'old'; end\nend\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/services/rate'; ReloaderRate.word }\n")
+      start
+      assert_equal %w[old], bodies('/rate')
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      refute Object.const_defined?(:ReloaderRate, false)
+      assert_equal %w[old], bodies('/rate')
+      edit('services/rate/word.rb', 'old', 'edited')
+      assert_equal %w[edited], bodies('/rate')
+    end
+
     it 'should run files again that a request loaded by autoload, or that a file no longer requires' do
       write('services/pay.rb', "class ReloaderPay\n  autoload :Bank, '#{@dir}/services/bank.rb'\n  def self.go; 'pay'; end\nend\n")
       write('services/bank.rb', "class ReloaderPay::Bank\n  def self.go; 'old'; end\nend\n")
@@ -3323,6 +3337,18 @@ describe 'Reloading models and other dependencies' do
       I18n.locale = language || :en
     end
 
+    it 'should keep the language that is set below Padrino.load!' do
+      language = I18n.locale
+      boot
+      I18n.locale = :de
+      in_project { @front = Padrino.application }
+      edit_order
+      visit('/order')
+      assert_equal :de, I18n.locale
+    ensure
+      I18n.locale = language || :en
+    end
+
     it 'should follow the language that a controller sets as it loads' do
       language = I18n.locale
       write('app/controllers/zeta.rb', "I18n.locale = :de\n")
@@ -3506,6 +3532,21 @@ describe 'Reloading models and other dependencies' do
       answers = bodies('/line')
       edit('models/reloader_order.rb', 'old', 'new')
       assert_equal %w[old new], answers + bodies('/line')
+    end
+
+    it 'should load a class with a part that opens it again, which only an application that does not reload requires' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  require_relative 'rate/word'\nend\n")
+      write('services/rate/word.rb', "class ReloaderRate\n  def self.word; 'old'; end\nend\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/rate'\nclass ReloaderGem")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.word }\n")
+      start
+      assert_equal %w[old], bodies('/rate')
+      edit('services/rate/word.rb', 'old', 'new')
+      2.times do
+        assert_equal %w[new], bodies('/rate')
+        edit('services/rate.rb', ':amount', ':sum')
+      end
     end
 
     it 'should load what a model needs that only an application which does not reload requires' do
