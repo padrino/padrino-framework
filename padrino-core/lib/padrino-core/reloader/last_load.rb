@@ -72,9 +72,7 @@ module Padrino
         ahead = @ahead & dependencies
         dependencies -= ahead
         behind = (loaded_files - ahead - dependencies - @parts.to_a).group_by do |file|
-          loader = @loaders[file]
-          next dependencies.index(loader) if loader != file && dependencies.include?(loader)
-          dependencies.rindex { |other| [nil, other].include?(@loaders[other]) && places.fetch(other, Float::INFINITY) < places.fetch(file, -1) }
+          dependencies.rindex { |other| places.fetch(other, Float::INFINITY) < places.fetch(file, -1) }
         end
         [*ahead, *behind[nil], *dependencies.flat_map.with_index { |file, index| [file, *behind[index]] }]
       end
