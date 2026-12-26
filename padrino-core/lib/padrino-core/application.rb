@@ -63,10 +63,23 @@ module Padrino
       end
 
       ##
-      # Reloads the application files from all defined load paths.
+      # An instance to serve requests. In development, once the code was loaded again, it hands them to an
+      # instance of the class that has the name of this one by then.
       #
-      # This method is used from our Padrino Reloader during development mode
-      # in order to reload the source files.
+      def new(*args, &block)
+        return super unless reload?
+        first = super
+        front = Reloader::Front.new do
+          current = Reloader.current(self) unless Reloader.failed? # or this one shows the error
+          current.nil? || current.equal?(self) ? first : current.new(*args, &block)
+        end
+        Sinatra::Wrapper.new(front, first.helpers)
+      end
+      ruby2_keywords :new if respond_to?(:ruby2_keywords, true)
+
+      ##
+      # Loads the code of the project again, as Padrino.reload! does when a file changed, and this
+      # application, in new classes.
       #
       # An application whose files were loaded without tracking (see require_dependencies)
       # can't run them again, so it logs a warning and stays as it is.
@@ -77,21 +90,13 @@ module Padrino
       #   MyApp.reload!
       #
       def reload!
-        untracked = Reloader.untracked(dependencies)
-        unless untracked.empty?
-          logger.warn "Skipping reload of #{settings}: #{untracked.size} of its files were loaded without " \
+        unless Reloader.track?(self) && Reloader.untracked(dependencies).empty?
+          logger.warn "Skipping reload of #{settings}: its files were loaded without " \
                       'reloader tracking. To reload it, add set :reload, true to the app or set ' \
                       'Padrino::Reloader.enabled = true before Padrino.load!'
           return false
         end
-        logger.devel "Reloading application #{settings}"
-        reset!
-        reset_router!
-        Padrino.require_dependencies(settings.app_file, force: true)
-        Padrino.require_dependencies(dependencies, force: true)
-        default_routes
-        default_errors
-        I18n.reload! if defined?(I18n)
+        Reloader.exclusively(always: true) { Reloader.load_again(app: settings) }
         true
       end
 
@@ -212,7 +217,7 @@ module Padrino
       # only if the application can reload (see Padrino::Reloader.track?).
       #
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
+        Padrino.require_dependencies(dependencies, track: Reloader.track?(self), app: true)
       end
     end
   end

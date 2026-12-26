@@ -71,18 +71,15 @@ module Padrino
     #
     # @return [#call]
     #   The Rack app: the router for the application, behind the middleware added with
-    #   {Padrino.use}, and, while reloading is enabled, wrapped in a lambda that takes turns.
+    #   {Padrino.use}, and, while reloading is enabled, in what builds it again after each reload.
     #
     # @raise [ApplicationLoadError]
     #   No applications were mounted.
     #
     def application
       warn 'WARNING! No apps are mounted. Please, mount apps in `config/apps.rb`' if Padrino.mounted_apps.empty?
-      router = Padrino::Router.new
-      Padrino.mounted_apps.each { |app| app.map_onto(router) }
-      warn_about_session_secret_in_source
-      app = middleware.empty? ? router : add_middleware(router)
-      Reloader.enabled? ? ->(env) { Reloader.serve { app.call(env) } } : app
+      return add_middleware(build_router) unless Reloader.enabled?
+      Reloader::Front.new(reloads: Reloader.any_app_reloads?, wrap: method(:add_middleware)) { build_router }
     end
 
     ##
@@ -106,13 +103,14 @@ module Padrino
     # Stores global configuration blocks.
     #
     def global_configurations
-      @_global_configurations ||= []
+      @_global_configurations ||= Reloader::List.new(:global_configurations)
     end
 
     ##
     # Creates Rack stack with the router added to the middleware chain.
     #
     def add_middleware(router)
+      return router if middleware.empty?
       builder = Rack::Builder.new
       middleware.each { |mw, args, block| builder.use(mw, *args, &block) }
       builder.run(router)
@@ -127,7 +125,7 @@ module Padrino
     #   The middleware classes.
     #
     def middleware
-      @middleware ||= []
+      @middleware ||= Reloader::List.new(:middleware)
     end
 
     ##
@@ -137,7 +135,7 @@ module Padrino
     #   An empty array
     #
     def clear_middleware!
-      @middleware = []
+      @middleware = Reloader::List.new(:middleware)
     end
 
     ##
@@ -179,16 +177,33 @@ module Padrino
     ##
     # @returns [Gem::Specification]
     def gems
-      @gems ||= []
+      @gems ||= Reloader::List.new(:gems)
     end
 
     ##
     # @returns [<Padrino::Module>]
     def modules
-      @modules ||= []
+      @modules ||= Reloader::List.new(:modules)
+    end
+
+    ##
+    # Warns, once for each application and message. By the application's name, since a reload makes its class
+    # anew.
+    #
+    # @private
+    def warn_once(app, message)
+      @_warned ||= Set.new
+      warn(message) if @_warned.add?([app.name || app, message])
     end
 
     private
+
+    def build_router
+      router = Padrino::Router.new
+      Padrino.mounted_apps.each { |app| app.map_onto(router) }
+      warn_about_session_secret_in_source
+      router
+    end
 
     ##
     # Warns once per process (until Padrino.clear!) when a mounted app runs in

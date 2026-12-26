@@ -135,7 +135,7 @@ Style/CaseEquality:
     - padrino-core/lib/padrino-core/application/routing.rb
     - padrino-core/lib/padrino-core/filter.rb
     - padrino-core/lib/padrino-core/path_router/compiler.rb
-    - padrino-core/lib/padrino-core/reloader/storage.rb
+    - padrino-core/lib/padrino-core/reloader.rb
 
 Style/CombinableLoops:
   Exclude:

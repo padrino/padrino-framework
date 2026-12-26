@@ -43,6 +43,46 @@ describe 'Padrino loaded state' do
     refute other_load
   end
 
+  it 'loads the files of a gem that is added first' do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, 'lib', 'early.rb')
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, "$early_loads = $early_loads.to_i + 1\n")
+      early = Module.new { extend Padrino::Module }
+      early.define_singleton_method(:root) { |*args| File.join(dir, *args) }
+      Padrino.gems << Gem::Specification.new { |spec| spec.name = 'early' }
+      Padrino.modules << early
+      Padrino.load!
+      assert_equal 1, $early_loads
+    ensure
+      Padrino.gems.reject! { |spec| spec.name == 'early' }
+      Padrino.modules.delete(early)
+      $LOADED_FEATURES.delete(file)
+      $early_loads = nil
+    end
+  end
+
+  it 'loads the files of a module that a before_load block registers' do
+    Dir.mktmpdir do |dir|
+      dir = File.realpath(dir)
+      file = File.join(dir, 'lib', 'late.rb')
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, "$late_loads = $late_loads.to_i + 1\n")
+      late = Module.new { extend Padrino::Module }
+      late.define_singleton_method(:root) { |*args| File.join(dir, *args) }
+      services = "#{dir}/services/*.rb"
+      Padrino.before_load { Padrino.modules << late && Padrino.dependency_paths << services }
+      Padrino.load!
+      assert_equal 1, $late_loads
+      ours = ["#{File.dirname(file)}/**/*.rb", services]
+      assert_equal ours, Padrino.dependency_paths.select { |path| ours.include?(path) }, 'once each, as the block added them'
+    ensure
+      Padrino.modules.delete(late)
+      $LOADED_FEATURES.delete(file)
+      $late_loads = nil
+    end
+  end
+
   it 'runs the load hooks once when two threads call load! together' do
     before_calls = 0
     after_calls = 0
@@ -159,6 +199,20 @@ describe 'Padrino loaded state' do
     Padrino.load!
     Padrino.extend(Padrino::Loader)
     assert Padrino.loaded?
+  end
+
+  it 'loads the files of a module that is added after clear!' do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p("#{dir}/lib")
+      File.write("#{dir}/lib/padrino_added_module.rb", "PADRINO_ADDED_MODULE = true\n")
+      Padrino.clear!
+      Padrino.modules << Module.new { define_singleton_method(:dependency_paths) { ["#{dir}/lib/*.rb"] } }
+      Padrino.load!
+      assert defined?(PADRINO_ADDED_MODULE)
+    ensure
+      Padrino.modules.clear
+      Object.send(:remove_const, :PADRINO_ADDED_MODULE) if defined?(PADRINO_ADDED_MODULE)
+    end
   end
 
   it 'is not loaded in any thread after clear!' do

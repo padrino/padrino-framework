@@ -25,7 +25,7 @@ module Padrino
     #   end
     #
     def before_load(&block)
-      @_before_load ||= []
+      @_before_load ||= Reloader::List.new(:before_load)
       @_before_load << block if block_given?
       @_before_load
     end
@@ -45,7 +45,7 @@ module Padrino
     #   end
     #
     def after_load(&block)
-      @_after_load ||= []
+      @_after_load ||= Reloader::List.new(:after_load)
       @_after_load << block if block_given?
       @_after_load
     end
@@ -73,9 +73,12 @@ module Padrino
         @_called_from = first_caller
         Padrino.logger
         Reloader.lock!
-        before_load.each(&:call)
+        known = modules.dup
+        Reloader.run_hooks(:before_load)
+        dependency_paths.concat((modules - known).flat_map(&:dependency_paths) - dependency_paths) # one that a hook registers
         require_dependencies(*dependency_paths)
-        after_load.each(&:call)
+        Reloader.loaded!
+        Reloader.run_hooks(:after_load)
         logger.devel "Loaded Padrino in #{Time.now - began_at} seconds"
         precompile_all_routes!
         @_loaded = true
@@ -112,7 +115,7 @@ module Padrino
         global_configurations.clear
         Reloader.clear!
         @_loaded = false
-        @_session_secret_warned = nil
+        @_session_secret_warned = @_warned = nil
       end
       nil
     end
@@ -124,11 +127,7 @@ module Padrino
     # meanwhile wait for it (see Reloader.exclusively).
     #
     def reload!
-      Reloader.exclusively do
-        before_load.each(&:call)
-        Reloader.reload!
-        after_load.each(&:call)
-      end
+      Reloader.exclusively { Reloader.reload! }
     end
 
     ##
@@ -182,21 +181,25 @@ module Padrino
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
       until files.empty?
-        error = fatal = loaded = nil
+        errors = {}
+        fatal = loaded = nil
 
         files.dup.each do |file|
-          Reloader.enabled? || options[:force] ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
+          tracked = Reloader.enabled? || options[:force] || options[:track]
+          tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
           loaded = true
-        rescue NameError, LoadError => error
-          raise if Reloader.send(:path_excluded?, file) || options[:cyclic] == false
+        rescue NameError, LoadError, Mounter::MounterException => error
+          errors[file] = error
+          raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => fatal
           break
         end
 
         next unless fatal || !loaded
-        exception = fatal || error
+        return if options[:partly] && !fatal # the files left wait for something that comes later
+        exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception
       end
@@ -213,10 +216,23 @@ module Padrino
     #   Padrino.dependency_paths << "#{Padrino.root}/uploaders/*.rb"
     #
     def dependency_paths
-      @_dependency_paths ||= default_dependency_paths + modules_dependency_paths
+      @_dependency_paths ||= Reloader::List.new(:dependency_paths, default_dependency_paths + modules_dependency_paths)
     end
 
     private
+
+    ##
+    # The error to raise when none of the files loads: the last one, but for those that only say that the
+    # class of another of the files is missing, or an application to mount, as it is because of that file's
+    # own error.
+    #
+    def original_error(errors)
+      classes = errors.keys.map { |file| Inflections.camelize(File.basename(file, '.rb')) }
+      original = errors.values.reject do |error|
+        error.is_a?(NameError) ? classes.include?(error.name.to_s) : error.is_a?(Mounter::MounterException)
+      end
+      original.last || errors.values.last
+    end
 
     def modules_dependency_paths
       modules.map(&:dependency_paths).flatten

@@ -1,33 +1,135 @@
+require 'monitor'
+
 module Padrino
+  ##
+  # The part of the reloader that requests go through: what a server holds (Front), then the middleware in
+  # the stack of each application (Rack). The first of them to be called looks for changes and reloads them,
+  # not the others: a request goes on with the classes that it came in with.
+  #
   module Reloader
     ##
-    # This class acts as a Rack middleware to be added to the application stack.
-    # This middleware performs a check and reload for source files at the start
-    # of each request, but also respects a specified cool down time
-    # during which no further action will be taken.
+    # Requests look for changes at most once in this many seconds.
+    COOLDOWN = 1
+
+    ##
+    # Runs the block as a request, in turn with reloads (see #serve), after reloading the code if it changed.
+    #
+    # ceiling: the turn ends when the block returns, so a streamed body (Sinatra's +stream+) runs outside it;
+    # keeping it until the body closes would let one open stream hold off reloads.
+    #
+    # @private
+    def request(cooldown = COOLDOWN, &block)
+      serve do
+        looked_at = @looked_at # another thread can clear it
+        reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
+        track_required(&block)
+      end
+    end
+
+    ##
+    # Raises the error of the last reload, if it failed, for the application to show.
+    #
+    # @private
+    def raise_error
+      raise @error if @error
+    end
+
+    ##
+    # @private
+    def failed?
+      !@error.nil?
+    end
+
+    ##
+    # The class that has the name of the application now, since a reload replaces it: nil if none does, and the
+    # application itself if it has no name.
+    #
+    # @private
+    def current(app)
+      name = constant_name(app) if app.is_a?(::Module)
+      return app if name.nil?
+      ::Object.const_get(name) if ::Object.const_defined?(name)
+    end
+
+    ##
+    # This class acts as a Rack middleware to be added to the application stack. It reloads the code that
+    # changed, at most once in the given seconds, and raises the error of a reload that failed.
     #
     class Rack
-      def initialize(app, cooldown = 1)
+      def initialize(app, cooldown = COOLDOWN)
         @app = app
         @cooldown = cooldown
-        @last = nil
       end
 
-      # Invoked in order to perform the reload as part of the request stack. The request runs
-      # in turn with code reloads (see Reloader.serve), as does the reload it starts.
-      #
-      # ceiling: the turn ends when call returns, so a streamed body (Sinatra's +stream+) runs
-      # outside it; keeping it until the body closes would let one open stream hold off reloads.
-      #
       def call(env)
-        Reloader.serve do
-          if @cooldown && (@last.nil? || Time.now >= @last + @cooldown)
-            Padrino.reload!
-            @last = Time.now
-          end
+        Reloader.request(@cooldown) do
+          Reloader.raise_error
           @app.call(env)
         end
       end
+    end
+
+    ##
+    # What a server holds while reloading is enabled, from Padrino.application or an application's +new+: it
+    # calls what the block builds, and builds that again after each reload, with the new classes. What +wrap+ puts
+    # around it, the middleware of Padrino.use, can need a class that is gone while the code is broken: then the
+    # application answers without it, and shows the error.
+    #
+    # @private
+    class Front
+      ANSWER = 'padrino.reloader.answer'.freeze
+      private_constant :ANSWER
+
+      def initialize(reloads: true, wrap: :itself.to_proc, &build)
+        @cooldown = COOLDOWN if reloads
+        @wrap = wrap
+        @build = build
+        @lock = Monitor.new
+        rebuild
+      end
+
+      def call(env)
+        Reloader.request(@cooldown) do
+          @lock.synchronize { rebuild } unless @loads == Reloader.loads || Reloader.failed?
+          begin
+            @wrapped.call(env)
+          rescue StandardError, ScriptError
+            raise unless Reloader.failed?
+            env.fetch(ANSWER) { answer(env) } || raise
+          end
+        end
+      end
+
+      # Rack::Builder#freeze_app freezes what it runs, and this has to change.
+      def freeze
+        self
+      end
+
+      private
+
+      def rebuild
+        return if @loads == Reloader.loads # another request did
+        loads = Reloader.loads
+        @app = @build.call
+        @wrapped = @wrap.call(method(:answer))
+        @loads = loads
+      end
+
+      def answer(env)
+        env[ANSWER] = nil # which stays if the application raises
+        env[ANSWER] = @app.call(env)
+      end
+    end
+
+    private
+
+    # When it is interrupted, the next request looks again at once.
+    def reload_changes
+      Padrino.reload!
+      @looked_at = Time.now
+    rescue StandardError, ScriptError => e
+      raise unless e.equal?(@error) # such as a timeout while another request's reload ran
+      @looked_at = Time.now
     end
   end
 end
