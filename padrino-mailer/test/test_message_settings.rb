@@ -66,11 +66,12 @@ describe 'Message settings' do
   end
 
   it 'should let an email block set another type than the default of the app, or add files' do
-    [{ content_type: :html }, { 'content_type' => 'html' }].each do |defaults|
+    [{ content_type: :html }, { 'content_type' => 'html' }, Sinatra::IndifferentHash[content_type: :html]].each do |defaults|
       mail_app mailer_defaults: defaults.merge(from: 'app@padrino.com', to: 'you@padrino.com')
       assert_equal ['text/html'], received(@app.email { body '<b>x</b>' })
       assert_equal ['text/plain'], received(@app.email { content_type :plain; body 'a < b' })
       assert_equal ['text/plain'], received(@app.email(content_type: :plain, body: 'a < b'))
+      assert_equal ['text/plain'], received(@app.email(content_type: :plain) { content_type :html; body 'a < b' })
       email = @app.email { body '<b>x</b>'; add_file filename: 'a.csv', content: 'file' }
       assert_equal ['multipart/mixed', ['text/html', '<b>x</b>'], ['text/csv', 'file']], received(email)
       email = @app.email { text_part { body 'x' }; html_part { body '<b>x</b>' } }
@@ -96,7 +97,7 @@ describe 'Message settings' do
       [symbol, symbol.to_s, type, "#{type}; charset=UTF-8"].each do |value|
         mail_app
         emails = [deliver { body 'body'; content_type value }, deliver { body 'body'; self.content_type = value }]
-        emails << deliver(content_type: value) { body 'body' } << deliver { body 'body'; content_type :plain; content_type value }
+        emails << deliver(content_type: value) { body 'body' } << deliver('content_type' => value) { body 'body' } << deliver { body 'body'; content_type :plain; content_type value }
         emails << @app.email(to: 'you@padrino.com', from: 'app@padrino.com', body: 'body', content_type: value)
         mail_app mailer_defaults: { content_type: value }
         emails << deliver { body 'body' }
