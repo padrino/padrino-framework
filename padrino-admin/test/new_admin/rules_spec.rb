@@ -398,6 +398,8 @@ describe 'What an account may see and set' do
       browser = Rack::Test::Session.new(Padrino.application)
       field = Nokogiri::HTML(browser.get('/admin/sessions/new').body).at_css('#email')
       assert_equal %w[text email], [field['type'], field['inputmode']]
+      send_password(browser, 'password123', ' viewer')
+      assert_equal 302, browser.last_response.status
     end
 
     # What the session of +account+ holds for each value of the setting, where it has one.
