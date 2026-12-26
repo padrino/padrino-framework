@@ -23,8 +23,8 @@ command on the server. However, SMTP is also supported using the following confi
     enable_starttls_auto: true
   }
 
-Once the delivery settings have been defined, the default will become smtp delivery but can be
-overwritten in each message.
+Once the delivery settings have been defined, every email is delivered through smtp. An email sent right
+from a controller can choose another method, for example with <tt>via: :sendmail</tt>.
 
 Padrino supports sending quick emails (using either sendmail or smtp) right from your controllers.
 This is ideal for one-off emails where the full mailer declaration is simply unnecessary.
@@ -32,8 +32,10 @@ This is ideal for one-off emails where the full mailer declaration is simply unn
 Delivering an email from within your controller is simple:
 
   # app/controllers/session.rb
-  post :create do
-    email(to: "john@smith.com", subject: "Successfully Registered!", body: "Test Body")
+  MyAppName.controllers :session do
+    post :create do
+      email(from: "tony@reyes.com", to: "john@smith.com", subject: "Successfully Registered!", body: "Test Body")
+    end
   end
 
 Padrino also supports structured mailer declarations. We can define a new mailer using a <tt>mailer</tt> block.
@@ -45,9 +47,7 @@ Padrino also supports structured mailer declarations. We can define a new mailer
       to           'user@domain.com'
       subject      'Welcome to the site!'
       locals       name: name
-      content_type 'html'             # optional, defaults to plain/text
-      charset      'windows-1252'     # optional, defaults to utf-8
-      via          :sendmail          # optional, smtp if defined otherwise sendmail
+      content_type :html              # optional, defaults to :plain
       render       'registration'
     end
   end
@@ -73,7 +73,7 @@ Defaults can also be declared on a per-mailer or app-wide basis:
 
   # app/mailers/sample_mailer.rb
   MyAppName.mailers :sample do
-    defaults content_type: 'html'
+    defaults content_type: 'text/html'
     email :registration do |name, age|
       # Uses default 'content_type' and 'from' values but can also overwrite them
       to      'user@domain.com'
@@ -83,11 +83,14 @@ Defaults can also be declared on a per-mailer or app-wide basis:
     end
   end
 
+In a mailer, what a message sets wins over the mailer's <tt>defaults</tt>, and those win over the app's
+<tt>mailer_defaults</tt>.
+
 This defines a message called '<tt>registration</tt>' with the specified attributes. The <tt>body</tt> method
 is invoking the render function passing the <tt>name</tt> attribute to the body message template which is defined in
 <tt>[views_path]/mailers/sample/registration.erb</tt> as shown below:
 
-  # ./views/mailers/sample/registration.erb
+  <%# ./views/mailers/sample/registration.erb %>
   This is the body of the email and can access the <%= name %> that was passed in from the mailer definition
   That's all there is to defining the body of the email which can be plain text or html
 
