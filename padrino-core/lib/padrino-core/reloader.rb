@@ -552,7 +552,9 @@ module Padrino
         loader = loaders[file]
         [file, loader.nil? || loader == file ? place : places.fetch(loader, place) + 0.5]
       end
-      deleted_files.each { |file, (_, before)| places[file] ||= places.fetch(before, -1) + 0.25 }
+      deleted_files.each_with_index do |(file, (_, before)), index| # in the order they had
+        places[file] ||= places.fetch(before, -1) + ((index + 1) / (deleted_files.size * 4.0))
+      end
       places
     end
 
