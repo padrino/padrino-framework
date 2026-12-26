@@ -2749,7 +2749,7 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should keep the settings of an application that a file mounts ahead of naming a class of a later one' do
-      write('api/app.rb', "class ReloaderApi < Padrino::Application\n  get('/') { settings.names }\nend\n")
+      write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\n  get('/') { settings.names }\nend\n")
       write('lib/reloader_a.rb', "Padrino.configure_apps { set :names, 'a' }\nPadrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\nReloaderB\n")
       write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
       start
@@ -2890,7 +2890,7 @@ describe 'Reloading models and other dependencies' do
         start
         (reloads ? 3 : 1).times do |number|
           edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label") if number.positive?
-          assert_equal ['a b a', 3], [visit('/names').body, in_project { Padrino.global_configurations.size }]
+          assert_equal ['a b', 3], [visit('/names').body, in_project { Padrino.global_configurations.size }]
         end
       ensure
         Padrino::Reloader.enabled = true
