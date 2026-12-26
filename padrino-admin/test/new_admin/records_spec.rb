@@ -154,8 +154,12 @@ describe 'Deleting' do
     assert_equal ['Reports: 1', *('Remarks: 1' unless ON_SEQUEL)], links(visit('/admin/buyers/delete/5'))
     add :letters, { title: 'R', type: 'Reminder' }
     add :claims, buyer_id: 2
-    assert_equal ['Claims: 2'], links(visit('/admin/letters/delete/2')), 'what only this kind of letter has'
-    assert_equal ['Claims: 2'], links(visit('/admin/letters/delete?ids[]=1&ids[]=2')), 'also next to one of another kind'
+    run_sql 'DELETE FROM visits'
+    add :visits, { buyer_id: 1 }, { buyer_id: 2 }, { buyer_id: 2 }
+    assert_equal ['Claims: 2', 'Visits: 2'], links(visit('/admin/letters/delete/2')).sort, 'what only this kind of letter has'
+    assert_equal ['Claims: 2', 'Visits: 3'], links(visit('/admin/letters/delete?ids[]=1&ids[]=2')).sort, 'also next to one of another kind'
+    Padrino::Admin::ModelInfo::Dependents.any_instance.stubs(:count).raises(StandardError, 'no such table')
+    assert_empty links(visit('/admin/letters/delete/2')), 'what the database does not have'
   end
 
   it 'needs a record, and asks for each only once' do

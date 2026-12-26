@@ -36,8 +36,8 @@ module Padrino
 
         ##
         # Deletes +records+, one or several: all of them or, when the database or the model refuses one, none (on
-        # Mongoid, those before it are gone). The person's own account is never deleted, also not along with another
-        # record. Returns whether they were deleted; if not, {#admin_destroy_error} says why.
+        # Mongoid, those before it are gone). The person's own account isn't deleted, also not along with another record
+        # (Mongoid can't undo that). Returns whether they were deleted; if not, {#admin_destroy_error} says why.
         #
         # @param [Object, Array<Object>] records
         # @return [Boolean]
@@ -50,12 +50,15 @@ module Padrino
           model = records.first.class
           deleted = []
           signed_in = admin_account_stored?
-          done = Records.all_or_none(model) do
-            next unless records.all? { |record| Records.destroy(record) && deleted << record }
+          # The accounts can be in another database.
+          done = Records.all_or_none(current_account.class) do
+            Records.all_or_none(model) do
+              next unless records.all? { |record| Records.destroy(record) && deleted << record }
 
-            # What goes with a record can take the account along. ceiling: Mongoid can't undo that.
-            @_admin_destroy_error = pat(:own_account) if signed_in && Records.all_or_none?(model) && !admin_account_stored?
-            @_admin_destroy_error.nil?
+              # What goes with a record can take the account along. ceiling: Mongoid can't undo that.
+              @_admin_destroy_error = pat(:own_account) if signed_in && Records.all_or_none?(model) && !admin_account_stored?
+              @_admin_destroy_error.nil?
+            end
           end
           return true if done
           return false if @_admin_destroy_error

@@ -325,6 +325,14 @@ describe 'The helpers of the new admin' do
       end
     end
 
+    it "should not delete the person's own account" do
+      note = @note.new('A')
+      note.define_singleton_method(:destroy) { raise 'deleted' }
+      view.define_singleton_method(:current_account) { note }
+      refute view.admin_destroy(note)
+      assert_equal "You can't delete your own account.", view.admin_destroy_error
+    end
+
     # MongoDB has no transactions here, so the message says what is gone.
     it 'should say which one refused to be deleted and why, and what was deleted before' do
       a, b, c = %w[A B C].map { |title| @note.new(title) }
@@ -338,6 +346,10 @@ describe 'The helpers of the new admin' do
       b.define_singleton_method(:destroy) { !errors.add(:base, 'It is on its way') }
       refute view.admin_destroy([b, c])
       assert_equal "Nothing was deleted. Note B can't be deleted. It is on its way", view.admin_destroy_error
+      b.errors.define_singleton_method(:details) { { base: [{ error: :restricted_to_owner }] } }
+      b.errors.clear
+      refute view.admin_destroy(b)
+      assert_equal "Note B can't be deleted. It is on its way", view.admin_destroy_error, 'an error of its own'
       b.errors.define_singleton_method(:details) { { base: [{ error: :destroy_restrict_with_error_dependencies_exist }] } }
       refute view.admin_destroy([a, c, b])
       assert_equal "2 notes were deleted. Note B can't be deleted. Other records still use it.", view.admin_destroy_error

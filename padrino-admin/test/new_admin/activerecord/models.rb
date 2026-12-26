@@ -40,6 +40,7 @@ class Sale < ActiveRecord::Base
 end
 
 class Letter < ActiveRecord::Base
+  has_many :visits, foreign_key: :buyer_id
   before_destroy { throw(:abort, errors.add(:base, 'It is on its way')) if title == 'Sent' }
 end
 

@@ -188,17 +188,6 @@ module Padrino
           # The ORM can read another id into the text, such as 12 for "12a".
           return true unless record.public_send(column).to_s.casecmp?(typed)
 
-          linked = record.public_send(link)
-          info = admin_info(record.class)
-          return linked.nil? if linked.nil? || info.orm == :mongoid || (ModelInfo.orm(linked.class) && !Records.new?(linked))
-
-          # A reader of the model's own can give something else in place of a missing record.
-          !info.linked?(record, link)
-        # A model that forbids to load records so, a reader that needs one, or a value the database can't look up, such as
-        # text for a UUID.
-        rescue StandardError => e
-          return false if e.instance_of?(NameError) # the linked model doesn't exist
-
           !admin_info(record.class).linked?(record, link)
         end
 

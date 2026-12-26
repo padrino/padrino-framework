@@ -72,7 +72,7 @@ describe 'A form' do
     add :teams, title: 'Core'
     add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
     typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
-    [[:returns, Buyer.new], [:returns, 'Nobody'], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
+    [[:returns, Buyer.new], [:returns, Buyer.first], [:returns, 'Nobody'], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
       Page.any_instance.stubs(:author).public_send(*answer)
       save('/admin/pages/new', typed.merge('page[author_id]' => '99999'))
       assert_equal [['Author must match an existing record', '#page_author_id']], problems

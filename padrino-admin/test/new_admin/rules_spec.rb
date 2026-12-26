@@ -281,6 +281,30 @@ describe 'What an account may see and set' do
     assert_equal before.map(&:first) - [3], accounts.map(&:first)
   end
 
+  it "keeps the person's own account also when it is in another database than the record" do
+    if ON_SEQUEL
+      place = Sequel.sqlite.tap { |database| database.create_table(:branches) { primary_key :id } }
+      branch = Class.new(Sequel::Model(place[:branches])) { one_to_many :accounts, class: :Account, key: :firm_id }
+      branch.plugin :association_dependencies, accounts: :delete
+    else
+      branch = Class.new(ActiveRecord::Base) do
+        define_singleton_method(:name) { 'Branch' }
+        establish_connection(adapter: 'sqlite3', database: ':memory:')
+        connection.create_table(:branches)
+        has_many :accounts, foreign_key: :firm_id, dependent: :delete_all
+      end
+    end
+    record = branch.create
+    run_sql "UPDATE accounts SET firm_id = #{record.id} WHERE id = 1"
+    admin = SampleProject::Admin.new!
+    admin.stubs(:current_account).returns(ON_SEQUEL ? Account[1] : Account.find(1))
+    before = accounts
+    assert_equal [false, "You can't delete your own account."], [admin.admin_destroy(record), admin.admin_destroy_error]
+    assert_equal [before, 1], [accounts, branch.count]
+  ensure
+    branch.remove_connection unless ON_SEQUEL
+  end
+
   it 'knows the own account on the page of a class that inherits from that of the accounts' do
     assert_equal ["You can't delete your own account.", 'Boss Editor was deleted.'], [delete('bosses/1'), delete('bosses/2')]
     assert_equal 200, send_form('/admin/bosses/update/1', 'boss[role]' => 'editor')

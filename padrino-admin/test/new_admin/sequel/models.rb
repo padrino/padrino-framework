@@ -43,6 +43,7 @@ end
 
 class Letter < Sequel::Model
   plugin :single_table_inheritance, :type
+  one_to_many :visits, key: :buyer_id
 
   def before_destroy
     errors.add(:base, 'It is on its way').then { cancel_action } if title == 'Sent'

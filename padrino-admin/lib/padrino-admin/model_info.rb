@@ -333,16 +333,19 @@ module Padrino
         @links.fetch(column.to_s) { |name| @links[name] = find_link(name) }
       end
 
-      # Whether the database has the record that +record+ points at through the +association+ of a link, also in a model
-      # that forbids its associations to load records.
+      # Whether the database has the record that +record+ points at through the +association+ of a link. It doesn't ask the
+      # model's reader, which can give something else in place of a missing record or refuse to load one.
+      # ceiling: except on Mongoid, which has only the reader.
       def linked?(record, association)
         case orm
         when :activerecord then !record.association(association).scope.take.nil?
         when :sequel then !record.public_send(model.association_reflection(association)[:dataset_method]).empty?
-        else false
+        else !record.public_send(association).nil?
         end
-      rescue StandardError
-        false
+      # A value that the database can't look up, such as text for a UUID, or a linked model that doesn't exist: there is
+      # nothing to look for then.
+      rescue StandardError => e
+        e.instance_of?(NameError)
       end
 
       # The columns that hold a link to one other record, by the name of the association.
