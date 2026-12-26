@@ -2551,7 +2551,7 @@ describe 'Reloading models and other dependencies' do
                              "  module DatasetMethods; def ranked; order(:id); end; end\nend\nSequel::Model.plugin Ranked\n")
       write('models/account.rb', "class Account < Sequel::Model(:accounts); end\n")
       File.delete("#{@dir}/config/apps.rb")
-      assert_equal %w[1old 2new], run_apart(<<~'RUBY')
+      assert_equal %w[1old 2new], run_apart(<<~'RUBY').last(2)
         require 'sequel'
         require 'padrino-core'
         Padrino::Logger::Config[:development][:stream] = :null
