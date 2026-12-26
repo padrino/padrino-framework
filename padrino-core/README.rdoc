@@ -260,8 +260,8 @@ For a complete overview of Padrino logger functionality, check out the
 === Development Reloader
 
 In development you don't restart the server after an edit: the next request uses the new code. Padrino looks
-for changes at the start of a request, at most once a second. If any code changed, it loads all of the project
-again: +models+, +lib+, <tt>config/apps.rb</tt> and the applications. An edited locale file is only read again.
+for changes at the start of a request, at most once a second. If any code or locale file changed, it loads all of
+the project again: +models+, +lib+, <tt>config/apps.rb</tt> and the applications.
 
 The rest of the +config+ folder runs only once, when the server starts, so restart after an edit there. After a
 migration, save any code file (not a view) to use a new column. All your classes are new after an edit.

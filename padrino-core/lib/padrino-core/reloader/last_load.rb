@@ -28,6 +28,9 @@ module Padrino
       # The folders of the applications that were mounted, with whether each reloads, if one doesn't.
       attr_reader :steady
 
+      # The files to load at the end of Padrino.load! if nothing did by then (see Reloader#adrift_files).
+      attr_reader :adrift
+
       # The applications that were mounted, each with whether it reloads.
       attr_reader :apps
 
@@ -37,12 +40,13 @@ module Padrino
       # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, parts:, staying:, again:, own:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:, apps:)
+      def initialize(places:, parts:, staying:, again:, own:, adrift:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:, apps:)
         @places = places
         @parts = parts
         @staying = staying
         @again = again
         @own = own
+        @adrift = adrift
         @loaders = loaders
         @loaded = loaded
         @set_up = set_up

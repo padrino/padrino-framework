@@ -113,6 +113,7 @@ module Padrino
     def run_hooks(name)
       journal.record(name) { Padrino.public_send(name).each(&:call) }
       record_autoloads if name == :before_load && @loaded_files.nil? && enabled?
+      @last_language = I18n.locale if name == :after_load && !@loading && defined?(I18n)
     end
 
     ##
@@ -121,7 +122,9 @@ module Padrino
     # @private
     def loaded!
       @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
-      with_silence { all_constants(within: project_file_pattern) } if any_app_reloads?
+      return unless any_app_reloads?
+      with_silence { all_constants(within: project_file_pattern) }
+      locale_files.each { |file| update_modification_time(file) if file_new?(file) && File.file?(file) }
     end
 
     ##
@@ -237,7 +240,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = nil
+      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -398,20 +401,20 @@ module Padrino
 
     ##
     # Runs the block in the language of the start, not that of the last request this thread answered: only an
-    # application may have texts in that one, and then I18n finds none until it's set up. The thread keeps its own
-    # unless the code sets one.
+    # application may have texts in that one, and then I18n finds none until it's set up. A thread that is still
+    # in the language that the last load left gets the one that this one leaves, any other keeps its own.
     #
     def in_first_language
       return yield unless defined?(I18n)
-      first = @first_language || I18n::Config.new
-      last = I18n.config
+      config = I18n.config
+      follows = config.locale == @last_language
       begin
-        I18n.config = first.dup
+        I18n.config = @first_language ? @first_language.dup : I18n::Config.new
         yield
-        chosen = I18n.locale unless I18n.locale == first.locale
+        @last_language = I18n.locale
       ensure
-        I18n.config = last
-        I18n.locale = chosen if chosen
+        I18n.config = config
+        I18n.locale = @last_language if follows && config.locale != @last_language
       end
     end
 
@@ -439,7 +442,12 @@ module Padrino
         Padrino.require_dependencies(file, track: true, partly: true)
       end
       run_hooks(:before_load)
-      Padrino.require_dependencies(last.boot_files(dependency_files), dependency_files, track: true)
+      dependencies = last.boot_files(dependency_files) | dependency_files
+      if last.adrift.any?
+        Padrino.require_dependencies(dependencies, track: true, partly: true) # some may need one of these
+        Padrino.require_dependencies(last.adrift - MTIMES.keys, track: true, partly: true)
+      end
+      Padrino.require_dependencies(dependencies, track: true)
       Padrino.mounted_apps.each(&:remount)
       loaded!
       run_hooks(:after_load)
@@ -483,10 +491,9 @@ module Padrino
       # The file of a constant to keep runs again only when it's edited itself.
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
-      brought = brought_files(steady)
       # ceiling: gives back those of files that run again too, as nothing tells which file an autoload is from.
-      lasting_autoloads.merge!(autoloads) { |_, feature, _| feature } if steady.any?
-      staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept + (brought - set_up))
+      lasting_autoloads.merge!(autoloads.select { |_, feature| File.file?(feature_path(feature)) }) { |_, feature, _| feature } if steady.any?
+      staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
       own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
@@ -494,7 +501,6 @@ module Padrino
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
       app_files = apps.select do |loaded|
         next if loaded.app_file.nil?
-        next true if brought.include?(File.expand_path(loaded.app_file)) # the one that stays won't load it
         mounts = mounted_by[loaded]
         next true if mounts ? !run_again?(mounts, staying, again) : loaded == app
         (early_files | ahead_files | own_files).include?(File.expand_path(loaded.app_file)) # or that file loads the application, if it still mounts it
@@ -505,28 +511,29 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
-      LastLoad.new(places: places, parts: parts - brought, staying: staying, again: again, own: own_files + brought, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
+      LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift_files(steady, apps),
+                   loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
     end
 
     ##
-    # The files outside of lib and the like that the file of an application which stays brought in: they stay with
-    # it, until one is edited itself. For an application that a plain +require+ loaded, these are the files that
-    # finished right ahead of its own.
+    # The files that may come with nothing that runs again: those that the file of an application which stays
+    # required or, as Ruby doesn't tell these apart, those of the file that loaded the application with +require+.
+    # Most come with a file that runs again, after all.
     #
-    def brought_files(steady)
-      files = $LOADED_FEATURES & MTIMES.keys # in the order in which they finished
-      apps = files & Padrino.mounted_apps.map { |app| File.expand_path(app.app_file) }
-      steadies = steady.map(&:first).uniq.select { |file| steady_file?(file, steady) }
-      brought = (files & steadies).flat_map do |app_file|
-        chain = chains[app_file]
-        ahead = files.take(files.index(app_file)).reverse.take_while { |file| chain && chains[file].equal?(chain) && !apps.include?(file) }
-        ahead | files.select { |file| chains[file]&.include?(app_file) }
+    def adrift_files(steady, apps)
+      stay = steady.map(&:first).uniq.select { |file| steady_file?(file, steady) }
+      return [] if stay.empty?
+      loaded_by = stay.map { |file| chains.fetch(file, []).last }.compact
+      apps = apps.map { |app| app.app_file && File.expand_path(app.app_file) }
+      files = chains.keys.select do |file|
+        *others, last = chains[file]
+        others << last unless last == file
+        next if dependency?(file) || (steady_file?(file, steady) && !apps.include?(file))
+        stay.include?(others.last) || (loaded_by.include?(others.last) && !(last == file && apps.include?(file)))
       end
-      # Another application that it required loads its own files.
-      others = (apps & brought) - steadies
-      brought.reject { |file| dependency?(file) || (others - [file]).any? { |other| path_inside?(file, File.dirname(other)) } }
+      files - autoloaded_files(files)
     end
 
     ##
@@ -1116,7 +1123,11 @@ module Padrino
     def autoloaded_files(files)
       names = files.map { |file| File.basename(file, '.rb') }
       features = autoloads.values.select { |feature| names.include?(File.basename(feature, '.rb')) }
-      features.map { |feature| figure_path(feature.sub(/(\.rb)?\z/, '.rb')) }
+      features.map { |feature| feature_path(feature) }
+    end
+
+    def feature_path(feature)
+      figure_path(feature.sub(/(\.rb)?\z/, '.rb'))
     end
 
     ##
@@ -1152,7 +1163,7 @@ module Padrino
       texts.arrange(Padrino.mounted_apps.map(&:app_obj))
       I18n.reload!
       self.special_files += app_locale_files
-      special_files.each { |file| File.file?(file) ? update_modification_time(file) : MTIMES.delete(file) }
+      locale_files.each { |file| File.file?(file) ? update_modification_time(file) : MTIMES.delete(file) }
     end
 
     ###

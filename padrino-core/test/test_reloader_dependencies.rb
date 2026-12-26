@@ -2463,6 +2463,7 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should find a class that moves into lib from a file that lib loaded by autoload' do
+      mount_with_texts('Gem', reload: false)
       write_service
       write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
@@ -3252,14 +3253,20 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old new new], asked
     end
 
-    it 'should keep the language that the code sets' do
+    it "should leave the language that the code sets, but for a visitor's own" do
       language = I18n.locale
+      initializer("I18n.locale = :de\n")
       write('lib/zeta.rb', "I18n.locale = :de\n")
       start
+      languages = [%w[:de :es], %w[:es :de]].map do |from, to|
+        edit('lib/zeta.rb', from, to)
+        visit('/order')
+        I18n.locale
+      end
       I18n.locale = :fr
       edit('lib/zeta.rb', ':de', ':es')
       visit('/order')
-      assert_equal :es, I18n.locale
+      assert_equal %i[es de fr], [*languages, I18n.locale]
     ensure
       I18n.locale = language || :en
     end
@@ -3309,6 +3316,46 @@ describe 'Reloading models and other dependencies' do
         end
         assert_equal ['old late', 'old late', 'new late', 'new late'], answers
       end
+    end
+
+    it 'should run again what the file of an application that does not reload loads from other folders' do
+      mount_with_texts('Gem', reload: false)
+      write('config/apps.rb', "require_relative '../Gem/app'\n#{File.read("#{@dir}/config/apps.rb")}")
+      edit('Gem/app.rb', 'class ReloaderGem', "Padrino.require_dependencies('#{@dir}/services/*.rb')\nclass ReloaderGem")
+      write('services/line.rb', "class ReloaderOrder; class Line < ReloaderOrder; end; end\n")
+      write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
+      write('app/controllers/line.rb', "ReloaderShop::App.get(:line) { ReloaderOrder::Line.new.label }\n")
+      write('Gem/controllers/line.rb', "ReloaderGem.get(:line) { ReloaderOrder::Line.new.label }\n")
+      start
+      answers = bodies('/line', '/Gem/line')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[old old new new], answers + bodies('/line', '/Gem/line')
+    end
+
+    it 'should run again what a file requires next to an application that does not reload' do
+      mount_with_texts('Gem', reload: false)
+      write('services/line.rb', "class ReloaderOrder; class Line < ReloaderOrder; end; end\n")
+      write('lib/alpha.rb', "require_relative '../services/line'\nrequire_relative '../Gem/app'\n")
+      write('lib/beta.rb', "ReloaderBeta = ReloaderOrder::Line.new.label\n")
+      write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
+      write('app/controllers/line.rb', "ReloaderShop::App.get(:line) { ReloaderBeta }\n")
+      start
+      answers = bodies('/line')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[old new], answers + bodies('/line')
+    end
+
+    it 'should load what a file of lib needs that only an application which does not reload requires' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate; OF = 'old'; end\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/rate'\nclass ReloaderGem")
+      write('lib/alpha.rb', "require_relative '../Gem/app'\n")
+      write('lib/beta.rb', "ReloaderBeta = ReloaderRate::OF\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderBeta }\n")
+      start
+      answers = bodies('/rate')
+      edit('services/rate.rb', 'old', 'new')
+      assert_equal %w[old new], answers + bodies('/rate')
     end
 
     it 'should run the project again when config/apps.rb holds an application that does not reload' do
@@ -3456,6 +3503,25 @@ describe 'Reloading models and other dependencies' do
       edit('texts/own.yml', 'one', 'two')
       reload
       assert_equal %w[one two], [*answers, visit('/word').body]
+    end
+
+    it 'should take special files as paths of any kind, and load nothing twice for them' do
+      special_files = Padrino::Reloader.special_files
+      Dir.chdir(@dir) do
+        write('texts/a.yml', '')
+        Padrino::Reloader.special_files = ['texts/a.yml', Pathname.new(write('texts/b.yml', ''))]
+        write('lib/zeta.rb', "ReloaderRuns << 1\n")
+        Object.const_set(:ReloaderRuns, [])
+        start
+        3.times { visit('/order') }
+        assert_equal [1], ReloaderRuns
+        edit('texts/b.yml', '', 'edited')
+        visit('/order')
+        assert_equal [1, 1], ReloaderRuns
+      end
+    ensure
+      Padrino::Reloader.special_files = special_files
+      Object.send(:remove_const, :ReloaderRuns) if defined?(ReloaderRuns)
     end
 
     it 'should load an application again that a file of config requires, which lib does' do
