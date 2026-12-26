@@ -2651,7 +2651,7 @@ describe 'Reloading models and other dependencies' do
       start
       in_project do
         slow = Thread.new { Rack::MockRequest.new(@front).get('/slow').body }
-        Thread.pass until ReloaderRuns.any?
+        Thread.pass until ReloaderRuns.any? || !slow.alive?
         order = ReloaderOrder
         ReloaderShop::App.reload!
         assert_equal 'old', slow.value

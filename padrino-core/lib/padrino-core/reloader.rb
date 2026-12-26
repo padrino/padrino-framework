@@ -225,11 +225,11 @@ module Padrino
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       removed = {}
       settled = false
-      features = $LOADED_FEATURES.dup
+      required = []
       begin
         loading_files << file
         modified = File.mtime(file)
-        record_added(file) { track_required { with_silence { require(file) } } }
+        record_added(file) { track_required(required) { with_silence { require(file) } } }
         MTIMES[file] = modified
         loaders[file] = loading_files.first
         settled = true
@@ -238,50 +238,38 @@ module Padrino
           logger.exception e, :short
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
-        undo_load(file, features)
+        # With what it required, which may have opened its class again or added to Padrino. What it loaded with
+        # require_dependencies has finished, and others may need it.
+        unload([file, *required])
         retry if remove_mismatched(e, removed)
         settled = true
         raise
       ensure
         loading_files.delete(file)
-        undo_load(file, features) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
-      end
-    end
-
-    ##
-    # Unloads a file that failed with what it loaded meanwhile, which may have opened its class again or added to
-    # Padrino, for the next try to run. What only a file that stays had required wouldn't run then.
-    #
-    def undo_load(file, features)
-      loaded = required_by_another($LOADED_FEATURES - features)
-      unload([file, *loaded.reject { |_, by_another| by_another }.keys])
-    end
-
-    ##
-    # These features, latest first, with whether a file of the project that stays loaded after each. It may have
-    # required it, and doesn't run again.
-    #
-    def required_by_another(features)
-      stays = false
-      gems = gem_folders
-      features.reverse.to_h do |file|
-        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
-        [file, stays]
+        unload([file, *required]) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
       end
     end
 
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
+    # Adds to the list those that run again if the block does.
     #
-    def track_required
+    def track_required(files = [])
       count = $LOADED_FEATURES.size
+      required = {}
       yield
     ensure
-      required_by_another($LOADED_FEATURES.drop(count)).reverse_each do |file, by_another|
+      stays = false # a file of the project that loaded later, and may have required it, doesn't run again
+      gems = gem_folders
+      $LOADED_FEATURES.drop(count).reverse.each do |file|
+        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
+        required[file] = stays
+      end
+      required.reverse_each do |file, by_another|
         update_modification_time(file)
         loaders[file] = loading_files.first
-        own_files << file if by_another
+        by_another ? own_files << file : files << file
       end
     end
 
