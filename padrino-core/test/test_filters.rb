@@ -2462,6 +2462,16 @@ describe 'Filters' do
     end
 
     it "leaves the route's own params alone in Sinatra filters with a path" do
+      # What Sinatra asks of a matcher of one's own.
+      all_but = Class.new do
+        def to_pattern(*)
+          self
+        end
+
+        def params(path)
+          {} unless path == '/users/42'
+        end
+      end
       define = proc do
         set :environment, :test
         set(:member) { |_| condition { false } }
@@ -2477,13 +2487,16 @@ describe 'Filters' do
         before(['/either/:id', '/or/:id']) {}
         before(['/many/:id', '/or/:id'], agent: /Bot/) {}
         before(['/docs/*', '/or/*']) {}
+        before(Mustermann.new('/nested/:id') | (Mustermann.new('/nested/:id') | Mustermann.new('/or/:id'))) {}
+        before(all_but.new) { params[:added] ||= 'all' }
       end
       # Sinatra leaves the captures of a filter's regexp behind; a route with a regexp has its own.
       show = proc { JSON.generate(params.slice(:id, :team_id, :splat, :name, :added).compact.sort) }
       routes = {
         '/users/:id' => '/users/42', '/groups/:id' => '/groups/3?id=7', '/teams/:team_id/posts/:id' => '/teams/1/posts/99',
         '/files/*/raw' => '/files/a/raw', '/names/:name' => '/names/bob', '/edit/:id' => '/edit/1', '/delete/:id' => '/delete/1',
-        '/kept/:id' => '/kept/5?added=no', '/either/:id' => '/either/6', '/many/:id' => '/many/7', '/docs/*' => '/docs/a'
+        '/kept/:id' => '/kept/5?added=no', '/either/:id' => '/either/6', '/many/:id' => '/many/7', '/docs/*' => '/docs/a',
+        '/nested/:id' => '/nested/8', '/groups/:group/users' => '/groups/3/users?id=7'
       }
       sinatra = Class.new(Sinatra::Base) { class_eval(&define); routes.each_key { |path| get(path, &show) }; get(%r{/pair/(\w+)}) { params[:captures].inspect } }
       padrino = Class.new(Sinatra::Base) do
@@ -2495,6 +2508,27 @@ describe 'Filters' do
       [*routes.values, '/pair/a'].each do |url|
         expected, actual = [sinatra, padrino].map { |app| Rack::MockRequest.new(app).get(url).body }
         assert_equal expected, actual, url
+      end
+    end
+
+    it 'gives an error block and after filters the params that a Sinatra filter raised with' do
+      define = proc do
+        set :environment, :test
+        set :raise_errors, false
+        before('/teams/:id/*') { raise ArgumentError }
+        before('/orgs/:org/*') { raise ArgumentError }
+        before('/halted/:org') { halt 'halted' }
+        error(ArgumentError) { "no #{params[:org] || params[:id]}" }
+        after { response['X-Id'] = params.slice(:org, :id).values.join }
+      end
+      routes = %w[/teams/:team_id/posts/:id /orgs/:org_id/users /halted/:name]
+      apps = [proc {}, proc { register Padrino::Routing }].map do |register|
+        Class.new(Sinatra::Base) { class_eval(&define); class_eval(&register); routes.each { |path| get(path) { 'x' } } }
+      end
+      { '/teams/1/posts/99' => 'no 1', '/orgs/7/users' => 'no 7', '/halted/3' => 'halted' }.each do |url, expected|
+        sinatra, padrino = apps.map { |app| Rack::MockRequest.new(app).get(url) }
+        assert_equal expected, sinatra.body
+        assert_equal [sinatra.body, sinatra['X-Id']], [padrino.body, padrino['X-Id']], url
       end
     end
 

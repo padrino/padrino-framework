@@ -1168,24 +1168,19 @@ module Padrino
         end
       end
 
-      # A filter that Sinatra defined is a pattern, conditions and a block. What its pattern captures is
-      # for that block only, and here the route's own captures are in params already.
+      # A filter that Sinatra defined is a pattern, conditions and a block. Sinatra takes what the pattern
+      # captured out of params afterwards, and the route's own values come later. Here they are in params
+      # already, so they are put back, unless Sinatra kept the params of a filter that raised.
       def run_filter(filter)
         return instance_eval(&filter) unless filter.is_a?(Array)
 
-        pattern, conditions, block = filter
-        params = Sinatra::IndifferentHash[@params]
+        route_params = @params.slice(*@_route_keys)
         begin
-          process_route(pattern, conditions, block)
+          process_route(*filter)
           nil
         ensure
-          [*pattern_names(pattern), 'captures'].each { |name| params.key?(name) ? @params[name] = params[name] : @params.delete(name) }
+          @params.update(route_params) unless @env['sinatra.error.params']
         end
-      end
-
-      # The names of all captures, also for the several paths of +before ['/a/:id', '/b/:id']+.
-      def pattern_names(pattern)
-        pattern.respond_to?(:patterns) ? pattern.patterns.flat_map { |part| pattern_names(part) } : pattern.names
       end
 
       # Returns only the route- and controller-level filters on +route_list+, excluding app-level
@@ -1275,7 +1270,7 @@ module Padrino
         captured_params = captures_from_params(params)
         params_before_route = @params.dup
         @_params_after_filters = nil
-        route_keys = []
+        @_route_keys = route_keys = []
 
         # A value the path gave wins over the query or body. A query or body value is left as the
         # before filters left it (a changed one isn't reset, a removed one isn't brought back).
