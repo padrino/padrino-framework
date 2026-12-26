@@ -407,7 +407,7 @@ module Padrino
 
       JS_ESCAPE_MAP = {
         '\\' => '\\\\',
-        '</' => '<\/',
+        '<' => '<\\',
         "\r\n" => '\n',
         "\n" => '\n',
         "\r" => '\n',
@@ -416,7 +416,9 @@ module Padrino
         '`' => '\\`',
         '$' => '\\$'
       }.freeze
-      JS_ESCAPE_REGEXP = %r{(\\|</|\r\n|[\n\r"'`$])}.freeze
+      # The "<" itself stays, so that a template still escapes it. Browsers give "</", "<!--" and "<script" a meaning
+      # inside an inline script, so those get a backslash, which JavaScript drops.
+      JS_ESCAPE_REGEXP = %r{(\\|<(?=/|!--|(?i:script))|\r\n|[\n\r"'`$])}.freeze
 
       JS_UTF8_ESCAPE_MAP = {
         "\u2028" => '\u2028',
@@ -434,6 +436,7 @@ module Padrino
       #
       # @example
       #   js_escape_html("<h1>Hey</h1>")
+      #   # => '<h1>Hey<\/h1>'
       #
       def js_escape_html(html_content)
         return '' unless html_content
