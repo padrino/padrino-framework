@@ -260,6 +260,7 @@ describe 'Padrino::Api' do
 
       it 'should answer with a Hash as its JSON' do
         json_app do
+          helpers { def json(_status, _object); end }
           get('/') { { ok: true } }
           get('/halt') { halt 422, error: 'title is required', field: 'title' }
         end
@@ -273,6 +274,9 @@ describe 'Padrino::Api' do
         json_app do
           get('/xml') { halt 422, { 'content-type' => 'application/xml' }, '<error/>' }
           get('/text') { halt 422, '<title> is required' }
+          get('/plain') { halt 409, { 'content-type' => 'text/plain' }, 'taken' }
+          get('/empty') { content_type(:csv) && halt(401) }
+          get('/page') { halt 404, params[:page] }
           get('/problem') do
             content_type 'application/problem+json'
             halt 422, json(title: 'Invalid')
@@ -284,6 +288,15 @@ describe 'Padrino::Api' do
         assert_equal [422, 'application/json', { 'error' => '<title> is required' }], answer
         get '/problem'
         assert_equal [422, 'application/problem+json', { 'title' => 'Invalid' }], answer
+        get '/plain'
+        assert_equal [409, 'application/json', { 'error' => 'taken' }], answer
+        get '/empty'
+        assert_equal [401, 'application/json', { 'error' => 'Unauthorized' }], answer
+        assert_equal 'Bearer', headers['www-authenticate']
+        ['<!DOCTYPE html><p>x</p>', "\n<HTML>", '<!-- x --><html>', '<?xml version="1.0"?><html>', '<h1>x</h1>'].each do |page|
+          get '/page', page: page
+          assert_equal [404, 'application/json', { 'error' => 'Not Found' }], answer, page
+        end
       end
 
       it 'should pass options on to the object' do

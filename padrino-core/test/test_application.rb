@@ -180,6 +180,22 @@ describe 'Application' do
         assert_equal 'custom error', body
       end
 
+      it "should answer with a parent's block for every exception in production" do
+        parent = Class.new(Padrino::Application) do
+          set :environment, :production
+          error { 'parent error' }
+        end
+        plain = Class.new(Padrino::Application) { set :environment, :production }
+        { parent => 'parent error', plain => '<h1>Internal Server Error</h1>' }.each do |superclass, expected|
+          mock_app(superclass) do
+            set :environment, :production
+            get('/') { raise }
+          end
+          get '/'
+          assert_equal [500, expected], [status, body]
+        end
+      end
+
       # see naming collision in issue #1814
       it 'should pass Routing#parent to Module#parent' do
         ConstTest = Class.new(Padrino::Application)

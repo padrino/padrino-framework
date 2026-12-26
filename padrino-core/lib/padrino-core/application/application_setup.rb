@@ -155,7 +155,9 @@ module Padrino
       #
       def default_errors
         configure :production do
-          return if errors.key?(::Exception)
+          return if ancestors.take_while { |parent| parent != Padrino::Application }.any? do |parent|
+            parent.respond_to?(:errors) && parent.errors.key?(::Exception)
+          end
 
           error ::Exception do
             logger.exception env['sinatra.error']

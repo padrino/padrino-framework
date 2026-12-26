@@ -33,7 +33,8 @@ module Padrino
   # they are. A 401 names the Bearer scheme in +WWW-Authenticate+ unless it names another.
   #
   # A Hash that a route returns or halts with is its JSON:
-  # <tt>halt 422, error: 'title is required', field: 'title'</tt>.
+  # <tt>halt 422, error: 'title is required', field: 'title'</tt>. Use +json+ for an
+  # Array, and in a route with <tt>cache: true</tt>.
   #
   module Api
     # application/json and the types built on it, such as application/vnd.api+json.
@@ -67,7 +68,7 @@ module Padrino
         text = response.body.map(&:b).join.force_encoding(Encoding::UTF_8).scrub
         return text if json?(text, response['content-type'])
 
-        if text.empty? || text.match?(/\A\s*<(!doctype|html|head|body|h1)\b/i)
+        if text.empty? || text.match?(/\A\s*<(!doctype|!--|\?xml|html|head|body|h1)/i)
           text = Rack::Utils::HTTP_STATUS_CODES.fetch(response.status, 'Error')
         elsif exception && text == Rack::Utils.escape_html(exception.message)
           text = exception.message # Sinatra escapes the message of its own errors for HTML.
@@ -152,7 +153,10 @@ module Padrino
       #
       # @private
       def body(value = nil, &block)
-        value.is_a?(Hash) ? super(json(value)) : super
+        return super unless value.is_a?(Hash)
+
+        content_type :json unless Api.json_type?(response['content-type'])
+        super(value.to_json)
       end
 
       # @private
@@ -161,7 +165,8 @@ module Padrino
         return answer if @forwarded || response.status < 400 || !response.body.is_a?(Array)
 
         type = response['content-type']
-        return answer unless type.nil? || Api.json_type?(type) || type.match?(%r{\Atext/(html|plain)\b}i)
+        other = type && !Api.json_type?(type) && !type.match?(%r{\Atext/(html|plain)\b}i)
+        return answer if other && !response.body.all?(&:empty?)
 
         response['www-authenticate'] ||= 'Bearer' if response.status == 401
         response.body = [Api.error_document(response, env['sinatra.error'])]
