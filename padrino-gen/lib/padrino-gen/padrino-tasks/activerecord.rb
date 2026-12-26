@@ -475,12 +475,13 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   # The tasks that connect to one database after another leave the app's own connection to the next task.
-  # If only the app's models connect, there is none, and the last database stays connected.
+  # If only the app's models connect, there was none ahead of the first task, and the last database stays connected.
   def keep_connection
     before = connected_config
+    @own_connection = !before.nil? if @own_connection.nil?
     yield
   ensure
-    ActiveRecord::Base.establish_connection(before) if before && connected_config != before
+    ActiveRecord::Base.establish_connection(before) if @own_connection && connected_config != before
   end
 
   def connected_config

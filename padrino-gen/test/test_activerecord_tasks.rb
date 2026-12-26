@@ -163,10 +163,20 @@ describe 'ActiveRecord tasks' do
     end
   end
 
-  it 'should not choose a database for an app in which only models connect' do
+  it 'should leave the database of the last task connected if only models connect' do
     fake_server_boot('postgresql', missing: false, connected: false)
     out, = rake 'ar:drop', 'ar:create'
-    assert_includes out, 'CALLS [[:connect, "postgres"], [:drop, "app_db"], [:connect, "postgres"], [:create, "app_db"], [:connect, "app_db"]]'
+    assert_includes out, 'CALLS [[:connect, "postgres"], [:drop, "app_db"], [:connect, "app_db"]]'
+
+    boot = File.join(@root, 'config', 'boot.rb')
+    File.write(boot, <<~RUBY)
+      require 'padrino-core'
+      require 'active_record'
+      ActiveRecord::Base.configurations = { development: { animals: { adapter: 'sqlite3', database: Padrino.root('db', 'animals.db') },
+                                                           primary: { adapter: 'sqlite3', database: Padrino.root('db', 'development.db') } } }
+    RUBY
+    rake 'ar:create', 'ar:migrate'
+    assert migrated?(database)
   end
 
   it "should go back to the app's own connection after a task that failed" do
