@@ -183,7 +183,7 @@ module Mail # @private
         end
       new_part.instance_variable_set(:@_views, @_views)
       new_part.instance_variable_set(:@_mailer_views, false)
-#       new_part.instance_variable_set(:@_locals, @_locals)
+      new_part.instance_variable_set(:@_locals, @_locals)
       new_part.class.instance_variable_set(:@_reload_templates, reload_templates?)
       new_part.reload_templates = reload_templates?
       new_part.instance_eval(&part_block) if part_block
