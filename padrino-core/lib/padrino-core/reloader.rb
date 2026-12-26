@@ -255,7 +255,6 @@ module Padrino
       begin
         loading_files << file
         modified = File.mtime(file)
-        take_back(journal.left_by(file))
         journal.record(file) { track_required(required) { with_silence { require(file) } } }
         MTIMES[file] = modified
         loaders[file] = loading_files.first
@@ -291,7 +290,6 @@ module Padrino
         required[file] = stays
       end
       required.reverse_each do |file, by_another|
-        take_back(journal.left_by(file)) # it may have failed before
         update_modification_time(file)
         loaders[file] = loading_files.first
         by_another ? own_files << file : files << file
@@ -321,9 +319,7 @@ module Padrino
       count = $LOADED_FEATURES.size
       begin
         loading_files << file
-        take_back(journal.left_by(file))
         required = journal.record(file) { with_silence { require(file) } }
-        $LOADED_FEATURES.drop(count).each { |feature| take_back(journal.left_by(feature)) }
       rescue Exception
         app ? give_up(file, []) : rollback_untracked(file, loaded_since(count).reject(&:last).map(&:first))
         raise
@@ -769,27 +765,17 @@ module Padrino
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
       files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
-      take_back(added)
+      journal.undo(added)
     end
 
     ##
-    # Removes what a file that failed and those it required had defined. What they added to Padrino stays until the
-    # file runs again: when it waits for another one, an application may load ahead of that, and needs the settings.
+    # Removes what a file that failed and those it required had defined. What they added to Padrino stays until they
+    # add it again: when the file waits for another one, an application may load ahead of that, and needs the settings.
     #
     def give_up(file, required)
       journal.leave(file, required)
       unload([file, *required], keep: true)
       loaders.each { |other, loader| loaders[other] = other if loader == file } # those stay, in a place of their own
-    end
-
-    def take_back(steps)
-      steps.each { |step| step.undone = true }
-      steps.group_by(&:list).each do |name, added|
-        times = Hash.new(0).compare_by_identity # the same block may have been added again since
-        added.flat_map(&:added).each { |entry| times[entry] += 1 }
-        list = Padrino.public_send(name)
-        list.replace(list.reject { |entry| times[entry].positive? && (times[entry] -= 1) })
-      end
     end
 
     def remove_constants(constants, paths, modules)

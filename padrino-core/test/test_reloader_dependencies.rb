@@ -2775,13 +2775,15 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should give an application once the settings of a file that fails for another one and by itself' do
-      write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{@dir}/lib/reloader_b'\n")}'\n")
-      write('lib/reloader_b.rb', "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:b] }\nReloaderC\n")
-      write('lib/reloader_c.rb', "class ReloaderC; end\n")
-      write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
-      start
-      assert_equal 'b', visit('/names').body
+    { 'for another one and then by itself' => ['', 'later/'], 'by itself and then for another one' => ['later/', ''] }.each do |name, (one, other)|
+      it "should give an application once the settings of a file that fails #{name}" do
+        write("lib/#{one}reloader_a.rb", "require '#{write('config/reloader_extra.rb', "require '#{@dir}/lib/#{other}reloader_b'\n")}'\n")
+        write("lib/#{other}reloader_b.rb", "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:b] }\nReloaderC\n")
+        write('lib/later/last/reloader_c.rb', "class ReloaderC; end\n")
+        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
+        start
+        assert_equal 'b', visit('/names').body
+      end
     end
 
     it 'should add once what a file adds that fails first, and then loads for another one' do
@@ -2828,7 +2830,7 @@ describe 'Reloading models and other dependencies' do
         write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
         write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
         write('lib/reloader_a.rb', "#{add % 'a'}ReloaderB\n")
-        write('lib/reloader_b.rb', "#{add % 'b'}class ReloaderB; end\n")
+        write('lib/later/reloader_b.rb', "#{add % 'b'}class ReloaderB; end\n")
         start
         (reloads ? 3 : 1).times do |number|
           edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label") if number.positive?
@@ -2862,7 +2864,7 @@ describe 'Reloading models and other dependencies' do
       write_marks
       extra = write('config/reloader_extra.rb', "Padrino.middleware.insert(2, [ReloaderMarks, ['c'], nil])\n")
       write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nPadrino.use(ReloaderMarks, 'b')\n")
-      write('lib/reloader_b.rb', "require '#{extra}'\n")
+      write('lib/later/reloader_b.rb', "require '#{extra}'\n")
       start
       File.delete("#{@dir}/lib/reloader_a.rb")
       assert_equal 'c 0', visit('/marks').body

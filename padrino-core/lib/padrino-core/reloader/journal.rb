@@ -74,11 +74,12 @@ module Padrino
       end
 
       ##
-      # Notes what the block adds to a list.
+      # Notes what the block adds to a list, instead of what this file or hook had added when it failed.
       #
       def add(list, method, arguments, &addition)
         return yield if @adding || list.name.nil?
         step = Step.new(sources, nil, list.name, method, arguments, entries(method, arguments))
+        undo(@steps.select { |other| other.left && !other.undone && other.sources.include?(step.sources.first) })
         step.number = @steps.count { |other| other.added && other.sources.first == step.sources.first }
         follow(step, &addition)
       end
@@ -108,7 +109,7 @@ module Padrino
       end
 
       ##
-      # Notes that this file failed. What it and those it required added goes once one of them runs again.
+      # Notes that this file failed: what it and those it required added goes once they add something again.
       #
       def leave(file, required)
         of([file, *required]).each do |step|
@@ -117,8 +118,17 @@ module Padrino
         end
       end
 
-      def left_by(file)
-        @steps.select { |step| step.left && !step.undone && step.sources.include?(file) }
+      ##
+      # Takes these additions out of Padrino's lists.
+      #
+      def undo(steps)
+        steps.each { |step| step.undone = true }
+        steps.group_by(&:list).each do |name, added|
+          times = Hash.new(0).compare_by_identity # the same block may be there twice
+          added.flat_map(&:added).each { |entry| times[entry] += 1 }
+          list = Padrino.public_send(name)
+          list.replace(list.reject { |entry| times[entry].positive? && (times[entry] -= 1) })
+        end
       end
 
       ##
