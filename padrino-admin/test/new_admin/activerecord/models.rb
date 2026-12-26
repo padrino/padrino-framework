@@ -11,6 +11,8 @@ class Buyer < ActiveRecord::Base
   has_many :sales
   has_many :teams, through: :sales
   has_many :letters, dependent: :destroy
+  has_one :latest_letter, -> { order(id: :desc) }, class_name: 'Letter'
+  has_one :first_due, -> { order(:id) }, class_name: 'Due'
   has_many :visits, dependent: :nullify
   has_many :claims, dependent: :restrict_with_error
   has_many :remarks, as: :about
@@ -107,7 +109,7 @@ module Blog
 end
 
 class Item < ActiveRecord::Base
-  before_create { self.code = title.downcase if code.to_s.empty? }
+  before_create { self.code ||= title.downcase }
 end
 
 class Product < ActiveRecord::Base; end

@@ -383,6 +383,23 @@ describe 'What an account may see and set' do
       assert_equal [*[200] * 10, 429, 429], statuses
     end
 
+    it 'counts the addresses of an IPv6 network together' do
+      Time.stubs(:now).returns(Time.at(1_800_000_180))
+      statuses = [*(1..11).map { |i| "2001:db8:1:2::#{i}" }, '2001:db8:1:3::1', '::ffff:9.9.9.4'].map do |address|
+        browser = Rack::Test::Session.new(Padrino.application)
+        browser.header 'X-Forwarded-For', address
+        send_password(browser, 'wrong')
+        browser.last_response.status
+      end
+      assert_equal [*[200] * 10, 429, 200, 200], statuses
+    end
+
+    it 'has a field that takes a user name too, which is no address' do
+      browser = Rack::Test::Session.new(Padrino.application)
+      field = Nokogiri::HTML(browser.get('/admin/sessions/new').body).at_css('#email')
+      assert_equal %w[text email], [field['type'], field['inputmode']]
+    end
+
     # What the session of +account+ holds for each value of the setting, where it has one.
     def mark(account, *setting)
       SampleProject::Admin.set :admin_password_column, *setting unless setting.empty?

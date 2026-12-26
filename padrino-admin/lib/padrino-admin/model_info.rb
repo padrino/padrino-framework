@@ -32,7 +32,8 @@ module Padrino
       # The records of +model+ whose +column+ points at the owner of the association +name+.
       Children = Struct.new(:name, :model, :column)
       # The records of +model+ that point at an owner through its has_many or has_one +name+, and what deleting the owner
-      # does to them (+effect+): :keeps, :deletes, :unlinks or :blocks. They hold the owner's +owner_key+ in +column+ and,
+      # does to them (+effect+): :keeps, :deletes, :unlinks, :refuses (the model deletes nothing while they are there) or
+      # :blocks (a foreign key does, unless the model takes them away first). They hold the owner's +owner_key+ in +column+ and,
       # when they can point at several kinds of records, its kind as +type+ says. +query+ finds those of one owner when
       # the association has conditions of its own.
       Dependents = Struct.new(:name, :model, :column, :type, :owner_key, :effect, :query) do
@@ -411,12 +412,19 @@ module Padrino
             query = own_query(name, reflection) unless effect == :keeps
             next unless query
           end
-          effect = foreign_key_effect(target, column) || effect if effect == :keeps
           Dependents.new(name.to_s, target, column, type, owner_key.to_s, effect, query)
         rescue StandardError
           nil
         end
-        @dependents = found.uniq { |one| [one.model, one.column, one.type, one.effect, (one.name if one.query)] }
+        # Several can give the same records, such as all comments and the latest: what one of them does counts for all.
+        @dependents = found.group_by { |one| [one.model, one.column, one.type] }.flat_map do |_, same|
+          parts, whole = same.partition(&:query)
+          all = whole.find { |one| one.effect != :keeps } || whole.first
+          next parts unless all
+
+          all.effect = foreign_key_effect(all.model, all.column) || :keeps if all.effect == :keeps
+          parts.reject { |one| one.effect == all.effect } << all
+        end
       end
 
       private
@@ -582,7 +590,7 @@ module Padrino
         case reflection.options[:dependent].to_s
         when /\A(?:destroy|delete)/ then :deletes
         when 'nullify' then :unlinks
-        when /\Arestrict/ then :blocks
+        when /\Arestrict/ then :refuses
         else :keeps
         end
       end

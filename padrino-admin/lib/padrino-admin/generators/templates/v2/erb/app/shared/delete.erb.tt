@@ -35,7 +35,7 @@
   <%% if @deletion.effects.values.any?(&:any?) %>
     <h2 class="h6 mt-4"><%%= h(pat(:delete_effects)) %></h2>
     <dl class="list-group mb-0">
-      <%% { blocks: ' list-group-item-danger', deletes: '', unlinks: '', keeps: ' list-group-item-warning' }.each do |effect, look| %>
+      <%% { refuses: ' list-group-item-danger', blocks: ' list-group-item-warning', deletes: '', unlinks: '', keeps: ' list-group-item-warning' }.each do |effect, look| %>
         <%% next if @deletion.effects[effect].empty? %>
         <div class="list-group-item<%%= look %>">
           <%% @deletion.effects[effect].each do |text| %>

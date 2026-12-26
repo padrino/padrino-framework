@@ -113,7 +113,8 @@ describe 'The page of a record' do
 end
 
 describe 'Deleting' do
-  BLOCKS = 'Must be deleted first'.freeze
+  REFUSES = 'Must be deleted first'.freeze
+  BLOCKS = 'Can prevent the delete'.freeze
   DELETES = 'Deleted too'.freeze
   UNLINKS = 'Kept, no longer linked'.freeze
   KEEPS = "Kept, but they'll point to a deleted record".freeze
@@ -146,7 +147,7 @@ describe 'Deleting' do
     query = (1..15).map { |id| "ids[]=#{id}" }.join('&')
     page = visit("/admin/buyers/delete?#{query}&ids[]=99&ids[]=1x&ids[]=1")
     assert_equal ['Delete 15 buyers?', (1..10).map { |i| format('B%02d <b>é</b>', i) } + ['and 5 more']], [page.at_css('h1').text, page.css('#admin-delete li').map(&:text)]
-    claims = ON_SEQUEL ? { DELETES => ['Letters: 1', 'Claims: 1'] } : { BLOCKS => ['Claims: 1'], DELETES => ['Letters: 1'] }
+    claims = ON_SEQUEL ? { DELETES => ['Letters: 1', 'Claims: 1'] } : { REFUSES => ['Claims: 1'], DELETES => ['Letters: 1'] }
     assert_equal claims.merge(UNLINKS => ['Visits: 2'], KEEPS => ['Sales: 4']), effects
     %w[sales letters visits claims].each { |table| assert_equal 1, queries(table).size, table }
     assert_equal (1..15).map(&:to_s), fields(page.at_css('#admin-delete')).select { |name, _| name == 'ids[]' }.map(&:last)
@@ -199,11 +200,11 @@ describe 'Deleting' do
       page = visit("/admin/buyers/delete#{query}")
       [effects, page.text.include?("This can't be deleted yet."), page.css('#admin-delete a').map(&:text), page.css('#admin-delete button').size]
     end
-    assert_equal ON_SEQUEL ? [{ DELETES => ['Claims: 1'] }, *offered, 1] : [{ BLOCKS => ['Claims: 1'] }, *refused, 0], seen.call('/1')
-    assert_equal [{ BLOCKS => ['Dues: 1'] }, *refused, 0], seen.call('/2')
-    assert_equal [{ BLOCKS => ['Dues: 1'], DELETES => ['Marks: 1'] }, *offered, 1], seen.call('/3'), 'what goes too can be what blocks'
+    assert_equal ON_SEQUEL ? [{ DELETES => ['Claims: 1'] }, *offered, 1] : [{ REFUSES => ['Claims: 1'] }, *refused, 0], seen.call('/1')
+    assert_equal [{ BLOCKS => ['Dues: 1'] }, *offered, 1], seen.call('/2'), 'the model may take away what a foreign key asks about'
+    assert_equal [{ BLOCKS => ['Dues: 1'], DELETES => ['Marks: 1'] }, *offered, 1], seen.call('/3')
     assert_equal [{ DELETES => ['Marks: 1'], UNLINKS => ['Pins: 1'] }, *offered, 1], seen.call('/4')
-    assert_equal [{ BLOCKS => ['Dues: 1'] }, *refused, 0], seen.call('?ids[]=2&ids[]=5'), 'one that is blocked keeps the others'
+    assert_equal ON_SEQUEL ? [{ DELETES => ['Claims: 1'] }, *offered, 1] : [{ REFUSES => ['Claims: 1'] }, *refused, 0], seen.call('?ids[]=1&ids[]=5'), 'one that is refused keeps the others'
     assert_equal ["Buyer B2 can't be deleted. Other records still use it.", 'Buyer B4 was deleted.'], [delete('buyers/2'), delete('buyers/4')]
     assert_equal [[1, 2, 3, 5, 6], [3], [nil]], [left('buyers'), stored('SELECT buyer_id FROM marks').flatten, stored('SELECT buyer_id FROM pins').flatten]
   end

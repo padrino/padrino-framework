@@ -1,4 +1,5 @@
 require 'digest'
+require 'ipaddr'
 require_relative '../auth'
 
 module Padrino
@@ -56,12 +57,17 @@ module Padrino
         ##
         # Returns the address that the request came from, for counting attempts. Behind a proxy it is the one that the proxy
         # adds to +X-Forwarded-For+. +request.ip+ goes by the header +Forwarded+ first, and a proxy that doesn't know that
-        # one passes on what the visitor wrote there.
+        # one passes on what the visitor wrote there. An IPv6 address counts as its network (/64), all of which one visitor
+        # can have.
         #
         # @return [String, nil]
         #
         def admin_request_address
-          Rack::Request.new(env.merge('HTTP_FORWARDED' => nil)).ip
+          ip = Rack::Request.new(env.merge('HTTP_FORWARDED' => nil)).ip
+          address = IPAddr.new(ip.to_s).native
+          address.ipv6? ? address.mask(64).to_s : address.to_s
+        rescue IPAddr::Error
+          ip
         end
 
         ##

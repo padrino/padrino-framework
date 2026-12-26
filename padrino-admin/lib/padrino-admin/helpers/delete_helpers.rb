@@ -13,14 +13,14 @@ module Padrino
         # What is about to be deleted: the +records+ and their +ids+, as text. They leave out the person's own account
         # and what it would be deleted with, and +own_account+ says that there were such. +title+ is the question for the
         # page. +names+ are those of the first records, and +more+ says how many others there are. +effects+ says what
-        # happens to the records that point at them: the names of their associations, each with a count, by :blocks,
-        # :deletes, :unlinks and :keeps.
+        # happens to the records that point at them: the names of their associations, each with a count, by
+        # :refuses, :blocks, :deletes, :unlinks and :keeps.
         #
         Deletion = Struct.new(:records, :ids, :own_account, :title, :names, :more, :effects, keyword_init: true) do
           # Whether it is certain that nothing would be deleted: what is deleted too can be what blocks, and Mongoid
           # can delete some of several records.
           def refused?
-            effects[:blocks].any? && effects[:deletes].empty? && (records.one? || Records.all_or_none?(records.first.class))
+            effects[:refuses].any? && effects[:deletes].empty? && (records.one? || Records.all_or_none?(records.first.class))
           end
         end
 
@@ -117,7 +117,7 @@ module Padrino
 
         # One count for each association. What the account may not open is there without its name and number.
         def admin_delete_effects(model, records)
-          effects = { blocks: [], deletes: [], unlinks: [], keeps: [] }
+          effects = { refuses: [], blocks: [], deletes: [], unlinks: [], keeps: [] }
           return effects if records.empty?
 
           # A class that inherits from the page's model can have associations of its own.

@@ -12,6 +12,8 @@ class Buyer < Sequel::Model
   one_to_many :large_sales, class: :Sale, conditions: { spare: 'large' }
   one_to_many :sales
   one_to_many :letters
+  one_to_one :latest_letter, class: :Letter, key: :buyer_id, order: Sequel.desc(:id)
+  one_to_one :first_due, class: :Due, key: :buyer_id, order: :id
   one_to_many :visits
   one_to_many :claims
   one_to_many :dues
@@ -132,7 +134,7 @@ end
 
 class Item < Sequel::Model
   def before_create
-    self.code = title.downcase if code.to_s.empty?
+    self.code ||= title.downcase
     super
   end
 end

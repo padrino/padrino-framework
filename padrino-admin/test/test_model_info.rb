@@ -63,7 +63,7 @@ describe 'ModelInfo' do
       author = model(:MongoAuthor, relations: options.to_h { |name, chosen| [name, many.new(nil, letter, "#{name}_id", chosen)] }.merge('card' => one))
 
       found = info(author).dependents
-      assert_equal({ 'kept' => :keeps, 'destroyed' => :deletes, 'dropped' => :deletes, 'unlinked' => :unlinks, 'blocking' => :blocks, 'about' => :keeps, 'card' => :deletes },
+      assert_equal({ 'kept' => :keeps, 'destroyed' => :deletes, 'dropped' => :deletes, 'unlinked' => :unlinks, 'blocking' => :refuses, 'about' => :keeps, 'card' => :deletes },
                    found.to_h { |dependents| [dependents.name, dependents.effect] })
       about = found.find { |dependents| dependents.name == 'about' }
       assert_equal [letter, 'about_id', { 'subject_type' => 'MongoAuthor' }], [about.model, about.column, about.type]
@@ -136,6 +136,20 @@ describe 'ModelInfo' do
       assert_equal(%w[09:30 09:30:15.250], ['09:30', '09:30:15.250', '25:99:99', 'soon'].select { |text| info(model).holds?(column, text) })
     end
     assert_nil info(model).kind('kind')
+  end
+
+  it 'should count records that several associations give once, by what one of them does' do
+    db = Sequel.mock(fetch: ->(sql) { sql.include?('foreign_key') ? [] : { count: 2 } })
+    note = Class.new(Sequel::Model(db[:notes]))
+    author = Class.new(Sequel::Model(db[:authors])) do
+      plugin :association_dependencies
+      one_to_one :last_note, class: note, key: :author_id, order: :id
+      one_to_many :notes, class: note, key: :author_id
+      one_to_many :drafts, class: note, key: :author_id, conditions: { draft: true }
+      add_association_dependencies notes: :nullify, drafts: :destroy
+    end
+    db.define_singleton_method(:foreign_key_list) { |*| [{ columns: [:author_id], on_delete: :restrict }] }
+    assert_equal([['drafts', :deletes], ['notes', :unlinks]], info(author).dependents.map { |dependents| [dependents.name, dependents.effect] })
   end
 
   it 'should know what a foreign key does on MySQL, where Sequel lists the keys without it' do
