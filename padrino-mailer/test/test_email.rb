@@ -268,10 +268,10 @@ describe 'Email' do
       mock_app do
         register Padrino::Mailer
         set :views, views
+        set :delivery_method, :test
         mailer :alpha do
-          email(:provided) { via :test; provides :plain, :html; locals who: 'Ada'; render 'both' }
+          email(:provided) { provides :plain, :html; locals who: 'Ada'; render 'both' }
           email(:parts) do
-            via :test
             locals who: 'Ada'
             text_part { render 'alpha/one' }
             html_part { locals who: 'Grace'; render 'alpha/one' }
