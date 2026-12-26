@@ -118,7 +118,7 @@ module Padrino
       #
       # @example
       #   json note
-      #   json note, include: :comments # with a Sequel or Active Record model
+      #   json note, include: :comments # an Active Record model, or a Sequel one with its json_serializer plugin
       #   halt 422, json(errors: note.errors)
       #
       def json(object, *options)

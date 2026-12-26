@@ -36,6 +36,8 @@ def setup_orm
     require_dependencies 'sqlite3'
   end
 
+  sequel = "Sequel::Model.plugin :json_serializer # for json note\n#{sequel}" if recorded_api_project?
+
   if falcon_server?
     sequel = <<~FIBER + sequel
       # Falcon serves each request in a fiber, so give each fiber its own connection.

@@ -513,9 +513,18 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/\A# Falcon serves each request in a fiber.*\nSequel\.extension :fiber_concurrency\n\n/, "#{@apptmp}/sample_project/config/database.rb")
     end
 
+    it 'should let sequel models give their JSON in an API project' do
+      database = "#{@apptmp}/sample_project/config/database.rb"
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--api', '--server=falcon', '--orm=sequel') }
+      assert_match_in_file(/^Sequel::Model\.plugin :json_serializer/, database)
+      File.delete(database)
+      capture_io { generate(:component, '--orm=sequel', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/^Sequel::Model\.plugin :json_serializer/, database)
+    end
+
     it 'should not enable fiber concurrency for sequel on other servers' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--server=puma', '--orm=sequel') }
-      assert_no_match_in_file(/fiber_concurrency/, "#{@apptmp}/sample_project/config/database.rb")
+      assert_no_match_in_file(/fiber_concurrency|json_serializer/, "#{@apptmp}/sample_project/config/database.rb")
     end
 
     it 'should enable fiber isolation for activerecord on falcon' do
