@@ -2931,6 +2931,22 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['Two last', 'Two last', 'Two last', 'newer last', 'newer last', 'Two last', 'new last'], [*answers, visit('/word').body]
     end
 
+    it 'should keep the own texts of a project when an application adds those of a gem again, as padrino-admin does' do
+      gem = write('gem/en.yml', "en:\n  reloader_word: gem\n  reloader_late: gem\n")
+      write('app/locale/en.yml', "en:\n  reloader_word: own\n")
+      edit('app/app.rb', "set :reload, true\n", "set :reload, true\n    I18n.load_path += ['#{gem}']\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { [I18n.t(:reloader_word), I18n.t(:reloader_late)].join(' ') }\n")
+      start
+      I18n.load_path << write('texts/late.yml', "en:\n  reloader_late: late\n")
+      answers = [visit('/word').body]
+      %w[one two].each do |name|
+        edit('app/app.rb', "set :reload, true\n", "set :reload, true\n    set :#{name}, 1\n")
+        answers << visit('/word').body
+      end
+      edit('app/locale/en.yml', 'own', 'new')
+      assert_equal ['own late', 'own late', 'own late', 'new late'], [*answers, visit('/word').body]
+    end
+
     it 'should put the texts of a file that lib or a controller starts to add where a start does' do
       word = ->(name) { "en:\n  reloader_word: #{name}\n  reloader_#{name}: #{name}\n" }
       files = %w[init lib ours].to_h { |name| [name, write("texts/#{name}.yml", word.call(name))] }
