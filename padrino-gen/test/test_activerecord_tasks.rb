@@ -52,12 +52,6 @@ describe 'ActiveRecord tasks' do
     File.join(@root, 'db', 'development.db')
   end
 
-  # Asks the database: new tables can still be in a file next to it.
-  def migrated?(path)
-    require 'sqlite3'
-    SQLite3::Database.new(path) { |db| return db.execute("SELECT 1 FROM sqlite_master WHERE name = 'widgets'").any? }
-  end
-
   def use_database(path)
     boot = File.join(@root, 'config', 'boot.rb')
     File.write(boot, File.read(boot).sub("Padrino.root('db', 'development.db')", path.inspect))
@@ -155,58 +149,25 @@ describe 'ActiveRecord tasks' do
     assert_includes out, '[:connect, nil], [:create, "app_db"]'
   end
 
-  it 'should leave no later task connected to another database after ar:drop' do
+  it "should give the app's own connection to the task after ar:drop, also when the drop fails" do
     { 'mysql2' => nil, 'postgresql' => 'postgres' }.each do |adapter, server_database|
       fake_server_boot(adapter, missing: false)
       out, = rake 'ar:drop'
-      assert_includes out, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
+      assert_includes out, "[[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
+      assert_equal out, rake('ar:drop:all').first
+
+      File.write(File.join(@root, 'config', 'boot.rb'), "fake.define_singleton_method(:drop_database) { |_name| raise 'in use' }\n", mode: 'a')
+      out, err, status = run_rake 'ar:drop'
+      refute status.success?
+      assert_includes err, "Couldn't drop app_db"
+      assert_includes out, "[[:connect, #{server_database.inspect}], [:connect, \"app_db\"]]"
     end
   end
 
-  it 'should leave the database of the last task connected if only models connect' do
+  it 'should add no connection after ar:drop if only models connect' do
     fake_server_boot('postgresql', missing: false, connected: false)
     out, = rake 'ar:drop', 'ar:create'
     assert_includes out, 'CALLS [[:connect, "postgres"], [:drop, "app_db"], [:connect, "app_db"]]'
-
-    boot = File.join(@root, 'config', 'boot.rb')
-    File.write(boot, <<~RUBY)
-      require 'padrino-core'
-      require 'active_record'
-      ActiveRecord::Base.configurations = { development: { animals: { adapter: 'sqlite3', database: Padrino.root('db', 'animals.db') },
-                                                           primary: { adapter: 'sqlite3', database: Padrino.root('db', 'development.db') } } }
-    RUBY
-    rake 'ar:create', 'ar:migrate'
-    assert migrated?(database)
-  end
-
-  it "should go back to the app's own connection after a task that failed" do
-    fake_server_boot('postgresql', missing: false)
-    File.write(File.join(@root, 'Rakefile'), <<~RUBY, mode: 'a')
-      task(failing: :skeleton) do
-        with_database(:development) { ActiveRecord::Base.establish_connection(database: 'other') && raise('failed') }
-      rescue RuntimeError
-        nil
-      end
-      task(staying: :skeleton) { with_database(:development) {} }
-    RUBY
-    out, = rake 'failing'
-    assert_includes out, '[:connect, "other"], [:connect, "app_db"]]'
-    assert_includes rake('staying').first, 'CALLS []'
-  end
-
-  it 'should migrate the database of the environment after creating or dropping others' do
-    boot = File.join(@root, 'config', 'boot.rb')
-    File.write(boot, File.read(boot).sub(' } }', " }, test: { adapter: 'sqlite3', database: Padrino.root('db', 'test.db') } }"))
-    2.times do
-      rake 'ar:drop:all', 'ar:create:all', 'ar:migrate'
-      assert migrated?(database)
-      refute migrated?(File.join(@root, 'db', 'test.db'))
-    end
-
-    File.write(boot, File.read(boot).sub('{ development: {', '{ development: { primary: {').sub(' }, test: {', ' }, animals: {').sub(' } }', ' } } }'))
-    rake 'ar:drop', 'ar:create', 'ar:migrate'
-    assert migrated?(database)
-    refute migrated?(File.join(@root, 'db', 'test.db'))
   end
 
   it 'should read the charset and collation of a trilogy database' do

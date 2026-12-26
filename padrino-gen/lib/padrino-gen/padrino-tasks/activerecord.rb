@@ -367,6 +367,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   def drop_database(config)
+    before = connected_config
     case config[:adapter]
     when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
       # Connect without the database, which may not exist; DROP DATABASE IF EXISTS doesn't need it.
@@ -382,6 +383,15 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       ActiveRecord::Base.establish_connection(config.merge(database: 'postgres', schema_search_path: 'public'))
       ActiveRecord::Base.connection.drop_database config[:database]
     end
+  ensure
+    # The next task must not write to the server's own database.
+    ActiveRecord::Base.establish_connection(before) if before && connected_config != before
+  end
+
+  def connected_config
+    less_than_active_record_6_1? ? ActiveRecord::Base.connection_config : ActiveRecord::Base.connection_db_config
+  rescue ActiveRecord::ConnectionNotEstablished
+    nil
   end
 
   def set_firebird_env(config)
@@ -452,10 +462,8 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   def with_database(env_name)
     db_configs = ActiveRecord::Base.configurations.configs_for(env_name: env_name.to_s)
 
-    keep_connection do
-      db_configs.each do |db_config|
-        yield configuration_hash(db_config)
-      end
+    db_configs.each do |db_config|
+      yield configuration_hash(db_config)
     end
   end
 
@@ -467,27 +475,9 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   def with_all_databases(&block)
-    keep_connection do
-      ActiveRecord::Base.configurations.configs_for.each do |db_config|
-        block.call(configuration_hash(db_config))
-      end
+    ActiveRecord::Base.configurations.configs_for.each do |db_config|
+      block.call(configuration_hash(db_config))
     end
-  end
-
-  # The tasks that connect to one database after another leave the app's own connection to the next task.
-  # If only the app's models connect, there was none ahead of the first task, and the last database stays connected.
-  def keep_connection
-    before = connected_config
-    @own_connection = !before.nil? if @own_connection.nil?
-    yield
-  ensure
-    ActiveRecord::Base.establish_connection(before) if @own_connection && connected_config != before
-  end
-
-  def connected_config
-    less_than_active_record_6_1? ? ActiveRecord::Base.connection_config : ActiveRecord::Base.connection_db_config
-  rescue ActiveRecord::ConnectionNotEstablished
-    nil
   end
 
   def configuration_hash(configuration)
