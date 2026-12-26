@@ -121,7 +121,7 @@ module Padrino
     #
     # @private
     def loaded!
-      @loaded_files = Set.new(MTIMES.keys)
+      @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
       @loaded_lists = lists
     end
 
@@ -319,10 +319,10 @@ module Padrino
       keep_lists { last.late_hooks.each(&:call) }
       last.late_hooks.clear # a second try has no classes left for them
       restore_lists(last.opening)
-      run_hooks(:before_load)
 
       forget_columns(last.classes)
       unload((MTIMES.keys | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
+      run_hooks(:before_load)
       add_to_lists(last.lasting)
       Padrino.require_dependencies(Padrino.dependency_paths, last.loaded_files, track: true)
       Padrino.mounted_apps.each(&:remount)
@@ -352,10 +352,21 @@ module Padrino
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
       places = last_places
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
+      app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = without(Padrino.before_load, entries.first[:before_load] + added.dig(:before_load, :before_load).to_a)
       classes = constants.select(&:class?).map(&:value)
       LastLoad.new(places: places, staying: staying, loaded: @loaded_files || Set.new, set_up: set_up,
-                   app_files: app_files.map { |loaded| File.expand_path(loaded.app_file) }, lists: entries, classes: classes, late_hooks: late_hooks)
+                   app_files: app_files + parts_ahead(apps, set_up), lists: entries, classes: classes, late_hooks: late_hooks)
+    end
+
+    ##
+    # The other files of the applications that something loaded during Padrino.load! or ahead of it, as boot.rb does
+    # with a module of helpers that the application names. What a reloaded file requires, it requires again.
+    #
+    def parts_ahead(apps, set_up)
+      return [] unless @loaded_files
+      parts = set_up - apps.map { |app| app.app_file && File.expand_path(app.app_file) }
+      parts.select { |file| @loaded_files.include?(file) && [nil, file].include?(loaders[file]) }
     end
 
     ##

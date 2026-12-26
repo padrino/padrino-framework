@@ -21,8 +21,8 @@ module Padrino
       attr_reader :late_hooks
 
       ##
-      # +loaded+ has the files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
-      # that no other file mounts again, or that loaded ahead of config/apps.rb.
+      # +loaded+ has all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
+      # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
       def initialize(places:, staying:, loaded:, set_up:, app_files:, lists:, classes:, late_hooks:)
         @places = places

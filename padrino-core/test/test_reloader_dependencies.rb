@@ -1717,6 +1717,58 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    %w[Padrino::Application Sinatra::Base].each do |parent|
+      { 'config/boot.rb' => ->(file) { require(file) && Padrino::Reloader.lock! },
+        'config/boot.rb with require_dependencies' => ->(file) { Padrino.require_dependencies(file) || Padrino::Reloader.lock! },
+        'an initializer' => ->(file) { initializer("require '#{file}'\n") },
+        'a before_load block' => ->(file) { Padrino.before_load { require(file) } } }.each do |name, load|
+        it "should load a part of a #{parent} again that #{name} loaded ahead of it" do
+          write('web/helpers/reloader_money.rb', "module ReloaderMoney\n  def money; 'one'; end\nend\n")
+          write('web/app.rb', "class ReloaderWeb < #{parent}\n  set :reload, true\n  helpers ReloaderMoney\n" \
+                              "  get('/') { \"\#{money} \#{ReloaderOrder.new.label}\" }\nend\n")
+          write('config/apps.rb', "Padrino.mount('ReloaderWeb', app_file: '#{@dir}/web/app.rb').to('/web')\n#{File.read("#{@dir}/config/apps.rb")}")
+          instance_exec("#{@dir}/web/helpers/reloader_money.rb", &load)
+          start
+          assert_equal ['one old', 'old'], bodies('/web/', '/order')
+          edit_order
+          assert_equal ['one new', 'new'], bodies('/web/', '/order')
+          edit('web/helpers/reloader_money.rb', "'one'", "'two'")
+          assert_equal ['two new', 'new'], bodies('/web/', '/order')
+          break_and_repair('web/app.rb', 2)
+          edit_order('new', 'last')
+          assert_equal ['two last', 'last'], bodies('/web/', '/order')
+        end
+      end
+    end
+
+    it 'should not load the parts of an application that is no longer mounted' do
+      write('app/part.rb', "ReloaderRuns << :part\nReloaderShop::App.helpers { def part; end }\n")
+      write('app/app.rb', "#{File.read("#{@dir}/app/app.rb")}require_relative 'part'\n")
+      other = "Padrino.mount('ReloaderOther', app_obj: ->(_) { [200, {}, ['other']] }).to('/other')\n"
+      write('config/apps.rb', other + File.read("#{@dir}/config/apps.rb"))
+      start
+      assert_equal %w[old other], bodies('/order', '/other')
+      write('config/apps.rb', other)
+      assert_equal %w[other], bodies('/other')
+      assert_equal [:part], ReloaderRuns
+    end
+
+    it 'should run a before_load block ahead of the code that uses what it loads and sets' do
+      write('lib/reloader_word.rb', "module ReloaderWord\n  class << self; attr_accessor :word; end\nend\n")
+      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n    set :reload, true\n" \
+                          "    set :word, ReloaderWord.word.upcase\n    get(:word) { settings.word + ReloaderWord.word }\n  end\nend\n")
+      Padrino.before_load do
+        require "#{@dir}/lib/reloader_word.rb"
+        ReloaderWord.word = 'eur'
+      end
+      start
+      assert_equal %w[EUReur old], bodies('/word', '/order')
+      edit_order
+      assert_equal %w[EUReur new], bodies('/word', '/order')
+      break_and_repair('app/app.rb', 2)
+      assert_equal %w[EUReur], bodies('/word')
+    end
+
     it "should show the error of an application's file, not that config/apps.rb can't find it" do
       show_exceptions
       write_widget
