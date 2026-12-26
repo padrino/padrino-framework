@@ -489,8 +489,6 @@ module Padrino
       staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept + (brought - set_up))
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
-      # Ahead of what mounts the application that stays, which won't require them for those behind it.
-      brought.each { |file| places[file] = places[loaders[file]] - 0.5 if places.key?(loaders[file]) }
       own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
       own_files.subtract(autoloaded_files(own_files))
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h

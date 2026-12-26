@@ -3318,7 +3318,7 @@ describe 'Reloading models and other dependencies' do
           set :reload, false
           get(:inline) { 'inline' }
         end
-        Padrino.mount('ReloaderInline').to('/in')
+        Padrino.mount('ReloaderInline', app_file: __FILE__).to('/in')
         require_relative '../services/word'
       RUBY
       write('services/word.rb', "ReloaderRuns << :word\nReloaderWord = Struct.new(:text)\n")
@@ -3333,15 +3333,43 @@ describe 'Reloading models and other dependencies' do
     it 'should load an application first that one which does not reload inherits from' do
       gem = mount_with_texts('Gem', reload: false).first
       edit('Gem/app.rb', 'class ReloaderGem < Padrino::Application', "require_relative '../base/app'\nclass ReloaderGem < ReloaderBase")
-      write('base/app.rb', "class ReloaderBase < Padrino::Application\n  set :reload, true\nend\n")
+      write('base/app.rb', "class ReloaderBase < Padrino::Application\n  set :reload, true\n  WORD = ReloaderOrder.new.label\n  get(:word) { ReloaderBase::WORD }\nend\n")
       write('two/app.rb', "class ReloaderTwo < ReloaderBase\n  get(:order) { ReloaderOrder.new.label }\nend\n")
       mounts = %w[Two Base].map { |name| "Padrino.mount('Reloader#{name}', app_file: '#{@dir}/#{name.downcase}/app.rb').to('/#{name}')\n" }
       edit('config/apps.rb', gem, [gem, *mounts].join)
       write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
       start
-      answers = bodies('/Two/order')
+      answers = bodies('/Two/order', '/Base/word')
       edit('models/reloader_order.rb', 'old', 'new')
-      assert_equal %w[old new], [*answers, visit('/Two/order').body]
+      assert_equal %w[old old new new], answers + bodies('/Two/order', '/Base/word')
+    end
+
+    it 'should reload the models and applications that the file of one which does not reload required' do
+      mount_with_texts('Gem', 'Two')
+      edit('Gem/app.rb', 'set :reload, true', 'set :reload, false')
+      write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
+      write('models/sub.rb', "require_relative 'reloader_order'\nclass ReloaderSub < ReloaderOrder; end\n")
+      write('Two/part.rb', "class ReloaderPart < ReloaderSub; end\n")
+      edit('Two/app.rb', 'class ReloaderTwo', "require_relative 'part'\nclass ReloaderTwo")
+      write('Two/controllers/words.rb', "ReloaderTwo.get(:words) { [ReloaderSub, ReloaderPart].map { |part| part.new.label }.join }\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../models/sub'\nrequire_relative '../Two/app'\nclass ReloaderGem")
+      start
+      answers = bodies('/Two/words')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[oldold newnew], [*answers, visit('/Two/words').body]
+    end
+
+    it 'should reload an application that config/apps.rb requires ahead of one which does not reload' do
+      mount_with_texts('Gem', reload: false)
+      write('services/word.rb', "class ReloaderWord < ReloaderOrder; end\n")
+      write('two/app.rb', "require_relative '../services/word'\nclass ReloaderTwo < Padrino::Application\n  set :reload, true\n  get(:word) { ReloaderWord.new.label }\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
+      ahead = "require_relative '../two/app'\nrequire_relative '../Gem/app'\nPadrino.mount('ReloaderTwo', app_file: '#{@dir}/two/app.rb').to('/two')\n"
+      write('config/apps.rb', ahead + File.read("#{@dir}/config/apps.rb"))
+      start
+      answers = bodies('/two/word')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[old new], [*answers, visit('/two/word').body]
     end
 
     it 'should forget the files of an application that does not reload with the others' do
