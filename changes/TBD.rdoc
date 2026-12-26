@@ -1,1 +1,0 @@
-- FIX #TBD `rake ar:drop ar:migrate` with PostgreSQL stops with an error that the database doesn't exist, instead of running the migrations in the server's own `postgres` database; with MySQL the error names the missing database too. Run `rake ar:drop ar:create ar:migrate` (@nesquena)
