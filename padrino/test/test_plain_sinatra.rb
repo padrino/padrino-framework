@@ -9,9 +9,8 @@ describe 'Padrino in a plain Sinatra app' do
   LIBS = Dir[File.expand_path('../../padrino-*/lib', __dir__)].freeze
 
   # What the last line of +code+ gives. The app is App; +get+ and +post+ request a page of it.
-  def in_sinatra(code, without: nil)
+  def in_sinatra(code)
     script = <<~RUBY
-      $LOAD_PATH.reject! { |path| path.include?(#{without.inspect}) } if #{!without.nil?}
       require 'sinatra/base'
       require 'rack/mock'
       class App < Sinatra::Base
@@ -81,15 +80,12 @@ describe 'Padrino in a plain Sinatra app' do
     assert_equal '&lt;i&gt;a &amp; b', result
   end
 
-  MAILER = <<~RUBY.freeze
-    require 'padrino-mailer'
-    App.register Padrino::Mailer
-    App.set :delivery_method, :test
-  RUBY
-
   it 'should mail a template' do
     result = in_sinatra(<<~RUBY)
-      #{MAILER}
+      require 'padrino-helpers'
+      require 'padrino-mailer'
+      App.register Padrino::Mailer
+      App.set :delivery_method, :test
       App.mailer(:posts) { email(:show) { |post| from 'a@b.c'; to 'd@e.f'; locals post: post; render 'posts/show' } }
       App.set :views, __dir__
       require 'fileutils'
@@ -99,15 +95,6 @@ describe 'Padrino in a plain Sinatra app' do
       get('/').body
     RUBY
     assert_includes result, 'hello'
-  end
-
-  it 'should mail a text without padrino-helpers' do
-    result = in_sinatra(<<~RUBY, without: 'padrino-helpers')
-      #{MAILER}
-      App.get('/') { email(from: 'a@b.c', to: 'd@e.f', body: 'hello').body.to_s }
-      get('/').body
-    RUBY
-    assert_equal 'hello', result
   end
 
   it 'should route' do
@@ -129,7 +116,11 @@ describe 'Padrino in a plain Sinatra app' do
                            "begin; App.class_eval { #{body} }; rescue RuntimeError => e; e.message; end")
       assert_includes message, 'filters that App already has. Register it first'
     end
-    assert_equal 'hi', in_sinatra('Sinatra::Base.before { @said = "hi" }; require "padrino-core"; App.get("/") { @said }; get("/").body')
+    # The second as sinatra/reloader does.
+    ['Sinatra::Base.before { @said = "hi" }', 'Sinatra::Base.singleton_class.prepend(Module.new { def inherited(app); super; app.before { @said = "hi" }; end })'].each do |source|
+      assert_equal 'hi', in_sinatra(source + '; require "padrino-core"; Later = Class.new(Sinatra::Base) { get("/") { @said } }
+        Rack::MockRequest.new(Later).get("/", "HTTP_HOST" => "localhost").body')
+    end
     body = 'register Padrino::Routing; register Padrino::Flash; enable :sessions; before { @said = "hi" }; get("/") { @said }'
     source = "require 'padrino-core/application/routing'; require 'padrino-core/application/flash'\nApp.class_eval { #{body} }; "
     assert_equal 'hi hi', in_sinatra("#{source}Child = Class.new(App) { register Padrino::Routing; get('/') { @said } }\n" \

@@ -60,9 +60,10 @@ module Padrino
 
       # Sinatra keeps its filters in a form of its own, and matches their paths by other rules than Padrino's
       # routes: a filter for '/admin' wouldn't run for '/admin/', which the route serves. Those of Sinatra::Base
-      # are left alone, since Padrino::Application registers this as it loads, whether an app uses it or not.
+      # and of Padrino::Application, which sinatra/reloader adds to each subclass, are left alone: Padrino::Application
+      # registers this as it loads, whether an app uses it or not.
       def refuse_sinatra_filters(app)
-        classes = app.ancestors.take_while { |base| base != ::Sinatra::Base }
+        classes = app.ancestors.take_while { |base| base != ::Sinatra::Base && base.name != 'Padrino::Application' }
         owner = classes.find { |base| base.respond_to?(:filters) && base.filters.values.flatten(1).any?(Array) }
         return unless owner
 

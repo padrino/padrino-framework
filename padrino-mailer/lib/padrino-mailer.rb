@@ -36,7 +36,6 @@ module Padrino
         require 'padrino-mailer/base'
         require 'padrino-mailer/helpers'
         require 'padrino-mailer/mime'
-        load_rendering
         # This lazily loads the mail gem, due to its long require time.
         app.set :_padrino_mailer, proc {
           require 'padrino-mailer/ext'
@@ -46,15 +45,6 @@ module Padrino
         app.send(:extend, Padrino::Mailer::Helpers::ClassMethods) unless app.respond_to?(:mailer)
       end
       alias included registered
-
-      # Loads the helpers that render an email's template, here rather than with the first email
-      # because they set I18n and the template engines up. Without the gem, an email has a body.
-      def load_rendering
-        require 'padrino-helpers' unless defined?(Padrino::Rendering)
-      rescue LoadError => e
-        raise unless e.path == 'padrino-helpers'
-      end
-      private :load_rendering
 
       # Tags messages Padrino builds so 0.19 warns only on direct Mail::Message extension use.
       def build_message(mailer_module, app)

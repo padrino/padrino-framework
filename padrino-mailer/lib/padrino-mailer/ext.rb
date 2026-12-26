@@ -450,8 +450,6 @@ module Mail # @private
     # configuration, so an engine registered later is picked up by the next message.
     #
     def initialize_template_settings!
-      return unless defined?(Padrino::Rendering)
-
       Padrino::Rendering.engine_configurations.each_key do |name|
         next if Message.singleton_class.method_defined?(name, false)
 
