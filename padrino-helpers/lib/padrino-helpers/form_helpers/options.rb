@@ -36,7 +36,7 @@ module Padrino
           when String
             content_tag(:option, prompt, value: '')
           when Array
-            value = prompt.last.is_a?(Hash) ? prompt.first : prompt.last
+            value = prompt.last.is_a?(Hash) ? nil : prompt.last
             content_tag(:option, prompt.first, value: value == false ? 'false' : value)
           else
             content_tag(:option, '', value: '')
@@ -80,8 +80,8 @@ module Padrino
             html_attributes = option_tag_attributes(caption, value, attributes)
             html_attributes[:selected] ||= option_is_selected?(html_attributes[:value], caption, state[:selected])
             html_attributes[:disabled] ||= option_is_selected?(html_attributes[:value], caption, state[:disabled])
-            # A Hash names no choice: ['Red', { class: 'red' }] sends its caption.
-            html_attributes[:value] = caption if html_attributes[:value].is_a?(Hash)
+            # A Hash is no value to send: without one, the browser sends the text of ['Red', { class: 'red' }].
+            html_attributes.delete(:value) if html_attributes[:value].is_a?(Hash)
             content_tag(:option, caption, html_attributes)
           end
         end
