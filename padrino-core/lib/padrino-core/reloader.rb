@@ -421,7 +421,7 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       required = (places.keys - own_files.to_a).to_h { |file| [file, loaders[file]] }
       early = deleted_files.select { |_, (early, _)| early }.keys
-      ahead = ahead_files.to_a - journal.nested(ahead_files)
+      ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       LastLoad.new(places: places, direct: direct, parts: parts.dup, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes, late_hooks: late_hooks, later_hooks: later_hooks)
     end

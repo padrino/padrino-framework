@@ -2756,6 +2756,19 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should load first what an initializer loads through a file that stays' do
+      initializer("require '#{write('parts/extra.rb', "require '#{@dir}/lib/reloader_b'\n")}'\n")
+      write('lib/reloader_a.rb', "ReloaderB\nPadrino.configure_apps { set :names, ReloaderB::NAMES }\n")
+      write('lib/reloader_b.rb', "class ReloaderB; NAMES = 'b'; end\nReloaderRuns << :b\n")
+      write('app/controllers/names.rb', "ReloaderRuns << :app\nReloaderShop::App.get(:names) { settings.names }\n")
+      start
+      2.times do |number|
+        ReloaderRuns.clear
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal ['b', [:b, :app]], [visit('/names').body, ReloaderRuns]
+      end
+    end
+
     [true, false].each do |reloads|
       it "should give an application the settings of a file that waits for another one, #{reloads ? 'and again after an edit' : 'in production'}" do
         Padrino::Reloader.enabled = reloads
