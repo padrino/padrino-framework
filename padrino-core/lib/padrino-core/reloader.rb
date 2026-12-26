@@ -91,6 +91,7 @@ module Padrino
       keep_lists do
         Padrino.before_load.each(&:call)
         Padrino.after_load.each(&:call)
+        Padrino.mounted_apps.each { |mounted| add_texts(mounted.app_obj) }
         reload_texts
       end
     end
@@ -148,6 +149,14 @@ module Padrino
     def record_loaded(file)
       file = File.expand_path(file)
       update_modification_time(file) if file_new?(file) && $LOADED_FEATURES.include?(file) && !feature_excluded?(file)
+    end
+
+    ##
+    # Remembers the root of an application ahead of the one that its mount sets (see #with_own_roots).
+    #
+    # @private
+    def record_root(app)
+      app.instance_variable_set(:@_own_root, app.method(:root).unbind) unless app.instance_variable_defined?(:@_own_root)
     end
 
     ##
@@ -381,7 +390,12 @@ module Padrino
       restore_lists(last.lists)
       @journal = Journal.new(last.journal) { |source| !run_again?(source, last.staying, last.again) }
       restore_lists(last.untold)
+      with_own_roots(last.apps) { load_files(last, constants) }
+      record_deleted(last)
+      @last_load = nil
+    end
 
+    def load_files(last, constants)
       forget_columns(last.classes)
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       (early_files.to_a & last.files).each do |file|
@@ -399,7 +413,7 @@ module Padrino
       Padrino.require_dependencies(waiting, track: true, partly: true) # some may need a controller
       journal.finish
       Padrino.mounted_apps.each(&:remount).each do |mounted|
-        texts.add(mounted.app_obj) if defined?(I18n) # one that stays isn't set up again
+        add_texts(mounted.app_obj) # one that stays isn't set up again
         mounted.setup_application!
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
@@ -407,8 +421,24 @@ module Padrino
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
-      record_deleted(last)
-      @last_load = nil
+    end
+
+    ##
+    # Runs the block while these applications have the root they had ahead of their mount: when one stays, a
+    # subclass that the block defines inherits from it what it does as the server starts. The mount sets it again.
+    #
+    def with_own_roots(apps)
+      apps = apps.select { |app| app.instance_variable_defined?(:@_own_root) }
+      roots = apps.to_h { |app| [app, app.method(:root).unbind] }
+      apps.each { |app| replace_root(app, app.instance_variable_get(:@_own_root)) }
+      yield
+      loaded = true
+    ensure
+      roots&.each { |app, root| replace_root(app, root) } unless loaded # it still answers
+    end
+
+    def replace_root(app, root)
+      with_silence { app.singleton_class.define_method(:root, root) }
     end
 
     def last_load(all, app)
@@ -440,7 +470,7 @@ module Padrino
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
-                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady_folders)
+                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady_folders, apps: Padrino.mounted_apps.map(&:app_obj).uniq)
     end
 
     ##
@@ -689,12 +719,13 @@ module Padrino
     end
 
     ##
-    # The folders of the mounted applications, the innermost first, if any of them stays.
+    # The folders and files of the mounted applications, the innermost first, if any of them stays.
     #
     def steady_folders
       return @last_load.steady if @last_load # one that failed can have ended ahead of a mount
-      folders = Padrino.mounted_apps.map do |app|
-        [File.expand_path(app.app_root), reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)]
+      folders = Padrino.mounted_apps.flat_map do |app|
+        reloads = reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)
+        [app.app_root, app.app_file].map { |path| [File.expand_path(path), reloads] }
       end
       return [] if folders.all?(&:last)
       folders.sort_by { |folder, reloads| [-folder.size, reloads ? 0 : 1] }
@@ -1013,6 +1044,13 @@ module Padrino
     def restore_texts
       return unless defined?(I18n)
       texts.restore(Padrino.mounted_apps.map(&:app_obj), failed: !@last_load.nil?)
+    end
+
+    ##
+    # Notes that the files of texts of an application come here.
+    #
+    def add_texts(app)
+      texts.add(app) if defined?(I18n)
     end
 
     ##

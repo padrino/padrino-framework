@@ -3092,6 +3092,28 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[gem gem], [*answers, visit('/word').body]
     end
 
+    it 'should put what a hook adds while only a text changed ahead of the texts of an application' do
+      mount_with_texts('Api')
+      write('Api/locale/en.yml', word('api'))
+      Padrino.after_load { I18n.load_path += Dir["#{@dir}/texts/*.yml"].sort }
+      start
+      answers = [visit('/word').body]
+      write('texts/new.yml', word('new'))
+      edit('Api/locale/en.yml', 'api', 'edited')
+      assert_equal %w[api edited], [*answers, visit('/word').body]
+    end
+
+    it 'should give the place of an application that is no longer mounted to the one that replaces it' do
+      mounts = mount_with_texts('Api', 'Two')
+      write('Two/locale/en.yml', word('two'))
+      edit('config/apps.rb', mounts.last, '')
+      start
+      I18n.load_path << write('texts/late.yml', word('late'))
+      answers = [visit('/word').body]
+      edit('config/apps.rb', mounts.first, mounts.last)
+      assert_equal %w[late late], [*answers, visit('/word').body]
+    end
+
     it 'should follow the files of a list with no other texts' do
       mount_with_texts('Api')
       file = write('Api/locale/a.yml', word('one'))
@@ -3136,6 +3158,26 @@ describe 'Reloading models and other dependencies' do
       end
       assert_equal %w[one two three], answers
       assert_equal "#{@dir}/api", ReloaderApi.root
+    end
+
+    it 'should keep the app_root of an application that does not reload, which a subclass does not inherit' do
+      mount_with_texts('Gem', reload: false)
+      write('alt/views/page.erb', 'page')
+      write('alt/controllers/page.rb', "ReloaderGem.get(:page) { File.read(\"\#{settings.views}/page.erb\") }\n")
+      write('api/app.rb', "class ReloaderApi < ReloaderGem\n  set :reload, true\nend\n")
+      write('api/controllers/orders.rb', "ReloaderApi.get(:orders) { 'orders' }\n")
+      edit('config/apps.rb', "app.rb').to('/Gem')\n", "app.rb', app_root: '#{@dir}/alt').to('/Gem')\nPadrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\n")
+      start
+      expected = %w[page orders]
+      assert_equal expected, bodies('/Gem/page', '/api/orders')
+      source = File.read("#{@dir}/models/reloader_order.rb")
+      2.times do |number|
+        write('models/reloader_order.rb', "#{source}end\n")
+        capture_io { assert_raises(SyntaxError) { reload } }
+        assert_equal "#{@dir}/alt", ReloaderGem.root
+        write('models/reloader_order.rb', "#{source}# #{number}\n")
+        assert_equal expected, bodies('/Gem/page', '/api/orders')
+      end
     end
 
     it 'should leave an application that does not reload as it is when it changes along with a model that fails' do

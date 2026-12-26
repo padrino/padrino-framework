@@ -45,9 +45,18 @@ module Padrino
           behind = (files - (@listed[app] || files)).first
           entries.insert(behind ? entries.index(behind) : -1, app)
         end
-        order = @order ? insert_new(now, @order & (now | @away)) : now
         mounted = own.keys
+        order = @order ? insert_new(now, passed_on(mounted) & (now | @away)) : now
         @order = order.map { |entry| entry.is_a?(Symbol) ? mounted.shift : entry }
+      end
+
+      ##
+      # The known entries, with a new application in the place of one that isn't mounted any more.
+      #
+      def passed_on(mounted)
+        known = @order.grep(Symbol)
+        heirs = (known - mounted).zip(mounted - known).to_h
+        @order.map { |entry| heirs[entry] || entry }
       end
 
       ##

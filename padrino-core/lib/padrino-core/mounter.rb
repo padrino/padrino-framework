@@ -98,9 +98,10 @@ module Padrino
       public_folder_exists = File.exist?(app_obj.public_folder)
 
       if padrino_application?
+        Reloader.record_root(app_obj)
         app_obj.set :uri_root,       uri_root
         app_obj.set :app_name,       app_obj.app_name.to_s
-        app_obj.set :root,           app_data.app_root unless app_obj.root == app_data.app_root # a subclass has its own
+        app_obj.set :root,           app_data.app_root
         app_obj.set :public_folder,  Padrino.root('public', uri_root) unless public_folder_exists
         app_obj.set :static,         public_folder_exists
         app_obj.set :cascade,        app_data.cascade
