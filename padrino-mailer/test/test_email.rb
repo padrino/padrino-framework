@@ -257,6 +257,36 @@ describe 'Email' do
       assert_equal '[boxed]', @app.deliver(:alpha, :boxed).body.to_s.strip
     end
 
+    it 'should give the locals of the email to the templates and partials of its parts' do
+      views = Dir.mktmpdir
+      folder = File.join(views, 'mailers', 'alpha')
+      FileUtils.mkdir_p(folder)
+      File.write(File.join(folder, '_sig.erb'), 'from <%= who %>')
+      File.write(File.join(folder, 'both.plain.erb'), 'hi <%= who %> <%= partial "sig" %>')
+      File.write(File.join(folder, 'both.html.erb'), '<b><%= who %></b> <%= partial "sig", locals: { who: "team" } %>')
+      File.write(File.join(folder, 'one.erb'), '<%= who %> <%= partial "alpha/sig" %>')
+      mock_app do
+        register Padrino::Mailer
+        set :views, views
+        mailer :alpha do
+          email(:provided) { via :test; provides :plain, :html; locals who: 'Ada'; render 'both' }
+          email(:parts) do
+            via :test
+            locals who: 'Ada'
+            text_part { render 'alpha/one' }
+            html_part { locals who: 'Grace'; render 'alpha/one' }
+            part(content_type: 'text/plain') { |inner| inner.body = inner.partial('alpha/sig') }
+          end
+        end
+      end
+
+      texts = proc { |name| @app.deliver(:alpha, name).parts.map { |part| part.body.to_s.strip } }
+      assert_equal ['hi Ada from Ada', '<b>Ada</b> from team'], texts.call(:provided)
+      assert_equal ['Ada from Ada', 'Grace from Grace', 'from Ada'], texts.call(:parts)
+    ensure
+      FileUtils.rm_rf(views) if views
+    end
+
     it 'should keep locals set with #locals when render is given an options hash' do
       views = mailer_views('site')
       FileUtils.mkdir_p(File.join(views, 'mailers', 'alpha', 'layouts'))
