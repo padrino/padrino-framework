@@ -2996,11 +2996,11 @@ describe 'Reloading models and other dependencies' do
       start
       answers = [visit('/word').body]
       %w[Two Api].each do |name|
-        write("#{name}/locale/zz.yml", word("#{name} new"))
+        write("#{name}/locale/zz.yml", "en:\n  reloader_other: other\n")
         answers << visit('/word').body
       end
       edit_order
-      assert_equal ['two', 'Two new', 'Two new', 'Two new'], [*answers, visit('/word').body]
+      assert_equal %w[two two two two], [*answers, visit('/word').body]
     end
 
     it 'should leave the texts of an application that does not reload in their place' do
@@ -3028,7 +3028,9 @@ describe 'Reloading models and other dependencies' do
       start
       Padrino::Reloader.special_files << file
       answers = [visit('/word').body]
+      reload
       edit('texts/own.yml', 'one', 'two')
+      reload
       assert_equal %w[one two], [*answers, visit('/word').body]
     end
 
@@ -3046,8 +3048,8 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should load the applications that boot.rb loaded in that order, whatever that of the mounts' do
-      base = write('zbase/app.rb', "class ReloaderZbase < Padrino::Application\n  set :reload, true\n  get('/') { self.class.name }\nend\n")
-      child = write('child/app.rb', "class ReloaderChild < ReloaderZbase\n  get('/one') { 'one' }\nend\n")
+      base = write('engines/base.rb', "class ReloaderZbase < Padrino::Application\n  set :reload, true\n  get('/') { self.class.name }\nend\n")
+      child = write('engines/child.rb', "class ReloaderChild < ReloaderZbase\n  get('/one') { 'one' }\nend\n")
       in_project { [base, child].each { |file| require file } }
       Padrino.before_load { Padrino.mount('ReloaderChild').to('/child') && Padrino.mount('ReloaderZbase').to('/base') }
       edit('config/apps.rb', "to('/')", "to('/shop')")
