@@ -136,6 +136,7 @@ en:
       sign_in: "Sign in"
       sign_in_to: "Sign in to %{site}"
       sign_in_error: "That email and password don't match an account."
+      sign_in_limited: "Too many failed attempts. Try again in a minute."
       sign_in_first: "Sign in to open the page you asked for."
       sign_out: "Sign out"
       signed_in_as: "You are signed in as %{email}."

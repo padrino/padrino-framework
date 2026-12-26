@@ -136,6 +136,7 @@ lv:
       sign_in: "Pierakstīties"
       sign_in_to: "Pierakstīties: %{site}"
       sign_in_error: "Šis e-pasts un parole neatbilst nevienam kontam."
+      sign_in_limited: "Pārāk daudz neveiksmīgu mēģinājumu. Mēģiniet vēlreiz pēc minūtes."
       sign_in_first: "Pierakstieties, lai atvērtu pieprasīto lapu."
       sign_out: "Izrakstīties"
       signed_in_as: "Jūs esat pierakstījies kā %{email}."

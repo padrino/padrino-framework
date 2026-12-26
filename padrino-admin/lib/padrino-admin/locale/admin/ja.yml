@@ -137,6 +137,7 @@ ja:
       sign_in: "ログイン"
       sign_in_to: "%{site}にログイン"
       sign_in_error: "メールアドレスとパスワードが一致するアカウントがありません。"
+      sign_in_limited: "失敗した回数が多すぎます。1分後にもう一度お試しください。"
       sign_in_first: "ご指定のページを開くにはログインしてください。"
       sign_out: "ログアウト"
       signed_in_as: "%{email} でログイン中です。"

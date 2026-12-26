@@ -136,6 +136,7 @@ tr:
       sign_in: "Giriş yap"
       sign_in_to: "%{site}: giriş"
       sign_in_error: "Bu e-posta ve şifreyle eşleşen bir hesap yok."
+      sign_in_limited: "Çok fazla başarısız deneme. Bir dakika sonra yeniden deneyin."
       sign_in_first: "İstediğiniz sayfayı açmak için giriş yapın."
       sign_out: "Çıkış yap"
       signed_in_as: "%{email} olarak giriş yaptınız."

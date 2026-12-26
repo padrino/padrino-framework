@@ -136,6 +136,7 @@ da:
       sign_in: "Log ind"
       sign_in_to: "Log ind på %{site}"
       sign_in_error: "Den e-mail og adgangskode passer ikke til en konto."
+      sign_in_limited: "For mange mislykkede forsøg. Prøv igen om et minut."
       sign_in_first: "Log ind for at åbne den side, du bad om."
       sign_out: "Log ud"
       signed_in_as: "Du er logget ind som %{email}."

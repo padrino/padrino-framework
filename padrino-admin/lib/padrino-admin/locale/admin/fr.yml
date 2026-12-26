@@ -136,6 +136,7 @@ fr:
       sign_in: "Se connecter"
       sign_in_to: "Se connecter à %{site}"
       sign_in_error: "Cette adresse e-mail et ce mot de passe ne correspondent à aucun compte."
+      sign_in_limited: "Trop de tentatives échouées. Réessayez dans une minute."
       sign_in_first: "Connectez-vous pour ouvrir la page demandée."
       sign_out: "Se déconnecter"
       signed_in_as: "Vous êtes connecté avec %{email}."

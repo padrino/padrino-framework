@@ -136,6 +136,7 @@ pl:
       sign_in: "Zaloguj się"
       sign_in_to: "Logowanie: %{site}"
       sign_in_error: "Ten e-mail i hasło nie pasują do żadnego konta."
+      sign_in_limited: "Zbyt wiele nieudanych prób. Spróbuj ponownie za minutę."
       sign_in_first: "Zaloguj się, aby otworzyć wybraną stronę."
       sign_out: "Wyloguj się"
       signed_in_as: "Zalogowano jako %{email}."

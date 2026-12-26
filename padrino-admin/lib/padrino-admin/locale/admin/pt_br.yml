@@ -136,6 +136,7 @@ pt_br:
       sign_in: "Entrar"
       sign_in_to: "Entrar em %{site}"
       sign_in_error: "Esse e-mail e essa senha não correspondem a nenhuma conta."
+      sign_in_limited: "Muitas tentativas sem sucesso. Tente novamente em um minuto."
       sign_in_first: "Entre para abrir a página que você pediu."
       sign_out: "Sair"
       signed_in_as: "Você entrou como %{email}."

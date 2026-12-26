@@ -136,6 +136,7 @@ de:
       sign_in: "Anmelden"
       sign_in_to: "Bei %{site} anmelden"
       sign_in_error: "Zu dieser E-Mail-Adresse und diesem Passwort gibt es kein Konto."
+      sign_in_limited: "Zu viele fehlgeschlagene Versuche. Versuchen Sie es in einer Minute noch einmal."
       sign_in_first: "Melden Sie sich an, um die gewünschte Seite zu öffnen."
       sign_out: "Abmelden"
       signed_in_as: "Sie sind als %{email} angemeldet."

@@ -136,6 +136,7 @@ cs:
       sign_in: "Přihlásit se"
       sign_in_to: "Přihlášení: %{site}"
       sign_in_error: "Tento e-mail a heslo neodpovídají žádnému účtu."
+      sign_in_limited: "Příliš mnoho neúspěšných pokusů. Zkuste to znovu za minutu."
       sign_in_first: "Přihlaste se a otevře se stránka, kterou chcete."
       sign_out: "Odhlásit se"
       signed_in_as: "Jste přihlášeni jako %{email}."

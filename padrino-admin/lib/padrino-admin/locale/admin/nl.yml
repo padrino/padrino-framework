@@ -136,6 +136,7 @@ nl:
       sign_in: "Aanmelden"
       sign_in_to: "Aanmelden bij %{site}"
       sign_in_error: "Dit e-mailadres en wachtwoord horen niet bij een account."
+      sign_in_limited: "Te veel mislukte pogingen. Probeer het over een minuut opnieuw."
       sign_in_first: "Meld u aan om de gevraagde pagina te openen."
       sign_out: "Afmelden"
       signed_in_as: "U bent aangemeld als %{email}."

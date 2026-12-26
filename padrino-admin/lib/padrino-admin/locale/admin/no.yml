@@ -136,6 +136,7 @@
       sign_in: "Logg inn"
       sign_in_to: "Logg inn på %{site}"
       sign_in_error: "E-postadressen og passordet hører ikke til noen konto."
+      sign_in_limited: "For mange mislykkede forsøk. Prøv igjen om et minutt."
       sign_in_first: "Logg inn for å åpne siden du ba om."
       sign_out: "Logg ut"
       signed_in_as: "Du er logget inn som %{email}."

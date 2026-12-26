@@ -136,6 +136,7 @@ zh_cn:
       sign_in: "登录"
       sign_in_to: "登录 %{site}"
       sign_in_error: "没有与该电子邮件和密码匹配的账户。"
+      sign_in_limited: "失败次数过多。请在一分钟后重试。"
       sign_in_first: "请登录以打开您请求的页面。"
       sign_out: "退出"
       signed_in_as: "您当前以 %{email} 登录。"

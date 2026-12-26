@@ -124,6 +124,7 @@ module ShopHelpers
     run_sql 'PRAGMA foreign_keys = ON'
     ROLES.each { |role| add :accounts, name: role.capitalize, surname: 'X', email: "#{role}@example.com", crypted_password: 'hashed:password123', role: role }
     Padrino::Admin::Helpers::LinkHelpers.large_tables = {}.freeze
+    Padrino.cache.clear
     @browsers = {}
   end
 

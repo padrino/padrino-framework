@@ -136,6 +136,7 @@ zh_tw:
       sign_in: "登入"
       sign_in_to: "登入 %{site}"
       sign_in_error: "沒有符合該電子郵件和密碼的帳戶。"
+      sign_in_limited: "失敗次數過多。請在一分鐘後重試。"
       sign_in_first: "請登入以開啟您要求的頁面。"
       sign_out: "登出"
       signed_in_as: "您目前以 %{email} 登入。"

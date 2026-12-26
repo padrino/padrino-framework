@@ -136,6 +136,7 @@ ro:
       sign_in: "Conectare"
       sign_in_to: "Conectare la %{site}"
       sign_in_error: "Acest e-mail și această parolă nu corespund niciunui cont."
+      sign_in_limited: "Prea multe încercări eșuate. Încercați din nou peste un minut."
       sign_in_first: "Conectați-vă pentru a deschide pagina cerută."
       sign_out: "Deconectare"
       signed_in_as: "Sunteți conectat ca %{email}."

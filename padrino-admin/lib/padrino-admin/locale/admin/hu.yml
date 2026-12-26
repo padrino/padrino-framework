@@ -136,6 +136,7 @@ hu:
       sign_in: "Bejelentkezés"
       sign_in_to: "Bejelentkezés: %{site}"
       sign_in_error: "Ezzel az e-mail-címmel és jelszóval nincs fiók."
+      sign_in_limited: "Túl sok sikertelen próbálkozás. Próbálja újra egy perc múlva."
       sign_in_first: "Jelentkezzen be a kért oldal megnyitásához."
       sign_out: "Kijelentkezés"
       signed_in_as: "Bejelentkezve mint %{email}."

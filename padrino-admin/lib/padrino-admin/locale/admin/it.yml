@@ -136,6 +136,7 @@ it:
       sign_in: "Accedi"
       sign_in_to: "Accedi a %{site}"
       sign_in_error: "Questa email e questa password non corrispondono a nessun account."
+      sign_in_limited: "Troppi tentativi non riusciti. Riprova tra un minuto."
       sign_in_first: "Accedi per aprire la pagina richiesta."
       sign_out: "Esci"
       signed_in_as: "Hai effettuato l’accesso come %{email}."

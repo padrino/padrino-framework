@@ -136,6 +136,7 @@ es:
       sign_in: "Iniciar sesión"
       sign_in_to: "Iniciar sesión en %{site}"
       sign_in_error: "Ese correo y esa contraseña no corresponden a ninguna cuenta."
+      sign_in_limited: "Demasiados intentos fallidos. Inténtalo de nuevo en un minuto."
       sign_in_first: "Inicia sesión para abrir la página que pediste."
       sign_out: "Cerrar sesión"
       signed_in_as: "Has iniciado sesión como %{email}."

@@ -349,6 +349,28 @@ describe 'What an account may see and set' do
       assert_empty viewer.last_request.session.to_hash.keys.grep(/#{SampleProject::Admin.session_id}/)
     end
 
+    it 'refuses more than ten failed attempts a minute from one address' do
+      minute = Time.at(1_800_000_000)
+      statuses = lambda do |time, address, *passwords|
+        Time.stubs(:now).returns(time)
+        passwords.map do |password|
+          browser = Rack::Test::Session.new(Padrino.application)
+          browser.header 'X-Forwarded-For', "1.2.3.4, #{address}"
+          send_password(browser, password)
+          @alert = Nokogiri::HTML(browser.last_response.body).at_css('[role=alert]')&.text
+          browser.last_response.status
+        end
+      ensure
+        Time.unstub(:now)
+      end
+      assert_equal [302] * 12, statuses[minute, '9.9.9.1', *['password123'] * 12]
+      assert_equal [200] * 10, statuses[minute, '9.9.9.1', *['wrong'] * 10]
+      assert_equal [429, 429], statuses[minute + 59, '9.9.9.1', 'wrong', 'password123']
+      assert_equal 'Too many failed attempts. Try again in a minute.', @alert
+      assert_equal [302], statuses[minute + 59, '9.9.9.2', 'password123']
+      assert_equal [302], statuses[minute + 60, '9.9.9.1', 'password123']
+    end
+
     # What the session of +account+ holds for each value of the setting, where it has one.
     def mark(account, *setting)
       SampleProject::Admin.set :admin_password_column, *setting unless setting.empty?
