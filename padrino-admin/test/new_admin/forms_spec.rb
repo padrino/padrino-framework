@@ -63,6 +63,11 @@ describe 'A form' do
     end
   end
 
+  it 'keeps what was typed also when a validation of the model raises on it' do
+    assert_equal 200, save('/admin/parcels/new', 'parcel[title]' => 'Raises', 'parcel[units]' => 'a few').status
+    assert_equal ['#parcel_units', 'Raises', 'a few'], [problems[0][1], *%w[title units].map { |name| shown.at_css("[name='parcel[#{name}]']")['value'] }]
+  end
+
   it 'shows what is wrong at the top and at its field, and keeps what was typed' do
     add :teams, title: 'Core'
     add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }

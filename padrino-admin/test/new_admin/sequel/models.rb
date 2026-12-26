@@ -62,6 +62,9 @@ class Pin < Sequel::Model; end
 class Comment < Sequel::Model; end
 
 class Parcel < Sequel::Model
+  one_to_many :siblings, class: :Parcel, key: :parent_id, primary_key: :parent_id
+  one_to_many :parts, class: :Parcel, key: :parent_id
+
   def before_validation
     self.code = code.strip if code
     super
@@ -69,6 +72,7 @@ class Parcel < Sequel::Model
 
   def validate
     super
+    raise ArgumentError, 'units' if title == 'Raises' && units.nil?
     errors.add(:base, 'It is too heavy') if weight && weight > 1000
     errors.add(:price, 'is below zero') if price&.negative?
   end

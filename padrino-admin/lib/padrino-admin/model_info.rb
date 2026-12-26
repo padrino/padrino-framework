@@ -334,14 +334,16 @@ module Padrino
         @links.fetch(column.to_s) { |name| @links[name] = find_link(name) }
       end
 
-      # Whether there is a record for the one that +record+ has through the +association+ of a link. It asks the database,
-      # as a model can forbid its associations to load records.
+      # Whether the database has the record that +record+ points at through the +association+ of a link, also in a model
+      # that forbids its associations to load records.
       def linked?(record, association)
         case orm
-        when :activerecord then record.association(association).tap(&:reset_scope).scope.exists?
+        when :activerecord then !record.association(association).scope.take.nil?
         when :sequel then !record.public_send(model.association_reflection(association)[:dataset_method]).empty?
-        else !record.public_send(association).nil?
+        else false
         end
+      rescue StandardError
+        false
       end
 
       # The columns that hold a link to one other record, by the name of the association.
@@ -423,9 +425,9 @@ module Padrino
           nil
         end
         # Several can give the same records, such as all comments and the latest: what one of them deletes counts for all.
-        @dependents = found.group_by { |one| [one.model, one.column, one.type] }.flat_map do |(target, column, _), same|
+        @dependents = found.group_by { |one| [one.model, one.column, one.type, one.owner_key] }.flat_map do |(target, column, _, owner_key), same|
           parts, whole = same.partition(&:query)
-          cascade = whole.none? { |one| one.deleted == false } && cascades?(target, column)
+          cascade = whole.none? { |one| one.deleted == false } && cascades?(target, column, owner_key)
           same.each { |one| one.deleted ||= cascade }
           all = whole.find(&:deleted) || whole.first
           all ? [*(parts.select(&:deleted) unless all.deleted), all] : parts
@@ -585,7 +587,7 @@ module Padrino
 
       # Whether the model says that deleting a record deletes those of the association, or nil when it says nothing.
       def deletes?(reflection)
-        return reflection.options[:dependent]&.to_s&.start_with?('destroy', 'delete') unless orm == :sequel
+        return (reflection.options[:dependent] || nil)&.to_s&.start_with?('destroy', 'delete') unless orm == :sequel
         return unless model.respond_to?(:association_dependencies)
 
         actions = model.association_dependencies
@@ -594,14 +596,15 @@ module Padrino
         false if (actions[:before_nullify] || []).any? { |method, _| [reflection[:remove_all_method], reflection[:setter_method]].include?(method) }
       end
 
-      # Whether the database deletes the records of +target+ whose +column+ points at a deleted one.
-      def cascades?(target, column)
+      # Whether the database deletes the records of +target+ whose +column+ has the +owner_key+ of a deleted one.
+      def cascades?(target, column, owner_key)
         case orm
         when :activerecord
-          target.connection.foreign_keys(target.table_name).any? { |key| key.column.to_s == column && key.on_delete == :cascade }
+          target.connection.foreign_keys(target.table_name).any? { |key| [key.column.to_s, key.primary_key.to_s, key.on_delete] == [column, owner_key, :cascade] }
         when :sequel
           target.db.foreign_key_list(target.table_name).any? do |key|
-            key[:columns] == [column.to_sym] && key.fetch(:on_delete) { mysql_delete_rule(target.db, key[:name]) } == :cascade
+            # Without its own columns, the key points at the primary key.
+            key[:columns] == [column.to_sym] && (key[:key] || [model.primary_key]) == [owner_key.to_sym] && key.fetch(:on_delete) { mysql_delete_rule(target.db, key[:name]) } == :cascade
           end
         else false
         end

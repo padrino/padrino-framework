@@ -202,6 +202,13 @@ describe 'Deleting' do
     assert_equal [[*(1 unless ON_SEQUEL), 2, 3], [3], [nil]], [left('buyers'), stored('SELECT buyer_id FROM marks').flatten, stored('SELECT buyer_id FROM pins').flatten]
   end
 
+  it 'tells the records that point at one from those that point at the same as it does' do
+    add :parcels, { title: 'Box' }, { title: 'Bag', parent_id: 1 }, { title: 'Jar', parent_id: 1 }, { title: 'Lid', parent_id: 2 }
+    seen = [1, 2].map { |id| links(visit("/admin/parcels/delete/#{id}")) }
+    assert_equal [['Parts: 2 Deleted too'], ['Parts: 1 Deleted too', 'Siblings: 2']], seen
+    assert_equal ['Parcel Bag was deleted.', [1, 3]], [delete('parcels/2'), left('parcels')]
+  end
+
   it 'deletes all of the chosen records or none, and says which one refused and why' do
     add :parcels, *%w[One Two Sent Four].map { |title| { title: title } }
     add :buyers, { name: 'Ada' }, { name: 'Bo' }

@@ -59,8 +59,11 @@ class Remark < ActiveRecord::Base
 end
 
 class Parcel < ActiveRecord::Base
+  has_many :siblings, class_name: 'Parcel', foreign_key: :parent_id, primary_key: :parent_id
+  has_many :parts, class_name: 'Parcel', foreign_key: :parent_id, dependent: false
   before_validation { self.code = code.strip if code }
   validate do
+    raise ArgumentError, 'units' if title == 'Raises' && units.nil?
     errors.add(:base, 'It is too heavy') if weight && weight > 1000
     errors.add(:price, 'is below zero') if price&.negative?
   end

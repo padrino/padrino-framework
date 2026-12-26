@@ -187,11 +187,11 @@ module Padrino
           return false if typed.empty? || typed == before
 
           # The ORM can read another id into the text, such as 12 for "12a".
-          !record.public_send(column).to_s.casecmp?(typed) || !admin_info(record.class).linked?(record, link)
+          !record.public_send(column).to_s.casecmp?(typed) || record.public_send(link).nil?
         rescue NameError # the linked model doesn't exist
           false
-        rescue StandardError # the database can't look up such a value, such as text for a UUID
-          true
+        rescue StandardError # a model that forbids to load records so, or a value the database can't look up, such as text for a UUID
+          !admin_info(record.class).linked?(record, link)
         end
 
         # A message for each column whose text is too long. +held+ has what they held before the form's values were set.
@@ -203,7 +203,7 @@ module Padrino
           end
           return {} if find.call.empty?
 
-          record.valid?
+          admin_save_validate(record)
           find.call.transform_values { |max| admin_save_words(:too_long, count: max) }
         end
 
@@ -212,8 +212,15 @@ module Padrino
           I18n.exists?("errors.messages.#{name}") ? I18n.t("errors.messages.#{name}", **values) : pat(name, values)
         end
 
-        def admin_save_refuse(record, problems)
+        # For what the model has to say of a record that is refused anyway. Its own validations can raise on such values.
+        def admin_save_validate(record)
           record.valid?
+        rescue StandardError
+          false
+        end
+
+        def admin_save_refuse(record, problems)
+          admin_save_validate(record)
           # What the model says of the value it still has isn't about the one that was typed.
           @_admin_typed&.fetch(record, {})&.each_key { |column| record.errors.delete(column.to_sym) }
           problems.each { |column, message| record.errors.add(column.to_sym, message) if admin_field_errors(record, column).empty? }
