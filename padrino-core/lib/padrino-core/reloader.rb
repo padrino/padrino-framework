@@ -244,8 +244,7 @@ module Padrino
                          "Check that it doesn't load itself, for example by loading its whole folder"
       end
       if $LOADED_FEATURES.include?(file)
-        # Another file required it, maybe since it failed.
-        take_back(journal.left_by(file))
+        # Another file required it.
         return update_modification_time(file) if file_new?(file) && !options[:force]
         unload([file])
       end
@@ -295,6 +294,7 @@ module Padrino
         required[file] = stays
       end
       required.reverse_each do |file, by_another|
+        take_back(journal.left_by(file)) # it may have failed before
         update_modification_time(file)
         loaders[file] = loading_files.first
         by_another ? own_files << file : files << file
