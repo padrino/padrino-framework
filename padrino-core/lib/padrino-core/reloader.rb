@@ -530,7 +530,7 @@ module Padrino
         *others, last = chains[file]
         mounted = last == file && apps.include?(file) # or no longer: then it doesn't load
         others << last unless last == file
-        stay.include?(others.last) || (loaded_by.include?(others.last) && !mounted)
+        loaded_by.include?(others.last) && !mounted
       end
     end
 

@@ -3335,6 +3335,17 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old old new new], answers + bodies('/line', '/Gem/line')
     end
 
+    it 'should load an application that is mounted by name, which one that does not reload requires' do
+      gem = mount_with_texts('Gem', reload: false).first
+      write('engines/two.rb', "class ReloaderTwo < Padrino::Application\n  set :reload, true\n  get('/') { 'two' }\nend\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../engines/two'\nclass ReloaderGem")
+      write('config/apps.rb', "require_relative '../Gem/app'\nPadrino.mount('ReloaderTwo').to('/two')\n#{gem}")
+      start
+      answers = bodies('/two/')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[two two], answers + bodies('/two/')
+    end
+
     it 'should not load an application that is no longer mounted next to one that does not reload' do
       mounts = mount_with_texts('Gem', 'Two')
       edit('Gem/app.rb', 'set :reload, true', 'set :reload, false')
