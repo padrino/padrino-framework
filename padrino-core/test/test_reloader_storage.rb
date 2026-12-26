@@ -1,4 +1,5 @@
 require_relative 'helper'
+require 'tmpdir'
 
 describe 'Padrino::Reloader::Storage' do
   describe '#classes' do
@@ -43,6 +44,21 @@ describe 'Padrino::Reloader::Storage' do
       assert_empty heap - Set.new(Padrino::Reloader::Storage.send(:all_classes))
     ensure
       GC.enable unless gc_was_disabled
+    end
+  end
+
+  describe 'a file that is loaded again while it is loading' do
+    it 'should be named in the error' do
+      Dir.mktmpdir do |dir|
+        file = File.join(File.realpath(dir), 'loads_its_folder.rb')
+        File.write(file, "Padrino.require_dependencies(\"\#{__dir__}/*.rb\")\n")
+        error = Padrino.stub(:root, proc { |*args| File.expand_path(File.join(File.realpath(dir), *args)) }) do
+          assert_raises(NameError) { Padrino::Reloader.safe_load(file) }
+        end
+        assert_includes error.message, "#{file} was loaded again while it was still loading"
+      ensure
+        Padrino::Reloader.clear!
+      end
     end
   end
 
