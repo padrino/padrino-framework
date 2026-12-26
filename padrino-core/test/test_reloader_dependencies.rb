@@ -2786,6 +2786,21 @@ describe 'Reloading models and other dependencies' do
       assert_equal 'two', visit('/api/').body
     end
 
+    it 'should not load an application ahead of the file of lib that requires and mounts it' do
+      write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\n  get('/') { settings.names }\nend\n")
+      code = "Padrino.configure_apps { set :names, 'a' }\nrequire '#{@dir}/api/app'\nPadrino.mount(ReloaderApi).to('/api')\n"
+      write('lib/reloader_a.rb', code)
+      write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
+      start
+      answers = [visit('/api/').body]
+      write('lib/reloader_a.rb', "#{code}ReloaderB\n") # which waits, and runs twice
+      2.times do |number|
+        answers << visit('/api/').body
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+      end
+      assert_equal %w[a a a], answers
+    end
+
     it 'should load a file of lib that loads its own folder' do
       write('lib/reloader_a.rb', "Padrino.require_dependencies('#{@dir}/lib/**/*.rb')\nReloaderRuns << ReloaderB.name\n")
       write('lib/later/reloader_b.rb', "class ReloaderB; end\n")

@@ -287,6 +287,7 @@ module Padrino
       last = files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
       files.each_with_index do |file, index|
         by_another = last && index <= last
+        loaders[file] ||= loading_files.first if MTIMES.key?(file) # an application that it mounted as well
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
         required << file
         update_modification_time(file)
