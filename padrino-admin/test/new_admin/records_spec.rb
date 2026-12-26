@@ -134,7 +134,9 @@ describe 'Deleting' do
   it 'names the records first, then those that point at them, and which of these are deleted too' do
     add_fifteen
     page = visit('/admin/buyers/delete/1')
-    assert_equal ['Delete B01 <b>é</b>?', ['Buyers', 'B01 <b>é</b>'], []], [page.at_css('h1').text, page.css('.breadcrumb li').map { |item| item.text.strip }, page.css('#admin-delete ul:not(.list-group)').to_a]
+    trail = page.css('.breadcrumb li').map { |item| item.text.strip }
+    assert_equal ['Delete B01 <b>é</b>?', ['Buyers', 'B01 <b>é</b>']], [page.at_css('h1').text, trail]
+    assert_empty page.css('#admin-delete ul:not(.list-group)')
     assert_equal ['Letters: 1 Deleted too', 'Sales: 2', 'Visits: 1'], links
     assert_empty links(visit('/admin/buyers/delete/15'))
 
