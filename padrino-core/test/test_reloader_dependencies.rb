@@ -3334,7 +3334,7 @@ describe 'Reloading models and other dependencies' do
       gem = mount_with_texts('Gem', reload: false).first
       edit('Gem/app.rb', 'class ReloaderGem < Padrino::Application', "require_relative '../base/app'\nclass ReloaderGem < ReloaderBase")
       write('base/app.rb', "class ReloaderBase < Padrino::Application\n  set :reload, true\n  WORD = ReloaderOrder.new.label\n  get(:word) { ReloaderBase::WORD }\nend\n")
-      write('two/app.rb', "class ReloaderTwo < ReloaderBase\n  get(:order) { ReloaderOrder.new.label }\nend\n")
+      write('two/app.rb', "class ReloaderTwo < ReloaderBase\n  set :reload, true\n  get(:order) { ReloaderOrder.new.label }\nend\n")
       mounts = %w[Two Base].map { |name| "Padrino.mount('Reloader#{name}', app_file: '#{@dir}/#{name.downcase}/app.rb').to('/#{name}')\n" }
       write('config/apps.rb', [gem, *mounts].join)
       write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
@@ -3357,11 +3357,23 @@ describe 'Reloading models and other dependencies' do
       edit('Two/app.rb', 'class ReloaderTwo', "require_relative 'part'\nclass ReloaderTwo")
       write('Two/controllers/words.rb', "ReloaderTwo.get(:words) { [ReloaderSub, ReloaderPart].map { |part| part.new.label }.join }\n")
       edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../models/sub'\nrequire_relative '../Two/app'\nclass ReloaderGem")
-      write('lib/early.rb', "require_relative '../Gem/app'\n")
       start
       answers = bodies('/Two/words')
       edit('models/reloader_order.rb', 'old', 'new')
       assert_equal %w[oldold newnew], [*answers, visit('/Two/words').body]
+    end
+
+    it 'should reload the models that an application which does not reload required ahead of the others' do
+      mount_with_texts('Gem', reload: false)
+      write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
+      write('models/sub.rb', "require_relative 'reloader_order'\nclass ReloaderSub < ReloaderOrder; end\n")
+      write('app/controllers/sub.rb', "ReloaderShop::App.get(:sub) { ReloaderSub.new.label }\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../models/sub'\nclass ReloaderGem")
+      write('lib/early.rb', "require_relative '../Gem/app'\n")
+      start
+      answers = bodies('/sub')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[old new], [*answers, visit('/sub').body]
     end
 
     it 'should reload an application that config/apps.rb requires ahead of one which does not reload' do
