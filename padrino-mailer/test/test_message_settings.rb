@@ -78,6 +78,19 @@ describe 'Message settings' do
     end
   end
 
+  it 'should keep the files and parts of an email given as a hash, wherever its type is' do
+    file = { filename: 'a.csv', content: 'file' }
+    [:html, 'text/plain', nil].each do |default|
+      mail_app mailer_defaults: { from: 'app@padrino.com', to: 'you@padrino.com', cc: 'all@padrino.com', content_type: default }
+      email = @app.email(body: 'a < b', add_file: file.dup, content_type: :plain)
+      assert_equal ['multipart/mixed', ['text/plain', 'a < b'], ['text/csv', 'file']], received(email)
+      email = @app.email(text_part: 'x', html_part: '<b>x</b>', content_type: 'text/html')
+      assert_equal ['multipart/alternative', ['text/plain', 'x'], ['text/html', '<b>x</b>']], received(email)
+      email = @app.email(content_type: nil, cc: nil) { body 'a < b' }
+      assert_equal [['text/plain'], nil], [received(email), email.cc]
+    end
+  end
+
   it 'should take the names of content types in content_type and in defaults' do
     { html: 'text/html', plain: 'text/plain', xml: 'text/xml' }.each do |symbol, type|
       [symbol, symbol.to_s, type, "#{type}; charset=UTF-8"].each do |value|
