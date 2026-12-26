@@ -172,6 +172,7 @@ module Mail # @private
     #
     def part(params = {}, &block)
       part_block = params.delete(:part_block)
+      params = params.merge(content_type: Padrino::Mailer::Mime.content_type(params[:content_type])) if params[:content_type]
       new_part =
         if @_padrino_mailer_owned
           part = Mail::Part.allocate
@@ -314,12 +315,49 @@ module Mail # @private
       @_defaults = attributes
       return unless @_defaults.is_a?(Hash)
 
-      @_defaults.each_pair do |k, v|
-        next default(k.to_sym, v) unless k.to_sym == :content_type
-
-        self.content_type = v if v
+      @_defaults.compact.each_pair do |name, value|
+        if SETTINGS.include?(name.to_sym)
+          # Mail empties the hash it's given for a file, and a default is for every message.
+          method(name).call(value.is_a?(Hash) ? value.dup : value)
+        elsif respond_to?("#{name}=")
+          public_send("#{name}=", value)
+        else
+          default(name.to_sym, value)
+        end
       end
     end
+
+    # What a default sets by calling a method. Any other is an attribute of the message (charset) or a header.
+    SETTINGS = %i[add_file add_part content_type delivery_method headers html_part locals part partial provides render text_part via views].freeze # @private
+
+    ##
+    # Sets up the message, each step winning over the ones before it: the defaults, the block, then
+    # the attributes given in a call. A default body comes last, for a message that has none by then.
+    # An app that keeps its mail, as in tests, keeps it whatever the mailer or the message says.
+    #
+    def compose(defaults, attributes = {}, block_arguments = [self], mailer_settings = nil, &block) # @private
+      app_delivery_method = delivery_method
+      mailer_settings = mailer_settings.first if mailer_settings.is_a?(Hash)
+      @_own_delivery_method = mailer_settings ? delivery_method(*mailer_settings) : app_delivery_method
+      defaults, attributes = [defaults, attributes].map { |values| values.to_h.transform_keys(&:to_sym) }
+      # What a render in the block needs is set before it too.
+      settings = defaults.reject { |name,| attributes.key?(name) }.merge(attributes.slice(:content_type, :locals, :provides, :views))
+      # Mail picks the transfer encoding itself, and reads a body that is set after one as already encoded.
+      settings.reject! { |name,| name.to_s.match?(/\Acontent.transfer.encoding\z/i) }
+      body, settings = settings.partition { |name,| %i[body partial render].include?(name) }.map(&:to_h)
+      # Mail needs the type before the files.
+      self.defaults = settings.slice(:content_type).merge(settings)
+      instance_exec(*block_arguments, &block) if block
+      attributes.each { |name, value| method(name).call(value) unless name == :content_type && multipart? }
+      # An empty one would drop the files.
+      self.defaults = body.reject { |_, value| value == '' } if self.body.empty? && parts.all?(&:attachment?)
+      @delivery_method = app_delivery_method if keeps_mail?(app_delivery_method) && !keeps_mail?(delivery_method)
+    end
+
+    def keeps_mail?(method) # @private
+      %w[Mail::TestMailer Mail::FileDelivery Mail::LoggerDelivery].include?(method.class.name)
+    end
+    private :keeps_mail?
 
     ##
     # Emails have no session to check a token against, so forms in mailer
@@ -348,17 +386,17 @@ module Mail # @private
     end
 
     ##
-    # Shortcut for delivery_method with smarter SMTP overwrites.
+    # Shortcut for delivery_method. Naming the method of the app or the mailer keeps its settings.
     #
     def via(method = nil, settings = {})
       warn_mail_message_deprecation
-      if method.nil?
-        delivery_method
-      elsif method.to_sym != :smtp
-        delivery_method(method, settings)
-      elsif method.to_sym == :smtp && (settings.any? || delivery_method.class.to_s !~ /smtp/i)
-        delivery_method(method, settings)
-      end
+      return delivery_method if method.nil?
+
+      # A class of the app's own for :smtp counts as :smtp, by its name.
+      own = @_own_delivery_method || delivery_method
+      current = own.class
+      same = current == Mail::Configuration.instance.lookup_delivery_method(method) || (method.to_s == 'smtp' && current.to_s =~ /smtp/i)
+      settings.any? || !same ? delivery_method(method, settings) : @delivery_method = own
     end
 
     ##
@@ -378,7 +416,7 @@ module Mail # @private
 
     # Mail also gives what the reader returned to the part it makes of the body when a file is added.
     def content_type_with_symbol=(value)
-      self.content_type_without_symbol = Padrino::Mailer::Mime::MIME_TYPES.key(value.to_s.to_sym) || value
+      self.content_type_without_symbol = Padrino::Mailer::Mime.content_type(value)
     end
     alias content_type_without_symbol= content_type=
     alias content_type= content_type_with_symbol=
@@ -428,7 +466,7 @@ module Mail # @private
           part do |p|
             p.content_type(format)
             p.send(:render, engine, data, options, locals, &block)
-            add_multipart_alternate_header if html_part || provides.include?(:html)
+            add_multipart_alternate_header if html_part || p.content_type == :html
           end
         end
 

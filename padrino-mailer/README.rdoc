@@ -23,8 +23,9 @@ command on the server. However, SMTP is also supported using the following confi
     enable_starttls_auto: true
   }
 
-Once the delivery settings have been defined, every email is delivered through smtp. An email sent right
-from a controller can choose another method, for example with <tt>via: :sendmail</tt>.
+Once the delivery settings have been defined, email is delivered through smtp. A single message can choose
+another method, with <tt>via :sendmail</tt> in a mailer or <tt>via: :sendmail</tt> in a quick email. An app
+set to <tt>:test</tt>, <tt>:file</tt> or <tt>:logger</tt> sends nothing, whatever its messages choose.
 
 Padrino supports sending quick emails (using either sendmail or smtp) right from your controllers.
 This is ideal for one-off emails where the full mailer declaration is simply unnecessary.
@@ -83,7 +84,7 @@ Defaults can also be declared on a per-mailer or app-wide basis:
     end
   end
 
-In a mailer, what a message sets wins over the mailer's <tt>defaults</tt>, and those win over the app's
+What a message sets wins over the mailer's <tt>defaults</tt>, and those win over the app's
 <tt>mailer_defaults</tt>.
 
 This defines a message called '<tt>registration</tt>' with the specified attributes. The <tt>body</tt> method

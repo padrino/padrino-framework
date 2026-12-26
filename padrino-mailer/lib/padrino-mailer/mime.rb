@@ -31,6 +31,27 @@ module Padrino
       end
 
       ##
+      # Returns +value+ with a name from {MIME_TYPES} replaced by its MIME type.
+      # Any other value comes back as it is.
+      #
+      # @param [Symbol, String, Object] value
+      #   The content type, with or without parameters.
+      #
+      # @example
+      #   Padrino::Mailer::Mime.content_type(:html)
+      #   # => 'text/html'
+      #   Padrino::Mailer::Mime.content_type('html; charset=iso-8859-1')
+      #   # => 'text/html; charset=iso-8859-1'
+      #   Padrino::Mailer::Mime.content_type('application/pdf')
+      #   # => 'application/pdf'
+      #
+      def self.content_type(value)
+        return value unless value.is_a?(Symbol) || value.is_a?(String)
+
+        value.to_s.sub(%r{\A[^\s;/]+(?=\s*(;|\z))}) { |name| MIME_TYPES.key(name.to_sym) || MIME_TYPES.key(name.downcase.to_sym) || name }
+      end
+
+      ##
       # List of common mime-types, selected from various sources
       # according to their usefulness for an email scope.
       #

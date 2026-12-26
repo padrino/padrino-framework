@@ -42,7 +42,8 @@ module Padrino
     #  deliver(:sample, :registration, "Bob", "21")
     #
     class Base
-      attr_accessor :delivery_settings, :app, :mailer_name, :messages
+      attr_accessor :app, :mailer_name, :messages
+      attr_writer :delivery_settings
 
       ##
       # Constructs a +Mailer+ base object with specified options.
@@ -61,6 +62,11 @@ module Padrino
         @defaults    = {}
         @app         = app
         instance_eval(&block)
+      end
+
+      # Returns the delivery settings of this mailer, which are the app's unless it was given its own.
+      def delivery_settings
+        @delivery_settings || app.send(:delivery_settings)
       end
 
       # Defines a mailer object allowing the definition of various email
@@ -86,9 +92,8 @@ module Padrino
           message = Padrino::Mailer.send(:build_message, app.settings._padrino_mailer, self.app)
           message.mailer_name = mailer_name
           message.message_name = name
-          message.defaults = self.defaults if self.defaults.any?
-          message.delivery_method(*delivery_settings)
-          message.instance_exec(*attrs, &block)
+          message.delivery_method(*app.send(:delivery_settings))
+          message.compose(self.defaults, {}, attrs, @delivery_settings, &block)
           message
         }
       end

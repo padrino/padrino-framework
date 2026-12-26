@@ -27,6 +27,10 @@ describe 'Message settings' do
     end
   end
 
+  def files
+    { file: { location: File.join(@tmp, 'sent') } }
+  end
+
   # Defines a mailer with one message on the current app and delivers it.
   def deliver(defaults = nil, &block)
     @app.mailer(:sample) do
@@ -40,10 +44,432 @@ describe 'Message settings' do
     @app.deliver(:sample, :hello)
   end
 
+  def mime_types(email)
+    email.encoded
+    email.parts.map(&:mime_type)
+  end
+
   # The type of an email as it's received, and the type and content of each of its parts.
   def received(email)
     email = Mail.new(email.encoded)
     [email.mime_type, *email.parts.map { |part| [part.mime_type, part.decoded] }]
+  end
+
+  describe 'the delivery method' do
+    it 'should use the one a mailer message sets with via' do
+      mail_app delivery_method: files
+      assert_instance_of Mail::TestMailer, deliver { via :test }.delivery_method
+      assert_equal 1, Mail::TestMailer.deliveries.size
+      refute_path_exists File.join(@tmp, 'sent')
+    end
+
+    it 'should use the one a mailer message sets with via and options' do
+      mail_app
+      location = File.join(@tmp, 'own')
+      deliver { via :file, location: location }
+      assert_path_exists File.join(location, 'you@padrino.com')
+      assert_empty Mail::TestMailer.deliveries
+    end
+
+    it 'should use the one a mailer message sets with delivery_method' do
+      mail_app delivery_method: files
+      assert_instance_of Mail::TestMailer, deliver { delivery_method :test }.delivery_method
+    end
+
+    it 'should not carry over to the next message' do
+      mail_app delivery_method: files
+      @app.mailer(:sample) do
+        email(:hello) do |own|
+          from 'message@padrino.com'
+          to   'you@padrino.com'
+          via  :test if own
+        end
+      end
+      assert_instance_of Mail::TestMailer, @app.deliver(:sample, :hello, true).delivery_method
+      assert_instance_of Mail::FileDelivery, @app.deliver(:sample, :hello, false).delivery_method
+    end
+
+    it 'should follow the app when its setting changes after the mailer is defined' do
+      mail_app delivery_method: files
+      assert_instance_of Mail::FileDelivery, deliver.delivery_method
+      @app.set :delivery_method, :test
+      assert_instance_of Mail::TestMailer, @app.deliver(:sample, :hello).delivery_method
+    end
+
+    it 'should be the last one an app sets, with settings too' do
+      mail_app delivery_method: { smtp: { address: 'mail.padrino.com' } }
+      @app.set :delivery_method, files
+      assert_instance_of Mail::FileDelivery, deliver.delivery_method
+      child = Class.new(@app) { set :delivery_method, smtp: { address: 'child.padrino.com' } }
+      assert_equal 'child.padrino.com', child.send(:delivery_settings).last[:address]
+      assert_equal files, @app.delivery_method
+      @app.set :delivery_method, smtp: { address: 'again.padrino.com' }
+      assert_equal({ smtp: { address: 'again.padrino.com' } }, @app.delivery_method)
+    end
+
+    it 'should be a class or a string without settings' do
+      mail_app delivery_method: Mail::TestMailer
+      assert_instance_of Mail::TestMailer, deliver.delivery_method
+      @app.set :delivery_method, 'test'
+      assert_instance_of Mail::TestMailer, deliver.delivery_method
+    end
+
+    it 'should compare via :smtp with the current setting of the app' do
+      mail_app delivery_method: { smtp: { address: 'old.example.com' } }
+      @app.mailer(:sample) { email(:hello) { via :smtp; self.perform_deliveries = false } }
+      @app.set :delivery_method, smtp: { address: 'new.example.com' }
+      assert_equal 'new.example.com', @app.deliver(:sample, :hello).delivery_method.settings[:address]
+    end
+
+    it 'should not send the mail of an app that keeps it' do
+      mail_app
+      [:test, files, { logger: { logger: Logger.new(StringIO.new) } }].each do |name|
+        @app.set :delivery_method, name
+        kept = @app.email(to: 'you@padrino.com', from: 'app@padrino.com', body: 'body').delivery_method.class
+        refute_includes [Mail::SMTP, Mail::Sendmail], kept
+        emails = [deliver { via :sendmail }, deliver { via :smtp, address: 'smtp.example.com' }, deliver { delivery_method :sendmail },
+                  deliver('via' => :sendmail), @app.email(to: 'you@padrino.com', from: 'app@padrino.com', body: 'body', via: :sendmail)]
+        @app.mailer(:own) { email(:hello) { to 'you@padrino.com'; from 'message@padrino.com' } }.delivery_settings = :sendmail
+        emails << @app.deliver(:own, :hello)
+        assert_equal [kept], emails.map { |email| email.delivery_method.class }.uniq
+      end
+    end
+
+    it 'should let a message leave a real method for one that keeps it' do
+      mail_app delivery_method: :sendmail
+      assert_instance_of Mail::TestMailer, deliver { via :test }.delivery_method
+    end
+
+    it 'should prefer the one in an email block to the default one' do
+      mail_app mailer_defaults: { via: :logger }
+      email = @app.email { to 'you@padrino.com'; from 'message@padrino.com'; via :test }
+      assert_instance_of Mail::TestMailer, email.delivery_method
+    end
+
+    it 'should keep the settings of the app when via names its method' do
+      { sendmail: { location: '/opt/sendmail' }, file: { location: @tmp }, smtp: { address: 'smtp.example.com' } }.each do |name, settings|
+        mail_app delivery_method: { name => settings }, mailer_defaults: { from: 'app@padrino.com', perform_deliveries: false }
+        option, value = settings.first
+        emails = [deliver { via name }, @app.email(via: name), deliver { via name, option => 'own' }]
+        assert_equal([value, value, 'own'], emails.map { |email| email.delivery_method.settings[option] })
+      end
+    end
+
+    it 'should have the settings of the app again after another one' do
+      mail_app delivery_method: { smtp: { address: 'smtp.example.com' } }, mailer_defaults: { via: :sendmail, perform_deliveries: false }
+      emails = [deliver { via :smtp }, deliver { via 'smtp' }, deliver { via :test; via :smtp }]
+      assert_equal(['smtp.example.com'] * 3, emails.map { |email| email.delivery_method.settings[:address] })
+    end
+
+    it 'should be what via returns without a name' do
+      mail_app delivery_method: :smtp
+      methods = []
+      email = deliver { methods << via; self.perform_deliveries = false }
+      assert_equal [email.delivery_method], methods
+    end
+
+    it 'should not mistake another method for the one via names' do
+      contest = Class.new(Mail::FileDelivery) { define_singleton_method(:to_s) { 'ContestMailer' } }
+      mail_app delivery_method: { contest => { location: File.join(@tmp, 'sent') } }
+      assert_instance_of Mail::TestMailer, deliver { via :test }.delivery_method
+    end
+
+    it 'should keep an smtp method of the app own for via :smtp' do
+      smtp = Class.new(Mail::TestMailer) { define_singleton_method(:to_s) { 'PooledSMTP' } }
+      mail_app delivery_method: { smtp => {} }
+      [:smtp, 'smtp'].each { |name| assert_instance_of smtp, deliver { via name }.delivery_method }
+    end
+
+    it 'should leave the location to Mail when sendmail is not found' do
+      mock_app do
+        register Padrino::Mailer
+        define_singleton_method(:`) { |_command| '' }
+      end
+      message = @app.mailer(:sample) { email(:hello) { via :sendmail } }.messages[:hello].call
+      assert_equal Mail::Sendmail::DEFAULTS[:location], message.delivery_method.settings[:location]
+    end
+
+    it 'should use the one a mailer was given' do
+      mail_app delivery_method: files
+      @app.mailer(:sample) { email(:hello) { to 'you@padrino.com'; from 'message@padrino.com' } }.delivery_settings = :test
+      assert_instance_of Mail::TestMailer, @app.deliver(:sample, :hello).delivery_method
+      sent = File.join(@tmp, 'other')
+      @app.registered_mailers[:sample].delivery_settings = { file: { location: sent } }
+      assert_equal sent, @app.deliver(:sample, :hello).delivery_method.settings[:location]
+    end
+  end
+
+  describe 'the defaults' do
+    it 'should give way to an email block' do
+      mail_app mailer_defaults: { from: 'app@padrino.com', subject: 'App' }.freeze
+      email = @app.email { to 'you@padrino.com'; from 'block@padrino.com' }
+      assert_equal ['block@padrino.com'], email.from
+      assert_equal 'App', email.subject
+    end
+
+    it 'should give way to the attributes of an email, which win over its block' do
+      mail_app mailer_defaults: { from: 'app@padrino.com', subject: 'App' }
+      email = @app.email(from: 'hash@padrino.com') { to 'you@padrino.com'; from 'block@padrino.com' }
+      assert_equal ['hash@padrino.com'], email.from
+      assert_equal 'App', email.subject
+    end
+
+    it 'should give the attributes of an email to the template its block renders' do
+      view 'hello.plain.erb', 'plain <%= name %>'
+      view 'hello.html.erb', 'html <%= name %>'
+      view 'own/hello.erb', 'own <%= name %>'
+      mail_app mailer_defaults: { from: 'app@padrino.com', to: 'you@padrino.com', locals: { name: 'Bob' } }
+      assert_equal 'plain Ann', @app.email(locals: { name: 'Ann' }) { render 'hello' }.body.to_s
+      assert_equal 'html Bob', @app.email(content_type: :html) { render 'hello' }.body.to_s
+      assert_equal 'own Bob', @app.email(views: File.join(@tmp, 'views', 'mailers', 'own')) { render 'hello' }.body.to_s
+      assert_equal %w[text/plain text/html], mime_types(@app.email(provides: %i[plain html]) { render 'hello' })
+    end
+
+    it 'should take the attributes of an email in any order' do
+      view 'hello.plain.erb', 'plain <%= name %>'
+      view 'hello.html.erb', 'html <%= name %>'
+      mail_app mailer_defaults: { from: 'app@padrino.com', to: 'you@padrino.com' }
+      assert_equal 'html Ann', @app.email(render: 'hello', locals: { name: 'Ann' }, content_type: :html).body.to_s
+    end
+
+    it 'should not be applied when an attribute replaces them' do
+      mail_app mailer_defaults: { comments: 'default' }
+      email = @app.email(from: 'hash@padrino.com', to: 'you@padrino.com', comments: 'own')
+      assert_equal(['own'], email.header.fields.select { |field| field.name == 'Comments' }.map(&:to_s))
+    end
+
+    it 'should reach the template an email block renders' do
+      view 'hello.erb', 'Hi <%= name %>'
+      mail_app mailer_defaults: { from: 'app@padrino.com', locals: { name: 'Bob' }, body: 'default' }
+      assert_equal 'Hi Bob', @app.email { to 'you@padrino.com'; render 'hello' }.body.to_s
+    end
+
+    it 'should be replaced by the attributes of an email before a template is rendered' do
+      view 'hello.plain.erb', 'plain <%= name %>'
+      view 'hello.html.erb', 'html <%= name %>'
+      mail_app mailer_defaults: { from: 'app@padrino.com', to: 'you@padrino.com', locals: { name: 'Bob' }, content_type: 'text/plain' }
+      assert_equal 'plain Ann', @app.email(render: 'hello', locals: { name: 'Ann' }).body.to_s
+      assert_equal 'html Bob', @app.email(render: 'hello', content_type: 'text/html').body.to_s
+      @app.set :mailer_defaults, from: 'app@padrino.com', to: 'you@padrino.com', locals: { name: 'Bob' }, provides: [:plain]
+      assert_equal %w[text/plain text/html], mime_types(@app.email(render: 'hello', provides: %i[plain html]))
+    end
+
+    it 'should render a template with what the message sets, when the message has no body' do
+      view 'welcome.erb', 'Hi <%= name %>'
+      mail_app mailer_defaults: { render: '/welcome', locals: { name: 'Bob' }, from: 'app@padrino.com', to: 'you@padrino.com' }
+      file = { filename: 'a.csv', content: 'file' }
+      assert_equal 'Hi Bob', deliver.body.to_s
+      assert_equal 'Hi Ann', deliver { locals name: 'Ann' }.body.to_s
+      assert_equal 'Hi Ann', @app.email { locals name: 'Ann' }.body.to_s
+      assert_equal 'Hi Bob', @app.email { add_file file }.text_part.body.to_s
+      assert_equal 'own', @app.email { body 'own' }.body.to_s
+      assert_equal 'own', @app.email(body: 'own').body.to_s
+      assert_equal ['text/html'], mime_types(@app.email { html_part 'own' })
+    end
+
+    it 'should be settings of the message and not headers' do
+      view 'own/hello.erb', 'Hi <%= name %>'
+      own = File.join(@tmp, 'views', 'mailers', 'own')
+      defaults = { views: own, locals: { name: 'Bob' }, via: :test, charset: 'iso-8859-1', perform_deliveries: true,
+                   add_file: { filename: 'a.csv', content: 'file' }, 'X-Campaign' => 'spring' }
+      mail_app delivery_method: files
+      emails = [deliver(defaults) { render '/hello' }]
+      mail_app delivery_method: files, mailer_defaults: defaults
+      emails << deliver { render '/hello' }
+      emails << @app.email { to 'you@padrino.com'; from 'app@padrino.com'; render 'hello' }
+      emails.each do |email|
+        assert_instance_of Mail::TestMailer, email.delivery_method
+        assert_equal ['Hi Bob', 'file'], email.parts.sort_by { |part| part.attachment? ? 1 : 0 }.map(&:decoded)
+        refute_match(/^(views|locals|via|charset|perform.deliveries|add.file):/i, email.encoded)
+        assert_equal 'spring', email['X-Campaign'].to_s
+      end
+    end
+
+    it 'should set the parts, the body and the headers of a message' do
+      view 'hello.plain.erb', 'plain'
+      view 'hello.html.erb', 'html'
+      %w[_box.erb sample/_box.erb].each { |path| view path, 'box' }
+      part = Mail::Part.new { content_type 'text/html'; body 'own' }
+      { { text_part: 'text', html_part: 'html' } => ['multipart/alternative', ['text/plain', 'text'], ['text/html', 'html']],
+        { text_part: 'text' } => ['multipart/alternative', ['text/plain', 'text']],
+        { html_part: 'html' } => ['multipart/alternative', ['text/html', 'html']],
+        { part: { content_type: 'text/html', body: 'part' } } => ['multipart/mixed', ['text/html', 'part']],
+        { add_part: part } => ['multipart/mixed', ['text/html', 'own']],
+        { provides: %i[plain html], render: '/hello' } => ['multipart/alternative', ['text/plain', 'plain'], ['text/html', 'html']] }.each do |defaults, expected|
+        [defaults, defaults.transform_keys(&:to_s)].each do |given|
+          mail_app mailer_defaults: given
+          [deliver, @app.email(to: 'you@padrino.com', from: 'app@padrino.com')].each { |email| assert_equal expected, received(email) }
+        end
+      end
+      mail_app mailer_defaults: { 'partial' => 'box', 'headers' => { 'X-Campaign' => 'spring' } }
+      [deliver, @app.email(to: 'you@padrino.com', from: 'app@padrino.com')].each do |email|
+        assert_equal %w[box spring], [email.body.to_s, email['X-Campaign'].to_s]
+        refute_match(/^(partial|headers):/i, email.encoded)
+      end
+    end
+
+    it 'should set the delivery method with delivery_method' do
+      mail_app delivery_method: files, mailer_defaults: { 'delivery_method' => :test }
+      [deliver, @app.email(to: 'you@padrino.com', from: 'app@padrino.com', body: 'body')].each do |email|
+        assert_instance_of Mail::TestMailer, email.delivery_method
+        refute_match(/^delivery.method:/i, email.encoded)
+      end
+    end
+
+    it 'should give way to the body of a message' do
+      view 'sample/_box.erb', 'default'
+      [{ 'body' => 'default' }, { partial: 'box' }].each do |defaults|
+        mail_app mailer_defaults: defaults
+        assert_equal 'default', deliver.body.to_s
+        email = deliver { text_part 'text'; html_part 'html' }
+        assert_equal ['multipart/alternative', ['text/plain', 'text'], ['text/html', 'html']], received(email)
+      end
+    end
+
+    it 'should not drop the files of a message without a body' do
+      [nil, ''].each do |empty|
+        mail_app mailer_defaults: { body: empty }
+        assert_equal ['multipart/mixed', ['text/csv', 'file']], received(deliver { add_file filename: 'a.csv', content: 'file' })
+      end
+    end
+
+    it 'should not have the body read in their transfer encoding' do
+      [:content_transfer_encoding, 'Content-Transfer-Encoding'].each do |name|
+        mail_app mailer_defaults: { name => 'base64', body: 'default' }
+        assert_equal(%w[default body], [deliver, deliver { body 'body' }].map { |email| Mail.new(email.encoded).decoded })
+      end
+    end
+
+    it 'should be the same given as strings and as symbols' do
+      mail_app mailer_defaults: { 'from' => 'app@padrino.com', to: 'app@padrino.com', 'comments' => 'app' }
+      email = @app.email('to' => 'call@padrino.com', from: 'call@padrino.com')
+      assert_equal [['call@padrino.com']] * 2, [email.to, email.from]
+      assert_equal(['mailer'], deliver({ comments: 'mailer' }) {}.header.fields.select { |field| field.name == 'Comments' }.map(&:to_s))
+    end
+
+    it 'should prefer the message to its mailer and the mailer to the app' do
+      mail_app mailer_defaults: { from: 'app@padrino.com', reply_to: 'app@padrino.com', subject: 'App' }
+      email = deliver(from: 'mailer@padrino.com', reply_to: 'mailer@padrino.com')
+      assert_equal ['message@padrino.com'], email.from
+      assert_equal ['mailer@padrino.com'], email.reply_to
+      assert_equal 'App', email.subject
+    end
+  end
+
+  it 'should give the message to the block of an email' do
+    mail_app
+    assert_equal ['you@padrino.com'], @app.email { |mail| mail.to 'you@padrino.com'; mail.from 'app@padrino.com' }.to
+  end
+
+  describe 'the content type' do
+    before { mail_app }
+
+    it 'should stay plain text on any other body with a file' do
+      [:plain, 'text/plain; charset=iso-8859-1', 'text/csv'].each do |type|
+        email = deliver { content_type type; body 'café'; add_file filename: 'a.csv', content: 'file' }
+        assert_equal ['multipart/mixed', ['text/plain', 'café'], ['text/csv', 'file']], received(email)
+      end
+    end
+
+    it 'should be left to Mail on a message that has none' do
+      email = deliver { body << Mail::Part.new { body 'text' } << Mail::Part.new { content_type 'text/html'; body 'html' } }
+      assert_equal ['multipart/mixed', ['text/plain', 'text'], ['text/html', 'html']], received(email)
+    end
+
+    it 'should keep the charset of a 7-bit text' do
+      email = deliver { content_type 'text/html'; self.charset = 'iso-2022-jp'; body 'こんにちは'.encode('iso-2022-jp').b; add_file filename: 'a.csv', content: 'file' }
+      assert_equal ['text/html', 'こんにちは'], received(email)[1]
+    end
+  end
+
+  describe 'a name for the content type' do
+    before do
+      view 'sample/hello.plain.erb', 'plain'
+      view 'sample/hello.html.erb', 'html'
+      view 'hello.plain.erb', 'plain'
+      view 'hello.html.erb', 'html'
+    end
+
+    [:html, 'html', 'HTML', 'text/html', 'html; charset=iso-8859-1', 'text/html; charset=iso-8859-1'].each do |type|
+      it "should send and render #{type.inspect} as HTML wherever it is set" do
+        mail_app
+        emails = [deliver { content_type type; render 'hello' }, deliver(content_type: type) { render 'hello' }]
+        emails << @app.email { to 'you@padrino.com'; from 'app@padrino.com'; content_type type; render 'hello' }
+        mail_app mailer_defaults: { content_type: type }
+        emails << deliver { render 'hello' }
+        emails << @app.email { to 'you@padrino.com'; from 'app@padrino.com'; render 'hello' }
+        charset = type.to_s[/charset=(.*)/, 1] || 'UTF-8'
+        emails.each do |email|
+          email.encoded
+          assert_equal "text/html; charset=#{charset}", email.header[:content_type].to_s
+          assert_equal 'html', email.body.to_s
+        end
+        email = @app.email(to: 'you@padrino.com', from: 'app@padrino.com', content_type: type, body: 'body')
+        assert_equal 'text/html', email.mime_type
+      end
+    end
+
+    it 'should keep a full MIME type, and one it has no name for, as before' do
+      mail_app
+      assert_equal 'text/csv; header=present', deliver { content_type 'text/csv; header=present' }.header[:content_type].to_s
+      assert_equal 'text/csv', deliver(content_type: 'text/csv').header[:content_type].to_s
+      [:unknown, 'unknown'].each { |type| assert_equal 'text/plain', deliver { content_type type }.mime_type }
+    end
+
+    it 'should be a default a message with a plain body and an HTML part can replace' do
+      mail_app mailer_defaults: { content_type: 'html' }
+      email = deliver { content_type :plain; render 'hello'; html_part { body 'part' } }
+      assert_equal ['multipart/alternative', ['text/plain', 'plain'], ['text/html', 'part']], received(email)
+    end
+
+    it 'should let a message replace the default one' do
+      mail_app mailer_defaults: { content_type: :html }
+      email = deliver { content_type :plain; render 'hello' }
+      assert_equal ['text/plain', 'plain'], [email.mime_type, email.body.to_s]
+    end
+
+    it 'should be read from a name in parts' do
+      mail_app
+      [:html, 'html', 'text/html'].each do |type|
+        assert_equal ['text/html'], mime_types(deliver { part content_type: type, body: 'body' })
+        assert_equal(['text/html'], mime_types(deliver { part { |part| part.content_type type; part.body 'body' } }))
+      end
+    end
+
+    it 'should be left to Mail in a part with none or with another kind of value' do
+      mail_app
+      type = ['text', 'html', { 'charset' => 'UTF-8' }]
+      assert_equal ['text/html'], mime_types(deliver { part content_type: type, body: 'body' })
+      assert_equal ['text/html'], mime_types(deliver { part 'content_type' => 'text/html', 'body' => 'body' })
+    end
+
+    it 'should be read from a name in provides' do
+      mail_app
+      [%i[plain html], %w[plain html], %w[PLAIN HTML], %w[text/plain text/html]].each do |types|
+        email = deliver { provides(*types); render 'hello' }
+        assert_equal 'multipart/alternative', email.mime_type
+        assert_equal(%w[plain html], email.parts.map { |part| part.body.to_s })
+        assert_equal %w[text/plain text/html], mime_types(email)
+      end
+    end
+
+    it 'should not split the parts of a multipart email it is set on' do
+      mail_app mailer_defaults: { content_type: :html }
+      email = @app.email { to 'you@padrino.com'; from 'app@padrino.com'; provides :plain, :html; render 'hello' }
+      assert_equal %w[text/plain text/html], mime_types(email)
+      assert_equal 'multipart/alternative', email.mime_type
+    end
+  end
+
+  it 'should find the MIME type of a name' do
+    { html: 'text/html', 'HTML; charset=iso-8859-1' => 'text/html; charset=iso-8859-1', 'unknown' => 'unknown',
+      'text/csv' => 'text/csv', nil => nil, %w[text html] => %w[text html] }.each do |value, type|
+      assert_equal [type], [Padrino::Mailer::Mime.content_type(value)]
+    end
+    Padrino::Mailer::Mime::MIME_TYPES['text/calendar'] = :iCal
+    assert_equal('text/calendar; a=b', Padrino::Mailer::Mime.content_type('iCal; a=b'))
+  ensure
+    Padrino::Mailer::Mime::MIME_TYPES.delete('text/calendar')
   end
 
   it 'should keep the content type of the body when files are attached' do

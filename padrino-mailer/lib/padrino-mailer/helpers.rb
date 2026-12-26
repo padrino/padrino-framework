@@ -58,6 +58,14 @@ module Padrino
           super(subclass)
         end
 
+        # Sinatra merges a Hash into the one an option has. For +delivery_method+ the last one counts:
+        # an app with +smtp:+ that is set to +file:+ in development must not go on sending mail.
+        # (Not in Padrino.configure_apps, which runs before the app registers Padrino::Mailer.)
+        def set(option, *value, &block) # @private
+          value << true if option.to_s == 'delivery_method' && value.size == 1
+          super
+        end
+
         ##
         # Returns all registered mailers for this application.
         #
@@ -84,10 +92,7 @@ module Padrino
         #   end
         #
         def mailer(name, &block)
-          mailer                   = Padrino::Mailer::Base.new(self, name, &block)
-          mailer.delivery_settings = delivery_settings
-          registered_mailers[name] = mailer
-          mailer
+          registered_mailers[name] = Padrino::Mailer::Base.new(self, name, &block)
         end
         alias mailers mailer
 
@@ -108,9 +113,7 @@ module Padrino
         def deliver(mailer_name, message_name, *attributes)
           mailer = registered_mailers[mailer_name] or raise "mailer '#{mailer_name}' is not registered"
           message = mailer.messages[message_name] or raise "mailer '#{mailer_name}' has no message '#{message_name}'"
-          message = message.call(*attributes)
-          message.delivery_method(*delivery_settings)
-          message.deliver
+          message.call(*attributes).deliver
         end
 
         ##
@@ -137,15 +140,7 @@ module Padrino
         def email(mail_attributes = {}, &block)
           message = Padrino::Mailer.send(:build_message, _padrino_mailer, self)
           message.delivery_method(*delivery_settings)
-          attributes = respond_to?(:mailer_defaults) ? mailer_defaults.merge(mail_attributes) : mail_attributes
-          if block_given?
-            # The block's own type wins over the default one, and Mail needs the type before the files.
-            given = mail_attributes.any? { |k,| k.to_s == 'content_type' }
-            type, attributes = attributes.partition { |k,| !given && k.to_s == 'content_type' }
-            type.to_h.each_value { |v| message.content_type(v) }
-            message.instance_eval(&block)
-          end
-          attributes.each { |k, v| message.method(k).call(v) }
+          message.compose(respond_to?(:mailer_defaults) ? mailer_defaults : {}, mail_attributes, &block)
           message.deliver
         end
 
@@ -163,11 +158,9 @@ module Padrino
           # The rest is read from the setting each time, so a changed
           # :delivery_method is picked up. Concurrent first calls at worst
           # repeat the same lookup.
-          return [:sendmail, { location: (@_sendmail_location ||= `which sendmail`.chomp) }] unless respond_to?(:delivery_method)
-          return [delivery_method.keys[0], delivery_method.values[0]] if delivery_method.is_a?(Hash)
-          return [delivery_method, {}] if delivery_method.is_a?(Symbol)
-
-          [nil, {}]
+          # A lookup that finds nothing leaves the location to Mail.
+          return [:sendmail, { location: (@_sendmail_location ||= `which sendmail`.chomp) }.reject { |_, path| path.empty? }] unless respond_to?(:delivery_method)
+          delivery_method.is_a?(Hash) ? delivery_method.first : [delivery_method, {}]
         end
       end
     end

@@ -482,8 +482,10 @@ describe 'Email' do
       assert_equal [:test, {}], app.send(:delivery_settings)
       app.set :delivery_method, smtp: { address: 'localhost' }
       assert_equal [:smtp, { address: 'localhost' }], app.send(:delivery_settings)
-      app.set :delivery_method, 'unusual'
-      assert_equal [nil, {}], app.send(:delivery_settings)
+      app.set 'delivery_method', file: { location: 'mails' }
+      assert_equal [:file, { location: 'mails' }], app.send(:delivery_settings)
+      app.set :delivery_method, 'test'
+      assert_equal ['test', {}], app.send(:delivery_settings)
       assert_equal 1, app.sendmail_lookups
     end
 
