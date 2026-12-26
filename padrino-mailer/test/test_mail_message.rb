@@ -157,6 +157,32 @@ describe "Padrino's message and the mail gem's" do
     assert_equal ['text/html', 'Hi Bob'], [email.mime_type, email.decoded]
   end
 
+  it 'should render the blocks of a part\'s template without erubi, and give its helpers the settings of messages' do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, 'views', 'mailers'))
+      File.write(File.join(dir, 'erubi.rb'), "raise LoadError, 'no erubi'\n")
+      File.write(File.join(dir, 'views', 'mailers', 'note.html.erb'),
+                 '<% content_for :end do %>Bye <%= name %><% end %><%= yield_content :end %>|<%= image_tag "a.png" %>')
+      out, = run_script(<<~RUBY)
+        $LOAD_PATH.unshift #{dir.inspect}
+        require 'padrino-core'
+        require 'padrino-helpers'
+        require 'padrino-mailer'
+        Padrino::Mailer::Message.set :uri_root, '/shop'
+        Padrino::Mailer::Message.set :asset_stamp, false
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Mailer
+          set :views, #{File.join(dir, 'views').inspect}
+          set :delivery_method, :test
+        end
+        whole = app.email { to 'a@example.com'; from 'b@example.com'; content_type :html; locals name: 'A & B'; render 'note' }
+        part = app.email { to 'a@example.com'; from 'b@example.com'; html_part { locals name: 'A & B'; render 'note' } }.html_part
+        print [defined?(Erubi).inspect, part.body.to_s == whole.body.to_s, part.body].join('|')
+      RUBY
+      assert_equal 'nil|true|Bye A &amp; B|<img src="/shop/images/a.png" alt="A" />', out.strip
+    end
+  end
+
   it 'should render ERB without erubi' do
     views = File.expand_path('fixtures/views', __dir__)
     Dir.mktmpdir do |stub|
