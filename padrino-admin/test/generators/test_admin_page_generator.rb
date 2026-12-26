@@ -169,6 +169,34 @@ describe 'AdminPageGenerator' do
       assert_match_in_file(/Hello, custom generator/, "#{@apptmp}/sample_project/admin/views/friends/index.haml")
     end
 
+    it "should keep the check on deleting your own account with a project's own controller template" do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      template = "#{@apptmp}/sample_project/generators/templates/page/controller.rb.tt"
+      FileUtils.mkdir_p(File.dirname(template))
+      # As the page template was up to Padrino 0.19.
+      File.write(template, <<~'ERB')
+        delete :destroy do
+          if <%= @orm.destroy %>
+          end
+        end
+        delete :destroy_many do
+          <% if @orm.name_singular == @admin_model %>
+          if <%= @orm.name_plural %>.include? current_account
+          <% end %>
+        end
+      ERB
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      controller = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
+      assert_includes controller, 'if account != current_account && account.destroy'
+      assert_includes controller, 'if accounts.include? current_account'
+    end
+
+    it 'should look up and delete the selected records of a Mongoid model by criteria' do
+      orm = Padrino::Admin::Generators::Orm.new('blog/note', :mongoid, [])
+      assert_equal 'Blog::Note.in(_id: ids)', orm.find_by_ids('ids')
+      assert_equal 'notes.any? && notes.map(&:destroy).all?', orm.multiple_destroy('notes')
+    end
+
     describe 'renderers' do
       it 'should correctly generate a new page with haml' do
         capture_io { generate(:project, 'sample_project', '-e=slim', "--root=#{@apptmp}", '-d=sequel', '-e=haml') }
@@ -662,7 +690,7 @@ describe 'AdminPageGenerator' do
       end
     end
 
-    it 'should answer a missing record with 404 and still find existing ones with activerecord' do
+    it 'should answer a missing record with 404, and still find and delete existing ones with activerecord' do
       skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
@@ -680,24 +708,46 @@ describe 'AdminPageGenerator' do
         ActiveRecord::Schema.define do
           create_table(:posts) { |t| t.string :title }
           create_table(:entries, id: false) { |t| t.primary_key :code; t.string :title }
+          create_table(:notes) { |t| t.string :title }
+          create_table(:accounts) do |t|
+            t.string :name
+            t.string :surname
+            t.string :email
+            t.string :crypted_password
+            t.string :role
+          end
         end
-        class Post < ActiveRecord::Base; end
-        class Entry < ActiveRecord::Base
+        class Record < ActiveRecord::Base
+          self.abstract_class = true
+          before_destroy { throw :abort if title == 'locked' }
+        end
+        class Post < Record; end
+        class Entry < Record
           self.primary_key = 'code'
         end
-        Padrino::Generators::AdminPage.start(%w[post entry -r=.])
+        module Blog
+          class Note < Record; end
+        end
+        require File.expand_path('models/account')
+        File.delete('admin/controllers/accounts.rb')
+        FileUtils.rm_rf('admin/views/accounts')
+        Padrino::Generators::AdminPage.start(%w[post entry blog/note account -r=.])
         module SampleProject
           Admin = Sinatra.new(Padrino::Application) do
             register Padrino::Helpers
             enable :sessions
             helpers Padrino::Admin::Helpers::ViewHelpers
             set :views, File.expand_path('admin/views')
+            helpers { def current_account; Account.find_by(email: 'me@example.com'); end }
+            after { headers 'x-flash' => flash.next.keys.join }
           end
         end
         # The admin layout needs the whole admin app (accounts, sessions, project modules).
         File.write('admin/views/layouts/application.erb', '<%= yield %>')
         load 'admin/controllers/posts.rb'
         load 'admin/controllers/entries.rb'
+        load 'admin/controllers/notes.rb'
+        load 'admin/controllers/accounts.rb'
         browser = Rack::MockRequest.new(SampleProject::Admin)
         status = lambda do |verb, path, params = {}|
           browser.request(verb, path, params: params, lint: true).status
@@ -705,7 +755,7 @@ describe 'AdminPageGenerator' do
           "#{e.class.name}: #{e.message}"
         end
         results = {}
-        { 'posts' => [Post, 'post'], 'entries' => [Entry, 'entry'] }.each do |plural, (model, param)|
+        { 'posts' => [Post, 'post'], 'entries' => [Entry, 'entry'], 'notes' => [Blog::Note, 'blog_note'] }.each do |plural, (model, param)|
           id = model.create!(title: 'kept').id
           results[plural] = [
             status.call('GET', "/#{plural}/edit/#{id}"),
@@ -717,6 +767,28 @@ describe 'AdminPageGenerator' do
             status.call('DELETE', "/#{plural}/destroy/#{id}"),
             model.exists?(id)
           ]
+          ids = %w[first second third fourth fifth locked].to_h { |title| [title, model.create!(title: title).id] }
+          key = "#{param.delete_prefix('blog_')}_ids"
+          [%w[first], %w[second third], %w[locked], %w[fourth locked]].each do |titles|
+            response = browser.request('DELETE', "/#{plural}/destroy_many", params: { key => ids.values_at(*titles).join(',') }, lint: true)
+            results[plural] << [response.status, response['x-flash'], model.pluck(:title)]
+          end
+          ['', ' , ', '999', "#{ids['fifth']},999"].each do |raw_ids|
+            response = browser.request('DELETE', "/#{plural}/destroy_many", params: { key => raw_ids }, lint: true)
+            results[plural] << [response.status, response['x-flash'], model.pluck(:title)]
+          end
+        end
+        me = Account.create!(email: 'me@example.com', role: 'admin', crypted_password: 'x')
+        other = Account.create!(email: 'other@example.com', role: 'admin', crypted_password: 'x')
+        results['accounts'] = []
+        [
+          ['DELETE', "/accounts/destroy/#{me.id}", {}],
+          ['DELETE', '/accounts/destroy_many', { 'account_ids' => "#{other.id},#{me.id}" }],
+          ['DELETE', '/accounts/destroy_many', { 'account_ids' => '999' }],
+          ['DELETE', '/accounts/destroy_many', { 'account_ids' => "#{other.id},999" }]
+        ].each do |verb, path, params|
+          response = browser.request(verb, path, params: params, lint: true)
+          results['accounts'] << [response.status, response['x-flash'], Account.order(:id).pluck(:email)]
         end
         puts "RESULTS #{JSON.generate(results)}"
       RUBY
@@ -724,8 +796,144 @@ describe 'AdminPageGenerator' do
       out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
       results = out[/^RESULTS (.*)$/, 1]
       assert results, "#{status}\n#{out}\n#{err}"
-      expected = [200, 303, 'changed', 404, 404, 404, 303, false]
-      assert_equal({ 'posts' => expected, 'entries' => expected }, JSON.parse(results))
+      expected = [
+        200, 303, 'changed', 404, 404, 404, 303, false,
+        [303, 'success', %w[second third fourth fifth locked]],
+        [303, 'success', %w[fourth fifth locked]],
+        [303, 'error', %w[fourth fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'error', %w[fifth locked]],
+        [303, 'success', %w[locked]]
+      ]
+      expected_accounts = [
+        [303, 'error', %w[me@example.com other@example.com]],
+        [303, 'error', %w[me@example.com other@example.com]],
+        [303, 'error', %w[me@example.com other@example.com]],
+        [303, 'success', %w[me@example.com]]
+      ]
+      assert_equal({ 'posts' => expected, 'entries' => expected, 'notes' => expected, 'accounts' => expected_accounts }, JSON.parse(results))
+    end
+
+    it 'should guard the model the admin signs in with when admin_page is run by hand' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      saved_user = Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
+      saved_account = Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      capture_io { generate(:admin_app, '-m=User', "--root=#{@apptmp}/sample_project") }
+      db = Sequel.sqlite
+      db.create_table(:users) { primary_key :id; String :email; String :role }
+      db.create_table(:accounts) { primary_key :id; String :email }
+      Object.const_set(:User, Class.new(Sequel::Model(db[:users])))
+      Object.const_set(:Account, Class.new(Sequel::Model(db[:accounts])))
+      File.delete("#{@apptmp}/sample_project/admin/controllers/users.rb")
+      FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/users")
+      capture_io { generate(:admin_page, 'user', 'account', "--root=#{@apptmp}/sample_project") }
+      assert_includes File.read("#{@apptmp}/sample_project/admin/app.rb"), "set :admin_model, 'User'"
+      users_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/users.rb")
+      accounts_ctrl = File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
+      assert_includes users_ctrl, 'if user != current_account && user.destroy'
+      assert_includes users_ctrl, 'if users.include?(current_account)'
+      refute_includes accounts_ctrl, 'current_account'
+
+      # The setting can also be a Symbol or name the constant from the top level.
+      app_file = "#{@apptmp}/sample_project/admin/app.rb"
+      app_source = File.read(app_file)
+      [':User', "'::User'"].each do |setting|
+        File.write(app_file, app_source.sub("set :admin_model, 'User'", "set :admin_model, #{setting}"))
+        File.delete("#{@apptmp}/sample_project/admin/controllers/users.rb")
+        FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/users")
+        capture_io { generate(:admin_page, 'user', "--root=#{@apptmp}/sample_project") }
+        assert_includes File.read("#{@apptmp}/sample_project/admin/controllers/users.rb"), 'if user != current_account && user.destroy'
+      end
+
+      # Another admin has its own model, and a commented-out setting doesn't count.
+      capture_io { generate(:admin_app, '-a=backoffice', '-m=Account', "--root=#{@apptmp}/sample_project") }
+      File.write("#{@apptmp}/sample_project/backoffice/app.rb", "\n# set :admin_model, 'User'\n", mode: 'a')
+      FileUtils.rm_rf(%w[controllers/accounts.rb views/accounts].map { |path| "#{@apptmp}/sample_project/backoffice/#{path}" })
+      capture_io { generate(:admin_page, 'user', 'account', '-a=backoffice', "--root=#{@apptmp}/sample_project") }
+      refute_includes File.read("#{@apptmp}/sample_project/backoffice/controllers/users.rb"), 'current_account'
+      assert_includes File.read("#{@apptmp}/sample_project/backoffice/controllers/accounts.rb"), 'if account != current_account && account.destroy'
+    ensure
+      Object.send(:remove_const, :User) if Object.const_defined?(:User, false)
+      Object.send(:remove_const, :Account) if Object.const_defined?(:Account, false)
+      Object.const_set(:User, saved_user) if saved_user
+      Object.const_set(:Account, saved_account) if saved_account
+    end
+
+    it 'should delete selected records on a Sequel model with a custom primary key' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      saved_app = Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
+      saved_entry = Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+      db = Sequel.sqlite
+      db.create_table(:sequel_entries) { primary_key :code; String :title }
+      db.create_table(:comments) { String :text }
+      db[:comments].insert(text: 'on the locked entry')
+      entry_model = Class.new(Sequel::Model(db[:sequel_entries])) do
+        self.raise_on_save_failure = false # as in a generated project
+        define_method(:before_destroy) do
+          raise 'broken hook' if title == 'broken'
+
+          super()
+          next unless title == 'locked'
+
+          db[:comments].delete
+          cancel_action
+        end
+      end
+      Object.const_set(:SequelEntry, entry_model)
+      capture_io { generate(:admin_page, 'sequel_entry', "--root=#{@apptmp}/sample_project") }
+      mock_app do
+        enable :sessions
+        helpers Padrino::Admin::Helpers::ViewHelpers
+        after { headers 'x-flash' => flash.next.keys.join }
+      end
+      Object.const_set(:SampleProject, Module.new).const_set(:Admin, @app)
+      load "#{@apptmp}/sample_project/admin/controllers/sequel_entries.rb"
+      first = entry_model.create(title: 'first')
+      second = entry_model.create(title: 'second')
+      locked = entry_model.create(title: 'locked')
+
+      [[locked], [second, locked]].each do |entries|
+        delete '/sequel_entries/destroy_many', sequel_entry_ids: entries.map(&:pk).join(',')
+        assert_equal 302, last_response.status
+        assert_equal 'error', last_response['x-flash']
+        assert_equal %w[first second locked], entry_model.select_map(:title)
+        assert_equal 1, db[:comments].count
+      end
+      # An app's own transaction around the request goes on.
+      db.transaction do
+        delete '/sequel_entries/destroy_many', sequel_entry_ids: locked.pk.to_s
+        assert_equal 'error', last_response['x-flash']
+        second.delete
+      end
+      assert_equal %w[first locked], entry_model.select_map(:title)
+
+      broken = entry_model.create(title: 'broken')
+      assert_raises(RuntimeError) { delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},#{broken.pk}" }
+      assert_equal %w[first locked broken], entry_model.select_map(:title)
+      broken.delete
+
+      delete '/sequel_entries/destroy_many', sequel_entry_ids: ''
+      assert_equal 302, last_response.status
+      assert_equal 'error', last_response['x-flash']
+
+      delete '/sequel_entries/destroy_many', sequel_entry_ids: '999'
+      assert_equal 302, last_response.status
+      assert_equal 'error', last_response['x-flash']
+
+      delete '/sequel_entries/destroy_many', sequel_entry_ids: "#{first.pk},999"
+      assert_equal 302, last_response.status
+      assert_equal 'success', last_response['x-flash']
+      assert_equal [locked.pk], entry_model.select_map(:code)
+    ensure
+      Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
+      Object.send(:remove_const, :SequelEntry) if Object.const_defined?(:SequelEntry, false)
+      Object.const_set(:SampleProject, saved_app) if saved_app
+      Object.const_set(:SequelEntry, saved_entry) if saved_entry
     end
 
     it 'should correctly generate a new padrino admin application with multiple models at the same time' do
@@ -775,6 +983,239 @@ describe 'AdminPageGenerator' do
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       out, = capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
+    end
+
+    describe 'columns a text field cannot hold' do
+      def orm(adapter, columns, klass = nil)
+        orm = Padrino::Admin::Generators::Orm.new('gadget', adapter)
+        orm.instance_variable_set(:@klass, klass || Class.new)
+        orm.instance_variable_set(:@columns, columns.map { |name, type| Padrino::Admin::Generators::Orm::Column.new(name, type) })
+        orm
+      end
+
+      it 'should go by the type Sequel converts the column to' do
+        subject = orm(:sequel, title: :string, note: nil, choice: :set, photo: :blob, meta: :json, data: :jsonb, attrs: :hstore, tags: :string_array, span: :int4range)
+        assert_equal(%i[title note choice span], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should leave out a text list that Sequel converts' do
+        model = Class.new { def self.db_schema; { tags: { type: :string_array, db_type: 'text[]' }, raw: { type: nil, db_type: 'text[]' } }; end }
+        subject = Padrino::Admin::Generators::Orm.new('gadget', :sequel)
+        subject.instance_variable_set(:@klass, model)
+        assert_equal(%i[raw], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should leave the lists, hashes and bytes of a Mongoid model out' do
+        binary = Class.new { def self.to_s; 'BSON::Binary'; end }
+        custom = Class.new { def self.to_s; 'Geo::Set'; end }
+        subject = orm(:mongoid, title: String, meta: Hash, tags: Array, ids: Set, raw: binary, area: custom)
+        assert_equal(%i[title area], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should leave out a Mongoid field that can hold anything, but keep the key of a link' do
+        subject = orm(:mongoid, title: String, meta: Object)
+        key = Struct.new(:name, :type) { def foreign_key?; true; end }
+        subject.columns.push(key.new('author_id', Object), key.new('tag_ids', Array))
+        assert_equal([:title, 'author_id'], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should not look at the model when the columns are given' do
+        model = Class.new { def self.type_for_attribute(*); raise 'no table yet'; end }
+        columns = [Padrino::Admin::Generators::Orm::Column.new(:email, :string)]
+        subject = Padrino::Admin::Generators::Orm.new('account', :activerecord, columns)
+        subject.instance_variable_set(:@klass, model)
+        assert subject.text_editable?(:email)
+        assert subject.text_editable?(:password), 'a form field that is not a column'
+      end
+
+      %w[erb haml slim].each do |renderer|
+        it "should leave them out of #{renderer} forms and say so" do
+          skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+          capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+
+          db = Sequel.sqlite
+          db.create_table!(:sq_json_items) do
+            primary_key :id
+            File :payload
+            String :title
+            column :meta, :json # plain text without an extension that converts it
+          end
+          Object.const_set(:SqJsonItem, Class.new(Sequel::Model(db[:sq_json_items])))
+
+          page = -> { capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }.first }
+          path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
+          advice = page.call
+          assert_includes advice, "can't hold these SqJsonItem columns: payload. New"
+          refute_includes advice, 'With no field left'
+          form = File.read(path)
+          refute_includes form, ':payload'
+          assert_match(/text_field :title.*autofocus: true/, form)
+          assert_includes form, 'text_field :meta'
+          controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+          # Missing values are an error, not an update of nothing, unless the form has no fields.
+          refute_includes controller, '|| {}'
+
+          db.alter_table(:sq_json_items) do
+            drop_column :title
+            drop_column :meta
+          end
+          SqJsonItem.set_dataset(db[:sq_json_items])
+          FileUtils.rm_rf(["#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb", File.dirname(path)])
+          assert_includes page.call, 'With no field left, a controller you kept needs `params[:sq_json_item] || {}`.'
+          controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+          assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
+          assert_match(/update(_attributes)?\(params\[:sq_json_item\] \|\| {}\)/, controller)
+
+          out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
+          refute_includes out, 'text field'
+        ensure
+          Object.send(:remove_const, :SqJsonItem) if Object.const_defined?(:SqJsonItem, false)
+        end
+      end
+
+      it 'should preserve Active Record json and binary columns on untouched edit saves in erb, haml, and slim' do
+        skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+        %w[erb haml slim].each do |renderer|
+          proj = "ar_json_#{renderer}"
+          capture_io { generate(:project, proj, "-e=#{renderer}", "--root=#{@apptmp}", '-d=activerecord') }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/#{proj}") }
+
+          script = <<~RUBY
+            require 'cgi'
+            require 'json'
+            require 'active_record'
+            require 'thor/group'
+            require 'padrino-admin'
+            require 'padrino-gen'
+            Padrino::Generators.load_components!
+            begin
+              ActiveSupport::JSON.encode('x')
+              ActiveSupport::JSON.decode('"x"')
+            rescue ArgumentError
+              # ActiveSupport 7.1 passes quirks_mode: true, removed in json 3.x.
+              ActiveSupport::JSON::Encoding.json_encoder = Class.new(ActiveSupport::JSON::Encoding::JSONGemEncoder) do
+                def stringify(jsonified)
+                  ::JSON.generate(jsonified, max_nesting: false)
+                end
+              end
+              ActiveSupport::JSON.singleton_class.define_method(:decode) { |json| ::JSON.parse(json) }
+            end
+            ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
+            ActiveRecord::Schema.verbose = false
+            ActiveRecord::Schema.define do
+              create_table :gadgets do |t|
+                t.json :meta
+                t.json :req_meta, null: false
+                t.binary :payload
+                t.text :notes
+                t.json :raw_json
+                t.json :conf
+                t.string :title
+              end
+              create_table(:memos) { |t| t.json :data }
+            end
+            class Gadget < ActiveRecord::Base
+              attribute :notes, :json
+              attribute :raw_json, :string
+              attribute :conf, Class.new(ActiveRecord::Type::Value) { def deserialize(value); value && JSON.parse(value); end }.new
+            end
+            class Memo < ActiveRecord::Base; end
+            Padrino::Generators::AdminPage.start(['gadget', 'memo', '-r', Dir.pwd])
+
+            module #{proj.camelize}
+              class Admin < Padrino::Application
+                register Padrino::Helpers
+                enable :sessions
+                helpers Padrino::Admin::Helpers::ViewHelpers
+                set :views, File.expand_path('admin/views')
+              end
+            end
+            layout_ext = #{renderer.inspect}
+            layout_body = case layout_ext
+                          when 'erb'  then '<%= yield %>'
+                          when 'haml' then '= yield'
+                          else '= yield'
+                          end
+            File.write("admin/views/layouts/application.\#{layout_ext}", layout_body)
+            load 'admin/controllers/gadgets.rb'
+            load 'admin/controllers/memos.rb'
+            browser = Rack::MockRequest.new(#{proj.camelize}::Admin)
+
+            cases = [
+              ['hash', { 'a' => 1 }],
+              ['array', %w[x y]],
+              ['nested', { 'a' => [1, { 'b' => true }] }],
+              ['nil', nil],
+              ['string', 'hello']
+            ]
+            raw_bytes = "\\x89PNG\\r\\n\\x1a\\n\\x00\\xFF\\xFE".b
+            out_cases = {}
+            cases.each do |label, val|
+              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, payload: raw_bytes, raw_json: '{"a": 1}')
+              get_res = browser.request('GET', "/gadgets/edit/\#{g.id}", lint: true)
+              html = get_res.body
+              submitted = {}
+              html.scan(/<input\\b([^>]*)>/im) do |attrs,|
+                name = attrs[/\\bname=["']([^"']*)["']/i, 1]
+                next unless name && name =~ /\\Agadget\\[([^\\]]+)\\]\\z/
+                field = Regexp.last_match(1)
+                type = (attrs[/\\btype=["']([^"']*)["']/i, 1] || 'text').downcase
+                next if %w[submit button reset image].include?(type)
+                v = attrs[/\\bvalue=["']([^"']*)["']/i, 1]
+                submitted[field] = v ? CGI.unescapeHTML(v) : ''
+              end
+              put_res = browser.request('PUT', "/gadgets/update/\#{g.id}", params: { 'gadget' => submitted }, lint: true)
+              g.reload
+              out_cases[label] = {
+                get: get_res.status,
+                put: put_res.status,
+                meta_kept: g.meta == val,
+                req_meta_kept: g.req_meta == { 'k' => 1 },
+                raw_json_kept: g.raw_json == '{"a": 1}',
+                payload_kept: g.payload == raw_bytes,
+                submitted_keys: submitted.keys.sort
+              }
+            end
+            # A PostgreSQL array column, and one the model reads as a string.
+            list = Struct.new(:name, :type, :array)
+            lists = Padrino::Admin::Generators::Orm.new('gadget', :activerecord)
+            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false), list.new('words', :text, false),
+                                                     list.new('doc', :jsonb, false), list.new('ids', :integer, true), list.new('txt', :json, false)])
+            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :delimiter).new(:string, ','), 'words' => Struct.new(:type, :delimiter).new(:string, ','), 'raw' => ActiveModel::Type::String.new,
+                      'doc' => ActiveModel::Type::Value.new, 'ids' => ActiveModel::Type::Value.new, 'txt' => ActiveRecord::Type::Text.new }
+            lists.instance_variable_set(:@klass, Class.new { define_singleton_method(:type_for_attribute) { |name| types[name] } })
+            puts "LISTS \#{lists.form_columns.map { |column| column[:name] }.inspect}"
+
+            # A form with no fields left sends no params for the model.
+            memo = Memo.create!(data: { 'a' => 1 })
+            created = browser.request('POST', '/memos/create', lint: true).status
+            updated = browser.request('PUT', "/memos/update/\#{memo.id}", lint: true).status
+            puts "NO FIELDS \#{created} \#{updated} \#{Memo.count} \#{memo.reload.data == { 'a' => 1 }}"
+            puts "RESULTS \#{JSON.generate(out_cases)}"
+          RUBY
+
+          env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
+          out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
+          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes, conf. New", "#{out}\n#{err}"
+          results = out[/^RESULTS (.*)$/, 1]
+          assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
+          assert_includes out, 'LISTS ["raw", "txt"]', "#{out}\n#{err}"
+          assert_includes out, 'NO FIELDS 303 303 2 true', renderer
+          parsed = JSON.parse(results)
+          parsed.each do |label, res|
+            assert_equal 200, res['get'], "#{renderer}/#{label}"
+            assert_equal 303, res['put'], "#{renderer}/#{label}"
+            assert res['meta_kept'], "#{renderer}/#{label} meta was corrupted"
+            assert res['req_meta_kept'], "#{renderer}/#{label} req_meta was corrupted"
+            assert res['raw_json_kept'], "#{renderer}/#{label} raw_json was corrupted"
+            assert res['payload_kept'], "#{renderer}/#{label} payload was corrupted"
+            assert_equal %w[raw_json title], res['submitted_keys'], "#{renderer}/#{label}"
+          end
+        end
+      end
     end
   end
 end

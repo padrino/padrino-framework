@@ -828,6 +828,11 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, :option,   value: 'Palpatine', content: 'Palpatine', disabled: 'disabled')
     end
 
+    it 'should leave the grouped options it is given as they are' do
+      options = [['Friends', 'Bob', { disabled: true }], ['Enemies', %w[Palpatine]]].each(&:freeze).freeze
+      assert_equal select_tag('name', grouped_options: options), select_tag('name', grouped_options: options)
+    end
+
     it 'should display select tag with grouped options for a hash' do
       opts = {
         'Friends' => ['Yoda', ['Obiwan', 2]],
@@ -899,6 +904,28 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, 'select option', content: 'one', selected: 'selected')
     end
 
+    it 'should treat Time as a single value for selected' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      actual_html = select_tag(:when, options: [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]], selected: time)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: time.to_s)
+      assert_html_has_no_tag(actual_html, 'select option[selected]', value: 'UTC')
+    end
+
+    it 'should treat a Time subclass as a single value for selected_options' do
+      time = Class.new(Time).utc(2026, 1, 2, 3, 4, 5)
+      actual_html = select_tag(:when, options: [time, 'UTC', '2026'], selected_options: time)
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[selected]', value: time.to_s)
+    end
+
+    it 'should treat Time as a single value for disabled_options' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      actual_html = select_tag(:when, options: [[time.to_s, time], %w[UTC UTC], %w[5 5]], disabled_options: time)
+      assert_html_has_tag(actual_html, 'select option[disabled]', count: 1)
+      assert_html_has_tag(actual_html, 'select option[disabled]', value: time.to_s)
+    end
+
     it 'should display options with values and accept disabled options' do
       options = [['Green', 'green1', { disabled: true }], %w[Blue blue1], %w[Black black1]]
       actual_html = select_tag(:favorite_color, options: options)
@@ -932,6 +959,35 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, :select, name: 'range')
       assert_html_has_tag(actual_html, 'select option', selected: 'selected', count: 1)
       assert_html_has_tag(actual_html, 'select option', content: 'Two', value: '-1', selected: 'selected')
+    end
+
+    it 'should keep false option pair values while falling back to caption for nil' do
+      options = [['Yes', true], ['No', false], ['None', nil]]
+      actual_html = select_tag(:active, options: options, selected: false)
+      assert_html_has_tag(actual_html, 'select option', value: 'true', content: 'Yes')
+      assert_html_has_tag(actual_html, 'select option', value: 'false', content: 'No', selected: 'selected')
+      assert_html_has_tag(actual_html, 'select option', value: 'None', content: 'None')
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
+    end
+
+    it 'should keep false option values in grouped and disabled options' do
+      grouped = { 'Flags' => [['Yes', true], ['No', false], ['None', nil]] }
+      grouped_html = select_tag(:active, grouped_options: grouped, disabled_options: false)
+      assert_html_has_tag(grouped_html, 'optgroup option', value: 'false', content: 'No', disabled: 'disabled')
+      assert_html_has_tag(grouped_html, 'optgroup option', value: 'None', content: 'None')
+    end
+
+    it 'should keep the value of the blank option, false included' do
+      { false => ' value="false"', '' => ' value=""', 'any' => ' value="any"', nil => '' }.each do |value, attribute|
+        actual_html = select_tag(:active, options: [['Yes', true]], include_blank: ['No', value])
+        assert_includes actual_html, "<option#{attribute}>No</option>"
+      end
+    end
+
+    it 'should keep false option values in hash options' do
+      hash_html = select_tag(:active, options: { 'Yes' => true, 'No' => false, 'None' => nil }, selected: 'false')
+      assert_html_has_tag(hash_html, 'select option', value: 'false', content: 'No', selected: 'selected')
+      assert_html_has_tag(hash_html, 'select option', value: 'None', content: 'None')
     end
 
     it 'should display select tag in erb' do
@@ -1044,6 +1100,20 @@ describe 'FormHelpers' do
       actual_html = text_field_tag(:browser, list: 'browsers') + datalist_tag(:browsers, %w[Firefox])
       assert_html_has_tag(actual_html, 'input[type=text]', name: 'browser', list: 'browsers')
       assert_html_has_tag(actual_html, 'datalist#browsers option', value: 'Firefox')
+    end
+
+    it 'should keep false option pair values while falling back to caption for nil' do
+      actual_html = datalist_tag(:flags, [['Yes', true], ['No', false], ['None', nil]])
+      assert_html_has_tag(actual_html, 'datalist#flags option', value: 'true', content: 'Yes')
+      assert_html_has_tag(actual_html, 'datalist#flags option', value: 'false', content: 'No')
+      assert_html_has_tag(actual_html, 'datalist#flags option', value: 'None', content: 'None')
+    end
+
+    it 'should treat Time as a single option' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      actual_html = datalist_tag(:when, time)
+      assert_html_has_tag(actual_html, 'datalist#when option', count: 1)
+      assert_html_has_tag(actual_html, 'datalist option', value: time.to_s)
     end
   end
 

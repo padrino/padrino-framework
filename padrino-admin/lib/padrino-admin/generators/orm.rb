@@ -20,6 +20,15 @@ module Padrino
         # Column types of numbers with a fractional part.
         FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
 
+        # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
+        # arrays a type only with the extension that converts them; without it they are plain text. Mongoid gives
+        # Object to a field that can hold anything: a json field of padrino g model, or one declared without a type.
+        UNEDITABLE_TYPES = {
+          activerecord: /\A(binary|jsonb?|hstore)\z/,
+          sequel: /\A(blob|jsonb?|hstore|\w+_array)\z/,
+          mongoid: /\A(BSON::Binary|Hash|Array|Set|Object)\z/
+        }.freeze
+
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
 
         def initialize(name, orm, columns = nil, column_fields = nil)
@@ -31,6 +40,7 @@ module Padrino
           @name_plural    = @name_singular.pluralize
           @orm            = orm.to_sym
           @columns        = columns
+          @given_columns  = !columns.nil?
           @column_fields  = column_fields
         end
 
@@ -67,12 +77,33 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
+        def text_editable?(name)
+          column = columns.find { |candidate| candidate.name.to_s == name.to_s }
+          # Mongoid gives a link's key the type Object too, and it is an id.
+          return true if column.nil? || (column.respond_to?(:foreign_key?) && column.foreign_key? && column.type == Object)
+
+          uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
+          # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
+          return !uneditable if orm != :activerecord || @given_columns
+
+          # The model can read a text column as a list, or a JSON column as a string.
+          type = @klass.type_for_attribute(name.to_s)
+          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) # a PostgreSQL array
+
+          !uneditable || %i[string text].include?(type.type)
+        end
+
+        # The columns a generated form has fields for.
+        def form_columns
+          column_fields.select { |column| text_editable?(column[:name]) }
+        end
+
         def columns
           @columns ||=
             case orm
             when :activerecord then @klass.columns
             when :mongoid      then @klass.fields.values.reject { |col| %w[_id _type].include?(col.name) }
-            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i; Column.new(k, v[:type]) }
+            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/; Column.new(k, v[:type]) }
             else raise OrmError, "Adapter #{orm} is not yet supported!"
             end
         end
@@ -137,18 +168,18 @@ module Padrino
 
         def find_by_ids(params = nil)
           case orm
-          when :sequel then "#{klass_name}.where(id: #{params})"
-          when :activerecord, :mongoid then "#{klass_name}.find(#{params})"
+          when :activerecord then "#{klass_name}.where(#{klass_name}.primary_key => #{params})"
+          when :sequel then "#{klass_name}.where(#{klass_name}.primary_key => #{params}).all"
+          when :mongoid then "#{klass_name}.in(_id: #{params})"
           else raise OrmError, "Adapter #{orm} is not yet supported!"
           end
         end
 
+        # On Sequel in one transaction, so a refusal or an error part-way through deletes nothing.
         def multiple_destroy(params = nil)
-          case orm
-          when :sequel then "#{params}.destroy"
-          when :mongoid then "#{params}.each(&:destroy)"
-          else "#{klass_name}.destroy #{params}"
-          end
+          destroyed = "#{params}.map(&:destroy).all?"
+          destroyed = "#{klass_name}.db.transaction(savepoint: true) { #{destroyed} || raise(Sequel::Rollback) }" if orm == :sequel
+          "#{params}.any? && #{destroyed}"
         end
 
         def has_error(field)
@@ -165,6 +196,10 @@ module Padrino
         end
 
         private
+
+        def uneditable_type?(type)
+          UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
+        end
 
         # Whether the model maps the column's values to names: an Active Record enum, or a Sequel
         # enum plugin column whose reader returns the name.
