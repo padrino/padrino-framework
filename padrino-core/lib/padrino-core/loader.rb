@@ -73,10 +73,9 @@ module Padrino
         @_called_from = first_caller
         Padrino.logger
         Reloader.lock!
-        dependency_paths # with those of the modules so far: one that a hook registers adds its own
         known = modules.dup
         Reloader.run_hooks(:before_load)
-        dependency_paths.concat((modules - known).flat_map(&:dependency_paths))
+        dependency_paths.concat((modules - known).flat_map(&:dependency_paths) - dependency_paths) # one that a hook registers
         require_dependencies(*dependency_paths)
         Reloader.loaded!
         Reloader.run_hooks(:after_load)

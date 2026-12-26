@@ -2876,6 +2876,22 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should keep the last place of a file of texts that the project lists twice' do
+      word = ->(name) { "en:\n  reloader_word: #{name}\n" }
+      ours, other = %w[ours other].map { |name| write("texts/#{name}.yml", word.call(name)) }
+      I18n.load_path += [ours, other]
+      write('app/locale/en.yml', "en: {}\n")
+      edit('app/app.rb', "true\n", "true\n    I18n.load_path += ['#{ours}']\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      start
+      counts = Array.new(3) do |number|
+        assert_equal 'ours', visit('/word').body
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        I18n.load_path.flatten.count(ours)
+      end
+      assert_operator counts.last, :<=, 2, 'the list grows with each reload'
+    end
+
     it 'should put the texts of a new file and of applications mounted in another order where a start does' do
       word = ->(name) { "en:\n  reloader_word: #{name}\n" }
       app = ->(name) { "class Reloader#{name} < Padrino::Application\n  set :reload, true\nend\n" }

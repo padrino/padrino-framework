@@ -1005,20 +1005,23 @@ module Padrino
     # reload added come behind them, but those of the applications follow the order of the mounts, as at a start.
     #
     def order_locales(files)
+      return unless defined?(I18n)
       now = locale_order
       apps = Padrino.mounted_apps.map(&:app_obj).select { |app| app.respond_to?(:locale_path) }
       own = apps.reduce([]) { |others, app| (others - (paths = expand_files(app.locale_path))) | paths } & now
       places = Set.new(own)
       ordered = ((files & now) | now).map { |file| places.include?(file) ? own.shift : file }
-      I18n.load_path = ordered unless now == ordered
+      I18n.load_path = ordered unless I18n.load_path == ordered
     end
 
     def expand_files(files)
       files.flatten.map { |file| File.expand_path(file) }
     end
 
+    # Without one's earlier places: the last one counts.
+    #
     def locale_order
-      defined?(I18n) ? I18n.load_path.flatten : []
+      defined?(I18n) ? I18n.load_path.flatten.reverse.uniq.reverse : []
     end
 
     def forget_deleted_locales

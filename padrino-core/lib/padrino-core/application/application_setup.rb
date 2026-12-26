@@ -170,7 +170,7 @@ module Padrino
         files = locale_path.flatten.map { |file| File.expand_path(file) }
         Reloader.special_files += files
         files.each { |file| Reloader::MTIMES[file] = File.mtime(file) if File.file?(file) }
-        I18n.load_path = (I18n.load_path.flatten - files) | files # the last one of a text counts
+        I18n.load_path = (I18n.load_path.flatten - files) + files # the last one of a text counts
         I18n.reload!
       end
 

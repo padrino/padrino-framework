@@ -70,10 +70,12 @@ describe 'Padrino loaded state' do
       File.write(file, "$late_loads = $late_loads.to_i + 1\n")
       late = Module.new { extend Padrino::Module }
       late.define_singleton_method(:root) { |*args| File.join(dir, *args) }
-      Padrino.before_load { Padrino.modules << late }
+      services = "#{dir}/services/*.rb"
+      Padrino.before_load { Padrino.modules << late && Padrino.dependency_paths << services }
       Padrino.load!
       assert_equal 1, $late_loads
-      assert_equal 1, Padrino.dependency_paths.count("#{File.dirname(file)}/**/*.rb")
+      ours = ["#{File.dirname(file)}/**/*.rb", services]
+      assert_equal ours, Padrino.dependency_paths.select { |path| ours.include?(path) }, 'once each, as the block added them'
     ensure
       Padrino.modules.delete(late)
       $LOADED_FEATURES.delete(file)
