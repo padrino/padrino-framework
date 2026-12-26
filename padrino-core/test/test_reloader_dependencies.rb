@@ -3314,12 +3314,14 @@ describe 'Reloading models and other dependencies' do
       I18n.config = I18n::Config.new
       write('lib/zeta.rb', "I18n.default_locale = :de\n")
       start
-      write('lib/zeta.rb', "I18n.default_locale = :es\nReloaderMistyped\n")
-      assert_raises(NameError) { visit('/order') }
-      I18n.default_locale = :fr
-      assert_equal :fr, I18n.locale
       write('lib/zeta.rb', "I18n.default_locale = :es\n")
       visit('/order')
+      I18n.default_locale = :de
+      assert_equal :de, I18n.locale
+      write('lib/zeta.rb', "I18n.default_locale = :de\n")
+      visit('/order')
+      write('lib/zeta.rb', "I18n.default_locale = :es\nReloaderMistyped\n")
+      assert_raises(NameError) { visit('/order') }
       I18n.default_locale = :fr
       assert_equal :fr, I18n.locale
     ensure
@@ -3441,6 +3443,18 @@ describe 'Reloading models and other dependencies' do
       visit('/rate')
       edit_order
       assert_equal %w[rate], bodies('/rate')
+    end
+
+    it 'should leave out what a file of lib no longer requires next to an application at the root that does not reload' do
+      File.write("#{@dir}/config/apps.rb", "Padrino.mount('ReloaderRoot', app_file: '#{@dir}/root.rb').to('/root')\n", mode: 'a')
+      write('root.rb', "class ReloaderRoot < Padrino::Application\n  set :reload, false\nend\n")
+      write('app/parts/rate.rb', "class ReloaderRate; end\n")
+      write('lib/alpha.rb', "require_relative '../app/parts/rate'\n")
+      start
+      visit('/order')
+      write('lib/alpha.rb', '')
+      visit('/order')
+      refute Object.const_defined?(:ReloaderRate, false)
     end
 
     it 'should run again what a file requires next to an application that does not reload' do

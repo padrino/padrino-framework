@@ -525,11 +525,10 @@ module Padrino
     # Most come with a file that runs again, after all.
     #
     def adrift_files(steady, apps)
-      loaded = chains.slice(*MTIMES.keys)
-      loaded_by = loaded.keys.select { |file| steady_file?(file, steady) && !dependency?(file) }.map { |file| loaded[file].last }
+      loaded_by = chains.select { |file, _| steady_file?(file, steady) && !dependency?(file) }.values.map(&:last)
       apps = apps.map { |app| app.app_file && File.expand_path(app.app_file) }
-      loaded.keys.select do |file|
-        *others, last = loaded[file]
+      chains.keys.select do |file|
+        *others, last = chains[file]
         mounted = last == file && apps.include?(file) # or no longer: then it doesn't load
         others << last unless last == file
         loaded_by.include?(others.last) && !mounted
