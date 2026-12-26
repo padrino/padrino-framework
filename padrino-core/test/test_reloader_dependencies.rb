@@ -2748,6 +2748,15 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should give an application once the settings of a file that fails for another one and by itself' do
+      write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{@dir}/lib/reloader_b'\n")}'\n")
+      write('lib/reloader_b.rb', "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:b] }\nReloaderC\n")
+      write('lib/reloader_c.rb', "class ReloaderC; end\n")
+      write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
+      start
+      assert_equal 'b', visit('/names').body
+    end
+
     it 'should add once what a file adds that fails first, and then loads for another one' do
       write_marks
       Object.const_set(:ReloaderHook, -> { ReloaderRuns << :hook })

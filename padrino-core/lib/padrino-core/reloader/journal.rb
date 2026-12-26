@@ -108,17 +108,17 @@ module Padrino
       end
 
       ##
-      # Notes that this file failed, so that what it and those it required added goes once it runs again.
+      # Notes that this file failed. What it and those it required added goes once one of them runs again.
       #
       def leave(file, required)
         of([file, *required]).each do |step|
           step.settle
-          step.left = file
+          step.left = true
         end
       end
 
       def left_by(file)
-        @steps.select { |step| step.left && !step.undone && [step.left, step.owner].include?(file) }
+        @steps.select { |step| step.left && !step.undone && step.sources.include?(file) }
       end
 
       ##
