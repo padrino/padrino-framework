@@ -280,6 +280,8 @@ describe 'The helpers of the new admin' do
       refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz')
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known')
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')
+      note.define_singleton_method(:author_id=) { |key| super(key&.downcase) }
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'Known'), 'as the model writes it'
 
       note.author_id = 'gone'
       assert view.admin_save(note, 'title' => 'Renamed', 'author_id' => 'gone')

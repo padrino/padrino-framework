@@ -185,10 +185,11 @@ module Padrino
         # Whether the +typed+ key is new and no record has it.
         def admin_save_broken?(record, column, typed, before)
           return false if typed.empty? || typed == before
-          # The ORM can read another id into the text, such as 12 for "12a".
-          return true unless record.public_send(column).to_s.casecmp?(typed)
 
-          admin_info(record.class).broken_key?(column, record.public_send(column))
+          info = admin_info(record.class)
+          key = record.public_send(column)
+          # The ORM can read another id into the text, such as 12 for "12a".
+          !key.to_s.casecmp?(typed) || !info.holds?(column, typed) || info.broken_key?(column, key)
         end
 
         # A message for each column whose text is too long. +held+ has what they held before the form's values were set.

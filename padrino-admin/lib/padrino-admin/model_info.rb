@@ -436,7 +436,7 @@ module Padrino
 
         rows, name =
           case orm
-          when :activerecord then [target.base_class.unscoped, reflection.association_primary_key]
+          when :activerecord then [target.unscoped.unscope(where: target.inheritance_column.to_s), reflection.association_primary_key]
           when :sequel then [target.db.from(target.dataset.first_source_table), reflection.primary_key]
           else [target.unscoped, reflection.primary_key]
           end
@@ -448,8 +448,8 @@ module Padrino
       def row?(rows, name, key)
         rows = rows.where(name => key)
         orm == :sequel ? !rows.empty? : rows.exists?
-      rescue StandardError # a value that the column with the keys can't hold
-        false
+      rescue StandardError # it can't be told, as for a dataset that isn't a table
+        true
       end
 
       # Whether the column holds a time of day, which the ORM can give with a date that means nothing.

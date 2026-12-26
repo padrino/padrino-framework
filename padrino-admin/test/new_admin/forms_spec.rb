@@ -74,8 +74,10 @@ describe 'A form' do
     typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
     [[:returns, Buyer.new], [:returns, Buyer.first], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
       Page.any_instance.stubs(:author).public_send(*answer)
-      save('/admin/pages/new', typed.merge('page[author_id]' => '99999'))
-      assert_equal [['Author must match an existing record', '#page_author_id']], problems
+      ['99999', '9' * 30, '1a'].each do |missing|
+        save('/admin/pages/new', typed.merge('page[author_id]' => missing))
+        assert_equal [['Author must match an existing record', '#page_author_id']], problems
+      end
       assert_equal 302, save('/admin/pages/new', typed.merge('page[author_id]' => id.to_s, 'page[slug]' => "a#{id}")).status
     end
   end
@@ -84,7 +86,7 @@ describe 'A form' do
     add :countries, code: 'no', name: 'Norge'
     add :buyers, name: 'Ada', surname: 'Byron', country_code: 'no'
     broken = ->(model, column, *keys) { keys.select { |key| Padrino::Admin::ModelInfo.new(model).broken_key?(column, key) } }
-    assert_equal [2, 10**30], broken.call(Page, 'author_id', 1, 2, 10**30)
+    assert_equal [2], broken.call(Page, 'author_id', 1, 2)
     assert_equal %w[xx NO], broken.call(Page, 'country_code', 'no', 'xx', 'NO')
     assert_equal %w[Bob], broken.call(Page, 'author_name', 'Ada', 'Bob'), 'by another column than the key'
     assert_empty broken.call(Page, 'ghost_id', 9), 'a model that is missing'
@@ -103,12 +105,20 @@ describe 'A form' do
     end
     assert_equal [2], broken.call(link.call(:author_id, 'Buyer', true), 'author_id', 1, 2)
     assert_empty broken.call(link.call(:author_id, 'String'), 'author_id', 2), 'also something that is no record'
+    assert_empty broken.call(link.call(:about_id, 'Buyer'), 'about_id', 2), 'also any kind of record' unless records
+    add :letters, title: 'Hello'
+    assert_equal [2], broken.call(link.call(:state, 'Reminder'), 'state', 1, 2), 'a row of another class in the same table'
+
+    own = Class.new(Buyer) { records ? set_dataset(:countries) : self.table_name = 'countries' }
+    records ? own.set_primary_key(:code) : own.primary_key = 'code'
+    Object.const_set(:OwnBuyer, own)
+    assert_equal %w[xx], broken.call(link.call(:title, 'OwnBuyer'), 'title', 'no', 'xx'), 'a table of its own'
 
     Object.const_set(:HiddenCountry, Class.new(Country) { records ? set_dataset(dataset.where(name: 'x')) : default_scope { where(name: 'x') } })
     assert_nil HiddenCountry.first
     assert_equal %w[xx], broken.call(link.call(:title, 'HiddenCountry'), 'title', 'no', 'xx')
   ensure
-    Object.send(:remove_const, :HiddenCountry) if Object.const_defined?(:HiddenCountry, false)
+    %i[HiddenCountry OwnBuyer].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
   end
 
   it 'shows what is wrong at the top and at its field, and keeps what was typed' do
