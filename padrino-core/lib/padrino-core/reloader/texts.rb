@@ -45,9 +45,9 @@ module Padrino
           behind = (files - (@listed[app] || files)).first
           entries.insert(behind ? entries.index(behind) : -1, app)
         end
-        @order = @order ? insert_new(now, @order & (now | @away)) : now
+        order = @order ? insert_new(now, @order & (now | @away)) : now
         mounted = own.keys
-        @order.map! { |entry| entry.is_a?(Symbol) ? mounted.shift : entry }
+        @order = order.map { |entry| entry.is_a?(Symbol) ? mounted.shift : entry }
       end
 
       ##
@@ -64,9 +64,11 @@ module Padrino
 
       def list(own)
         files = last_ones(@order.flat_map { |entry| entry.is_a?(Symbol) ? own.fetch(entry, []) : [entry] })
-        @away = files.reject { |file| File.file?(file) }
-        files -= @away
+        away = files.reject { |file| File.file?(file) }
+        @away |= away # until they aren't listed, as something can interrupt this
+        files -= away
         I18n.load_path = files unless I18n.load_path == files
+        @away = away
       end
 
       def files_of(apps)
