@@ -2760,6 +2760,20 @@ describe 'Reloading models and other dependencies' do
       assert_equal 'a', visit('/api/').body
     end
 
+    it 'should not load an application once the file of lib that mounted it no longer does' do
+      write('api/app.rb', "ReloaderRuns << :api\nPadrino.configure_apps { set :names, 'api' }\nclass ReloaderApi < Padrino::Application\n  set :reload, true\nend\n")
+      write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.respond_to?(:names).to_s }\n")
+      write('lib/reloader_a.rb', "Padrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\n")
+      start
+      edit_order
+      assert_equal ['true', %i[api api]], [visit('/names').body, ReloaderRuns]
+      write('lib/reloader_a.rb', "# nothing\n")
+      2.times do |number|
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal ['false', %i[api api]], [visit('/names').body, ReloaderRuns]
+      end
+    end
+
     it 'should load a file of lib that loads its own folder' do
       write('lib/reloader_a.rb', "Padrino.require_dependencies('#{@dir}/lib/**/*.rb')\nReloaderRuns << ReloaderB.name\n")
       write('lib/later/reloader_b.rb', "class ReloaderB; end\n")

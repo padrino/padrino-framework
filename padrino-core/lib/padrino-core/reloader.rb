@@ -414,14 +414,16 @@ module Padrino
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
-      mounted = lasting(journal.steps, :mounted_apps, staying, again).map(&:app_obj)
-      again_mounted = journal.steps.select { |step| step.list == :mounted_apps && step.owner != apps_file && run_again?(step.owner, staying, again) }
-      again_mounted = again_mounted.flat_map(&:added).map(&:app_obj)
       places = last_places
       own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
       own_files.subtract(autoloaded_files(own_files))
-      app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || (ahead?(loaded, places) && !again_mounted.include?(loaded))) }
-      app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
+      mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
+      app_files = apps.select do |loaded|
+        next if loaded.app_file.nil?
+        next ahead?(loaded, places) || loaded == app if [nil, apps_file].include?(mounted_by[loaded])
+        !run_again?(mounted_by[loaded], staying, again) # or that file loads the application, if it still mounts it
+      end
+      app_files.map! { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = journal.behind(:before_load, :before_load).flat_map(&:added)
       later_hooks = lasting(journal.behind(:after_load, :after_load), :after_load, staying, again)
       classes = constants.select(&:class?).map(&:value)
