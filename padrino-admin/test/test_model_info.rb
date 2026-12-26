@@ -54,7 +54,7 @@ describe 'ModelInfo' do
       assert_equal([['tickets', ticket, 'author_id']], info(author).children.map(&:to_a))
     end
 
-    it 'should know what deleting a record does to those that point at it' do
+    it 'should know which of the records that point at one are deleted with it' do
       letter = model(:MongoTicket)
       options = { 'kept' => {}, 'destroyed' => { dependent: :destroy }, 'dropped' => { dependent: :delete_all }, 'unlinked' => { dependent: :nullify },
                   'blocking' => { dependent: :restrict_with_error }, 'about' => { as: :subject }, 'some' => { scope: -> {}, dependent: :destroy } }
@@ -63,8 +63,8 @@ describe 'ModelInfo' do
       author = model(:MongoAuthor, relations: options.to_h { |name, chosen| [name, many.new(nil, letter, "#{name}_id", chosen)] }.merge('card' => one))
 
       found = info(author).dependents
-      assert_equal({ 'kept' => :keeps, 'destroyed' => :deletes, 'dropped' => :deletes, 'unlinked' => :unlinks, 'blocking' => :refuses, 'about' => :keeps, 'card' => :deletes },
-                   found.to_h { |dependents| [dependents.name, dependents.effect] })
+      assert_equal({ 'kept' => false, 'destroyed' => true, 'dropped' => true, 'unlinked' => false, 'blocking' => false, 'about' => false, 'card' => true },
+                   found.to_h { |dependents| [dependents.name, dependents.deleted] })
       about = found.find { |dependents| dependents.name == 'about' }
       assert_equal [letter, 'about_id', { 'subject_type' => 'MongoAuthor' }], [about.model, about.column, about.type]
     end
@@ -138,7 +138,7 @@ describe 'ModelInfo' do
     assert_nil info(model).kind('kind')
   end
 
-  it 'should count records that several associations give once, by what one of them does' do
+  it 'should count records that several associations give once, with what one of them deletes' do
     db = Sequel.mock(fetch: ->(sql) { sql.include?('foreign_key') ? [] : { count: 2 } })
     note = Class.new(Sequel::Model(db[:notes]))
     author = Class.new(Sequel::Model(db[:authors])) do
@@ -149,15 +149,15 @@ describe 'ModelInfo' do
       add_association_dependencies notes: :nullify, drafts: :destroy
     end
     db.define_singleton_method(:foreign_key_list) { |*| [{ columns: [:author_id], on_delete: :restrict }] }
-    assert_equal([['drafts', :deletes], ['notes', :unlinks]], info(author).dependents.map { |dependents| [dependents.name, dependents.effect] })
+    assert_equal([['drafts', true], ['notes', false]], info(author).dependents.map { |dependents| [dependents.name, dependents.deleted] })
   end
 
   it 'should know what a foreign key does on MySQL, where Sequel lists the keys without it' do
-    { 'CASCADE' => :deletes, 'SET NULL' => :unlinks, 'NO ACTION' => :blocks, 'RESTRICT' => :blocks }.each do |rule, effect|
+    { 'CASCADE' => true, 'SET NULL' => false, 'NO ACTION' => false, 'RESTRICT' => false }.each do |rule, deleted|
       db = Sequel.mock(host: 'mysql', fetch: ->(sql) { sql.include?('REFERENTIAL_CONSTRAINTS') ? { delete_rule: rule } : { name: 'lines_order', column: 'order_id', table: 'orders', key: 'id' } })
       line = Class.new(Sequel::Model(db[:lines]))
       order = Class.new(Sequel::Model(db[:orders])) { one_to_many :lines, class: line, key: :order_id }
-      assert_equal([['lines', effect]], info(order).dependents.map { |dependents| [dependents.name, dependents.effect] })
+      assert_equal([['lines', deleted]], info(order).dependents.map { |dependents| [dependents.name, dependents.deleted] })
       assert_includes db.sqls.join, "CONSTRAINT_NAME = 'lines_order'"
     end
   end

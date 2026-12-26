@@ -2,7 +2,7 @@ module Padrino
   module Admin
     module Helpers
       ##
-      # Asks before deleting records of a new admin, says what happens to those that point at them, and deletes them.
+      # Asks before deleting records of a new admin, names those that point at them, and deletes them.
       #
       module DeleteHelpers
         # How many records the page names before it only counts the others.
@@ -12,17 +12,11 @@ module Padrino
         ##
         # What is about to be deleted: the +records+ and their +ids+, as text. They leave out the person's own account
         # and what it would be deleted with, and +own_account+ says that there were such. +title+ is the question for the
-        # page. +names+ are those of the first records, and +more+ says how many others there are. +effects+ says what
-        # happens to the records that point at them: the names of their associations, each with a count, by
-        # :refuses, :blocks, :deletes, :unlinks and :keeps.
+        # page. +names+ are those of the first records, and +more+ says how many others there are. +links+ has the name of
+        # each association with records that point at them, with their number, and whether these are deleted too, as the
+        # model or the database says; those come first.
         #
-        Deletion = Struct.new(:records, :ids, :own_account, :title, :names, :more, :effects, keyword_init: true) do
-          # Whether it is certain that nothing would be deleted: what is deleted too can be what blocks, and Mongoid
-          # can delete some of several records.
-          def refused?
-            effects[:refuses].any? && effects[:deletes].empty? && (records.one? || Records.all_or_none?(records.first.class))
-          end
-        end
+        Deletion = Struct.new(:records, :ids, :own_account, :title, :names, :more, :links, keyword_init: true)
 
         ##
         # Describes the records with the given keys for the page that asks before deleting them.
@@ -38,7 +32,7 @@ module Padrino
                   else pat(:delete_many_title, count: records.size, models: admin_model_word(model, 2))
                   end
           Deletion.new(records: records, ids: records.map { |record| admin_record_key(record).to_s }, own_account: own.any?, title: title,
-                       names: names, more: records.size - names.size, effects: admin_delete_effects(model, records))
+                       names: names, more: records.size - names.size, links: admin_links(model, records))
         end
 
         ##
@@ -102,7 +96,7 @@ module Padrino
         def admin_deletes_own_account?(record)
           account = current_account
           admin_own_account?(record) || admin_info(record.class).dependents.any? do |dependents|
-            next unless dependents.effect == :deletes && dependents.query.nil? && dependents.model <=> account.class
+            next unless dependents.deleted && dependents.query.nil? && dependents.model <=> account.class
 
             { dependents.column => record.public_send(dependents.owner_key) }.merge(dependents.type || {}).all? do |column, value|
               !value.nil? && account.respond_to?(column) && account.public_send(column) == value
@@ -116,20 +110,18 @@ module Padrino
         end
 
         # One count for each association. What the account may not open is there without its name and number.
-        def admin_delete_effects(model, records)
-          effects = { refuses: [], blocks: [], deletes: [], unlinks: [], keeps: [] }
-          return effects if records.empty?
+        def admin_links(model, records)
+          return [] if records.empty?
 
           # A class that inherits from the page's model can have associations of its own.
           model = records.first.class if records.map(&:class).uniq.one?
-          admin_info(model).dependents.each do |dependents|
-            count = admin_dependents_count(dependents, records)
-            next unless count
+          links = admin_info(model).dependents.filter_map do |dependents|
+            next unless (count = admin_dependents_count(dependents, records))
 
             hidden = !admin_names_open?(dependents.model)
-            effects[dependents.effect] << (hidden ? pat(:other_records) : "#{admin_column_name(admin_model_key(model), dependents.name)}: #{count}")
+            [hidden ? pat(:other_records) : "#{admin_column_name(admin_model_key(model), dependents.name)}: #{count}", dependents.deleted]
           end
-          effects.transform_values(&:uniq)
+          links.uniq.partition(&:last).flatten(1)
         end
 
         # How many records point at +records+, or nil without any.

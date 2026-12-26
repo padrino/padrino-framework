@@ -113,15 +113,9 @@ describe 'The page of a record' do
 end
 
 describe 'Deleting' do
-  REFUSES = 'Must be deleted first'.freeze
-  BLOCKS = 'Can prevent the delete'.freeze
-  DELETES = 'Deleted too'.freeze
-  UNLINKS = 'Kept, no longer linked'.freeze
-  KEEPS = "Kept, but they'll point to a deleted record".freeze
-
-  # What the page that asks says happens to the records that point at the ones to delete.
-  def effects(page = shown)
-    page.css('#admin-delete dl > div').to_h { |part| [part.element_children.last.text, part.css('dt').map(&:text)] }
+  # The records that point at the ones to delete, as the page that asks lists them.
+  def links(page = shown)
+    page.css('#admin-delete .list-group li').map { |item| item.text.split.join(' ') }
   end
 
   def left(table)
@@ -137,28 +131,28 @@ describe 'Deleting' do
     add :claims, buyer_id: 2
   end
 
-  it 'names the records first, and says what happens to those that point at them' do
+  it 'names the records first, then those that point at them, and which of these are deleted too' do
     add_fifteen
     page = visit('/admin/buyers/delete/1')
-    assert_equal ['Delete B01 <b>é</b>?', ['Buyers', 'B01 <b>é</b>'], []], [page.at_css('h1').text, page.css('.breadcrumb li').map { |item| item.text.strip }, page.css('#admin-delete ul').to_a]
-    assert_equal({ DELETES => ['Letters: 1'], UNLINKS => ['Visits: 1'], KEEPS => ['Sales: 2'] }, effects)
-    assert_empty effects(visit('/admin/buyers/delete/15'))
+    assert_equal ['Delete B01 <b>é</b>?', ['Buyers', 'B01 <b>é</b>'], []], [page.at_css('h1').text, page.css('.breadcrumb li').map { |item| item.text.strip }, page.css('#admin-delete ul:not(.list-group)').to_a]
+    assert_equal ['Letters: 1 Deleted too', 'Sales: 2', 'Visits: 1'], links
+    assert_empty links(visit('/admin/buyers/delete/15'))
 
     query = (1..15).map { |id| "ids[]=#{id}" }.join('&')
     page = visit("/admin/buyers/delete?#{query}&ids[]=99&ids[]=1x&ids[]=1")
-    assert_equal ['Delete 15 buyers?', (1..10).map { |i| format('B%02d <b>é</b>', i) } + ['and 5 more']], [page.at_css('h1').text, page.css('#admin-delete li').map(&:text)]
-    claims = ON_SEQUEL ? { DELETES => ['Letters: 1', 'Claims: 1'] } : { REFUSES => ['Claims: 1'], DELETES => ['Letters: 1'] }
-    assert_equal claims.merge(UNLINKS => ['Visits: 2'], KEEPS => ['Sales: 4']), effects
+    assert_equal ['Delete 15 buyers?', (1..10).map { |i| format('B%02d <b>é</b>', i) } + ['and 5 more']], [page.at_css('h1').text, page.css('#admin-delete ul:not(.list-group) li').map(&:text)]
+    claims = "Claims: 1#{' Deleted too' if ON_SEQUEL}"
+    assert_equal ['Letters: 1 Deleted too', *(claims if ON_SEQUEL), 'Sales: 4', 'Visits: 2', *(claims unless ON_SEQUEL)], links
     %w[sales letters visits claims].each { |table| assert_equal 1, queries(table).size, table }
     assert_equal (1..15).map(&:to_s), fields(page.at_css('#admin-delete')).select { |name, _| name == 'ids[]' }.map(&:last)
-    assert_equal ['Other records'], effects(visit('/admin/buyers/delete/1', 'editor'))[KEEPS], 'an account that may not open the sales'
+    assert_equal ['Letters: 1 Deleted too', 'Other records'], links(visit('/admin/buyers/delete/1', 'editor')), 'an account that may open only the letters'
 
     run_sql "INSERT INTO remarks (about_type, about_id) VALUES ('Buyer', 5), ('Sale', 5)" unless ON_SEQUEL
     run_sql 'UPDATE buyers SET manager_id = 5 WHERE id = 6'
-    assert_equal ['Reports: 1', *('Remarks: 1' unless ON_SEQUEL)], effects(visit('/admin/buyers/delete/5'))[KEEPS]
+    assert_equal ['Reports: 1', *('Remarks: 1' unless ON_SEQUEL)], links(visit('/admin/buyers/delete/5'))
     add :letters, { title: 'R', type: 'Reminder' }
     add :claims, buyer_id: 2
-    assert_equal({ KEEPS => ['Claims: 2'] }, effects(visit('/admin/letters/delete/2')), 'what only this kind of letter has')
+    assert_equal ['Claims: 2'], links(visit('/admin/letters/delete/2')), 'what only this kind of letter has'
   end
 
   it 'needs a record, and asks for each only once' do
@@ -179,34 +173,31 @@ describe 'Deleting' do
     assert_equal 11, left('buyers').size
   end
 
-  it 'says what happens to the one record of a has_one, and to those of an association with conditions that names it' do
+  it 'lists the one record of a has_one, and those of an association with conditions' do
     add :holdings, { title: 'H1' }, { title: 'H2' }, { title: 'H3' }
     add :memos, { title: 'open', holding_id: 1 }, { title: 'done', holding_id: 1 }, { title: 'done', holding_id: 2 }
     add :leases, holding_id: 1
     add :badges, holding_id: 1
-    assert_equal({ DELETES => ['Done memos: 1', 'Lease: 1'], UNLINKS => ['Badge: 1'] }, effects(visit('/admin/holdings/delete/1')))
-    assert_equal ['Done memos: 2', 'Lease: 1'], effects(visit('/admin/holdings/delete?ids[]=1&ids[]=2&ids[]=3'))[DELETES]
+    assert_equal ['Done memos: 1 Deleted too', 'Lease: 1 Deleted too', 'Badge: 1'], links(visit('/admin/holdings/delete/1'))
+    assert_equal ['Done memos: 2 Deleted too', 'Lease: 1 Deleted too'], links(visit('/admin/holdings/delete?ids[]=1&ids[]=2&ids[]=3')).first(2)
     assert_equal ['Holding H1 was deleted.', [1, 3], [], [nil]], [delete('holdings/1'), left('memos'), left('leases'), stored('SELECT holding_id FROM badges').flatten]
   end
 
-  it 'offers no button when it is certain that nothing would be deleted, and says what foreign keys do' do
-    add :buyers, *(1..6).map { |i| { name: "B#{i}" } }
+  it 'says what foreign keys delete too, and offers the button also when something can prevent it' do
+    add :buyers, *(1..4).map { |i| { name: "B#{i}" } }
     add :claims, buyer_id: 1
     add :dues, { buyer_id: 2 }, { buyer_id: 3 }
     add :marks, { buyer_id: 3 }, { buyer_id: 4 }
     add :pins, buyer_id: 4
-    offered, refused = [false, ['Cancel']], [true, ['Back']]
-    seen = lambda do |query|
-      page = visit("/admin/buyers/delete#{query}")
-      [effects, page.text.include?("This can't be deleted yet."), page.css('#admin-delete a').map(&:text), page.css('#admin-delete button').size]
+    seen = (1..4).map do |id|
+      page = visit("/admin/buyers/delete/#{id}")
+      [links, page.css('#admin-delete button').size]
     end
-    assert_equal ON_SEQUEL ? [{ DELETES => ['Claims: 1'] }, *offered, 1] : [{ REFUSES => ['Claims: 1'] }, *refused, 0], seen.call('/1')
-    assert_equal [{ BLOCKS => ['Dues: 1'] }, *offered, 1], seen.call('/2'), 'the model may take away what a foreign key asks about'
-    assert_equal [{ BLOCKS => ['Dues: 1'], DELETES => ['Marks: 1'] }, *offered, 1], seen.call('/3')
-    assert_equal [{ DELETES => ['Marks: 1'], UNLINKS => ['Pins: 1'] }, *offered, 1], seen.call('/4')
-    assert_equal ON_SEQUEL ? [{ DELETES => ['Claims: 1'] }, *offered, 1] : [{ REFUSES => ['Claims: 1'] }, *refused, 0], seen.call('?ids[]=1&ids[]=5'), 'one that is refused keeps the others'
+    claims = ON_SEQUEL ? 'Claims: 1 Deleted too' : 'Claims: 1'
+    assert_equal [[[claims], 1], [['Dues: 1'], 1], [['Marks: 1 Deleted too', 'Dues: 1'], 1], [['Marks: 1 Deleted too', 'Pins: 1'], 1]], seen
+    assert_equal ON_SEQUEL ? 'Buyer B1 was deleted.' : "Buyer B1 can't be deleted. Other records still use it.", delete('buyers/1')
     assert_equal ["Buyer B2 can't be deleted. Other records still use it.", 'Buyer B4 was deleted.'], [delete('buyers/2'), delete('buyers/4')]
-    assert_equal [[1, 2, 3, 5, 6], [3], [nil]], [left('buyers'), stored('SELECT buyer_id FROM marks').flatten, stored('SELECT buyer_id FROM pins').flatten]
+    assert_equal [[*(1 unless ON_SEQUEL), 2, 3], [3], [nil]], [left('buyers'), stored('SELECT buyer_id FROM marks').flatten, stored('SELECT buyer_id FROM pins').flatten]
   end
 
   it 'deletes all of the chosen records or none, and says which one refused and why' do
