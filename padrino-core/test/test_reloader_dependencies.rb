@@ -1865,26 +1865,38 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should not try the files again that had to wait for another at the boot' do
+    it 'should load the files in the order of the boot, also after a reload that failed' do
       write('models/concerns/reloader_priced.rb', "module ReloaderPriced; end\n")
       write('models/reloader_order.rb', "ReloaderRuns << :order\nclass ReloaderOrder\n  include ReloaderPriced\n  def label; 'old'; end\nend\n")
       write('lib/reloader_all.rb', "ReloaderRuns << :all\nReloaderAll = ReloaderOrder\n")
       start
-      assert_equal %i[all order all order all], ReloaderRuns
+      boot = ReloaderRuns.dup
+      assert_equal %i[all order all order all], boot # each waits for another
       ReloaderRuns.clear
       edit_order
       assert_equal %w[new], bodies('/order')
-      assert_equal %i[order all], ReloaderRuns
+      assert_equal boot, ReloaderRuns
       edit_order('new', "new'; def")
       capture_io { assert_raises(SyntaxError) { visit('/order') } }
       ReloaderRuns.clear
       edit_order("new'; def", 'new')
       assert_equal %w[new], bodies('/order')
-      assert_equal %i[order all], ReloaderRuns, 'the broken edit made the files forget their order'
-      write('models/reloader_order_b.rb', "class ReloaderOrderB < ReloaderZ; end\n")
-      write('models/reloader_z.rb', "class ReloaderZ; end\n")
-      assert_equal %w[new], bodies('/order')
-      assert_equal %i[order all order all], ReloaderRuns, 'new files made the others wait'
+      assert_equal boot, ReloaderRuns
+    end
+
+    it 'should put a file in the order of its folder when it comes back, or when no other requires it any longer' do
+      write('app/controllers/a.rb', "require_relative 'z/any'\n")
+      write('app/controllers/order.rb', "ReloaderShop::App.get('/page') { 'page' }\n")
+      any = File.read(write('app/controllers/z/any.rb', "ReloaderShop::App.get('/:any') { 'any' }\n"))
+      start
+      assert_equal %w[any any], bodies('/page', '/new')
+      write('app/controllers/a.rb', '')
+      assert_equal %w[page any], bodies('/page', '/new')
+      File.delete("#{@dir}/app/controllers/z/any.rb")
+      write('app/controllers/new.rb', "ReloaderShop::App.get('/new') { 'new' }\n")
+      assert_equal %w[page new], bodies('/page', '/new')
+      write('app/controllers/z/any.rb', any)
+      assert_equal %w[page new any], bodies('/page', '/new', '/other')
     end
 
     # As Sidekiq's page is mounted: a class of a gem that is no Sinatra application, without a file.

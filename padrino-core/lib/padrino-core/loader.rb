@@ -177,7 +177,6 @@ module Padrino
       options = { cyclic: true }.update(paths.last.is_a?(Hash) ? paths.pop : {})
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
-      files = Reloader.in_order(files)
 
       until files.empty?
         errors = {}

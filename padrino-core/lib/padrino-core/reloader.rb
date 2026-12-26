@@ -148,19 +148,6 @@ module Padrino
     end
 
     ##
-    # The files in the order in which they loaded the last time, so that those that had to wait for another
-    # then don't fail first again. A new file keeps its place ahead of the next one.
-    #
-    # @private
-    def in_order(files)
-      return files if @last_load.nil?
-      places = @last_load.places
-      place = places.size
-      sorted = files.reverse.map { |file| place = places[file] || place }.reverse
-      files.sort_by.with_index { |_, index| [sorted[index], index] }
-    end
-
-    ##
     # Tells if any of the mounted applications reloads.
     #
     # @private
@@ -348,7 +335,7 @@ module Padrino
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       run_hooks(:before_load)
       add_to_lists(last.lasting)
-      Padrino.require_dependencies(Padrino.dependency_paths, last.loaded_files, track: true)
+      Padrino.require_dependencies(last.loaded_files - dependency_files, Padrino.dependency_paths, track: true)
       Padrino.mounted_apps.each(&:remount)
       loaded!
       run_hooks(:after_load)

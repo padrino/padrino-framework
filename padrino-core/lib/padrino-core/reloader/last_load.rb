@@ -7,7 +7,7 @@ module Padrino
     # @private
     class LastLoad
       # The files that a reload leaves as they are, those that the applications load as they're set up, and the
-      # place of each file in the order of that load.
+      # place of each file in the order of that load, for those that no folder of Padrino.dependency_paths has.
       attr_reader :staying, :set_up, :places
 
       # The entries of Padrino's lists (see Reloader::LISTS) that no reloaded file or hook adds again: those from
@@ -50,7 +50,8 @@ module Padrino
       #
       def files
         others = places.keys - staying.to_a - @set_up
-        @app_files + others.select { |file| !@required.key?(file) || staying.include?(@required[file]) }
+        others.select! { |file| !@required.key?(file) || staying.include?(@required[file]) }
+        (@app_files | others).sort_by.with_index { |file, index| [places.fetch(file, -1), index] }
       end
     end
   end
