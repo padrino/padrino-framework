@@ -572,6 +572,16 @@ describe 'Message settings' do
     end
   end
 
+  it 'should set the type ahead of a charset, and parts ahead of files, in whatever order a hash has them' do
+    address = { from: 'app@padrino.com', to: 'you@padrino.com' }
+    mail_app mailer_defaults: address.merge(charset: 'iso-8859-1', content_type: 'text/plain; charset=UTF-8')
+    assert_equal 'text/plain; charset=iso-8859-1', @app.email(body: 'text').header[:content_type].to_s
+    mail_app mailer_defaults: address
+    file = { filename: 'a.csv', content: 'file' }
+    email = @app.email(body: 'text', add_file: file, part: { content_type: 'text/html', body: 'html' })
+    assert_equal ['multipart/alternative', ['text/plain', 'text'], ['text/html', 'html'], ['text/csv', 'file']], received(email)
+  end
+
   it 'should keep the body of an email given as a hash with a transfer encoding' do
     mail_app
     [{ add_file: { filename: 'a.csv', content: 'x' } }, { html_part: 'Hi' }].each do |other|
