@@ -429,6 +429,15 @@ describe 'FormatHelpers' do
       assert_equal '\\n\\n<p>hello<\\/p>\\n', js_escape_html("\n\r<p>hello</p>\r\n")
       assert_equal '\\n\\n<p>hello<\\/p>\\n', js_escape_html(Padrino::SafeBuffer.new("\n\r<p>hello</p>\r\n"))
     end
+    it 'should break up the text browsers look for inside an inline script' do
+      assert_equal '<\!--<\script> <\/SCRIPT> <\Script', js_escape_html('<!--<script> </SCRIPT> <Script')
+      assert_equal 'a < b <strong> <!DOCTYPE', js_escape_html('a < b <strong> <!DOCTYPE')
+      assert_equal '<\!--'.b, js_escape_html('<!--'.b)
+    end
+    it 'should leave a "<" for the template to escape' do
+      assert_equal '&lt;p title=x &lt;\/p&gt; &lt;\script', Padrino::SafeBuffer.new << js_escape_html('<p title=x </p> <script')
+      assert_equal '<p title=x <\/p>', Padrino::SafeBuffer.new << js_escape_html('<p title=x </p>'.html_safe)
+    end
     it 'should escape data-confirm attribute' do
       assert_equal '<data-confirm=\"are you sure\">', js_escape_html('<data-confirm="are you sure">')
       assert_equal '<data-confirm=\"are you sure\">', js_escape_html(Padrino::SafeBuffer.new('<data-confirm="are you sure">'))

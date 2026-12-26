@@ -1,4 +1,4 @@
-<% @orm.column_fields.each_with_index do |column, index| -%>
+<% @orm.form_columns.each_with_index do |column, index| -%>
 <%% error = <%= @orm.has_error(column[:name]) %> %>
 <fieldset class='control-group <%%= error ? 'has-error' : ''%>'>
   <%%= f.label :<%= column[:name] %>, class: 'control-label' %>
