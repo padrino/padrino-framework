@@ -2120,6 +2120,8 @@ describe 'Reloading models and other dependencies' do
       'an initializer loads' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") && start },
       'an autoload finds' => ->(files) { Object.autoload(:ReloaderRate, files.sub('*', 'reloader_rate')) || start } }.each do |place, load|
       it "should bring back a file that #{place}, however often a reload fails" do
+        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby' && place == 'an autoload finds'
+
         write_service
         instance_exec("#{@dir}/services/*.rb", &load)
         assert_equal %w[rateold], bodies('/rate')
@@ -2293,6 +2295,8 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[card card], bodies('/pay', '/order')
       edit('services/card.rb', "'card'", "'paid'")
       assert_equal %w[paid paid], bodies('/pay', '/order')
+      return if RUBY_ENGINE == 'jruby' # it can't declare an autoload again once its file failed
+
       break_and_repair('services/card.rb', 2)
       assert_equal %w[paid paid], bodies('/pay', '/order')
     end
