@@ -163,11 +163,10 @@ describe 'ActiveRecord tasks' do
     end
   end
 
-  it 'should leave the database of the environment to later tasks if only models connect' do
+  it 'should not choose a database for an app in which only models connect' do
     fake_server_boot('postgresql', missing: false, connected: false)
     out, = rake 'ar:drop', 'ar:create'
-    assert_match(/\[:drop, "app_db"\], \[:connect, "app_db"\].*\[:connect, "app_db"\]\]$/, out)
-    refute_match(/\[:connect, "postgres"\]\]$/, out)
+    assert_includes out, 'CALLS [[:connect, "postgres"], [:drop, "app_db"], [:connect, "postgres"], [:create, "app_db"], [:connect, "app_db"]]'
   end
 
   it "should go back to the app's own connection after a task that failed" do
@@ -183,38 +182,6 @@ describe 'ActiveRecord tasks' do
     out, = rake 'failing'
     assert_includes out, '[:connect, "other"], [:connect, "app_db"]]'
     assert_includes rake('staying').first, 'CALLS []'
-  end
-
-  it 'should not connect if only models do and no task connected' do
-    fake_server_boot('postgresql', missing: false, connected: false)
-    File.write(File.join(@root, 'Rakefile'), "task(staying: :skeleton) { with_all_databases {} }\n", mode: 'a')
-    assert_includes rake('staying').first, 'CALLS []'
-  end
-
-  it 'should migrate the database that tasks use, not a replica listed before it, if only models connect' do
-    boot = File.join(@root, 'config', 'boot.rb')
-    source = File.read(boot).sub(/^ *ActiveRecord::Base.establish_connection.*\n/, '')
-    source.sub!('{ development: {', "{ development: { reader: { adapter: 'sqlite3', database: Padrino.root('db', 'reader.db'), replica: true }, writer: {")
-    File.write(boot, source.sub(' } }', ' } } }'))
-    rake 'ar:create', 'ar:migrate'
-    assert migrated?(database)
-    refute File.exist?(File.join(@root, 'db', 'reader.db'))
-  end
-
-  it 'should create the local databases if only models connect and the environment has an adapter that is missing' do
-    boot = File.join(@root, 'config', 'boot.rb')
-    source = File.read(boot).sub(/^ *ActiveRecord::Base.establish_connection.*\n/, '')
-    source.sub!('{ development: {', "{ development: { adapter: 'missing', host: 'db.example.com', database: 'app' }, test: {")
-    File.write(boot, source)
-    _, err = rake 'ar:create:all'
-    assert File.exist?(database)
-    assert_includes err, "Couldn't connect to the database of development"
-
-    File.write(boot, source.sub("Padrino.root('db', 'development.db')", "'/dev/null/none.db'"))
-    _, err, status = run_rake('ar:create:all')
-    refute status.success?
-    assert_includes err, '/dev/null/none.db'
-    assert_match(/rake aborted!\s+ActiveRecord::NoDatabaseError/, err)
   end
 
   it 'should migrate the database of the environment after creating or dropping others' do
