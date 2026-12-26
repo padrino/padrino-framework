@@ -194,7 +194,7 @@ module Padrino
       # What the Gemfile asks for: this minor version or a later one, and a prerelease as it is.
       def padrino_requirement
         version = Gem::Version.new(Padrino.version)
-        version.prerelease? ? version.to_s : version.approximate_recommendation
+        version.prerelease? ? version.to_s : "~> #{version.segments.first(2).join('.')}"
       end
     end
   end
