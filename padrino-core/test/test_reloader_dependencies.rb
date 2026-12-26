@@ -3070,6 +3070,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[hook two two late], [*answers, *bodies('/word', '/late')]
     end
 
+    it 'should drop the texts of an application that is no longer mounted, also after a reload that failed' do
+      mounts = mount_with_texts('Api', 'Two')
+      %w[Api Two].each { |name| write("#{name}/locale/en.yml", word(name)) }
+      start
+      answers = [visit('/word').body]
+      edit('config/apps.rb', mounts.last, "raise 'stop'\n")
+      capture_io { assert_raises(RuntimeError) { visit('/order') } }
+      edit('config/apps.rb', "raise 'stop'\n", '')
+      answers << visit('/word').body
+      edit('config/apps.rb', mounts.first, '')
+      assert_equal %w[Two Api none], [*answers, visit('/word').body]
+    end
+
     it 'should follow the files of a list with no other texts' do
       mount_with_texts('Api')
       file = write('Api/locale/a.yml', word('one'))

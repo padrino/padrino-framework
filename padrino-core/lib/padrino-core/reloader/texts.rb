@@ -32,9 +32,7 @@ module Padrino
       #
       def arrange(apps)
         take(apps)
-        own = files_of(apps)
-        @own = own.values.flatten
-        list(own)
+        list(files_of(apps))
       end
 
       private
@@ -42,6 +40,7 @@ module Padrino
       def take(apps)
         own = files_of(apps)
         files = last_ones(I18n.load_path.flatten - own.values.flatten - @own)
+        @own = own.values.flatten
         now = own.keys.each_with_object(files.dup) do |app, entries|
           behind = (files - (@listed[app] || files)).first
           entries.insert(behind ? entries.index(behind) : -1, app)
