@@ -338,7 +338,7 @@ module Padrino
       # nothing about what no foreign key can stand for: a link to several kinds of records, or to one outside the database.
       def broken_key?(column, key)
         tables = all_belongs_to.select { |reflection| single_key(reflection) == column.to_s }.map { |reflection| linked_table(reflection) }
-        tables.none?(&:nil?) && tables.none? { |rows, name| row?(rows, name, key) }
+        tables.any? && tables.all? { |rows, name| rows && !row?(rows, name, key) }
       end
 
       # The columns that hold a link to one other record, by the name of the association.

@@ -83,16 +83,7 @@ describe 'A form' do
   it 'refuses the keys that a foreign key would' do
     add :countries, code: 'no', name: 'Norge'
     add :buyers, name: 'Ada', surname: 'Byron', country_code: 'no'
-    one = Class.new(Country)
-    link = Buyer.respond_to?(:many_to_one) ? :many_to_one : :belongs_to
-    model = lambda do |scope, *links|
-      Class.new(Page) do
-        define_singleton_method(:name) { 'Page' }
-        links.each { |name, options| link == :belongs_to ? belongs_to(name, *scope, **options) : many_to_one(name, **options) { |rows| scope ? rows.where(name: 'x') : rows } }
-      end
-    end
-    broken = ->(owner, column, *keys) { keys.select { |key| Padrino::Admin::ModelInfo.new(owner).broken_key?(column, key) } }
-
+    broken = ->(model, column, *keys) { keys.select { |key| Padrino::Admin::ModelInfo.new(model).broken_key?(column, key) } }
     assert_equal [2, 10**30], broken.call(Page, 'author_id', 1, 2, 10**30)
     assert_equal %w[xx NO], broken.call(Page, 'country_code', 'no', 'xx', 'NO')
     assert_equal %w[Bob], broken.call(Page, 'author_name', 'Ada', 'Bob'), 'by another column than the key'
@@ -100,19 +91,22 @@ describe 'A form' do
     assert_empty broken.call(Page, 'about_id', 9), 'any kind of record'
     assert_empty broken.call(Page, 'title', 'x')
 
-    scoped = link == :belongs_to ? -> { where(name: 'x') } : true
-    twice = model.call(scoped, [:hidden, { class_name: 'Buyer', foreign_key: :author_id }]) if link == :belongs_to
-    twice ||= model.call(scoped, [:hidden, { class: :Buyer, key: :author_id }])
-    assert_equal [2], broken.call(twice, 'author_id', 1, 2), 'a scope that leaves it out'
-    outside = link == :belongs_to ? { class_name: 'String', foreign_key: :author_id } : { class: String, key: :author_id }
-    assert_empty broken.call(model.call(nil, [:text, outside]), 'author_id', 2), 'also something that is no record'
+    records = Buyer.superclass == Sequel::Model if defined?(Sequel::Model)
+    # Adds a link to a page's model, which may leave out all records by a scope.
+    link = lambda do |column, target, hide = false|
+      Class.new(Page) do
+        define_singleton_method(:name) { 'Page' }
+        next belongs_to(:other, *(-> { where(name: 'x') } if hide), class_name: target, foreign_key: column) unless records
 
-    # A row that the linked model itself leaves out.
-    link == :belongs_to ? one.default_scope { where(name: 'x') } : one.set_dataset(Country.dataset.where(name: 'x'))
-    assert_nil one.first
-    Object.const_set(:HiddenCountry, one)
-    options = link == :belongs_to ? { class_name: 'HiddenCountry', foreign_key: :title } : { class: :HiddenCountry, key: :title }
-    assert_equal %w[xx], broken.call(model.call(nil, [:hidden, options]), 'title', 'no', 'xx')
+        many_to_one(:other, class: target.to_sym, key: column) { |rows| hide ? rows.where(name: 'x') : rows }
+      end
+    end
+    assert_equal [2], broken.call(link.call(:author_id, 'Buyer', true), 'author_id', 1, 2)
+    assert_empty broken.call(link.call(:author_id, 'String'), 'author_id', 2), 'also something that is no record'
+
+    Object.const_set(:HiddenCountry, Class.new(Country) { records ? set_dataset(dataset.where(name: 'x')) : default_scope { where(name: 'x') } })
+    assert_nil HiddenCountry.first
+    assert_equal %w[xx], broken.call(link.call(:title, 'HiddenCountry'), 'title', 'no', 'xx')
   ensure
     Object.send(:remove_const, :HiddenCountry) if Object.const_defined?(:HiddenCountry, false)
   end
