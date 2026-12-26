@@ -93,7 +93,8 @@ describe 'A template named .plain' do
     html = { 'text/html' => escaped }
     locals = { name: sons }
     assert_equal(html, received { content_type :html; render 'hello' })
-    assert_equal(html, received { content_type :html; add_file file.dup; render 'hello' })
+    assert_equal(html, received { content_type :html; render 'hello'; add_file file.dup })
+    assert_equal(html, received(content_type: :html) { render 'hello' })
     assert_equal(html, received { html_part { locals locals; render 'hello' } })
     assert_equal(html, received { html_part { locals locals; render 'hello.plain' } })
     assert_equal({ 'text/csv' => escaped }, received { content_type 'text/csv'; render 'hello' })
