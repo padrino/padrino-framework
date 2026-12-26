@@ -1,0 +1,1 @@
+- FIX #2673 Keep the options given to simple_format and word_wrap as they are (@basil-k-aji-dev)
