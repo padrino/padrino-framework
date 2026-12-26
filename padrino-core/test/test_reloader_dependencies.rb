@@ -2848,11 +2848,11 @@ describe 'Reloading models and other dependencies' do
       @paths.unshift("#{@dir}/linked/**/*.rb")
       File.symlink(common, "#{@dir}/linked")
       start
-      marks = visit('/marks').body # Ruby 2.7 loads a file by each of its names
-      assert_includes marks, 'b'
+      before = visit('/marks').body # Ruby 2.7 loads a file by each of its names
+      assert_includes before, 'b'
       2.times do |number|
         edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
-        assert_equal marks, visit('/marks').body
+        assert_equal before, visit('/marks').body
       end
     ensure
       FileUtils.rm_rf(common)
