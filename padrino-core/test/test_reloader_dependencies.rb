@@ -3227,12 +3227,12 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should give a class that inherits from ones that do not reload the root it has at the start' do
-      mount_with_texts('Gem', reload: false)
+      gem = mount_with_texts('Gem', reload: false).first
       write('two/app.rb', "class ReloaderTwo < ReloaderGem\nend\n")
       write('three/app.rb', "class ReloaderThree < ReloaderTwo\n  set :reload, true\nend\n")
       write('three/controllers/part.rb', "class ReloaderPart < ReloaderGem; end\nReloaderThree.get(:roots) { [ReloaderThree, ReloaderPart].map(&:root).join(' ') }\n")
       mounts = %w[Two Three].map { |name| "Padrino.mount('Reloader#{name}', app_file: '#{@dir}/#{name.downcase}/app.rb').to('/#{name}')\n" }
-      write('config/apps.rb', mounts.join + File.read("#{@dir}/config/apps.rb"))
+      edit('config/apps.rb', gem, [gem, *mounts].join)
       start
       answers = [visit('/Three/roots').body]
       edit('models/reloader_order.rb', 'old', 'new')
