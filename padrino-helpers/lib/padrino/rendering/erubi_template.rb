@@ -3,7 +3,7 @@ module Padrino
     module Erubi
       module SafeBufferEnhancer
         def add_expression_result(code)
-          @src << " @__in_ruby_literal = true; #{bufvar}.concat((" << code << ').to_s); @__in_ruby_literal = false;'
+          @src << " @__in_ruby_literal = true; #{bufvar}.#{@insert}((" << code << ').to_s); @__in_ruby_literal = false;'
         end
 
         def add_expression_result_escaped(code)
@@ -18,6 +18,12 @@ module Padrino
 
     class SafeErubi < ::Erubi::Engine
       include Erubi::SafeBufferEnhancer
+
+      # With plain_text: true, <%= %> gives a value as it is, for a template whose output isn't HTML.
+      def initialize(input, properties = {})
+        @insert = properties[:plain_text] ? 'safe_concat' : 'concat'
+        super
+      end
     end
 
     class ErubiTemplate < Tilt::ErubiTemplate

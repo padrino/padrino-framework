@@ -95,6 +95,10 @@ is invoking the render function passing the <tt>name</tt> attribute to the body 
   This is the body of the email and can access the <%= name %> that was passed in from the mailer definition
   That's all there is to defining the body of the email which can be plain text or html
 
+Name the template of a plain text email or part <tt>registration.plain.erb</tt>: <tt>render 'registration'</tt> finds it,
+and its values arrive as they are. In any other template they are escaped for HTML, so <tt>O'Brien & Sons</tt> would read
+<tt>O&#39;Brien &amp; Sons</tt> in plain text.
+
 Once the mailer definition has been completed and the template has been defined, the email can be sent using:
 
   deliver(:sample, :registration, "Bob", "21")

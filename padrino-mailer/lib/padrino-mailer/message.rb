@@ -83,7 +83,7 @@ module Padrino
       #
       # @example
       #  text_part "Some text"
-      #  text_part { render('multipart/basic.text') }
+      #  text_part { render('multipart/basic.plain') }
       #
       def text_part(value = nil, &block)
         add_resolved_part(variable: :text_part,
@@ -256,6 +256,25 @@ module Padrino
         ensure
           @_rendering = false
         end
+      end
+
+      # Padrino::Rendering gives every template to this one, with the file it found. ERB in a file named .plain,
+      # and in what that renders, isn't escaped for HTML, unless the message or part is something else than plain text.
+      def render_like_sinatra(engine, data, options = {}, *locals, &block)
+        formats = data.is_a?(Symbol) ? File.basename(data.to_s).split('.').drop(1) : []
+        inside = @_plain_text
+        @_plain_text = inside.nil? ? formats.include?('plain') && !other_content_type? : inside && !formats.include?('html')
+        options = options.merge(plain_text: true) if @_plain_text && engine == :erb
+        output = super
+        # The text isn't HTML that a template of the HTML part can take as it is.
+        options[:plain_text] && inside.nil? ? output.to_str : output
+      ensure
+        @_plain_text = inside
+      end
+
+      # A body given to a multipart message becomes its text part.
+      def other_content_type?
+        has_content_type? && !mime_type.to_s.match?(%r{\A(text/plain\z|multipart/)}i)
       end
 
       def partial(template, options = {}, &block)

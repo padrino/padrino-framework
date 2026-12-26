@@ -21,6 +21,14 @@ module Padrino
       end
     end
 
+    # SafeERB with plain_text: true, as SafeErubi has it.
+    class PlainTextERB < SafeERB
+      def set_eoutvar(compiler, eoutvar = '_erbout')
+        super
+        compiler.insert_cmd = compiler.put_cmd
+      end
+    end
+
     class ERBTemplate < Tilt::ERBTemplate
       def render(*args)
         app       = args.first
@@ -34,7 +42,7 @@ module Padrino
         @outvar = options[:outvar] || self.class.default_output_variable
         options[:trim] = '<>' if options[:trim] != false && (options[:trim].nil? || options[:trim] == true)
 
-        @engine = SafeERB.new(data, trim_mode: options[:trim], eoutvar: @outvar)
+        @engine = (options[:plain_text] ? PlainTextERB : SafeERB).new(data, trim_mode: options[:trim], eoutvar: @outvar)
       end
 
       def precompiled_preamble(locals)
