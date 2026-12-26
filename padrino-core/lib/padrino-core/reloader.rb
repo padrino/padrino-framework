@@ -398,7 +398,10 @@ module Padrino
       waiting = (last.files | dependency_files) - MTIMES.keys - listed_files(reloadable_apps)
       Padrino.require_dependencies(waiting, track: true, partly: true) # some may need a controller
       journal.finish
-      Padrino.mounted_apps.each(&:remount).each(&:setup_application!)
+      Padrino.mounted_apps.each(&:remount).each do |mounted|
+        texts.add(mounted.app_obj) if defined?(I18n) # one that stays isn't set up again
+        mounted.setup_application!
+      end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
       I18n.reload! if defined?(I18n)
       @loads = loads + 1 # for a hook that sends the application a request, too

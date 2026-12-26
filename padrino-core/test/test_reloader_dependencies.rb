@@ -3081,6 +3081,17 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[Two none], [*answers, visit('/word').body]
     end
 
+    it 'should put a new file of a folder that a hook adds ahead of an application that does not reload' do
+      mount_with_texts('Gem', reload: false)
+      write('Gem/locale/en.yml', word('gem'))
+      Padrino.after_load { I18n.load_path += Dir["#{@dir}/texts/*.yml"].sort }
+      start
+      answers = [visit('/word').body]
+      write('texts/new.yml', word('new'))
+      edit('models/reloader_order.rb', 'def label', "def other; end\n  def label")
+      assert_equal %w[gem gem], [*answers, visit('/word').body]
+    end
+
     it 'should follow the files of a list with no other texts' do
       mount_with_texts('Api')
       file = write('Api/locale/a.yml', word('one'))
@@ -3107,6 +3118,24 @@ describe 'Reloading models and other dependencies' do
       capture_io { assert_raises(RuntimeError) { visit('/order') } }
       write('config/apps.rb', "#{first}#{rest}".sub(mounts.first, ''))
       assert_equal %w[shared shared], [*answers, visit('/word').body]
+    end
+
+    it 'should load the files of an application again that inherits from a mounted one which does not reload' do
+      mount_with_texts('Gem', reload: false)
+      write('Gem/controllers/list.rb', "ReloaderGem.get(:list) { 'list' }\n")
+      file = write('api/app.rb', "class ReloaderApi < ReloaderGem\n  set :reload, true\nend\n")
+      write('api/controllers/orders.rb', "ReloaderApi.get(:orders) { ReloaderOrder.new.label }\n")
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label\n    'one'\n  end\nend\n")
+      edit('config/apps.rb', "to('/Gem')\n", "to('/Gem')\nPadrino.mount('ReloaderApi', app_file: '#{file}').to('/api')\n")
+      start
+      answers = bodies('/api/orders')
+      %w[two three].inject('one') do |last, label|
+        edit('models/reloader_order.rb', last, label)
+        answers << visit('/api/orders').body
+        label
+      end
+      assert_equal %w[one two three], answers
+      assert_equal "#{@dir}/api", ReloaderApi.root
     end
 
     it 'should leave an application that does not reload as it is when it changes along with a model that fails' do

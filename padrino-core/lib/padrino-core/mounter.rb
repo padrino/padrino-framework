@@ -100,7 +100,7 @@ module Padrino
       if padrino_application?
         app_obj.set :uri_root,       uri_root
         app_obj.set :app_name,       app_obj.app_name.to_s
-        app_obj.set :root,           app_data.app_root
+        app_obj.set :root,           app_data.app_root unless app_obj.root == app_data.app_root # a subclass has its own
         app_obj.set :public_folder,  Padrino.root('public', uri_root) unless public_folder_exists
         app_obj.set :static,         public_folder_exists
         app_obj.set :cascade,        app_data.cascade
