@@ -118,14 +118,14 @@ module Padrino
       # Generates test files for tiny app skeleton.
       #
       def setup_test_files
-        return unless options[:tiny] && @_components[:test] != :none
+        return unless options[:tiny] && @_components && @_components[:test].to_s != 'none'
 
-        test_component = @_components[:test]
+        test_component = @_components[:test].to_s
         test_component = 'rspec' if test_component == 'cucumber'
         uppercase_test_component = test_component.upcase
         controller_template_name = "#{uppercase_test_component}_CONTROLLER_TEST"
         helper_template_name     = "#{uppercase_test_component}_HELPER_TEST"
-        return unless defined?(controller_template_name)
+        return unless singleton_class.const_defined?(controller_template_name)
 
         controller_content = instance_eval(controller_template_name).gsub(/!PATH!/, 'Controller').gsub(/!NAME!/, '').gsub(/!EXPANDED_PATH!/, '/')
         helper_name        = "#{@project_name}::#{@app_name}::#{DEFAULT_HELPER_NAME}"
@@ -133,7 +133,7 @@ module Padrino
 
         proc { |*args| args.map { |str| str.gsub!(/!PATH!/, recognize_path) } }.call(controller_content, helper_content)
 
-        directory_name = [:rspec].include?(test_component.to_sym) ? 'spec' : 'test'
+        directory_name = test_component == 'rspec' ? 'spec' : 'test'
         base_path      = File.join(directory_name, 'app')
         create_file destination_root("#{base_path}/controllers/controllers_#{directory_name}.rb"), controller_content, skip: true
         create_file destination_root("#{base_path}/helpers/helpers_#{directory_name}.rb"),         helper_content,     skip: true
