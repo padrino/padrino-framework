@@ -2478,6 +2478,21 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should find a class that moved into lib while the code was broken, from a file that autoload found' do
+      write_service
+      write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
+      mount_with_texts('Gem', reload: false)
+      start
+      assert_equal %w[rateold], bodies('/rate')
+      write('lib/zeta.rb', "ReloaderMistyped\n")
+      assert_raises(NameError) { visit('/rate') }
+      write('lib/zeta.rb', '')
+      write('lib/reloader_word.rb', '')
+      FileUtils.mv("#{@dir}/services/reloader_rate.rb", "#{@dir}/lib/reloader_rate.rb")
+      assert_equal 'rateold', visit('/rate').body
+    end
+
     it 'should forget an autoload that a file of lib no longer has' do
       write_service
       write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
@@ -3297,6 +3312,17 @@ describe 'Reloading models and other dependencies' do
       I18n.locale = language || :en
     end
 
+    it 'should follow the language that lib sets before an application has answered' do
+      language = I18n.locale
+      write('lib/zeta.rb', "I18n.locale = :de\n")
+      boot
+      edit('lib/zeta.rb', ':de', ':es')
+      reload
+      assert_equal :es, I18n.locale
+    ensure
+      I18n.locale = language || :en
+    end
+
     it 'should follow the language that a controller sets as it loads' do
       language = I18n.locale
       write('app/controllers/zeta.rb', "I18n.locale = :de\n")
@@ -3402,6 +3428,18 @@ describe 'Reloading models and other dependencies' do
       answers = bodies('/two/')
       edit('models/reloader_order.rb', 'old', 'new')
       assert_equal %w[two two], answers + bodies('/two/')
+    end
+
+    it 'should not load a controller of an application that is gone when one that stays has required a file for a request' do
+      mounts = mount_with_texts('Gem', 'Two')
+      edit('Gem/app.rb', 'set :reload, true', "set :reload, false\n  get('/part') { require_relative 'part'\n 'part' }")
+      write('Gem/part.rb', '')
+      write('Two/controllers/two.rb', "ReloaderTwo.get('/two') { 'two' }\n")
+      start
+      assert_equal %w[part two], [visit('/Gem/part').body, visit('/Two/two').body]
+      write('config/apps.rb', mounts.first)
+      visit('/order')
+      refute Object.const_defined?(:ReloaderTwo)
     end
 
     it 'should not load an application that is no longer mounted next to one that does not reload' do
@@ -3639,7 +3677,6 @@ describe 'Reloading models and other dependencies' do
         write('texts/a.yml', '')
         Padrino::Reloader.special_files = ['texts/a.yml', Pathname.new(write('texts/b.yml', ''))]
         write('lib/zeta.rb', "ReloaderRuns << 1\n")
-        Object.const_set(:ReloaderRuns, [])
         start
         3.times { visit('/order') }
         assert_equal [1], ReloaderRuns
@@ -3649,7 +3686,6 @@ describe 'Reloading models and other dependencies' do
       end
     ensure
       Padrino::Reloader.special_files = special_files
-      Object.send(:remove_const, :ReloaderRuns) if defined?(ReloaderRuns)
     end
 
     it 'should load an application again that a file of config requires, which lib does' do

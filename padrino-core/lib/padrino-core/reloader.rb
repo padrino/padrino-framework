@@ -414,7 +414,7 @@ module Padrino
     def in_first_language
       return yield unless defined?(I18n)
       config = I18n.config
-      follows = config.locale == @last_language
+      follows = [nil, config.locale].include?(@last_language) # nil: no application has answered yet
       begin
         I18n.config = @first_language ? @first_language.dup : I18n::Config.new
         yield
@@ -494,7 +494,7 @@ module Padrino
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
       # ceiling: gives back those of files that run again too, as nothing tells which file an autoload is from.
-      @steady_autoloads = steady.any? ? autoloads.select { |_, feature| File.file?(feature_path(feature)) } : {}
+      @steady_autoloads = steady.any? ? autoloads.dup : {}
       staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
@@ -525,7 +525,7 @@ module Padrino
     # Most come with a file that runs again, after all.
     #
     def adrift_files(steady, apps)
-      loaded_by = chains.select { |file, _| steady_file?(file, steady) && !dependency?(file) }.values.map(&:last)
+      loaded_by = chains.select { |file, _| steady_file?(file, steady) && !dependency?(file) }.values.map(&:last).compact
       apps = apps.map { |app| app.app_file && File.expand_path(app.app_file) }
       chains.keys.select do |file|
         *others, last = chains[file]
@@ -1097,7 +1097,9 @@ module Padrino
 
     def remove_from(namespace, name, path)
       module_call(namespace, :remove_const, name)
-      feature = lasting_autoloads[path] || (@steady_autoloads || {})[path]
+      feature = @steady_autoloads&.fetch(path, nil)
+      feature = nil unless feature && File.file?(feature_path(feature))
+      feature = lasting_autoloads.fetch(path, feature)
       module_call(namespace, :autoload, name, feature) if feature
       logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
     end
