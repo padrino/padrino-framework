@@ -21,12 +21,14 @@ module Padrino
       attr_reader :late_hooks
 
       ##
-      # +required+ has the files that another one requires, with that one, and those that +autoload+ finds,
+      # +direct+ has the places of the files that no other one required, +required+
+      # the files that another one requires, with that one, and those that +autoload+ finds,
       # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, staying:, required:, loaded:, set_up:, app_files:, lists:, classes:, late_hooks:)
+      def initialize(places:, direct:, staying:, required:, loaded:, set_up:, app_files:, lists:, classes:, late_hooks:)
         @places = places
+        @direct = direct
         @staying = staying
         @required = required
         @loaded = loaded
@@ -38,10 +40,22 @@ module Padrino
       end
 
       ##
-      # The files to load with Padrino.dependency_paths: what boot.rb or an initializer had loaded by then.
+      # What boot.rb or a file of config had loaded by the end of Padrino.load!, and the files of
+      # Padrino.dependency_paths.
       #
       def loaded_files
         files.select { |file| @loaded.include?(file) }
+      end
+
+      ##
+      # The files of Padrino.dependency_paths with those that boot.rb or a file of config loaded, each behind
+      # the ones that had loaded ahead of it: a file that opens a model again needs the model first.
+      #
+      def boot_files(dependencies)
+        behind = (loaded_files - dependencies).group_by do |file|
+          dependencies.rindex { |other| @direct.key?(other) && @direct[other] < places.fetch(file, -1) }
+        end
+        [*behind[nil], *dependencies.flat_map.with_index { |file, index| [file, *behind[index]] }]
       end
 
       ##

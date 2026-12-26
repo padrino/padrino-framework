@@ -335,7 +335,7 @@ module Padrino
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       run_hooks(:before_load)
       add_to_lists(last.lasting)
-      Padrino.require_dependencies(last.loaded_files - dependency_files, Padrino.dependency_paths, track: true)
+      Padrino.require_dependencies(last.boot_files(dependency_files), Padrino.dependency_paths, track: true)
       Padrino.mounted_apps.each(&:remount)
       loaded!
       run_hooks(:after_load)
@@ -364,7 +364,8 @@ module Padrino
       entries = lasting_lists(staying)
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
       places = last_places
-      own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
+      direct = places.select { |file, _| [nil, file].include?(loaders[file]) }
+      own_files.merge(direct.keys)
       own_files.subtract(autoloaded_files(own_files))
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
@@ -372,7 +373,7 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       required = (places.keys - own_files.to_a).to_h { |file| [file, loaders[file]] }
       early = deleted_files.select { |_, (early, _)| early }.keys
-      LastLoad.new(places: places, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up,
+      LastLoad.new(places: places, direct: direct, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up,
                    app_files: app_files + parts_ahead(apps, set_up), lists: entries, classes: classes, late_hooks: late_hooks)
     end
 

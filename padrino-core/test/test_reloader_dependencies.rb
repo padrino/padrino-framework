@@ -2224,17 +2224,31 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should load the controllers in their order when one comes back after a failed reload' do
-      { a: 'page', b: ':any' }.each do |name, path|
-        write("app/controllers/#{name}.rb", "ReloaderShop::App.get('/#{path}') { '#{name}' }\n")
-      end
-      source = File.read("#{@dir}/app/controllers/b.rb")
+      # An application loads controllers.rb behind the folder, on Ruby 2.7 too, whose Dir.glob doesn't sort.
+      write('app/controllers/a.rb', "ReloaderShop::App.get('/page') { 'a' }\n")
+      source = File.read(write('app/controllers.rb', "ReloaderShop::App.get('/:any') { 'b' }\n"))
       start
       assert_equal %w[a b], bodies('/page', '/other')
-      File.delete("#{@dir}/app/controllers/b.rb")
+      File.delete("#{@dir}/app/controllers.rb")
       capture_io { write('lib/reloader_word.rb', "raise IOError\n") && assert_raises(IOError) { visit('/page') } }
-      write('app/controllers/b.rb', source)
+      write('app/controllers.rb', source)
       write('lib/reloader_word.rb', '')
       assert_equal %w[a b], bodies('/page', '/other')
+    end
+
+    it 'should load the extension of a model behind the model where a file of config loads it' do
+      @paths << "#{@dir}/config/extensions.rb"
+      write('config/extensions.rb', "Padrino.require_dependencies('#{@dir}/extensions/*.rb')\n")
+      write('models/reloader_order.rb', "class ReloaderOrder < Struct.new(:id)\n  def label; 'model'; end\nend\n")
+      write('extensions/order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      write('app/controllers/new.rb', "ReloaderShop::App.get('/new') { 'new' }\n")
+      assert_equal %w[new old], bodies('/new', '/order')
+      edit('extensions/order.rb', 'old', 'edited')
+      assert_equal %w[edited], bodies('/order')
+      edit('models/reloader_order.rb', 'model', 'changed')
+      assert_equal %w[edited], bodies('/order')
     end
 
     it 'should not load a file again that no other requires, also if that one loads a gem of the project later' do
