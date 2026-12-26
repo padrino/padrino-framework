@@ -1037,7 +1037,7 @@ module Padrino
             url_path
           else
             # Delegate sinatra-style urls to Sinatra. Ex: url("/foo", false, false)
-            # http://www.sinatrarb.com/intro#Generating%20URLs
+            # https://sinatra.run/intro#Generating%20URLs
             super url_path, *args
           end
         else
