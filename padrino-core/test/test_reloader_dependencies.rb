@@ -2719,6 +2719,19 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should add once what a file adds that waits for another one' do
+      write_marks
+      write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nPadrino.after_load { ReloaderRuns << :a }\nReloaderB\n")
+      write('lib/reloader_b.rb', "Padrino.use(ReloaderMarks, 'b')\nclass ReloaderB; end\n")
+      start
+      assert_equal ['b a 0', [:a]], [visit('/marks').body, ReloaderRuns]
+      %w[old new newer].each_cons(2) do |from, to|
+        ReloaderRuns.clear
+        edit_order("'#{from}'", "'#{to}'")
+        assert_equal ['b a 0', [:a]], [visit('/marks').body, ReloaderRuns]
+      end
+    end
+
     it 'should put a new line of a file that an initializer requires ahead of what follows in the initializer' do
       write_marks
       file = write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\n")

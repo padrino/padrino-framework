@@ -23,7 +23,7 @@ module Padrino
 
         # The one that adds these entries again when it runs again: a file that failed doesn't count.
         def owner
-          @owner || sources.find { |source| !source.is_a?(String) || $LOADED_FEATURES.include?(source) }
+          @owner || sources.find { |source| !source.is_a?(String) || $LOADED_FEATURES.include?(source) } || sources.last
         end
 
         def settle
