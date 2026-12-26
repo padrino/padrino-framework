@@ -32,16 +32,17 @@ module Padrino
       end
 
       def commit(name)
+        old_entry = old_entry(name)
         entry = {
-          constants: new_classes(@old_entries[name][:constants]),
-          features: Set.new($LOADED_FEATURES - @old_entries[name][:features] - [name])
+          constants: new_classes(old_entry[:constants]),
+          features: Set.new($LOADED_FEATURES - old_entry[:features] - [name])
         }
         files[name] = entry
         @old_entries.delete(name)
       end
 
       def rollback(name)
-        new_classes(@old_entries[name][:constants]).each do |klass|
+        new_classes(old_entry(name)[:constants]).each do |klass|
           loaded_in_name = files.each do |file, data|
             next if file == name
             break if data[:constants].include?(klass)
@@ -53,6 +54,12 @@ module Padrino
       end
 
       private
+
+      # A NameError, so that require_dependencies tries the file again.
+      def old_entry(name)
+        @old_entries[name] || raise(NameError, "#{name} was loaded again while it was still loading. " \
+          "Check that it doesn't load itself, for example by loading its whole folder")
+      end
 
       def files
         @files ||= {}
