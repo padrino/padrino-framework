@@ -3336,12 +3336,16 @@ describe 'Reloading models and other dependencies' do
       write('base/app.rb', "class ReloaderBase < Padrino::Application\n  set :reload, true\n  WORD = ReloaderOrder.new.label\n  get(:word) { ReloaderBase::WORD }\nend\n")
       write('two/app.rb', "class ReloaderTwo < ReloaderBase\n  get(:order) { ReloaderOrder.new.label }\nend\n")
       mounts = %w[Two Base].map { |name| "Padrino.mount('Reloader#{name}', app_file: '#{@dir}/#{name.downcase}/app.rb').to('/#{name}')\n" }
-      edit('config/apps.rb', gem, [gem, *mounts].join)
+      write('config/apps.rb', [gem, *mounts].join)
       write('models/reloader_order.rb', "class ReloaderOrder; def label; 'old'; end; end\n")
       start
       answers = bodies('/Two/order', '/Base/word')
       edit('models/reloader_order.rb', 'old', 'new')
-      assert_equal %w[old old new new], answers + bodies('/Two/order', '/Base/word')
+      answers += bodies('/Two/order', '/Base/word')
+      write('config/apps.rb', [gem, mounts.first].join)
+      answers << visit('/Two/order').body
+      edit('base/app.rb', 'set :reload, true', "set :reload, true\n  set :edited, true")
+      assert_equal %w[old old new new new new], [*answers, visit('/Two/order').body]
     end
 
     it 'should reload the models and applications that the file of one which does not reload required' do
@@ -3353,6 +3357,7 @@ describe 'Reloading models and other dependencies' do
       edit('Two/app.rb', 'class ReloaderTwo', "require_relative 'part'\nclass ReloaderTwo")
       write('Two/controllers/words.rb', "ReloaderTwo.get(:words) { [ReloaderSub, ReloaderPart].map { |part| part.new.label }.join }\n")
       edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../models/sub'\nrequire_relative '../Two/app'\nclass ReloaderGem")
+      write('lib/early.rb', "require_relative '../Gem/app'\n")
       start
       answers = bodies('/Two/words')
       edit('models/reloader_order.rb', 'old', 'new')
