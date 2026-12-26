@@ -31,14 +31,15 @@ module Padrino
         end
       end
 
-      SHARED_TEMPLATES = LockedTemplateCache.new # @private
-
       # The template cache of a message whose app doesn't reload templates. Templates given by name
       # (a file or a named template) are compiled once and shared by every message; templates given
       # as a string stay with the message, so they don't pile up.
       class SharedTemplateCache < Sinatra::TemplateCache # @private
+        TEMPLATES = LockedTemplateCache.new
+        private_constant :TEMPLATES
+
         def fetch(engine, data, *rest, &block)
-          data.is_a?(Symbol) ? SHARED_TEMPLATES.fetch(engine, data, *rest, &block) : super
+          data.is_a?(Symbol) ? TEMPLATES.fetch(engine, data, *rest, &block) : super
         end
       end
 
@@ -359,7 +360,7 @@ module Padrino
         return unless @_defaults.is_a?(Hash)
 
         @_defaults.compact.each_pair do |name, value|
-          if SETTINGS.include?(name.to_sym)
+          if calls_method?(name.to_sym)
             # Mail empties the hash it's given for a file, and a default is for every message.
             method(name).call(value.is_a?(Hash) ? value.dup : value)
           elsif respond_to?("#{name}=")
@@ -369,9 +370,6 @@ module Padrino
           end
         end
       end
-
-      # What a default sets by calling a method. Any other is an attribute of the message (charset) or a header.
-      SETTINGS = %i[add_file add_part content_type delivery_method headers html_part locals part partial provides render text_part via views].freeze # @private
 
       ##
       # Sets up the message, each step winning over the ones before it: the defaults, the block, then
@@ -385,20 +383,17 @@ module Padrino
         @_own_delivery_method = mailer_settings ? delivery_method(*mailer_settings) : app_delivery_method
         defaults, attributes = [defaults, attributes].map { |values| values.to_h.transform_keys(&:to_sym) }
         # What a render in the block needs is set before it too.
-        settings = in_order(defaults.reject { |name,| attributes.key?(name) }.merge(attributes.slice(:content_type, :locals, :provides, :views)))
+        settings = in_setting_order(defaults.reject { |name,| attributes.key?(name) }.merge(attributes.slice(:content_type, :locals, :provides, :views)))
         # Mail picks the transfer encoding itself, and reads a body that is set after one as already encoded.
-        settings.reject! { |name,| name.to_s.match?(/\Acontent.transfer.encoding\z/i) }
-        self.defaults = settings.reject { |name,| (BODIES + PARTS).include?(name) }
+        settings.reject! { |name,| setting_kind(name) == :encoding }
+        self.defaults = settings.select { |name,| %i[type setting].include?(setting_kind(name)) }
         instance_exec(*block_arguments, &block) if block
-        in_order(attributes).each { |name, value| method(name).call(value) unless name == :content_type && multipart? }
+        in_setting_order(attributes).each { |name, value| method(name).call(value) unless name == :content_type && multipart? }
         # An empty one would drop the files.
-        add_default_body(settings.slice(*BODIES).reject { |_, value| [nil, ''].include?(value) }) if self.body.empty? && parts.all?(&:attachment?)
-        add_default_parts(settings.slice(*PARTS).compact)
+        add_default_body(settings.select { |name, value| setting_kind(name) == :body && ![nil, ''].include?(value) }) if self.body.empty? && parts.all?(&:attachment?)
+        add_default_parts(settings.select { |name, value| %i[part file].include?(setting_kind(name)) && !value.nil? })
         @delivery_method = app_delivery_method if keeps_mail?(app_delivery_method) && !keeps_mail?(delivery_method)
       end
-
-      BODIES = %i[body partial render].freeze # @private
-      PARTS = %i[text_part html_part add_part part add_file].freeze # @private
 
       ##
       # Shortcut for delivery_method. Naming the method of the app or the mailer keeps its settings.
@@ -416,9 +411,27 @@ module Padrino
       private
 
       # A template is rendered for the type, and Mail makes a part of the body as it is when a part or a file joins it.
-      def in_order(settings)
-        order = [:content_type, nil, *BODIES, *PARTS]
-        settings.sort_by.with_index { |(name, _), index| [order.index(name) || 1, index] }.to_h
+      # It reads a body that is set after its transfer encoding as already encoded.
+      def in_setting_order(settings)
+        order = %i[type setting body part file encoding]
+        settings.sort_by.with_index { |(name, _), index| [order.index(setting_kind(name)), index] }.to_h
+      end
+
+      # No constants for these names: templates see those of their message ahead of an app's own.
+      def setting_kind(name)
+        case name
+        when :content_type then :type
+        when :body, :partial, :render then :body
+        when :text_part, :html_part, :add_part, :part then :part
+        when :add_file then :file
+        when /\Acontent.transfer.encoding\z/i then :encoding
+        else :setting
+        end
+      end
+
+      # Tells what a default sets by calling a method. Any other is an attribute of the message (charset) or a header.
+      def calls_method?(name)
+        %i[type body part file].include?(setting_kind(name)) || %i[delivery_method headers locals provides via views].include?(name)
       end
 
       def add_default_body(defaults)
