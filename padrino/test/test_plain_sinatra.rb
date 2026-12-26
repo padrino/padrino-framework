@@ -120,6 +120,22 @@ describe 'Padrino in a plain Sinatra app' do
     assert_equal '1 /posts/2', result
   end
 
+  it 'should say at the start that Padrino::Routing comes before the filters' do
+    ["before('/admin') { halt 403 }; register Padrino::Routing",
+     'after { }; register Padrino::Routing',
+     'register Padrino::Flash; register Padrino::Routing',
+     'before { }; Class.new(self) { register Padrino::Routing }'].each do |body|
+      message = in_sinatra("require 'padrino-core/application/routing'; require 'padrino-core/application/flash'\n" \
+                           "begin; App.class_eval { #{body} }; rescue RuntimeError => e; e.message; end")
+      assert_includes message, 'filters that App already has. Register it first'
+    end
+    assert_equal 'hi', in_sinatra('Sinatra::Base.before { @said = "hi" }; require "padrino-core"; App.get("/") { @said }; get("/").body')
+    body = 'register Padrino::Routing; register Padrino::Flash; enable :sessions; before { @said = "hi" }; get("/") { @said }'
+    source = "require 'padrino-core/application/routing'; require 'padrino-core/application/flash'\nApp.class_eval { #{body} }; "
+    assert_equal 'hi hi', in_sinatra("#{source}Child = Class.new(App) { register Padrino::Routing; get('/') { @said } }\n" \
+                                     "[get('/').body, Rack::MockRequest.new(Child).get('/').body].join(' ')")
+  end
+
   it 'should filter params with a route of Sinatra or of Padrino' do
     ['', "require 'padrino-core/application/routing'\nApp.register Padrino::Routing"].each do |routing|
       result = in_sinatra(<<~RUBY)
