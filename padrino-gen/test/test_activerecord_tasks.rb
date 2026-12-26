@@ -201,6 +201,22 @@ describe 'ActiveRecord tasks' do
     refute File.exist?(File.join(@root, 'db', 'reader.db'))
   end
 
+  it 'should create the local databases if only models connect and the environment has an adapter that is missing' do
+    boot = File.join(@root, 'config', 'boot.rb')
+    source = File.read(boot).sub(/^ *ActiveRecord::Base.establish_connection.*\n/, '')
+    source.sub!('{ development: {', "{ development: { adapter: 'missing', host: 'db.example.com', database: 'app' }, test: {")
+    File.write(boot, source)
+    _, err = rake 'ar:create:all'
+    assert File.exist?(database)
+    assert_includes err, "Couldn't connect to the database of development"
+
+    File.write(boot, source.sub("Padrino.root('db', 'development.db')", "'/dev/null/none.db'"))
+    _, err, status = run_rake('ar:create:all')
+    refute status.success?
+    assert_includes err, '/dev/null/none.db'
+    assert_match(/rake aborted!\s+ActiveRecord::NoDatabaseError/, err)
+  end
+
   it 'should migrate the database of the environment after creating or dropping others' do
     boot = File.join(@root, 'config', 'boot.rb')
     File.write(boot, File.read(boot).sub(' } }', " }, test: { adapter: 'sqlite3', database: Padrino.root('db', 'test.db') } }"))

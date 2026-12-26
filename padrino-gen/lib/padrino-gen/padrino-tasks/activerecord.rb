@@ -475,15 +475,20 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   # The tasks that connect to one database after another leave the app's own connection to the next task.
-  # An app whose models connect has none here: it gets the first database of the environment that tasks use.
   def keep_connection
     before = connected_config
     yield
   ensure
-    if connected_config != before
-      before ||= ActiveRecord::Base.configurations.configs_for(env_name: Padrino.env.to_s).first&.then { |config| configuration_hash(config) }
-      ActiveRecord::Base.establish_connection(before) if before
-    end
+    reconnect(before) if connected_config != before
+  end
+
+  # An app whose models connect had no connection here: it gets the first database of the environment that
+  # tasks use, unless its adapter isn't installed, as for a server that only production uses.
+  def reconnect(config)
+    config ||= ActiveRecord::Base.configurations.configs_for(env_name: Padrino.env.to_s).first&.then { |first| configuration_hash(first) }
+    ActiveRecord::Base.establish_connection(config) if config
+  rescue LoadError, ActiveRecord::ActiveRecordError => e
+    warn "Couldn't connect to the database of #{Padrino.env}: #{e.message.lines.first}"
   end
 
   def connected_config
