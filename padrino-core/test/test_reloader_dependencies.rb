@@ -3299,8 +3299,11 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    ['', "require_relative '../Gem/app'\n"].each do |ahead|
-      it "should keep what the file of an application that does not reload brought in#{', which config/apps.rb requires' unless ahead.empty?}" do
+    {
+      'a mount loads' => '', 'config/apps.rb requires' => "require_relative '../Gem/app'\n",
+      'config/apps.rb loads' => "Padrino.require_dependencies(Padrino.root('Gem/app.rb'))\n"
+    }.each do |which, ahead|
+      it "should keep what the file of an application that does not reload brought in, which #{which}" do
         mount_with_texts('Gem', reload: false)
         write('config/apps.rb', ahead + File.read("#{@dir}/config/apps.rb"))
         write('services/pay.rb', "require_relative 'rate'\nclass ReloaderPay; def self.go; ReloaderRate.go; end; end\n")
@@ -3330,6 +3333,19 @@ describe 'Reloading models and other dependencies' do
       answers = bodies('/line', '/Gem/line')
       edit('models/reloader_order.rb', 'old', 'new')
       assert_equal %w[old old new new], answers + bodies('/line', '/Gem/line')
+    end
+
+    it 'should not load an application that is no longer mounted next to one that does not reload' do
+      mounts = mount_with_texts('Gem', 'Two')
+      edit('Gem/app.rb', 'set :reload, true', 'set :reload, false')
+      ahead = "require_relative '../Gem/app'\nPadrino.mounted_apps.map(&:app_obj)\n"
+      write('config/apps.rb', [ahead, *mounts, 'Padrino.mounted_apps.map(&:app_obj)'].join)
+      start
+      visit('/order')
+      assert Object.const_defined?(:ReloaderTwo)
+      write('config/apps.rb', [ahead, mounts.first].join)
+      visit('/order')
+      refute Object.const_defined?(:ReloaderTwo)
     end
 
     it 'should run again what a file requires next to an application that does not reload' do

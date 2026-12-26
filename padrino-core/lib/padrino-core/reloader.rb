@@ -524,16 +524,14 @@ module Padrino
     #
     def adrift_files(steady, apps)
       stay = steady.map(&:first).uniq.select { |file| steady_file?(file, steady) }
-      return [] if stay.empty?
       loaded_by = stay.map { |file| chains.fetch(file, []).last }.compact
       apps = apps.map { |app| app.app_file && File.expand_path(app.app_file) }
-      files = chains.keys.select do |file|
+      chains.keys.select do |file|
         *others, last = chains[file]
+        mounted = last == file && apps.include?(file) # or no longer: then it doesn't load
         others << last unless last == file
-        next if dependency?(file) || (steady_file?(file, steady) && !apps.include?(file))
-        stay.include?(others.last) || (loaded_by.include?(others.last) && !(last == file && apps.include?(file)))
+        stay.include?(others.last) || (loaded_by.include?(others.last) && !mounted)
       end
-      files - autoloaded_files(files)
     end
 
     ##
