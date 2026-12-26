@@ -9,7 +9,7 @@ zh_cn:
         sign_in: "登录系统"
         error: "电子邮件或者密码错误。"
       save: "保存"
-      save_and_continue: "保存然后继续创建新条目"
+      save_and_continue: "保存并继续"
       cancel: "取消"
       list: "列表"
       edit: "编辑"

@@ -183,6 +183,7 @@ module Mail # @private
         end
       new_part.instance_variable_set(:@_views, @_views)
       new_part.instance_variable_set(:@_mailer_views, false)
+      new_part.instance_variable_set(:@_locals, @_locals)
       new_part.class.instance_variable_set(:@_reload_templates, reload_templates?)
       new_part.reload_templates = reload_templates?
       new_part.instance_eval(&part_block) if part_block
@@ -311,7 +312,13 @@ module Mail # @private
     def defaults=(attributes)
       warn_mail_message_deprecation
       @_defaults = attributes
-      @_defaults.each_pair { |k, v| default(k.to_sym, v) } if @_defaults.is_a?(Hash)
+      return unless @_defaults.is_a?(Hash)
+
+      @_defaults.each_pair do |k, v|
+        next default(k.to_sym, v) unless k.to_sym == :content_type
+
+        self.content_type = v if v
+      end
     end
 
     ##
@@ -355,22 +362,26 @@ module Mail # @private
     end
 
     ##
-    # If the value is empty return a symbol that represent the content type so:
+    # The content type as a symbol, or sets it. A name from {Padrino::Mailer::Mime::MIME_TYPES}
+    # stands for its type:
     #
-    #   "text/plain" => :plain
-    #
-    # See Padrino::Mailer::Mime for more usage informations.
+    #   content_type :html # the same as content_type 'text/html'
+    #   content_type       # => :html
     #
     def content_type_with_symbol(value = nil)
-      if value.is_a?(Symbol)
-        warn_mail_message_deprecation
-        value = Padrino::Mailer::Mime::MIME_TYPES.find { |_k, v| v == value }[0] rescue value
-      end
-      mime = content_type_without_symbol(value)
-      Padrino::Mailer::Mime.mime_type(mime)
+      warn_mail_message_deprecation if value.is_a?(Symbol)
+      self.content_type = value if value
+      Padrino::Mailer::Mime.mime_type(content_type_without_symbol)
     end
     alias content_type_without_symbol content_type
     alias content_type content_type_with_symbol
+
+    # Mail also gives what the reader returned to the part it makes of the body when a file is added.
+    def content_type_with_symbol=(value)
+      self.content_type_without_symbol = Padrino::Mailer::Mime::MIME_TYPES.key(value.to_s.to_sym) || value
+    end
+    alias content_type_without_symbol= content_type=
+    alias content_type= content_type_with_symbol=
 
     private
 
@@ -450,6 +461,8 @@ module Mail # @private
     # configuration, so an engine registered later is picked up by the next message.
     #
     def initialize_template_settings!
+      return unless defined?(Padrino::Rendering)
+
       Padrino::Rendering.engine_configurations.each_key do |name|
         next if Message.singleton_class.method_defined?(name, false)
 

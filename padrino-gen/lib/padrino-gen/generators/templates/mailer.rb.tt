@@ -35,7 +35,7 @@
 #     location: "#{Padrino.root}/tmp/emails",
 #   }
 #
-# and then all delivered mail will use these settings unless otherwise specified.
+# and then all mail these mailers deliver will use these settings.
 #
 
 <%= @project_name %>::<%= @app_name %>.mailer :<%= @short_name %> do

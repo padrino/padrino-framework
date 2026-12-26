@@ -2,7 +2,7 @@ pl:
   padrino:
     admin:
       login:
-        title: "Login"
+        title: "Logowanie"
         email: "E-mail"
         password: "Hasło"
         bypass: "Pominąć logowanie?"

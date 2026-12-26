@@ -36,16 +36,16 @@ fr:
 
   datetime:
     distance_in_words:
-      half_a_minute: "une demi minute"
+      half_a_minute: "une demi-minute"
       less_than_x_seconds:
-        one:   "inférieur à une seconde"
-        other: "inférieur à %{count} secondes"
+        one:   "moins d'une seconde"
+        other: "moins de %{count} secondes"
       x_seconds:
         one:   "1 seconde"
         other: "%{count} secondes"
       less_than_x_minutes:
-        one:   "inférieur à 1 minute"
-        other: "inférieur à %{count} minutes"
+        one:   "moins d'une minute"
+        other: "moins de %{count} minutes"
       x_minutes:
         one:   "1 minute"
         other: "%{count} minutes"
@@ -62,7 +62,7 @@ fr:
         one:   "1 mois"
         other: "%{count} mois"
       about_x_years:
-        one:   "environ 1 ans"
+        one:   "environ 1 an"
         other: "environ %{count} ans"
       over_x_years:
         one:   "plus d'un an"
@@ -74,6 +74,6 @@ fr:
     errors:
       template:
         header:
-          one:    "1 erreur a empêché ce %{model} d'être sauvé"
-          other:  "%{count} erreurs ont empêché ce %{model} d'être sauvé"
+          one:    "1 erreur a empêché ce %{model} d'être enregistré"
+          other:  "%{count} erreurs ont empêché ce %{model} d'être enregistré"
         body: "Il y avait des problèmes avec les champs suivants:"

@@ -29,7 +29,7 @@ module Padrino
       # @example
       #   require 'padrino-mailer'
       #   class Demo < Padrino::Application
-      #     register Padrino::Mailer::Helpers
+      #     register Padrino::Mailer
       #   end
       #
       def registered(app)
