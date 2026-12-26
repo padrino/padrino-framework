@@ -1884,18 +1884,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal boot, ReloaderRuns
     end
 
-    it 'should put a file in the order of its folder when it comes back, or when no other requires it any longer' do
-      write('app/controllers/a.rb', "require_relative 'z/any'\n")
+    it 'should load a file where a start does when it comes back, or when no other requires it any longer' do
+      # An application loads mailers, controllers/ and then controllers.rb. Ruby 2.7 doesn't sort a folder's files.
+      write('app/mailers/a.rb', "require_relative '../controllers'\n")
       write('app/controllers/order.rb', "ReloaderShop::App.get('/page') { 'page' }\n")
-      any = File.read(write('app/controllers/z/any.rb', "ReloaderShop::App.get('/:any') { 'any' }\n"))
+      any = File.read(write('app/controllers.rb', "ReloaderShop::App.get('/:any') { 'any' }\n"))
       start
       assert_equal %w[any any], bodies('/page', '/new')
-      write('app/controllers/a.rb', '')
+      write('app/mailers/a.rb', '')
       assert_equal %w[page any], bodies('/page', '/new')
-      File.delete("#{@dir}/app/controllers/z/any.rb")
+      File.delete("#{@dir}/app/controllers.rb")
       write('app/controllers/new.rb', "ReloaderShop::App.get('/new') { 'new' }\n")
       assert_equal %w[page new], bodies('/page', '/new')
-      write('app/controllers/z/any.rb', any)
+      write('app/controllers.rb', any)
       assert_equal %w[page new any], bodies('/page', '/new', '/other')
     end
 
