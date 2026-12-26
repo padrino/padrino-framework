@@ -46,6 +46,7 @@ describe 'A template named .plain' do
     assert_equal(text, received { render 'hello.plain' })
     assert_equal(text, received { render :erb, :'hello.plain' })
     assert_equal text, received(render: 'hello')
+    assert_equal({ 'text/html' => escaped }, received(render: 'hello', content_type: :html))
     [:plain, 'text/plain', 'TEXT/PLAIN; charset=UTF-8'].each { |type| assert_equal(text, received { content_type type; render 'hello' }) }
     assert_equal(both, received { provides :plain, :html; render 'hello' })
     assert_equal(both, received { text_part { locals locals; render 'hello' }; html_part { locals locals; render 'hello' } })
@@ -123,29 +124,49 @@ describe 'A template named .plain' do
   end
 
   it 'should be escaped after another one raised an error' do
-    view 'broken.plain.erb', '<% raise ArgumentError %>'
+    view 'broken.plain.erb', '<% raise ArgumentError, "broken" %>'
+    view '_broken.plain.erb', '<% raise ArgumentError, "broken" %>'
     view 'hello.plain.erb'
-    email = received do
-      [-> { render 'broken' }, -> { partial 'broken' }].each { |broken| instance_exec(&broken) rescue nil }
-      content_type :html
-      render 'hello'
+    %i[render partial].each do |method|
+      error = nil
+      email = received do
+        begin
+          send(method, 'broken')
+        rescue ArgumentError => e
+          error = e.message
+        end
+        content_type :html
+        render 'hello'
+      end
+      assert_equal 'broken', error
+      assert_equal({ 'text/html' => escaped }, email)
     end
-    assert_equal({ 'text/html' => escaped }, email)
   end
 
   it 'should be the only kind that is not escaped' do
     view 'hello.erb'
     view 'welcome.html.erb'
     view 'plain.erb'
-    view 'folder.plain/hello.erb'
+    view 'folder.plain.d/hello.erb'
     view 'letter.plain.haml', "= partial 'sign', locals: { name: name }"
     view '_sign.erb'
-    ['plain', 'folder.plain/hello', 'letter'].each { |name| assert_equal({ 'text/plain' => escaped }, received { render name }, name) }
+    ['plain', 'folder.plain.d/hello', 'letter'].each { |name| assert_equal({ 'text/plain' => escaped }, received { render name }, name) }
     assert_equal({ 'text/plain' => escaped }, received { render 'hello' })
     assert_equal({ 'text/plain' => escaped }, received { content_type :plain; render 'hello' })
     assert_equal({ 'text/plain' => escaped }, received { content_type :plain; render 'welcome.html' })
     assert_equal({ 'text/plain' => escaped }, received { content_type :plain; body erb('<%= name %>') })
     assert_equal({ 'text/plain' => escaped, 'text/html' => escaped }, received { provides :plain, :html; render 'hello' })
+  end
+
+  it 'should be escaped in a file named .html too, and in what Haml or Slim renders' do
+    %w[one.plain.html.erb two.html.plain.erb three.plain.htm.erb].each do |file|
+      view file
+      assert_equal({ 'text/plain' => escaped }, received { render :erb, file.delete_suffix('.erb').to_sym }, file)
+    end
+    view 'hello.plain.erb', "<%= name %> <%= partial 'card', locals: { name: name } %><%= name %>"
+    view '_card.haml', "= name\n= partial 'sign', locals: { name: name }"
+    view '_sign.erb'
+    assert_equal([sons, escaped, escaped, sons], received { render 'hello' }['text/plain'].split(/\n| (?=O&)/))
   end
 
   it 'should share a layout and partials with the HTML, whichever comes first and in any thread' do

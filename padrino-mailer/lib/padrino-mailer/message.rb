@@ -264,9 +264,9 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, *locals, &block)
         formats = data.is_a?(Symbol) ? File.basename(data.to_s).split('.').drop(1) : []
         inside = @_plain_text
-        @_plain_text =
-          inside.nil? ? engine == :erb && formats.include?('plain') && !other_content_type? : inside && !formats.include?('html')
-        options = options.merge(plain_text: true) if @_plain_text && engine == :erb
+        plain = inside.nil? ? formats.include?('plain') && !other_content_type? : inside
+        @_plain_text = plain && engine == :erb && (formats & %w[html htm]).empty?
+        options = options.merge(plain_text: true) if @_plain_text
         super
       ensure
         @_plain_text = inside unless inside.nil?
@@ -279,7 +279,7 @@ module Padrino
 
       # A body given to a multipart message becomes its text part.
       def other_content_type?
-        has_content_type? && !mime_type.to_s.match?(%r{\A(text/plain\z|multipart/)}i)
+        has_content_type? && !mime_type.to_s.match?(%r{\A(text/plain\z|multipart/)})
       end
 
       def partial(template, options = {}, &block)
