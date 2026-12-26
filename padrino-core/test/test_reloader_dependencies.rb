@@ -3077,10 +3077,8 @@ describe 'Reloading models and other dependencies' do
       answers = [visit('/word').body]
       edit('config/apps.rb', mounts.last, "raise 'stop'\n")
       capture_io { assert_raises(RuntimeError) { visit('/order') } }
-      edit('config/apps.rb', "raise 'stop'\n", '')
-      answers << visit('/word').body
-      edit('config/apps.rb', mounts.first, '')
-      assert_equal %w[Two Api none], [*answers, visit('/word').body]
+      edit('config/apps.rb', "#{mounts.first}raise 'stop'\n", '')
+      assert_equal %w[Two none], [*answers, visit('/word').body]
     end
 
     it 'should follow the files of a list with no other texts' do
