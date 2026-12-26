@@ -2478,6 +2478,20 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should find a class that moves into lib after an edit of something else' do
+      mount_with_texts('Gem', reload: false)
+      write_service
+      write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
+      start
+      edit_order
+      assert_equal %w[ratenew], bodies('/rate')
+      write('lib/reloader_word.rb', '')
+      File.delete("#{@dir}/services/reloader_rate.rb")
+      write('lib/reloader_rate.rb', "class ReloaderRate\n  def self.of; 'moved'; end\nend\n")
+      assert_equal %w[moved], bodies('/rate')
+    end
+
     it "should keep an autoload that boot.rb adds to a gem's module, for a model that names it as it loads" do
       Rack.autoload(:ReloaderRate, "#{@dir}/services/reloader_rate")
       write('services/reloader_rate.rb', "module Rack\n  class ReloaderRate; def self.of; 'rate'; end; end\nend\n")
@@ -3271,6 +3285,17 @@ describe 'Reloading models and other dependencies' do
       I18n.locale = language || :en
     end
 
+    it 'should follow the language that a controller sets as it loads' do
+      language = I18n.locale
+      write('app/controllers/zeta.rb', "I18n.locale = :de\n")
+      start
+      edit('app/controllers/zeta.rb', ':de', ':es')
+      visit('/order')
+      assert_equal :es, I18n.locale
+    ensure
+      I18n.locale = language || :en
+    end
+
     it 'should ignore a hook that asks for a reload when only a text changed' do
       mount_with_texts('Gem')
       write('Gem/locale/en.yml', word('gem'))
@@ -3377,12 +3402,15 @@ describe 'Reloading models and other dependencies' do
       write('services/rate.rb', "class ReloaderRate; OF = 'old'; end\n")
       edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/rate'\nclass ReloaderGem")
       write('lib/alpha.rb', "require_relative '../Gem/app'\n")
-      write('lib/beta.rb', "ReloaderBeta = ReloaderRate::OF\n")
+      write('lib/beta.rb', "ReloaderRuns << (defined?(ReloaderRate) ? :beta : :missing)\nReloaderBeta = ReloaderRate::OF\n")
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderBeta }\n")
       start
       answers = bodies('/rate')
       edit('services/rate.rb', 'old', 'new')
-      assert_equal %w[old new], answers + bodies('/rate')
+      answers += bodies('/rate')
+      edit('services/rate.rb', 'new', 'newer')
+      assert_equal %w[old new newer], answers + bodies('/rate')
+      assert_equal [:beta] * 3, ReloaderRuns
     end
 
     it 'should run the project again when config/apps.rb holds an application that does not reload' do

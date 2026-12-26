@@ -113,7 +113,6 @@ module Padrino
     def run_hooks(name)
       journal.record(name) { Padrino.public_send(name).each(&:call) }
       record_autoloads if name == :before_load && @loaded_files.nil? && enabled?
-      @last_language = I18n.locale if name == :after_load && !@loading && defined?(I18n)
     end
 
     ##
@@ -125,6 +124,14 @@ module Padrino
       return unless any_app_reloads?
       with_silence { all_constants(within: project_file_pattern) }
       locale_files.each { |file| update_modification_time(file) if file_new?(file) && File.file?(file) }
+    end
+
+    ##
+    # Records the language that the code left once the server has set the applications up (see #in_first_language).
+    #
+    # @private
+    def started!
+      @last_language ||= I18n.locale if defined?(I18n)
     end
 
     ##
@@ -240,7 +247,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = @steady_autoloads = nil
     end
 
     ##
@@ -442,12 +449,7 @@ module Padrino
         Padrino.require_dependencies(file, track: true, partly: true)
       end
       run_hooks(:before_load)
-      dependencies = last.boot_files(dependency_files) | dependency_files
-      if last.adrift.any?
-        Padrino.require_dependencies(dependencies, track: true, partly: true) # some may need one of these
-        Padrino.require_dependencies(last.adrift - MTIMES.keys, track: true, partly: true)
-      end
-      Padrino.require_dependencies(dependencies, track: true)
+      Padrino.require_dependencies(last.boot_files(dependency_files) | dependency_files, track: true)
       Padrino.mounted_apps.each(&:remount)
       loaded!
       run_hooks(:after_load)
@@ -492,7 +494,7 @@ module Padrino
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
       # ceiling: gives back those of files that run again too, as nothing tells which file an autoload is from.
-      lasting_autoloads.merge!(autoloads.select { |_, feature| File.file?(feature_path(feature)) }) { |_, feature, _| feature } if steady.any?
+      @steady_autoloads = steady.any? ? autoloads.select { |_, feature| File.file?(feature_path(feature)) } : {}
       staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
@@ -1096,7 +1098,8 @@ module Padrino
 
     def remove_from(namespace, name, path)
       module_call(namespace, :remove_const, name)
-      module_call(namespace, :autoload, name, lasting_autoloads[path]) if lasting_autoloads.key?(path)
+      feature = lasting_autoloads[path] || (@steady_autoloads || {})[path]
+      module_call(namespace, :autoload, name, feature) if feature
       logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
     end
 

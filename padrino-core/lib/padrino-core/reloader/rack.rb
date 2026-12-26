@@ -86,6 +86,7 @@ module Padrino
         @build = build
         @lock = Monitor.new
         rebuild
+        Reloader.started!
       end
 
       def call(env)
