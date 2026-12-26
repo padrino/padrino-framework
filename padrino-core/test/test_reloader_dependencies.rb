@@ -2835,6 +2835,21 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should keep the order of the texts, with those of an application that does not reload and of a hook' do
+      word = ->(name) { "en:\n  reloader_word: #{name}\n  reloader_#{name}: #{name}\n" }
+      write('app/locale/en.yml', "#{word.call('app')}  reloader_hook_word: app\n")
+      hook = write('texts/en.yml', "en:\n  reloader_hook_word: hook\n")
+      write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :reload, false\n  set :locale_path, ['#{write('api/en.yml', word.call('api'))}']\nend\n")
+      write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { [I18n.t(:reloader_word), I18n.t(:reloader_app), I18n.t(:reloader_hook_word)].join(' ') }\n")
+      Padrino.after_load { I18n.load_path << hook }
+      start
+      3.times do |number|
+        assert_equal ['api app app', 1], [visit('/word').body, I18n.load_path.flatten.count(hook)]
+        edit(*(number == 1 ? ['app/locale/en.yml', "en:\n", "en:\n  x: 1\n"] : ['models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label"]))
+      end
+    end
+
     it 'should add no more than at the start what a file adds that another one requires in a folder that is a symlink' do
       common = "#{@dir}-common"
       write_marks

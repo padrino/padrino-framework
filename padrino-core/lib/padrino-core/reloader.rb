@@ -87,9 +87,11 @@ module Padrino
 
       excluded.each { |file| safe_load(file) }
       keep_lists do
+        locales = locale_order
         Padrino.before_load.each(&:call)
         reload_locales if texts.any?
         Padrino.after_load.each(&:call)
+        order_locales(locales)
       end
     end
 
@@ -397,6 +399,7 @@ module Padrino
       reload_locales
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
+      order_locales(last.locales)
       record_deleted(last)
       @last_load = nil
     end
@@ -423,7 +426,8 @@ module Padrino
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
-                   app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes, late_hooks: late_hooks, later_hooks: later_hooks)
+                   app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
+                   late_hooks: late_hooks, later_hooks: later_hooks, locales: locale_order)
     end
 
     ##
@@ -999,6 +1003,19 @@ module Padrino
       forget_deleted_locales
       I18n.load_path |= app_locale_files # which has I18n read them again
       special_files.each { |file| update_modification_time(file) }
+    end
+
+    ##
+    # Puts these files of texts back in their order, as the last one that has a text counts. Those that the
+    # reload added come behind them.
+    #
+    def order_locales(files)
+      now = locale_order
+      I18n.load_path = (files & now) | now unless now == files
+    end
+
+    def locale_order
+      defined?(I18n) ? I18n.load_path.flatten : []
     end
 
     def forget_deleted_locales
