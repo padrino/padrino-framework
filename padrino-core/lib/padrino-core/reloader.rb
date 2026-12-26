@@ -244,7 +244,8 @@ module Padrino
                          "Check that it doesn't load itself, for example by loading its whole folder"
       end
       if $LOADED_FEATURES.include?(file)
-        # Another file required it.
+        # Another file required it, maybe since it failed.
+        take_back(journal.left_by(file))
         return update_modification_time(file) if file_new?(file) && !options[:force]
         unload([file])
       end
@@ -770,8 +771,12 @@ module Padrino
 
     def take_back(steps)
       steps.each { |step| step.undone = true }
-      drop = steps.flat_map(&:added)
-      lists { |_, list| list.replace(without(list, drop)) } if drop.any?
+      steps.group_by(&:list).each do |name, added|
+        times = Hash.new(0).compare_by_identity # the same block may have been added again since
+        added.flat_map(&:added).each { |entry| times[entry] += 1 }
+        list = Padrino.public_send(name)
+        list.replace(list.reject { |entry| times[entry].positive? && (times[entry] -= 1) })
+      end
     end
 
     def remove_constants(constants, paths, modules)

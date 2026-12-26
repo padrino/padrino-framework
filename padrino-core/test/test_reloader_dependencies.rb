@@ -2732,6 +2732,17 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should add once what a file adds that fails first, and then loads for another one' do
+      write_marks
+      Object.const_set(:ReloaderHook, -> { ReloaderRuns << :hook })
+      extra = write('config/reloader_extra.rb', "require '#{@dir}/lib/reloader_b'\n")
+      write('lib/reloader_a.rb', "require '#{extra}'\nReloaderC\n")
+      write('lib/reloader_b.rb', "Padrino.use(ReloaderMarks, 'b')\nPadrino.after_load(&ReloaderHook)\nReloaderC\n")
+      write('lib/reloader_c.rb', "class ReloaderC; end\n")
+      start
+      assert_equal ['b 0', [:hook]], [visit('/marks').body, ReloaderRuns]
+    end
+
     [true, false].each do |reloads|
       it "should give an application the settings of a file that waits for another one, #{reloads ? 'and again after an edit' : 'in production'}" do
         Padrino::Reloader.enabled = reloads
