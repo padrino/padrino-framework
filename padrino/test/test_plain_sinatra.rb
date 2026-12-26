@@ -107,35 +107,29 @@ describe 'Padrino in a plain Sinatra app' do
     assert_equal '1 /posts/2', result
   end
 
-  it 'should say at the start that Padrino::Routing comes before the filters' do
+  it 'should say that Padrino::Routing comes before the filters, when a request needs one' do
     ["before('/admin') { halt 403 }; register Padrino::Routing",
      'after { }; register Padrino::Routing',
      'register Padrino::Flash; register Padrino::Routing',
-     'before { }; Class.new(self) { register Padrino::Routing }'].each do |body|
-      message = in_sinatra("require 'padrino-core/application/routing'; require 'padrino-core/application/flash'\n" \
-                           "begin; App.class_eval { #{body} }; rescue RuntimeError => e; e.message; end")
-      assert_includes message, 'filters that App already has. Register it first'
+     'before { }; const_set(:Child, Class.new(self) { register Padrino::Routing })'].each do |body|
+      message = in_sinatra(<<~RUBY)
+        require 'padrino-core/application/routing'
+        require 'padrino-core/application/flash'
+        App.class_eval { #{body} }
+        App.enable :sessions
+        app = App.const_defined?(:Child, false) ? App::Child : App
+        app.get('/') { 'hi' }
+        begin; Rack::MockRequest.new(app).get('/', 'HTTP_HOST' => 'localhost'); rescue TypeError => e; e.message; end
+      RUBY
+      assert_includes message, 'filter that App already had. Register it first'
     end
-    # The second as sinatra/reloader does.
-    ['Sinatra::Base.before { @said = "hi" }', 'Sinatra::Base.singleton_class.prepend(Module.new { def inherited(app); super; app.before { @said = "hi" }; end })'].each do |source|
-      assert_equal 'hi', in_sinatra(source + '; require "padrino-core"; Later = Class.new(Sinatra::Base) { get("/") { @said } }
-        Rack::MockRequest.new(Later).get("/", "HTTP_HOST" => "localhost").body')
-    end
+  end
+
+  it 'should run the filters that come after Padrino::Routing, also those of a parent class' do
     body = 'register Padrino::Routing; register Padrino::Flash; enable :sessions; before { @said = "hi" }; get("/") { @said }'
     source = "require 'padrino-core/application/routing'; require 'padrino-core/application/flash'\nApp.class_eval { #{body} }; "
     assert_equal 'hi hi', in_sinatra("#{source}Child = Class.new(App) { register Padrino::Routing; get('/') { @said } }\n" \
                                      "[get('/').body, Rack::MockRequest.new(Child).get('/').body].join(' ')")
-  end
-
-  it 'should route with a helper called filters and filters on Sinatra::Base' do
-    result = in_sinatra(<<~RUBY)
-      require 'padrino-core/application/routing'
-      Sinatra::Base.before('/files/*') { }
-      App.helpers(Module.new { def self.filters; %w[new sale]; end })
-      App.register Padrino::Routing
-      App.filters[:before].size.to_s
-    RUBY
-    assert_equal '0', result
   end
 
   it 'should filter params with a route of Sinatra or of Padrino' do

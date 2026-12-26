@@ -1,5 +1,4 @@
 require 'rack/protection'
-require 'padrino-core/application/routing'
 
 module Padrino
   class AuthenticityToken < Rack::Protection::AuthenticityToken
@@ -10,6 +9,7 @@ module Padrino
       @app = app
       @except = options[:except]
       @except = Array(@except) unless @except.is_a?(Proc)
+      require 'padrino-core/application/routing' if @except.is_a?(Array) && @except.any?
       super
     end
 

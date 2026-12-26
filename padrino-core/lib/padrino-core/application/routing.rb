@@ -52,26 +52,24 @@ module Padrino
       # Main class that register this extension.
       #
       def registered(app)
-        refuse_sinatra_filters(app)
         app.send(:include, InstanceMethods)
         app.extend(ClassMethods)
       end
       alias included registered
 
-      # Sinatra keeps its filters in a form of its own, and matches their paths by other rules than Padrino's
-      # routes: a filter for '/admin' wouldn't run for '/admin/', which the route serves. Those of Sinatra::Base
-      # and of Padrino::Application, which sinatra/reloader adds to each subclass, are left alone: Padrino::Application
-      # registers this as it loads, whether an app uses it or not.
-      def refuse_sinatra_filters(app)
-        classes = app.ancestors.select { |base| base < ::Sinatra::Base && base.name != 'Padrino::Application' }
-        owner = classes.find { |base| base.filters.to_h.values.flatten(1).any?(Array) }
-        return unless owner
+      ##
+      # Gives the filter back, unless it's one that Sinatra made before +app+ registered this. Sinatra keeps
+      # those in a form of its own, and matches their paths by other rules than Padrino's routes: a filter for
+      # '/admin' wouldn't run for '/admin/', which the route serves.
+      #
+      # @api private
+      def runnable_filter(filter, app)
+        return filter unless filter.is_a?(Array)
 
-        raise "Padrino::Routing can't run the before and after filters that #{owner} already has. Register it " \
-              'first: above the filters, in the parent class if they are there, and above other extensions, ' \
-              'since some of them add filters'
+        raise TypeError, "Padrino::Routing can't run a before or after filter that #{app} already had. Register " \
+                         'it first: above the filters, in the parent class if they are there, and above other ' \
+                         'extensions, since some of them add filters'
       end
-      private :refuse_sinatra_filters
 
       ##
       # Decodes the %XX escapes in a request path, %2F included; a '+' stays a
@@ -1167,7 +1165,7 @@ module Padrino
 
       def filter!(type, base = settings)
         filter! type, base.superclass if base.superclass.respond_to?(:filters)
-        base.filters[type].each { |block| instance_eval(&block) }
+        base.filters[type].each { |block| instance_eval(&Routing.runnable_filter(block, base)) }
       end
 
       # Runs the app's before filters for the route being tried. Each runs to its end at most once
@@ -1177,7 +1175,7 @@ module Padrino
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
           next if @_ran_filters[block]
-          next if Filter::SKIPPED.equal?(instance_eval(&block))
+          next if Filter::SKIPPED.equal?(instance_eval(&Routing.runnable_filter(block, base)))
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
