@@ -173,7 +173,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, added, loaders, autoloads].each(&:clear)
       @unfinished = false
-      @last_load = @loaded_files = @loaded_lists = @error = @looked_at = nil
+      @last_load = @loaded_files = @loaded_lists = @deleted_files = @error = @looked_at = nil
     end
 
     ##
@@ -340,6 +340,7 @@ module Padrino
       reload_locales
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later[:after_load].each(&:call) }
+      record_deleted(last)
       @last_load = nil
     end
 
@@ -355,12 +356,29 @@ module Padrino
       entries = lasting_lists(staying)
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
       places = last_places
+      deleted_files.each_key { |file| places[file] ||= places.size }
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = without(Padrino.before_load, entries.first[:before_load] + added.dig(:before_load, :before_load).to_a)
       classes = constants.select(&:class?).map(&:value)
-      LastLoad.new(places: places, staying: staying, loaded: @loaded_files || Set.new, set_up: set_up,
+      LastLoad.new(places: places, staying: staying, loaded: Set.new(@loaded_files) + deleted_files.select { |_, early| early }.keys, set_up: set_up,
                    app_files: app_files + parts_ahead(apps, set_up), lists: entries, classes: classes, late_hooks: late_hooks)
+    end
+
+    ##
+    # Remembers the files that are gone, to load them if they come back, as when you switch branches. Only those
+    # that something loaded once, such as an initializer: a glob, or a file that runs again, finds them itself.
+    #
+    def record_deleted(last)
+      deleted = last.files.select { |file| !File.file?(file) && [nil, file].include?(loaders[file]) }
+      @deleted_files = deleted.to_h { |file| [file, last.loaded_files.include?(file)] }
+    end
+
+    ##
+    # These, and whether each had loaded by the end of Padrino.load!.
+    #
+    def deleted_files
+      @deleted_files ||= {}
     end
 
     ##
@@ -557,9 +575,26 @@ module Padrino
     #
     def tracked_files
       steady = steady_folders
+      gems = steady_gems
       MTIMES.keys.reject do |file|
         feature_excluded?(file) || untracked_files.include?(file) || locked_files.include?(file) ||
-          (steady.any? && steady_file?(file, steady) && !dependency?(file))
+          (steady.any? && steady_file?(file, steady) && !dependency?(file)) ||
+          (gems.any? { |folder| path_inside?(file, folder) } && !dependency?(file))
+      end
+    end
+
+    ##
+    # The folders of the gems kept in the project (+gem 'shop', path: 'engines/shop'+) that were loaded before
+    # Padrino.load!, as Bundler does. Such a gem stays as a whole, with what it loads later by autoload, unless
+    # an application in it reloads.
+    #
+    def steady_gems
+      folders = Gem.loaded_specs.values.map(&:full_gem_path)
+      folders = folders.select { |folder| path_inside?(folder, Padrino.root) && folder != Padrino.root }
+      return folders if folders.empty?
+      applications = reloadable_apps.map { |app| app.app_file.to_s }
+      folders.select do |folder|
+        locked_files.any? { |file| path_inside?(file, folder) } && applications.none? { |file| path_inside?(file, folder) }
       end
     end
 
@@ -584,7 +619,7 @@ module Padrino
     #
     def changed_files
       tracked = tracked_files
-      others = (dependency_files | listed_files(reloading_apps) | locale_files) - tracked
+      others = (dependency_files | listed_files(reloading_apps) | locale_files | deleted_files.keys) - tracked
       (tracked | others.reject { |file| path_excluded?(file) }).select do |file|
         File.file?(file) ? file_changed?(file) : tracked.include?(file)
       end

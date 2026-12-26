@@ -2130,6 +2130,41 @@ describe 'Reloading models and other dependencies' do
         edit('services/reloader_rate.rb', "'rate'", "'new '")
         assert_equal ['new old'], bodies('/new')
       end
+
+      it "should load a file that #{place} once it's back, as after a switch of branches" do
+        write_service
+        service, controller = %w[services/reloader_rate.rb app/controllers/rate.rb].map { |file| [file, File.read("#{@dir}/#{file}")] }
+        instance_exec("#{@dir}/services/*.rb", &load)
+        2.times do
+          assert_equal %w[rateold], bodies('/rate')
+          [service, controller].each { |file, _| File.delete("#{@dir}/#{file}") }
+          assert_equal %w[old], bodies('/order')
+          edit('models/reloader_order.rb', "'old'", "'old' ")
+          assert_equal %w[old], bodies('/order')
+          refute changed?
+          capture_io { write('lib/reloader_word.rb', "raise IOError\n") && assert_raises(IOError) { visit('/order') } }
+          [service, controller].each { |file, source| write(file, source) }
+          capture_io { assert_raises(IOError) { visit('/order') } } # while another file is broken
+          write('lib/reloader_word.rb', '')
+        end
+        assert_equal %w[rateold], bodies('/rate')
+        refute changed?
+      end
+    end
+
+    it 'should keep a gem of the project as a whole that boot.rb loaded, with what it autoloads later' do
+      write('engines/shop/shop.rb', "module ReloaderEngine\n  autoload :Line, '#{@dir}/engines/shop/line.rb'\n  def self.line; @line ||= Line; end\nend\n")
+      write('engines/shop/line.rb', "class ReloaderEngine::Line; end\n")
+      write('app/controllers/line.rb', "ReloaderShop::App.get(:line) { ReloaderEngine.line.equal?(ReloaderEngine::Line).to_s }\n")
+      specs = { 'root' => @dir, 'shop' => "#{@dir}/engines/shop", 'other' => '/gems/other' }
+      Gem.stub(:loaded_specs, specs.transform_values { |folder| Struct.new(:full_gem_path).new(folder) }) do
+        require "#{@dir}/engines/shop/shop.rb"
+        Padrino::Reloader.lock!
+        start
+        assert_equal %w[true], bodies('/line')
+        edit_order
+        assert_equal %w[true new], bodies('/line', '/order')
+      end
     end
 
     { 'an initializer loaded' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") },
