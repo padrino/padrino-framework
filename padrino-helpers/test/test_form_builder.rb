@@ -1008,6 +1008,8 @@ describe 'FormBuilder' do
       standard_builder.select(:active, options: { 'Yes' => 'true' })
       standard_builder.select(:active, grouped_options: groups)
       assert_equal [markup, { 'Yes' => 'true' }, groups], given
+      standard_builder.select(:active, options: [['On', 1, 'green'], ['Off', 0, 'red']])
+      assert_equal [['On', 1, 'green'], ['Off', 0, 'red']], given.last
     end
 
     it 'should read the field once for a select' do

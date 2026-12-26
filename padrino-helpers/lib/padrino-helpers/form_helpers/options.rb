@@ -58,7 +58,8 @@ module Padrino
 
         def option_selected_in?(option_items, selected_values)
           option_items.any? do |caption, value, attributes|
-            attributes = option_tag_attributes(caption, value, attributes)
+            # An app's own options_for_select can take something else in the third place.
+            attributes = option_tag_attributes(caption, value, attributes.is_a?(Hash) ? attributes : nil)
             attributes[:selected] || option_is_selected?(attributes[:value], caption, selected_values)
           end
         end
