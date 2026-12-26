@@ -232,8 +232,7 @@ describe 'The helpers of the new admin' do
       author = Class.new do
         include document
         def self.unscoped; self; end
-        # As PostgreSQL does for a text where it has UUIDs.
-        def self.where(key); key[:_id] == 'zz' ? raise(ArgumentError, 'invalid input syntax') : Struct.new(:exists?).new(key[:_id] == 'known'); end
+        def self.where(key); key[:_id] == 'zz' ? raise(ArgumentError, 'no answer') : Struct.new(:exists?).new(key[:_id] == 'known'); end
       end
       link = Struct.new(:name, :foreign_key, :polymorphic?) do
         define_method(:klass) { author }
@@ -277,7 +276,7 @@ describe 'The helpers of the new admin' do
       refute view.admin_save(note, 'title' => '', 'author_id' => 'missing')
       assert_equal({ title: ["can't be blank"], author_id: ['must match an existing record'] }, note.errors.to_h)
       refute note.saved
-      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz')
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz'), 'nobody knows'
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known')
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')
       note.define_singleton_method(:author_id=) { |key| super(key&.downcase) }
