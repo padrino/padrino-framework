@@ -269,6 +269,7 @@ describe 'Email' do
         register Padrino::Mailer
         set :views, views
         set :delivery_method, :test
+        set :mailer_defaults, from: 'padrino@me.com', to: 'padrino@you.com'
         mailer :alpha do
           email(:provided) { provides :plain, :html; locals who: 'Ada'; render 'both' }
           email(:parts) do
