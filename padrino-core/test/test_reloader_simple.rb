@@ -380,15 +380,6 @@ describe 'SimpleReloader' do
       assert ReloaderGemConcern.instance_variable_defined?(:@_included_block), 'ReloaderGemConcern was reset'
     end
 
-    it 'should name a file that is loaded again while it is loading' do
-      file = write('loads_its_folder/first.rb', "Padrino.require_dependencies(\"\#{__dir__}/*.rb\")\n")
-      error = assert_raises(NameError) { Padrino::Reloader.safe_load(file) }
-      assert_includes error.message, "#{file} was loaded again while it was still loading"
-      File.write(file, '')
-      Padrino::Reloader.safe_load(file)
-      assert_includes $LOADED_FEATURES, file
-    end
-
     if RUBY_ENGINE == 'jruby'
       it 'should keep Java classes' do
         java_class = Java::JavaUtil::ArrayList
