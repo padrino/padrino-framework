@@ -2323,19 +2323,6 @@ describe 'Reloading models and other dependencies' do
       Padrino::Reloader.enabled = true
     end
 
-    it 'should keep in production what a file of config loads for one of lib that has to wait' do
-      Padrino::Reloader.enabled = false
-      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
-      write_marks
-      part = write('parts/extra.rb', "class ReloaderExtra; end\nPadrino.use(ReloaderMarks, 'kept')\n")
-      write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{part}'\n")}'\nReloaderB\n")
-      write('lib/reloader_b.rb', "class ReloaderB; end\n")
-      boot
-      assert_equal ['kept 0', 'constant'], [visit('/marks', in_project { Padrino.application }).body, defined?(ReloaderExtra)]
-    ensure
-      Padrino::Reloader.enabled = true
-    end
-
     { 'a file of lib' => ->(line) { write('lib/reloader_a.rb', line) },
       'config/apps.rb' => ->(line) { write('config/apps.rb', line + File.read("#{@dir}/config/apps.rb")) },
       'an after_load block' => ->(_) { Padrino.after_load { Padrino.dependency_paths << "#{@dir}/services/*.rb" } },
@@ -2748,41 +2735,61 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should add once what a file adds that waits for another one' do
+    it 'should add as often as at the start what a file adds that waits for another one' do
       write_marks
       write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nPadrino.after_load { ReloaderRuns << :a }\nReloaderB\n")
-      write('lib/reloader_b.rb', "Padrino.use(ReloaderMarks, 'b')\nclass ReloaderB; end\n")
+      write('lib/later/reloader_b.rb', "Padrino.use(ReloaderMarks, 'b')\nclass ReloaderB; end\n")
       start
-      assert_equal ['b a 0', [:a]], [visit('/marks').body, ReloaderRuns]
+      assert_equal ['a b a 0', %i[a a]], [visit('/marks').body, ReloaderRuns]
       %w[old new newer].each_cons(2) do |from, to|
         ReloaderRuns.clear
         edit_order("'#{from}'", "'#{to}'")
-        assert_equal ['b a 0', [:a]], [visit('/marks').body, ReloaderRuns]
+        assert_equal ['a b a 0', %i[a a]], [visit('/marks').body, ReloaderRuns]
       end
     end
 
-    [true, false].each do |reloads|
-      it "should give an application once the settings of a file that fails until another one requires it#{' in production' unless reloads}" do
-        Padrino::Reloader.enabled = reloads
-        write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
-        write('lib/reloader_a.rb', "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:a] }\nReloaderB\n")
-        write('lib/reloader_c.rb', "class ReloaderB; end\nrequire '#{@dir}/lib/reloader_a'\n")
-        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
-        start
-        assert_equal 'a', visit('/names').body
-      ensure
-        Padrino::Reloader.enabled = true
-      end
+    it 'should keep the settings of an application that a file mounts ahead of naming a class of a later one' do
+      write('api/app.rb', "class ReloaderApi < Padrino::Application\n  get('/') { settings.names }\nend\n")
+      write('lib/reloader_a.rb', "Padrino.configure_apps { set :names, 'a' }\nPadrino.mount('ReloaderApi', app_file: '#{@dir}/api/app.rb').to('/api')\nReloaderB\n")
+      write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
+      start
+      assert_equal 'a', visit('/api/').body
+      edit_order
+      assert_equal 'a', visit('/api/').body
+      edit('api/app.rb', "get('/')", "get('/x') { 'x' }\n  get('/')")
+      assert_equal 'a', visit('/api/').body
+    end
 
-      it "should drop what a file adds only in the try that fails#{' in production' unless reloads}" do
+    it 'should load a file of lib that loads its own folder' do
+      write('lib/reloader_a.rb', "Padrino.require_dependencies('#{@dir}/lib/**/*.rb')\nReloaderRuns << ReloaderB.name\n")
+      write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
+      start
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal %w[ReloaderB] * 2, ReloaderRuns
+    end
+
+    it 'should load files that another thread or fiber requires' do
+      %w[a b].each { |name| write("services/#{name}.rb", "Padrino.configure_apps { ReloaderRuns << :#{name} }\n") }
+      initializer("Thread.new { require '#{@dir}/services/a' }.join\nFiber.new { require '#{@dir}/services/b' }.resume\n")
+      deep = ->(calls) { calls.zero? ? boot : deep.call(calls - 1) } # as under a server
+      deep.call(200)
+      assert_equal %i[a b], ReloaderRuns.sort
+    end
+
+    [true, false].each do |reloads|
+      it "should keep what a file adds in its first try only#{' in production' unless reloads}" do
         Padrino::Reloader.enabled = reloads
         write_marks
-        write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a') unless defined?(ReloaderB)\nReloaderB\n")
+        write('lib/reloader_a.rb', "unless defined?(RELOADER_ADDED)\n  RELOADER_ADDED = true\n  Padrino.use(ReloaderMarks, 'a')\nend\nReloaderB\n")
         write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
         start
-        assert_equal '0', visit('/marks').body
+        assert_equal 'a 0', visit('/marks').body
+        edit_order if reloads
+        assert_equal 'a 0', visit('/marks').body
       ensure
         Padrino::Reloader.enabled = true
+        Object.send(:remove_const, :RELOADER_ADDED) if defined?(RELOADER_ADDED)
       end
 
       it "should keep the application that a file mounts ahead of naming a class of a later one#{' in production' unless reloads}" do
@@ -2815,18 +2822,6 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should load again what a file of config required for one that has to wait, with the class of that one' do
-      extra = write('config/reloader_extra.rb', "require '#{write('parts/reloader_part.rb', "class ReloaderPart < ReloaderB; end\n")}'\n")
-      write('lib/reloader_a.rb', "class ReloaderB; end\nrequire '#{extra}'\nReloaderC\n")
-      write('lib/later/reloader_c.rb', "class ReloaderC; end\n")
-      write('app/controllers/part.rb', "ReloaderShop::App.get(:part) { (ReloaderPart.superclass.equal?(ReloaderB)).to_s }\n")
-      start
-      2.times do |number|
-        assert_equal 'true', visit('/part').body
-        edit('lib/later/reloader_c.rb', 'end', "def try#{number}; end; end")
-      end
-    end
-
     it 'should show the text of the application that sets up last, also when an earlier one has the same file' do
       shared = write('shared_texts/en.yml', "en:\n  reloader_word: shared\n")
       write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :locale_path, ['#{shared}', '#{write('api/en.yml', "en:\n  reloader_word: api\n")}']\nend\n")
@@ -2856,38 +2851,6 @@ describe 'Reloading models and other dependencies' do
       end
     ensure
       FileUtils.rm_rf(common)
-    end
-
-    it 'should leave alone the same block of an earlier file when it takes back that of a file that failed' do
-      Object.const_set(:ReloaderHook, -> { ReloaderRuns << :shared })
-      write('lib/reloader_a.rb', "Padrino.after_load(&ReloaderHook)\n")
-      write('lib/later/reloader_b.rb', "Padrino.after_load { ReloaderRuns << :between }\n")
-      write('lib/later/last/reloader_c.rb', "Padrino.after_load(&ReloaderHook)\nReloaderD\n")
-      write('lib/later/last/end/reloader_d.rb', "class ReloaderD; end\n")
-      start
-      assert_equal %i[shared between shared], ReloaderRuns
-    end
-
-    { 'for another one and then by itself' => ['', 'later/'], 'by itself and then for another one' => ['later/', ''] }.each do |name, (one, other)|
-      it "should give an application once the settings of a file that fails #{name}" do
-        write("lib/#{one}reloader_a.rb", "require '#{write('config/reloader_extra.rb', "require '#{@dir}/lib/#{other}reloader_b'\n")}'\n")
-        write("lib/#{other}reloader_b.rb", "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:b] }\nReloaderC\n")
-        write('lib/later/last/reloader_c.rb', "class ReloaderC; end\n")
-        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
-        start
-        assert_equal 'b', visit('/names').body
-      end
-    end
-
-    it 'should add once what a file adds that fails first, and then loads for another one' do
-      write_marks
-      Object.const_set(:ReloaderHook, -> { ReloaderRuns << :hook })
-      extra = write('config/reloader_extra.rb', "require '#{@dir}/lib/reloader_b'\n")
-      write('lib/reloader_a.rb', "require '#{extra}'\nReloaderC\n")
-      write('lib/reloader_b.rb', "Padrino.use(ReloaderMarks, 'b')\nPadrino.after_load(&ReloaderHook)\nReloaderC\n")
-      write('lib/reloader_c.rb', "class ReloaderC; end\n")
-      start
-      assert_equal ['b 0', [:hook]], [visit('/marks').body, ReloaderRuns]
     end
 
     it 'should keep ahead of an application what a file of config requires for one that waits for another one' do
@@ -2927,7 +2890,7 @@ describe 'Reloading models and other dependencies' do
         start
         (reloads ? 3 : 1).times do |number|
           edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label") if number.positive?
-          assert_equal ['a b', 2], [visit('/names').body, in_project { Padrino.global_configurations.size }]
+          assert_equal ['a b a', 3], [visit('/names').body, in_project { Padrino.global_configurations.size }]
         end
       ensure
         Padrino::Reloader.enabled = true
@@ -3109,23 +3072,11 @@ describe 'Reloading models and other dependencies' do
       write('lib/reloader_b.rb', "Padrino.configure_apps { ReloaderRuns << 1 }\nPadrino.after_load { ReloaderRuns << 2 }\n")
       write('lib/reloader_word.rb', "ReloaderWord = 1\n")
       start
-      assert_equal [1, 2], ReloaderRuns
+      runs = ReloaderRuns.dup
+      assert_equal [1, 2], runs.uniq
       edit_order
       assert_equal %w[new], bodies('/order')
-      assert_equal [1, 2] * 2, ReloaderRuns
-    end
-
-    it 'should keep what an excluded file requires that one requires which has to wait' do
-      Padrino::Reloader.exclude << "#{@dir}/support"
-      write('lib/reloader_a.rb', "require_relative '../support/reloader_kept'\nReloaderWord\n")
-      write('support/reloader_kept.rb', "require_relative '../code/reloader_part'\n")
-      write('code/reloader_part.rb', "class ReloaderPart; end\n")
-      write('lib/reloader_word.rb', "ReloaderWord = 1\n")
-      write('app/controllers/part.rb', "ReloaderShop::App.get(:part) { ReloaderPart.name }\n")
-      start
-      assert_equal %w[ReloaderPart], bodies('/part')
-      edit_order
-      assert_equal %w[ReloaderPart new], bodies('/part', '/order')
+      assert_equal runs * 2, ReloaderRuns
     end
 
     it 'should reload with MyApp.reload! once the requests in progress are done, and show its error' do

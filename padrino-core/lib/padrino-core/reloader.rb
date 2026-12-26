@@ -762,7 +762,6 @@ module Padrino
     #
     def give_up(file, required = [])
       unload([file, *required])
-      loaders.each { |other, loader| loaders[other] = other if loader == file } # those stay, in a place of their own
     end
 
     def remove_constants(constants, paths, modules)
