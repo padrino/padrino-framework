@@ -238,15 +238,22 @@ module Padrino
           logger.exception e, :short
           logger.error "Failed to load #{file}; removing partially defined constants"
         end
-        # With what it loaded meanwhile, which may have opened its class again, or added to Padrino.
-        unload([file, *($LOADED_FEATURES - features)])
+        undo_load(file, features)
         retry if remove_mismatched(e, removed)
         settled = true
         raise
       ensure
         loading_files.delete(file)
-        unload([file, *($LOADED_FEATURES - features)]) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
+        undo_load(file, features) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
       end
+    end
+
+    ##
+    # Unloads a file that failed with what it loaded meanwhile, which may have opened its class again or added to
+    # Padrino, for the next try to run. What only a file that stays had required wouldn't run then.
+    #
+    def undo_load(file, features)
+      unload([file, *($LOADED_FEATURES - features - own_files.to_a)])
     end
 
     ##

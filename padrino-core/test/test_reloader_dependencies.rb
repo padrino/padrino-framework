@@ -2633,6 +2633,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal [1, 2] * 2, ReloaderRuns
     end
 
+    it 'should keep what an excluded file requires that one requires which has to wait' do
+      Padrino::Reloader.exclude << "#{@dir}/support"
+      write('lib/reloader_a.rb', "require_relative '../support/reloader_kept'\nReloaderWord\n")
+      write('support/reloader_kept.rb', "require_relative '../code/reloader_part'\n")
+      write('code/reloader_part.rb', "class ReloaderPart; end\n")
+      write('lib/reloader_word.rb', "ReloaderWord = 1\n")
+      write('app/controllers/part.rb', "ReloaderShop::App.get(:part) { ReloaderPart.name }\n")
+      start
+      assert_equal %w[ReloaderPart], bodies('/part')
+      edit_order
+      assert_equal %w[ReloaderPart new], bodies('/part', '/order')
+    end
+
     it 'should reload with MyApp.reload! once the requests in progress are done, and show its error' do
       write('app/controllers/slow.rb', "ReloaderShop::App.get(:slow) { ReloaderRuns << :in; sleep 0.2; ReloaderOrder.new.label }\n")
       start
