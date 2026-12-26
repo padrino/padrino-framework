@@ -1,1 +1,0 @@
-- FIX #TBD `padrino g project --tiny -t none` finishes instead of stopping with a NameError, and `-d none` no longer adds `PadrinoTasks.use(:database)` and `PadrinoTasks.use(:none)` to the project's Rakefile (@nesquena)
