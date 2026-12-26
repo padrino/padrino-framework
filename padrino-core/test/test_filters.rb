@@ -2511,6 +2511,37 @@ describe 'Filters' do
       end
     end
 
+    it 'runs Sinatra filters once, before it looks for a route, as Sinatra does' do
+      events = []
+      define = proc do
+        set :environment, :test
+        set :raise_errors, false
+        before { params[:page] ||= '1' }
+        before { events << request.path_info }
+        before('/old/*') { request.path_info = "/posts/#{params[:splat].first}" }
+        before('/private/*') { raise ArgumentError }
+        error(ArgumentError) { 'private' }
+        not_found { "nothing on page #{params[:page]}" }
+        get('/passed') { "parent #{params[:page]}" }
+      end
+      routes = proc do
+        get('/posts/?:page?') { "page #{params.fetch('page')}" }
+        get('/passed') { pass }
+      end
+      sinatra = Class.new(Class.new(Sinatra::Base, &define), &routes)
+      parent = Class.new(Class.new(Sinatra::Base, &define)) { register Padrino::Routing }
+      apps = [Class.new(Sinatra::Base) { class_eval(&define); register Padrino::Routing; class_eval(&routes) }, Class.new(parent, &routes)]
+
+      { '/posts' => 'page 1', '/posts/3' => 'page 3', '/posts?page=2' => 'page 2', '/old/7' => 'page 7', '/private/any' => 'private',
+        '/none' => 'nothing on page 1', '/passed' => 'parent 1' }.each do |url, expected|
+        [sinatra, *apps].each do |app|
+          events.clear
+          assert_equal expected, Rack::MockRequest.new(app).get(url).body, url
+          assert_equal [url[/[^?]+/]], events
+        end
+      end
+    end
+
     it 'gives an error block and after filters the params that a Sinatra filter raised with' do
       define = proc do
         set :environment, :test

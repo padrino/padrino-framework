@@ -1151,7 +1151,19 @@ module Padrino
 
       def filter!(type, base = settings)
         filter! type, base.superclass if base.superclass.respond_to?(:filters)
-        base.filters[type].each { |block| run_filter(block) }
+        base.filters[type].each { |block| instance_eval(&block) unless block.is_a?(Array) }
+      end
+
+      # Tells if there are filters that Sinatra defined, before this extension was registered or in a
+      # parent class. Each is a pattern, conditions and a block.
+      def sinatra_filters?(type, base = settings)
+        base.filters[type].any?(Array) || (base.superclass.respond_to?(:filters) && sinatra_filters?(type, base.superclass))
+      end
+
+      # Runs them as Sinatra does: once, whatever the route is.
+      def sinatra_filter!(type, base = settings)
+        sinatra_filter! type, base.superclass if base.superclass.respond_to?(:filters)
+        base.filters[type].each { |filter| process_route(*filter) if filter.is_a?(Array) }
       end
 
       # Runs the app's before filters for the route being tried. Each runs to its end at most once
@@ -1160,26 +1172,11 @@ module Padrino
       def before_filter!(base = settings)
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
-          next if @_ran_filters[block]
-          next if Filter::SKIPPED.equal?(run_filter(block))
+          next if block.is_a?(Array) || @_ran_filters[block]
+          next if Filter::SKIPPED.equal?(instance_eval(&block))
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
-        end
-      end
-
-      # A filter that Sinatra defined is a pattern, conditions and a block. Sinatra takes what the pattern
-      # captured out of params afterwards, and the route's own values come later. Here they are in params
-      # already, so they are put back, unless Sinatra kept the params of a filter that raised.
-      def run_filter(filter)
-        return instance_eval(&filter) unless filter.is_a?(Array)
-
-        route_params = @params.slice(*@_route_keys)
-        begin
-          process_route(*filter)
-          nil
-        ensure
-          @params.update(route_params) unless @env['sinatra.error.params']
         end
       end
 
@@ -1207,6 +1204,7 @@ module Padrino
         force_encoding(@params)
         invoke do
           static! if settings.static? && (request.get? || request.head?)
+          sinatra_filter! :before
           route!
         end
       rescue ::Exception => e
@@ -1214,7 +1212,7 @@ module Padrino
         invoke { handle_exception!(e) }
       ensure
         begin
-          filter! :after unless env['sinatra.static_file']
+          after_filters! unless env['sinatra.static_file']
         rescue ::Exception => e
           # The error page is already set, so this error can't replace it; log it instead of losing it.
           if @env['sinatra.error']
@@ -1223,6 +1221,17 @@ module Padrino
             invoke { handle_exception!(e) }
           end
         end
+      end
+
+      # Sinatra takes what a filter's path captured out of params again, so its filters get a copy.
+      def after_filters!
+        if sinatra_filters?(:after)
+          route_params = @params
+          @params = Sinatra::IndifferentHash[@params]
+          sinatra_filter! :after
+          @params = route_params
+        end
+        filter! :after
       end
 
       def route!(base = settings, pass_block = nil, level_params = nil)
@@ -1270,7 +1279,7 @@ module Padrino
         captured_params = captures_from_params(params)
         params_before_route = @params.dup
         @_params_after_filters = nil
-        @_route_keys = route_keys = []
+        route_keys = []
 
         # A value the path gave wins over the query or body. A query or body value is left as the
         # before filters left it (a changed one isn't reset, a removed one isn't brought back).
