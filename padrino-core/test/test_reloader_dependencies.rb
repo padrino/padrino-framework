@@ -2743,6 +2743,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['b 0', [:hook]], [visit('/marks').body, ReloaderRuns]
     end
 
+    it 'should keep ahead of an application what a file of config requires for one that waits for another one' do
+      write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{@dir}/parts/names'\n")}'\nReloaderB\n")
+      write('lib/reloader_b.rb', "class ReloaderB; end\n")
+      write('parts/names.rb', "Padrino.configure_apps { set :names, 'part' }\n")
+      write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names }\n")
+      start
+      assert_equal 'part', visit('/names').body
+      2.times do |number|
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal ['part', 1], [visit('/names').body, in_project { Padrino.global_configurations.size }]
+      end
+    end
+
     [true, false].each do |reloads|
       it "should give an application the settings of a file that waits for another one, #{reloads ? 'and again after an edit' : 'in production'}" do
         Padrino::Reloader.enabled = reloads

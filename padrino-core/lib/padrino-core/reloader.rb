@@ -767,6 +767,7 @@ module Padrino
     def give_up(file, required)
       journal.leave(file, required)
       unload([file, *required], keep: true)
+      loaders.each { |other, loader| loaders[other] = other if loader == file } # those stay, in a place of their own
     end
 
     def take_back(steps)
