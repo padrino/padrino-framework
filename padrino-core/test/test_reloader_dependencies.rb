@@ -2947,6 +2947,31 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['own late', 'own late', 'own late', 'new late'], [*answers, visit('/word').body]
     end
 
+    it 'should drop the texts of an application that is no longer mounted' do
+      word = ->(name) { "en:\n  reloader_word: #{name}\n" }
+      write('app/locale/en.yml', word['app'])
+      write('two/locale/en.yml', word['two'])
+      file = write('two/app.rb', "class ReloaderTwo < Padrino::Application\n  set :reload, true\nend\n")
+      write('config/apps.rb', File.read("#{@dir}/config/apps.rb") + "\nPadrino.mount('ReloaderTwo', app_file: '#{file}').to('/two')\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      start
+      answers = [visit('/word').body]
+      edit('config/apps.rb', "\nPadrino.mount('ReloaderTwo'", "\n# ('ReloaderTwo'")
+      assert_equal %w[two app], [*answers, visit('/word').body]
+    end
+
+    it 'should load an application that an initializer requires ahead of lib' do
+      file = write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\n  set :early, !defined?(ReloaderLate)\n" \
+        "  get('/') { [settings.early, settings.sessions].join(' ') }\nend\n")
+      write('lib/reloader_late.rb', "class ReloaderLate; end\nPadrino.configure_apps { enable :sessions }\n")
+      initializer("require '#{file}'\n")
+      write('config/apps.rb', File.read("#{@dir}/config/apps.rb").sub("to('/')", "to('/shop')") + "\nPadrino.mount('ReloaderApi', app_file: '#{file}').to('/api')\n")
+      start
+      assert_equal ['true false'], bodies('/api/')
+      edit_order
+      assert_equal ['true false'], bodies('/api/')
+    end
+
     it 'should put the texts of a file that lib or a controller starts to add where a start does' do
       word = ->(name) { "en:\n  reloader_word: #{name}\n  reloader_#{name}: #{name}\n" }
       files = %w[init lib ours].to_h { |name| [name, write("texts/#{name}.yml", word.call(name))] }

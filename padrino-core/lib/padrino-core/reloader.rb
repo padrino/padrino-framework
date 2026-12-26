@@ -367,6 +367,7 @@ module Padrino
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
+      I18n.load_path -= app_locale_files if defined?(I18n) # each application that is still mounted adds its own again
       keep_lists { last.late_hooks.each(&:call) }
       last.late_hooks.clear # a second try has no classes left for them
       restore_lists(last.lists)

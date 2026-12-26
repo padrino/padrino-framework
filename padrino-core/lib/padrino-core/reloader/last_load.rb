@@ -66,10 +66,10 @@ module Padrino
       # The files of Padrino.dependency_paths with those that boot.rb or a file of config loaded, each behind
       # the ones that had loaded ahead of it: a file that opens a model again needs the model first. A part that
       # another file requires comes with that one, which may have to wait for others. What an initializer required
-      # comes first.
+      # comes first, an application too.
       #
       def boot_files(dependencies)
-        ahead = @ahead & dependencies
+        ahead = @ahead & (dependencies | @app_files)
         dependencies -= ahead
         behind = (loaded_files - ahead - dependencies - @parts.to_a).group_by do |file|
           dependencies.rindex { |other| places.fetch(other, Float::INFINITY) < places.fetch(file, -1) }
