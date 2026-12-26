@@ -153,11 +153,26 @@ module Padrino
     end
 
     ##
-    # Remembers the root of an application ahead of the one that its mount sets (see #with_own_roots).
+    # Remembers the root that the application sets itself, if it does, ahead of the one that its mount sets.
     #
     # @private
     def record_root(app)
-      app.instance_variable_set(:@_own_root, app.method(:root).unbind) unless app.instance_variable_defined?(:@_own_root)
+      return if app.instance_variable_defined?(:@_own_root)
+      app.instance_variable_set(:@_own_root, (app.method(:root).unbind if app.singleton_class.method_defined?(:root, false)))
+    end
+
+    ##
+    # Gives an application that a reload defines the root it has as the server starts, when none is mounted yet: what
+    # it inherits from one that stayed is the root of that one's mount.
+    #
+    # @private
+    def inherit_root(app)
+      return unless @own_roots && app.ancestors.any? { |parent| parent.instance_variable_defined?(:@_own_root) }
+      own = app.ancestors.grep(Class).lazy.filter_map do |parent|
+        next parent.instance_variable_get(:@_own_root) if parent.instance_variable_defined?(:@_own_root)
+        parent.method(:root).unbind if parent.singleton_class.method_defined?(:root, false)
+      end.first
+      app.extend(::Module.new { define_method(:root) { own.bind(self).call } }.tap { |inherited| @own_roots << inherited })
     end
 
     ##
@@ -390,7 +405,8 @@ module Padrino
       restore_lists(last.lists)
       @journal = Journal.new(last.journal) { |source| !run_again?(source, last.staying, last.again) }
       restore_lists(last.untold)
-      with_own_roots(last.apps) { load_files(last, constants) }
+      with_own_roots { load_files(last, constants) }
+      finish_apps(last)
       record_deleted(last)
       @last_load = nil
     end
@@ -412,33 +428,29 @@ module Padrino
       waiting = (last.files | dependency_files) - MTIMES.keys - listed_files(reloadable_apps)
       Padrino.require_dependencies(waiting, track: true, partly: true) # some may need a controller
       journal.finish
+    end
+
+    def finish_apps(last)
       Padrino.mounted_apps.each(&:remount).each do |mounted|
         add_texts(mounted.app_obj) # one that stays isn't set up again
         mounted.setup_application!
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
-      reload_texts # with those of an application that stays
+      reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
     end
 
     ##
-    # Runs the block while these applications have the root they had ahead of their mount: when one stays, a
-    # subclass that the block defines inherits from it what it does as the server starts. The mount sets it again.
+    # Runs the block while a class that it defines finds its root as the server starts (see #inherit_root).
     #
-    def with_own_roots(apps)
-      apps = apps.select { |app| app.instance_variable_defined?(:@_own_root) }
-      roots = apps.to_h { |app| [app, app.method(:root).unbind] }
-      apps.each { |app| replace_root(app, app.instance_variable_get(:@_own_root)) }
+    def with_own_roots
+      @own_roots = []
       yield
-      loaded = true
     ensure
-      roots&.each { |app, root| replace_root(app, root) } unless loaded # it still answers
-    end
-
-    def replace_root(app, root)
-      with_silence { app.singleton_class.define_method(:root, root) }
+      @own_roots&.each { |inherited| inherited.remove_method(:root) }
+      @own_roots = nil
     end
 
     def last_load(all, app)
@@ -470,7 +482,7 @@ module Padrino
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
-                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady_folders, apps: Padrino.mounted_apps.map(&:app_obj).uniq)
+                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady_folders, apps: mounted_applications)
     end
 
     ##
@@ -725,10 +737,18 @@ module Padrino
       return @last_load.steady if @last_load # one that failed can have ended ahead of a mount
       folders = Padrino.mounted_apps.flat_map do |app|
         reloads = reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)
-        [app.app_root, app.app_file].map { |path| [File.expand_path(path), reloads] }
+        [app.app_root, File.dirname(app.app_file), app.app_file].map { |path| [File.expand_path(path), reloads] }
       end
       return [] if folders.all?(&:last)
       folders.sort_by { |folder, reloads| [-folder.size, reloads ? 0 : 1] }
+    end
+
+    ##
+    # The mounted applications, each with whether it reloads: as of the last reload that didn't fail.
+    #
+    def mounted_applications
+      return @last_load.apps if @last_load
+      Padrino.mounted_apps.map(&:app_obj).to_h { |app| [app, app_reloads?(app)] }
     end
 
     def steady_file?(file, folders)
@@ -1039,19 +1059,19 @@ module Padrino
     end
 
     ##
-    # Runs the block with the texts that a start has by then: without those of the applications, which come as they are
-    # set up, the files that are gone, and what a reload that failed had added.
+    # Runs the block with the texts that a start has by then: without those of the applications that reload, which come
+    # as they are set up, the files that are gone, and what a reload that failed had added.
     #
     def without_app_texts
       return yield unless defined?(I18n)
-      apps = @last_load ? @last_load.apps : Padrino.mounted_apps.map(&:app_obj)
-      texts.restore(apps, failed: !@last_load.nil?)
+      apps = mounted_applications
+      texts.restore(apps.keys, staying: apps.reject { |_, reloads| reloads }.keys, failed: !@last_load.nil?)
       I18n.reload!
       yield
       loaded = true
     ensure
       unless loaded || apps.nil? # they still answer
-        texts.list(apps)
+        texts.list(apps.keys)
         I18n.reload!
       end
     end

@@ -28,7 +28,7 @@ module Padrino
       # The folders of the applications that were mounted, with whether each reloads, if one doesn't.
       attr_reader :steady
 
-      # The applications that were mounted.
+      # The applications that were mounted, each with whether it reloads.
       attr_reader :apps
 
       ##

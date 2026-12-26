@@ -45,6 +45,7 @@ module Padrino
       def inherited(base)
         begun_at = Time.now
         super(base)
+        Reloader.inherit_root(base)
         base.prerequisites.replace(self.prerequisites.dup)
         base.default_configuration!
         logger.devel :setup, begun_at, base

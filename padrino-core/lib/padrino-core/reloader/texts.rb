@@ -20,12 +20,12 @@ module Padrino
       end
 
       ##
-      # Leaves out the files of the applications, those that are gone, where I18n would stop, and what a reload that
-      # failed had added.
+      # Leaves out the files of the applications but for those that stay, the files that are gone, where I18n would
+      # stop, and what a reload that failed had added.
       #
-      def restore(apps, failed: false)
+      def restore(apps, staying: [], failed: false)
         take(apps) unless failed && @order
-        list([])
+        list(staying)
       end
 
       ##

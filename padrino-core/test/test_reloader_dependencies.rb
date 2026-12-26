@@ -3208,6 +3208,37 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should leave an application that does not reload alone while the code loads' do
+      mount_with_texts('Gem', reload: false)
+      write('Gem/locale/en.yml', word('gem'))
+      write('alt/keep.rb', '')
+      edit('config/apps.rb', "app.rb').to('/Gem')", "app.rb', app_root: '#{@dir}/alt').to('/Gem')")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative 'part'\nclass ReloaderGem")
+      write('Gem/part.rb', "ReloaderGemPart = 'part'\n")
+      write('alt/controllers/part.rb', "ReloaderGem.get(:part) { ReloaderGemPart }\n")
+      write('lib/zeta.rb', "ReloaderSeen = defined?(ReloaderGem) && [ReloaderGem.root, I18n.t(:reloader_word)]\n")
+      start
+      reload
+      2.times do |number|
+        write('models/reloader_order.rb', "#{File.read("#{@dir}/models/reloader_order.rb")}# #{number}\n")
+        assert_equal 'part', visit('/Gem/part').body
+        assert_equal ["#{@dir}/alt", 'gem'], ReloaderSeen
+      end
+    end
+
+    it 'should give a class that inherits from ones that do not reload the root it has at the start' do
+      mount_with_texts('Gem', reload: false)
+      write('two/app.rb', "class ReloaderTwo < ReloaderGem\nend\n")
+      write('three/app.rb', "class ReloaderThree < ReloaderTwo\n  set :reload, true\nend\n")
+      write('three/controllers/part.rb', "class ReloaderPart < ReloaderGem; end\nReloaderThree.get(:roots) { [ReloaderThree, ReloaderPart].map(&:root).join(' ') }\n")
+      mounts = %w[Two Three].map { |name| "Padrino.mount('Reloader#{name}', app_file: '#{@dir}/#{name.downcase}/app.rb').to('/#{name}')\n" }
+      write('config/apps.rb', mounts.join + File.read("#{@dir}/config/apps.rb"))
+      start
+      answers = [visit('/Three/roots').body]
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal ["#{@dir}/three #{@dir}/Gem"] * 2, [*answers, visit('/Three/roots').body]
+    end
+
     it 'should leave an application that does not reload as it is when it changes along with a model that fails' do
       mount_with_texts('Gem', reload: false)
       write('Gem/controllers/list.rb', "ReloaderGem.get(:list) { 'list' }\n")
