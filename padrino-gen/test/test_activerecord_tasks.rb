@@ -185,6 +185,22 @@ describe 'ActiveRecord tasks' do
     assert_includes rake('staying').first, 'CALLS []'
   end
 
+  it 'should not connect if only models do and no task connected' do
+    fake_server_boot('postgresql', missing: false, connected: false)
+    File.write(File.join(@root, 'Rakefile'), "task(staying: :skeleton) { with_all_databases {} }\n", mode: 'a')
+    assert_includes rake('staying').first, 'CALLS []'
+  end
+
+  it 'should migrate the database that tasks use, not a replica listed before it, if only models connect' do
+    boot = File.join(@root, 'config', 'boot.rb')
+    source = File.read(boot).sub(/^ *ActiveRecord::Base.establish_connection.*\n/, '')
+    source.sub!('{ development: {', "{ development: { reader: { adapter: 'sqlite3', database: Padrino.root('db', 'reader.db'), replica: true }, writer: {")
+    File.write(boot, source.sub(' } }', ' } } }'))
+    rake 'ar:create', 'ar:migrate'
+    assert migrated?(database)
+    refute File.exist?(File.join(@root, 'db', 'reader.db'))
+  end
+
   it 'should migrate the database of the environment after creating or dropping others' do
     boot = File.join(@root, 'config', 'boot.rb')
     File.write(boot, File.read(boot).sub(' } }', " }, test: { adapter: 'sqlite3', database: Padrino.root('db', 'test.db') } }"))
