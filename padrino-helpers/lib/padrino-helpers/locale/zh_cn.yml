@@ -92,8 +92,8 @@ zh_cn:
         one:   "一年多"
         other: "%{count} 年多"
       almost_x_years:
-        one:   "已经一年"
-        other: "已经 %{count} 年"
+        one:   "接近一年"
+        other: "接近 %{count} 年"
   models:
     errors:
       template:

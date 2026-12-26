@@ -2,12 +2,12 @@ es:
   padrino:
     admin:
       login:
-        title: "Login"
-        email: "Email"
-        password: "contraseña"
-        bypass: "Bypass de acceso?"
-        sign_in: "registrarse"
-        error: "Tu email o password están equivocados."
+        title: "Iniciar sesión"
+        email: "Correo"
+        password: "Contraseña"
+        bypass: "¿Omitir inicio de sesión?"
+        sign_in: "Iniciar sesión"
+        error: "Correo electrónico o contraseña incorrectos."
       save: "Guardar"
       save_and_continue: "Guardar y continuar"
       cancel: "Cancelar"
@@ -19,7 +19,7 @@ es:
       confirm: "¿Estás seguro?"
       created_at: "Creado el"
       all: "Todos"
-      profile: "Modificá tu perfil"
+      profile: "Modifica tu perfil"
       settings: "Configuración"
       logout: "Salir del administrador"
       select_all: "Seleccionar todos"
@@ -37,17 +37,17 @@ es:
       update_success: "%{model} con ID %{id} fue actualizado correctamente."
       update_error: "No se pudo actualizar %{model}."
       update_warning: "No se pudo encontrar %{model} con ID %{id}"
-      delete_title: "Elminar %{model}?"
+      delete_title: "¿Eliminar %{model}?"
       delete_success: "%{model} con ID %{id} fue eliminado."
       delete_error: "¡No se pudo eliminar %{model}!"
       delete_warning: "No se pudo encontrar %{model} con ID %{id}."
-      destroy_many_error: "Tenés que seleccionar al menos un %{model} a eliminar."
+      destroy_many_error: "Debes seleccionar al menos un %{model} para eliminar."
       destroy_many_success: "%{model} %{ids} eliminados."
       custom_errors:
         title: "Error"
         '403':
           title: "Error 403"
-          description: "prohibido"
+          description: "Prohibido"
         '404':
           title: "Error 404"
           description: "No se encuentra"
