@@ -243,6 +243,18 @@ describe 'AssetTagHelpers' do
       assert_html_has_tag(actual_html, :a, href: 'mailto:test@demo.com?subject=hello', content: 'My Email')
     end
 
+    it 'should take mail options with string keys' do
+      actual_html = mail_to('test@demo.com', 'My Email', 'subject' => 'Hi there', 'cc' => 'foo@test.com', 'class' => 'demo')
+      assert_html_has_tag(actual_html, :a, href: 'mailto:test@demo.com?subject=Hi%20there&cc=foo@test.com', class: 'demo', content: 'My Email')
+      refute_match(/subject="/, actual_html)
+    end
+
+    it 'should take mail options from an indifferent hash' do
+      actual_html = mail_to('test@demo.com', 'My Email', Sinatra::IndifferentHash[subject: 'Hi there', cc: 'foo@test.com'])
+      assert_html_has_tag(actual_html, :a, href: 'mailto:test@demo.com?subject=Hi%20there&cc=foo@test.com', content: 'My Email')
+      refute_match(/subject="/, actual_html)
+    end
+
     it 'should display mail link element in haml' do
       get '/haml/mail_to'
       assert_response_has_tag 'p.simple a', href: 'mailto:test@demo.com', content: 'test@demo.com'

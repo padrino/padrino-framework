@@ -1,0 +1,1 @@
+- FIX #2675 mail_to takes cc, bcc, subject and body given with string keys (@basil-k-aji-dev)
