@@ -185,7 +185,7 @@ describe 'Message settings' do
         register Padrino::Mailer
         define_singleton_method(:`) { |_command| '' }
       end
-      message = @app.mailer(:sample) { email(:hello) { via :sendmail } }.messages[:hello].call
+      message = @app.mailer(:sample) { email(:hello) { subject 'Hi' } }.messages[:hello].call
       assert_equal Mail::Sendmail::DEFAULTS[:location], message.delivery_method.settings[:location]
     end
 
@@ -557,6 +557,35 @@ describe 'Message settings' do
       email = @app.email(content_type: nil, cc: nil) { body 'a < b' }
       assert_equal [['text/plain'], nil], [received(email), email.cc]
     end
+  end
+
+  it 'should keep the body of an email given as a hash with a transfer encoding' do
+    mail_app
+    [{ add_file: { filename: 'a.csv', content: 'x' } }, { html_part: 'Hi' }].each do |other|
+      email = @app.email(to: 'you@padrino.com', from: 'message@padrino.com', content_transfer_encoding: 'base64', body: 'Hello there', **other)
+      assert_equal ['text/plain', 'Hello there'], received(email)[1]
+    end
+  end
+
+  it 'should keep the parts of an email whose attributes name the type of one' do
+    mail_app
+    email = @app.email(content_type: 'text/html', to: 'you@padrino.com', from: 'message@padrino.com') do
+      text_part 'Text'
+      html_part 'HTML'
+    end
+    assert_equal ['multipart/alternative', ['text/plain', 'Text'], ['text/html', 'HTML']], received(email)
+  end
+
+  it 'should give templates the constants of the app' do
+    names = %i[SETTINGS BODIES PARTS SHARED_TEMPLATES].reject { |name| Object.const_defined?(name) }
+    names.each { |name| Object.const_set(name, "own #{name.downcase}") }
+    view('sample/constants.erb', names.join(' ').gsub(/\w+/, '<%= \0 %>'))
+    mail_app
+    whole = deliver { render 'sample/constants' }
+    part = deliver { html_part { render 'sample/constants' } }.html_part
+    assert_equal [names.map { |name| "own #{name.downcase}" }.join(' ')] * 2, [whole.body.to_s, part.body.to_s]
+  ensure
+    names.each { |name| Object.send(:remove_const, name) }
   end
 
   it 'should take the names of content types in content_type and in defaults' do
