@@ -383,7 +383,7 @@ module Padrino
       keep_lists { last.late_hooks.each(&:call) }
       last.late_hooks.clear # a second try has no classes left for them
       restore_lists(last.lists)
-      @journal = Journal.new(last.journal) { |source| !run_again?(source, last.staying) }
+      @journal = Journal.new(last.journal) { |source| !run_again?(source, last.staying, last.again) }
       restore_lists(last.untold)
 
       forget_columns(last.classes)
@@ -415,19 +415,20 @@ module Padrino
       constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems
       # The file of a constant to keep runs again only when it's edited itself.
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
-      staying = Set.new(project_files(all) - (tracked_files | set_up) + locale_files + kept)
-      mounted = lasting(journal.steps, :mounted_apps, staying).map(&:app_obj)
+      staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
+      again = source_paths(MTIMES.keys - staying.to_a)
+      mounted = lasting(journal.steps, :mounted_apps, staying, again).map(&:app_obj)
       places = last_places
       own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
       own_files.subtract(autoloaded_files(own_files))
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = journal.behind(:before_load, :before_load).flat_map(&:added)
-      later_hooks = lasting(journal.behind(:after_load, :after_load), :after_load, staying)
+      later_hooks = lasting(journal.behind(:after_load, :after_load), :after_load, staying, again)
       classes = constants.select(&:class?).map(&:value)
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
-      LastLoad.new(places: places, parts: parts.dup, staying: staying, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
+      LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes, late_hooks: late_hooks, later_hooks: later_hooks)
     end
 
@@ -472,16 +473,16 @@ module Padrino
     ##
     # Tells if a reload runs the file or hook again: any that is the project's, but for those that stay.
     #
-    def run_again?(source, staying)
+    def run_again?(source, staying, again)
       return false if source.nil?
-      !source.is_a?(String) || (project_file_pattern.match?(source) && !staying.include?(source))
+      !source.is_a?(String) || again.include?(source) || (project_file_pattern.match?(source) && !staying.include?(source))
     end
 
     ##
     # The entries of that list, of these steps, which a reload doesn't add again.
     #
-    def lasting(steps, name, staying)
-      steps = steps.select { |step| step.list == name && !step.undone && !run_again?(step.owner, staying) }
+    def lasting(steps, name, staying, again)
+      steps = steps.select { |step| step.list == name && !step.undone && !run_again?(step.owner, staying, again) }
       steps.flat_map(&:added)
     end
 
@@ -790,8 +791,7 @@ module Padrino
     # Yields those of the files that have loaded since, unless they came with it.
     #
     def load_left_out
-      left_out.keys.each do |file|
-        next unless $LOADED_FEATURES.include?(file)
+      left_out.keys.select { |file| $LOADED_FEATURES.include?(file) }.each do |file|
         while (other = left_out[file].first)
           yield other unless $LOADED_FEATURES.include?(other)
           loaders[other] = file # which has the place that a reload loads it in

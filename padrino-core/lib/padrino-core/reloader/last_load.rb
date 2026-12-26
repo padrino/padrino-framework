@@ -10,6 +10,9 @@ module Padrino
       # place of each file in the order of that load, for those that no folder of Padrino.dependency_paths has.
       attr_reader :staying, :set_up, :places
 
+      # The files that run again, also by the names that Ruby has for them behind a symlink.
+      attr_reader :again
+
       # The Journal of that load, with what Padrino's lists had, and what of that isn't in it.
       attr_reader :journal, :lists, :untold
 
@@ -28,10 +31,11 @@ module Padrino
       # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, parts:, staying:, own:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:)
+      def initialize(places:, parts:, staying:, again:, own:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:)
         @places = places
         @parts = parts
         @staying = staying
+        @again = again
         @own = own
         @loaders = loaders
         @loaded = loaded
