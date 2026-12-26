@@ -2719,6 +2719,51 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should put a new line of a file that an initializer requires ahead of what follows in the initializer' do
+      write_marks
+      file = write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\n")
+      initializer("require '#{file}'\nPadrino.use(ReloaderMarks, 'c')\n")
+      start
+      edit('lib/reloader_a.rb', "'a')", "'a')\nPadrino.use(ReloaderMarks, 'b')")
+      assert_equal 'a b c 0', visit('/marks').body
+    end
+
+    it 'should keep the order of what files add that require each other for an initializer' do
+      write_marks
+      inner = write('lib/reloader_b.rb', "Padrino.use(ReloaderMarks, 'b')\n")
+      outer = write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nrequire '#{inner}'\nPadrino.use(ReloaderMarks, 'c')\n")
+      initializer("require '#{outer}'\nPadrino.use(ReloaderMarks, 'd')\n")
+      start
+      %w[old new].each_cons(2) { |from, to| edit_order("'#{from}'", "'#{to}'") }
+      assert_equal 'a b c d 0', visit('/marks').body
+    end
+
+    it 'should keep an entry that a file of config inserts behind others that go' do
+      write_marks
+      extra = write('config/reloader_extra.rb', "Padrino.middleware.insert(2, [ReloaderMarks, ['c'], nil])\n")
+      write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nPadrino.use(ReloaderMarks, 'b')\n")
+      write('lib/reloader_b.rb', "require '#{extra}'\n")
+      start
+      File.delete("#{@dir}/lib/reloader_a.rb")
+      assert_equal 'c 0', visit('/marks').body
+    end
+
+    it 'should not keep the code of earlier loads, nor notes of them' do
+      write_marks
+      write('models/reloader_kept.rb', "class ReloaderKept; end\n")
+      hook = write('config/reloader_hook.rb', "Padrino.after_load { Padrino.use(ReloaderMarks, 'late') }\n")
+      write('app/controllers/home.rb', "require '#{hook}'\nReloaderShop::App.get(:home) { 'home' }\n")
+      start
+      visit('/home')
+      reloads = lambda do |count|
+        count.times { |number| [edit('models/reloader_kept.rb', '; end', "; end # #{number}"), visit('/home')] }
+        in_project { Padrino::Reloader.journal.steps.size }
+      end
+      assert_equal(*[2, 8].map(&reloads))
+      GC.start
+      assert_operator ObjectSpace.each_object(Class).count { |kept| kept.name == 'ReloaderKept' }, :<, 5
+    end
+
     it 'should go on at once with a reload that was interrupted' do
       Object.const_set(:ReloaderStop, Class.new(Exception)) # rubocop:disable Lint/InheritException
       start

@@ -54,7 +54,6 @@ module Padrino
         Reloader.lists { |_, list| list.each { |entry| present[entry] = true } }
         last.steps.each do |step|
           stays = yield(step.owner)
-          next if stays && step.undone
           step = step.only(present) if stays
           stays ? @lasting[step] = true : (@places[step.place] ||= []) << @coming.size
           @hooks << @coming.size if step.number == :start && step.sources.first.is_a?(Symbol)

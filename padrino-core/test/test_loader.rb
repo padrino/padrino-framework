@@ -43,6 +43,25 @@ describe 'Padrino loaded state' do
     refute other_load
   end
 
+  it 'loads the files of a gem that is added first' do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, 'lib', 'early.rb')
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, "$early_loads = $early_loads.to_i + 1\n")
+      early = Module.new { extend Padrino::Module }
+      early.define_singleton_method(:root) { |*args| File.join(dir, *args) }
+      Padrino.gems << Gem::Specification.new { |spec| spec.name = 'early' }
+      Padrino.modules << early
+      Padrino.load!
+      assert_equal 1, $early_loads
+    ensure
+      Padrino.gems.reject! { |spec| spec.name == 'early' }
+      Padrino.modules.delete(early)
+      $LOADED_FEATURES.delete(file)
+      $early_loads = nil
+    end
+  end
+
   it 'loads the files of a module that a before_load block registers' do
     Dir.mktmpdir do |dir|
       dir = File.realpath(dir)
