@@ -964,7 +964,9 @@ describe 'AdminPageGenerator' do
 
           page = -> { capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }.first }
           path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
-          assert_includes page.call, "can't hold these SqJsonItem columns: payload. New"
+          advice = page.call
+          assert_includes advice, "can't hold these SqJsonItem columns: payload. New"
+          refute_includes advice, 'With no field left'
           form = File.read(path)
           refute_includes form, ':payload'
           assert_match(/text_field :title.*autofocus: true/, form)
@@ -979,7 +981,7 @@ describe 'AdminPageGenerator' do
           end
           SqJsonItem.set_dataset(db[:sq_json_items])
           FileUtils.rm_rf(["#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb", File.dirname(path)])
-          page.call
+          assert_includes page.call, 'With no field left, a controller you kept needs `params[:sq_json_item] || {}`.'
           controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
           assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
           assert_match(/update(_attributes)?\(params\[:sq_json_item\] \|\| {}\)/, controller)

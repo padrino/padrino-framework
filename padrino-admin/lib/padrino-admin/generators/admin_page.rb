@@ -87,8 +87,10 @@ module Padrino
         names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name] }
         return if names.empty?
 
+        no_fields = " With no field left, a controller you kept needs `params[:#{@orm.name_param}] || {}`." if @orm.form_columns.empty?
         say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them, " \
-            'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.', :yellow
+            'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.' \
+            "#{no_fields}", :yellow
       end
 
       # The model that signs in to the admin, in the form of Orm#name_singular: padrino g admin passes
