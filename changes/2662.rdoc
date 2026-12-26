@@ -1,0 +1,1 @@
+- FIX #2662 In Turkish, `l(time)` shows the day of the month instead of the month twice ("Pts, 09 Mar 2026", not "Pts, Mar Mar 2026"), and long dates in Simplified Chinese no longer repeat "月" ("2026年3月09日", not "2026年3月月09日"). Thanks to @achiurizo for finding the Turkish one (@nesquena)

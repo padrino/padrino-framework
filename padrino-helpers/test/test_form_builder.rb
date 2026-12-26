@@ -193,6 +193,58 @@ describe 'FormBuilder' do
       assert_includes actual_html, 'class="form-control wide invalid"'
     end
 
+    it 'should give a builder that calls default_options the value of the field and the defaults it passes' do
+      options = standard_builder.send(:default_options, :first_name, { title: 'Name' }, class: 'form-control')
+      assert_equal({ value: 'Joe', id: 'user_first_name', class: 'form-control', title: 'Name' }, options)
+      @user.stubs(:first_name).returns(false)
+      assert_equal({ value: false, id: 'user_first_name' }, standard_builder.send(:default_options, :first_name, {}))
+    end
+
+    it 'should work for a builder with its own markup for groups' do
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def labeled_group(field, options = {})
+          options = { id: field_id(field), selected: field_value(field) }.update(options)
+          selected_values = resolve_checked_values(field, options)
+          variants_for_group(options).map do |caption, value|
+            text = Padrino::Helpers::TagHelpers.value_to_s(value)
+            yield(value: text, checked: selected_values.include?(text)) + caption
+          end.join
+        end
+      end
+      roles = [1, 2].map { |id| Struct.new(:id, :name).new(id, "Role #{id}") }
+      @user.stubs(:first_name).returns([2])
+      html = builder.new(self, @user).check_box_group(:first_name, collection: roles)
+      assert_equal [%w[1], ['2" checked="checked']], html.scan(%r{value="(.*?)"? />})
+    end
+
+    it 'should not choose 1 or 0 in a group for a field when selected: is given' do
+      @user.stubs(:first_name).returns(true)
+      group = ->(options) { standard_builder.radio_button_group(:first_name, { options: %w[1 0] }.merge(options)) }
+      assert_match(/value="1"[^>]* checked/, group.call({}))
+      refute_includes group.call({ selected: 'other' }), 'checked'
+    end
+
+    it 'should give a builder that overrides resolve_checked_values the value of the field' do
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def resolve_checked_values(_field, options)
+          Array(options[:selected]).map(&:to_s)
+        end
+      end
+      @user.stubs(:first_name).returns([2])
+      assert_match(/value="2"[^>]* checked/, builder.new(self, @user).check_box_group(:first_name, options: %w[1 2]))
+    end
+
+    it 'should take the value of a select from a builder that overrides default_options' do
+      builder = Class.new(Padrino::Helpers::FormBuilder::StandardFormBuilder) do
+        def default_options(field, options, defaults = {})
+          super(field, { value: '2' }.merge(options), defaults)
+        end
+      end
+      @user.stubs(:first_name).returns('1')
+      html = builder.new(self, @user).select(:first_name, options: %w[1 2])
+      assert_equal %w[2], html.scan(/<option value="(\d)" selected/).flatten
+    end
+
     it 'should not have a class of "invalid" for fields with no errors' do
       actual_html = form_for(@user, '/register') { |f| f.text_field(:first_name) }
       assert_html_has_no_tag(actual_html, :input, type: 'text', name: 'user[first_name]', id: 'user_first_name', class: 'invalid')
@@ -818,6 +870,195 @@ describe 'FormBuilder' do
       assert_html_has_tag(radios, 'input[type=radio][value="1"][checked]')
       assert_html_has_no_tag(radios, 'input[type=radio][value="2"][checked]')
     end
+
+    it 'should keep false option pair values in radio_button_group while keeping nil fallback' do
+      radios = standard_builder.radio_button_group(
+        :role, options: [['Yes', true], ['No', false], ['None', nil]], selected: 'false'
+      )
+      assert_html_has_tag(radios, 'label[for=user_role_true] input[type=radio][value="true"]')
+      assert_html_has_tag(radios, 'label[for=user_role_false] input[type=radio][value="false"][checked]')
+      assert_html_has_tag(radios, 'label[for=user_role_None] input[type=radio][value="None"]')
+      assert_html_has_no_tag(radios, 'input[type=radio][value="No"]')
+    end
+
+    it 'should keep false option pair values in check_box_group while keeping nil fallback' do
+      checkboxes = standard_builder.check_box_group(
+        :role, options: [['Yes', true], ['No', false], ['None', nil]], selected: 'false'
+      )
+      assert_html_has_tag(checkboxes, 'label[for=user_role_true] input[type=checkbox][value="true"]')
+      assert_html_has_tag(checkboxes, 'label[for=user_role_false] input[type=checkbox][value="false"][checked]')
+      assert_html_has_tag(checkboxes, 'label[for=user_role_None] input[type=checkbox][value="None"]')
+      assert_html_has_no_tag(checkboxes, 'input[type=checkbox][value="No"]')
+    end
+
+    it 'should select a Time without splitting it in radio_button_group' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      opts = [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]]
+      radios = standard_builder.radio_button_group(:when, options: opts, selected: time)
+      assert_html_has_tag(radios, 'input[type=radio][checked]', count: 1)
+      assert_html_has_tag(radios, 'input[type=radio][checked]', value: time.to_s)
+      assert_html_has_no_tag(radios, 'input[type=radio][checked]', value: 'UTC')
+    end
+
+    it 'should check the option of a field that holds a number, a symbol, true or a range' do
+      { 1 => %w[1], :red => %w[red], true => %w[true], 1..2 => %w[1 2], nil => [] }.each do |value, checked|
+        @user.stubs(choice: value)
+        choices = value == true ? %w[true false] : ['1', '2', 'red', '']
+        %i[radio_button_group check_box_group].each do |group|
+          html = standard_builder.public_send(group, :choice, options: choices)
+          assert_equal checked, html.scan(/value="([^"]*)"[^>]*checked/).flatten, "#{group} #{value.inspect}"
+        end
+      end
+    end
+
+    it 'should check the option selected: false names, not the one of the field' do
+      @user.stubs(admin: true)
+      html = standard_builder.radio_button_group(:admin, options: %w[true false], selected: false)
+      assert_equal %w[false], html.scan(/value="([^"]*)"[^>]*checked/).flatten
+    end
+
+    it 'should select the time that a field of select holds' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      @user.stubs(starts_at: time)
+      html = standard_builder.select(:starts_at, options: ['UTC', '2026', time])
+      assert_html_has_tag(html, 'select option[selected]', count: 1)
+      assert_html_has_tag(html, 'select option[selected]', value: time.to_s)
+    end
+
+    it 'should select a Time without splitting it in check_box_group' do
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      opts = [[time.to_s, time], %w[UTC UTC], %w[2026 2026], %w[5 5]]
+      boxes = standard_builder.check_box_group(:when, options: opts, selected: time)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', count: 1)
+      assert_html_has_tag(boxes, 'input[type=checkbox][checked]', value: time.to_s)
+    end
+  end
+
+  describe 'for a field holding true or false' do
+    choices = [[%w[Yes 1], %w[No 0]], [['Yes', 1], ['No', 0]], [['Yes', true], ['No', false]], [%w[Yes true], %w[No false]]]
+
+    it 'should choose the option that stands for it' do
+      { true => 'Yes', false => 'No' }.each do |value, caption|
+        @user.stubs(active: value)
+        (choices + choices.map(&:reverse)).each do |options|
+          assert_equal [caption], standard_builder.select(:active, options: options).scan(/selected="selected">(\w+)/).flatten
+          assert_equal [caption], standard_builder.select(:active, grouped_options: [['Answer', options]]).scan(/selected="selected">(\w+)/).flatten
+          assert_equal [caption], standard_builder.radio_button_group(:active, options: options).scan(%r{checked="checked" /> (\w+)}).flatten
+        end
+      end
+    end
+
+    it 'should leave 1 and 0 alone when another choice is made' do
+      @user.stubs(active: false)
+      [
+        { selected: 1 }, { selected_options: '1' }, { value: 1 },
+        { options: [['Yes', 1, { selected: true }], ['No', 0]] }, { options: [['Yes', 1, { selected: 'selected' }], ['No', 0]] },
+        { options: nil, grouped_options: [['Active', [['Yes', 1, { selected: true }], ['No', 0]], { class: 'group' }]] },
+        { options: [['Yes', 1, { value: 'false' }], ['No', 0]] }
+      ].each do |given|
+        html = standard_builder.select(:active, { options: [['Yes', 1], ['No', 0]] }.merge(given))
+        assert_equal %w[Yes], html.scan(/selected="selected">(\w+)/).flatten
+      end
+      refute_includes standard_builder.select(:active, options: [['Yes', 1], ['No', 0]], value: nil), 'selected='
+      html = standard_builder.radio_button_group(:active, options: [['Yes', 1], ['No', 0]], selected: 1)
+      assert_equal %w[Yes], html.scan(%r{checked="checked" /> (\w+)}).flatten
+
+      options = [['Always', true], ['Once', 1], ['Never', false], ['None', 0]]
+      { true => 'Always', false => 'Never' }.each do |value, caption|
+        @user.stubs(active: value)
+        assert_equal [caption], standard_builder.select(:active, options: options).scan(/selected="selected">(\w+)/).flatten
+        assert_equal [caption], standard_builder.radio_button_group(:active, options: options).scan(%r{checked="checked" /> (\w+)}).flatten
+      end
+    end
+
+    it 'should render the menu once' do
+      @user.stubs(active: true)
+      calls = 0
+      define_singleton_method(:select_tag) do |name, options = {}|
+        calls += 1
+        hint = options.delete(:hint)
+        super(name, options) << content_tag(:small, hint)
+      end
+      html = standard_builder.select(:active, options: StringIO.new("1\n0\n").each_line(chomp: true), hint: 'Shown on the site')
+      assert_equal %w[1], html.scan(/value="(\d)" selected="selected">/).flatten
+      assert_match(%r{\A<select [^>]*id="user_active".*<option value="0">0</option>\n</select><small>Shown on the site</small>\z}m, html)
+      assert_equal 1, calls
+    end
+
+    it 'should leave the markup of the options to options_for_select' do
+      define_singleton_method(:options_for_select) { |items, state = {}| super(items, state).join.sub(' selected="selected"', ' selected').html_safe }
+      { true => %w[Yes true], false => %w[No false] }.each do |value, option|
+        @user.stubs(active: value)
+        html = standard_builder.select(:active, options: [%w[Yes true], %w[No false]])
+        assert_equal [option], html.scan(/value="(\w+)" selected>(\w+)/).map(&:reverse)
+      end
+      html = standard_builder.select(:active, grouped_options: { 'Active' => [['Yes', 1], ['No', 0]] }, disabled_options: 1)
+      assert_equal %w[No], html.scan(/ selected>(\w+)/).flatten
+      assert_equal %w[Yes], html.scan(/ disabled="disabled">(\w+)/).flatten
+    end
+
+    it 'should give options_for_select its options as they are' do
+      given = []
+      define_singleton_method(:options_for_select) { |items, _state = {}| given << items; ''.html_safe }
+      define_singleton_method(:grouped_options_for_select) { |items, _state = {}| given << items; ''.html_safe }
+      markup = '<option value="true" selected>Yes</option>'.html_safe
+      groups = { 'Active' => [%w[Yes true]] }
+      @user.stubs(active: true)
+      standard_builder.select(:active, options: markup)
+      standard_builder.select(:active, options: { 'Yes' => 'true' })
+      standard_builder.select(:active, grouped_options: groups)
+      assert_equal [markup, { 'Yes' => 'true' }, groups], given
+      standard_builder.select(:active, options: [['On', 1, 'green'], ['Off', 0, 'red']])
+      assert_equal [['On', 1, 'green'], ['Off', 0, 'red']], given.last
+    end
+
+    it 'should read the field once for a select' do
+      @user.expects(:active).once.returns(false)
+      assert_includes standard_builder.select(:active, options: [['No', 0]]), 'selected="selected"'
+    end
+
+    it 'should choose only what selected: and disabled_options: name' do
+      @user.stubs(active: nil)
+      refute_match(/disabled=|selected=/, standard_builder.select(:active, options: 0..1, selected: false, disabled_options: false))
+      refute_includes standard_builder.radio_button_group(:active, options: [0, 1], selected: false), 'checked='
+      refute_includes standard_builder.radio_button_group(:active, options: [0, 1], selected: true), 'checked='
+      @user.stubs(active: true)
+      assert_equal %w[1], standard_builder.radio_button_group(:active, options: [0, 1], selected: nil).scan(/value="(\d)"[^>]*checked/).flatten
+      assert_equal %w[1], standard_builder.select(:active, options: 0..1, disabled_options: true).scan(/value="(\d)" selected="selected">/).flatten
+    end
+
+    it 'should choose the record of a collection by its id' do
+      records = [mock_model('Role', id: 1, name: 'One'), mock_model('Role', id: 2, name: 'Two')]
+      @user.stubs(active: records.last)
+      assert_equal %w[2], standard_builder.radio_button_group(:active, collection: records).scan(/value="(\d)"[^>]*checked/).flatten
+    end
+
+    it 'should not choose 1 or 0 for a field holding text, or nothing' do
+      ['true', 'false', 'yes', '', nil].each do |value|
+        @user.stubs(active: value)
+        refute_includes standard_builder.select(:active, options: [%w[Yes 1], %w[No 0]]), 'selected='
+        refute_includes standard_builder.radio_button_group(:active, options: [%w[Yes 1], %w[No 0]]), 'checked='
+      end
+    end
+  end
+
+  describe 'for a field holding false' do
+    it 'should send false back from a hidden or text field' do
+      @user.stubs(active: false)
+      inputs = Padrino::Helpers::FormBuilder::AbstractFormBuilder.field_types - %i[text_area password_field file_field radio_button check_box select color_field]
+      inputs.each { |input| assert_includes standard_builder.send(input, :active), 'value="false"', input.to_s }
+      assert_match(%r{>\s*false</textarea>}, standard_builder.text_area(:active))
+    end
+
+    it 'should leave the value out for a field holding nil' do
+      @user.stubs(active: nil)
+      %i[hidden_field text_field radio_button].each { |input| refute_includes standard_builder.send(input, :active), 'value=' }
+    end
+
+    it 'should leave the value out when it is given as false' do
+      @user.stubs(active: true)
+      assert_html_has_no_tag(standard_builder.hidden_field(:active, value: false), 'input[value]')
+    end
   end
 
   describe 'for #radio_button method' do
@@ -841,6 +1082,42 @@ describe 'FormBuilder' do
       @user.stubs(gender: 'male')
       actual_html = standard_builder.radio_button(:gender, value: 'female')
       assert_html_has_no_tag(actual_html, 'input[type=radio]', checked: 'checked')
+    end
+
+    it 'should check only the radio button that matches a true or false field' do
+      pairs = [%w[true false], %w[1 0], [1, 0], [true, false]]
+      { true => [true, false], false => [false, true], nil => [false, false] }.each do |value, expected|
+        @user.stubs(active: value)
+        pairs.each do |pair|
+          checked = pair.map { |item| standard_builder.radio_button(:active, value: item).include?('checked="checked"') }
+          assert_equal expected, checked, "field #{value.inspect}, buttons #{pair.inspect}"
+        end
+      end
+    end
+
+    it 'should not take the text false or true for 0 or 1' do
+      %w[false true].each do |text|
+        @user.stubs(active: text)
+        checked = %w[true 1 false 0].select { |item| standard_builder.radio_button(:active, value: item).include?('checked="checked"') }
+        assert_equal [text], checked
+      end
+    end
+
+    it 'should leave the choice to the checked option' do
+      @user.stubs(active: true)
+      refute_includes standard_builder.radio_button(:active, value: '1', checked: false), 'checked'
+      assert_includes standard_builder.radio_button(:active, value: '0', checked: true), 'checked="checked"'
+    end
+
+    it 'should check neither radio button when a true field has other values' do
+      @user.stubs(active: true)
+      %w[yes no].each { |item| refute_includes standard_builder.radio_button(:active, value: item), 'checked' }
+    end
+
+    it 'should submit false for a radio button whose value is false' do
+      @user.stubs(active: true)
+      actual_html = standard_builder.radio_button(:active, value: false)
+      assert_html_has_tag(actual_html, 'input[type=radio]', id: 'user_active_false', name: 'user[active]', value: 'false')
     end
 
     it 'should display correct radio button in haml' do
@@ -999,6 +1276,15 @@ describe 'FormBuilder' do
       assert_html_has_tag(actual_html, 'select option', count: 4)
       assert_html_has_tag(actual_html, 'select option:first-child', content: '')
       assert_html_has_tag(actual_html, 'select option:first-child', value: '')
+    end
+
+    it 'should select a false option pair when the object field is false' do
+      @user.stubs(active: false)
+      actual_html = standard_builder.select(:active, options: [['Yes', true], ['No', false], ['None', nil]])
+      assert_html_has_tag(actual_html, 'select option', value: 'true', content: 'Yes')
+      assert_html_has_tag(actual_html, 'select option', value: 'false', content: 'No', selected: 'selected')
+      assert_html_has_tag(actual_html, 'select option', value: 'None', content: 'None')
+      assert_html_has_tag(actual_html, 'select option[selected]', count: 1)
     end
 
     it 'should display correct select html with include_blank string' do
