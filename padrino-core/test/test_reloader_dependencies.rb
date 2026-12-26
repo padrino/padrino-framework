@@ -1741,9 +1741,9 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should not load the parts of an application that is no longer mounted' do
-      write('app/part.rb', "ReloaderRuns << :part\nReloaderShop::App.helpers { def part; end }\n")
-      write('app/app.rb', "#{File.read("#{@dir}/app/app.rb")}require_relative 'part'\n")
+    it 'should not load a part that an application requires once the application is no longer mounted' do
+      write('app/helpers/part.rb', "ReloaderRuns << :part\nReloaderShop::App.helpers { def part; end }\n")
+      write('app/app.rb', "#{File.read("#{@dir}/app/app.rb")}require_relative 'helpers/part'\n")
       other = "Padrino.mount('ReloaderOther', app_obj: ->(_) { [200, {}, ['other']] }).to('/other')\n"
       write('config/apps.rb', other + File.read("#{@dir}/config/apps.rb"))
       start
