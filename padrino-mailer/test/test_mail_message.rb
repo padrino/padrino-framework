@@ -75,7 +75,7 @@ describe "Padrino's message and the mail gem's" do
       require 'padrino-helpers'
       require 'padrino-mailer'
       Padrino::Mailer.helpers(Module.new { def shout(text); text.upcase; end }) { def signature; 'The team'; end }
-      Padrino::Mailer.helpers(Module.new { def number_to_currency(number); "\#{super} net"; end })
+      Padrino::Mailer.helpers(Module.new { def number_to_currency(number); "#{super} net"; end })
       app = Sinatra.new(Padrino::Application) { register Padrino::Mailer; set :delivery_method, :test }
       message = app.email do
         to 'a@example.com'
