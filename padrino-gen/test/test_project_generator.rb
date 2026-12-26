@@ -1019,11 +1019,14 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/gem 'cucumber', '>= 3.0'/, "#{@apptmp}/sample_project/Gemfile")
     end
 
-    it 'should set Capybara.app to Padrino.application for a --lean cucumber project' do
+    it 'should test the whole --lean project with cucumber until it has its app' do
       capture_io { generate(:project, 'sample_project', '--lean', "--root=#{@apptmp}", '--test=cucumber', '--script=none') }
-      env_rb = "#{@apptmp}/sample_project/features/support/env.rb"
-      assert_match_in_file(/^Capybara\.app = Padrino\.application$/, env_rb)
-      assert_no_match_in_file(/SampleProject::App/, env_rb)
+      tested = File.read("#{@apptmp}/sample_project/features/support/env.rb")[/^Capybara\.app = (.*)$/, 1]
+      Padrino.stub(:application, :all_apps) { assert_equal :all_apps, Object.class_eval(tested) }
+      Object.const_set(:SampleProject, Module.new).const_set(:App, :the_app)
+      assert_equal :the_app, Object.class_eval(tested)
+    ensure
+      Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
     end
   end
 

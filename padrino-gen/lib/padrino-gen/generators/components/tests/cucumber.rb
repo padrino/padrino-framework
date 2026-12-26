@@ -77,8 +77,8 @@ def setup_test
   require_dependencies 'rack-test', require: 'rack/test', group: 'test'
   require_dependencies 'cucumber', version: '>= 3.0', group: 'test'
   require_dependencies 'capybara', group: 'test'
-  # A --lean project has no app to name yet.
-  env = options[:lean] ? CUCUMBER_SETUP.sub(/^##.*/m, "# Name an app here, once you have one, to use its url_for in the steps.\nCapybara.app = Padrino.application\n") : CUCUMBER_SETUP
+  # A --lean project has no app yet.
+  env = options[:lean] ? CUCUMBER_SETUP.sub('CLASS_NAME.tap { |app|  }', 'defined?(CLASS_NAME) ? CLASS_NAME : Padrino.application') : CUCUMBER_SETUP
   insert_test_suite_setup env, path: 'features/support/env.rb'
   reapplying = reapplying_component?(:test)
   create_file destination_root('features/support/url.rb'), CUCUMBER_URL, skip: reapplying
