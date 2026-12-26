@@ -21,12 +21,14 @@ module Padrino
       attr_reader :late_hooks
 
       ##
-      # +loaded+ has all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
+      # +required+ has the files that another one requires, with that one, and those that +autoload+ finds,
+      # +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
       # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, staying:, loaded:, set_up:, app_files:, lists:, classes:, late_hooks:)
+      def initialize(places:, staying:, required:, loaded:, set_up:, app_files:, lists:, classes:, late_hooks:)
         @places = places
         @staying = staying
+        @required = required
         @loaded = loaded
         @set_up = set_up
         @app_files = app_files
@@ -43,10 +45,12 @@ module Padrino
       end
 
       ##
-      # All of them, so also what boot.rb loaded after Padrino.load!, or a request, by autoload say.
+      # All of them, so also what boot.rb loaded after Padrino.load!, or a request. A file that one which runs
+      # again required isn't among them: that one requires it again, unless it was edited.
       #
       def files
-        @app_files + (places.keys - staying.to_a - @set_up)
+        others = places.keys - staying.to_a - @set_up
+        @app_files + others.select { |file| !@required.key?(file) || staying.include?(@required[file]) }
       end
     end
   end

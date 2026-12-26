@@ -2152,6 +2152,74 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should give the files that come back their old place' do
+      a, b, c = %w[a b c].map do |name|
+        write("lib/reloader_word_#{name}.rb", "module ReloaderWords; end\ndef ReloaderWords.last; '#{name}'; end\n") if name < 'c'
+        write("app/controllers/#{name}.rb", "ReloaderShop::App.get('/#{name < 'c' ? 'page' : ':any'}') { '#{name}' + ReloaderWords.last }\n")
+      end
+      start
+      assert_equal %w[ab cb], bodies('/page', '/other')
+      word = "#{@dir}/lib/reloader_word_a.rb"
+      sources = [a, b, word].to_h { |file| [file, File.read(file)] }
+      sources.each_key { |file| File.delete(file) }
+      assert_equal %w[cb], bodies('/page')
+      File.utime(@clock += 1, @clock, c)
+      assert_equal %w[cb], bodies('/page')
+      sources.each { |file, source| write(file.delete_prefix("#{@dir}/"), source) }
+      2.times do
+        assert_equal %w[ab cb], bodies('/page', '/other')
+        File.utime(@clock += 1, @clock, c)
+      end
+    end
+
+    it 'should not load a file again that no other requires any longer' do
+      %w[one two].each { |name| write("services/#{name}.rb", "class ReloaderRate\n  def word; '#{name}'; end\nend\n") }
+      write('services/guard.rb', "ReloaderShop::App.before { halt 'closed' }\n")
+      write('lib/reloader_word.rb', "require_relative '../services/one'\n")
+      write('app/controllers/rate.rb', "require '#{@dir}/services/guard'\nReloaderShop::App.get(:rate) { ReloaderRate.new.word }\n")
+      start
+      assert_equal %w[closed], bodies('/rate')
+      edit('app/controllers/rate.rb', "require '#{@dir}/services/guard'\n", '')
+      assert_equal %w[one], bodies('/rate')
+      edit('lib/reloader_word.rb', 'one', 'two')
+      2.times do
+        assert_equal %w[two], bodies('/rate')
+        edit('models/reloader_order.rb', "'old'", "'old' ")
+      end
+      write('services/one.rb', "raise IOError\n")
+      assert_equal %w[two old], bodies('/rate', '/order')
+      File.delete("#{@dir}/lib/reloader_word.rb")
+      capture_io { assert_raises(NameError) { visit('/rate') } }
+    end
+
+    it 'should leave a file that an autoload finds until it is needed again' do
+      write_service
+      Object.autoload(:ReloaderRate, "#{@dir}/services/reloader_rate.rb")
+      start
+      assert_equal %w[rateold], bodies('/rate')
+      write('services/reloader_rate.rb', "raise IOError\n")
+      File.delete("#{@dir}/app/controllers/rate.rb")
+      assert_equal %w[old], bodies('/order')
+      write('services/reloader_rate.rb', "class ReloaderRate\n  def self.of; 'back'; end\nend\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderRate.of }\n")
+      assert_equal %w[back], bodies('/rate')
+    end
+
+    it 'should bring back a file that one which stays required' do
+      write('config/rates.rb', "require_relative '../services/reloader_rate'\n")
+      write_service
+      write('lib/reloader_word.rb', "require_relative '../config/rates'\n")
+      Padrino::Reloader.exclude << "#{@dir}/config"
+      start
+      assert_equal %w[rateold], bodies('/rate')
+      edit_order
+      assert_equal %w[ratenew], bodies('/rate')
+      edit('services/reloader_rate.rb', "'rate'", "'rate' ' '")
+      assert_equal ['rate new'], bodies('/rate')
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/config")
+    end
+
     it 'should keep a gem of the project as a whole that boot.rb loaded, with what it autoloads later' do
       write('engines/shop/shop.rb', "module ReloaderEngine\n  autoload :Line, '#{@dir}/engines/shop/line.rb'\n  def self.line; @line ||= Line; end\nend\n")
       write('engines/shop/line.rb', "class ReloaderEngine::Line; end\n")
@@ -2444,6 +2512,29 @@ describe 'Reloading models and other dependencies' do
       edit_order
       assert_equal %w[new], bodies('/order')
       assert_equal [1], ReloaderRuns
+    end
+
+    it 'should run an edited dataset method of a plugin that all models of Sequel have' do
+      skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      write('lib/ranked.rb', "module Ranked\n  module InstanceMethods; def rank; 'old'; end; end\n" \
+                             "  module DatasetMethods; def ranked; order(:id); end; end\nend\nSequel::Model.plugin Ranked\n")
+      write('models/account.rb', "class Account < Sequel::Model(:accounts); end\n")
+      File.delete("#{@dir}/config/apps.rb")
+      assert_equal %w[1old 2new], run_apart(<<~'RUBY')
+        require 'sequel'
+        require 'padrino-core'
+        Padrino::Logger::Config[:development][:stream] = :null
+        DB = Sequel.sqlite
+        DB.create_table(:accounts) { primary_key :id }
+        2.times { DB[:accounts].insert }
+        Padrino.load!
+        show = -> { Account.dataset.ranked.first.then { |account| puts "#{account.id}#{account.rank}" } }
+        show.call
+        File.write('lib/ranked.rb', File.read('lib/ranked.rb').sub('order(:id)', 'reverse(:id)').sub('old', 'new'))
+        File.utime(Time.now + 9, Time.now + 9, 'lib/ranked.rb')
+        Padrino.reload!
+        show.call
+      RUBY
     end
 
     it 'should not add to the dataset of a Sequel model at each edit' do

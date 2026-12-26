@@ -123,7 +123,15 @@ module Padrino
     def loaded!
       @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
       @loaded_lists = lists
-      with_silence { all_constants(within: project_file_pattern) } if any_app_reloads? # records the autoloads
+      record_autoloads if any_app_reloads?
+    end
+
+    ##
+    # Records what loads with +autoload+, ahead of the files that may name it (see #autoloads).
+    #
+    # @private
+    def record_autoloads
+      with_silence { all_constants(within: project_file_pattern) }
     end
 
     ##
@@ -171,7 +179,7 @@ module Padrino
     def clear!
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, added, loaders, autoloads].each(&:clear)
+      [MTIMES, untracked_files, added, loaders, own_files, autoloads].each(&:clear)
       @unfinished = false
       @last_load = @loaded_files = @loaded_lists = @deleted_files = @error = @looked_at = nil
     end
@@ -189,6 +197,7 @@ module Padrino
     #
     def lock!
       locked_files.merge($LOADED_FEATURES)
+      record_autoloads if enabled?
     end
 
     ##
@@ -241,12 +250,19 @@ module Padrino
     #
     def track_required
       count = $LOADED_FEATURES.size
+      required = {}
       yield
     ensure
-      $LOADED_FEATURES.drop(count).each do |file|
+      stays = false # a file of the project that loaded later, and may have required it, doesn't run again
+      $LOADED_FEATURES.drop(count).reverse.each do |file|
+        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root)
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
+        required[file] = stays
+      end
+      required.reverse_each do |file, by_another|
         update_modification_time(file)
         loaders[file] = loading_files.first
+        own_files << file if by_another
       end
     end
 
@@ -356,26 +372,34 @@ module Padrino
       entries = lasting_lists(staying)
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
       places = last_places
-      deleted_files.each_key { |file| places[file] ||= places.size }
+      own_files.merge(places.keys.select { |file| [nil, file].include?(loaders[file]) })
+      own_files.subtract(autoloads.values.map { |feature| figure_path(feature.sub(/(\.rb)?\z/, '.rb')) })
       app_files = apps.select { |loaded| loaded.app_file && (mounted.include?(loaded) || loaded == app || ahead?(loaded, places)) }
       app_files = app_files.map { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = without(Padrino.before_load, entries.first[:before_load] + added.dig(:before_load, :before_load).to_a)
       classes = constants.select(&:class?).map(&:value)
-      LastLoad.new(places: places, staying: staying, loaded: Set.new(@loaded_files) + deleted_files.select { |_, early| early }.keys, set_up: set_up,
+      required = (places.keys - own_files.to_a).to_h { |file| [file, loaders[file]] }
+      early = deleted_files.select { |_, (early, _)| early }.keys
+      LastLoad.new(places: places, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up,
                    app_files: app_files + parts_ahead(apps, set_up), lists: entries, classes: classes, late_hooks: late_hooks)
     end
 
     ##
-    # Remembers the files that are gone, to load them if they come back, as when you switch branches. Only those
-    # that something loaded once, such as an initializer: a glob, or a file that runs again, finds them itself.
+    # Remembers the files that are gone, to load them in their old place if they come back, as when you switch
+    # branches.
     #
     def record_deleted(last)
-      deleted = last.files.select { |file| !File.file?(file) && [nil, file].include?(loaders[file]) }
-      @deleted_files = deleted.to_h { |file| [file, last.loaded_files.include?(file)] }
+      before = nil
+      deleted = Set.new(last.files.reject { |file| File.file?(file) })
+      @deleted_files = {}
+      last.places.keys.sort_by.with_index { |file, index| [last.places[file], index] }.each do |file|
+        next before = file unless deleted.include?(file)
+        @deleted_files[file] = [last.loaded_files.include?(file), before]
+      end
     end
 
     ##
-    # These, and whether each had loaded by the end of Padrino.load!.
+    # These, with whether each had loaded by the end of Padrino.load!, and the file that loaded ahead of it.
     #
     def deleted_files
       @deleted_files ||= {}
@@ -395,7 +419,7 @@ module Padrino
     def parts_ahead(apps, set_up)
       return [] unless @loaded_files
       parts = set_up - apps.map { |app| app.app_file && File.expand_path(app.app_file) }
-      parts.select { |file| @loaded_files.include?(file) && [nil, file].include?(loaders[file]) }
+      parts.select { |file| @loaded_files.include?(file) && own_files.include?(file) }
     end
 
     ##
@@ -488,6 +512,7 @@ module Padrino
     def require_excluded(file)
       required = record_added(file) { require(file) }
       update_modification_time(file) if File.file?(file)
+      record_autoloads if required
       required
     end
 
@@ -523,10 +548,12 @@ module Padrino
     #
     def last_places
       places = MTIMES.keys.each_with_index.to_h
-      places.to_h do |file, place|
+      places = places.to_h do |file, place|
         loader = loaders[file]
         [file, loader.nil? || loader == file ? place : places.fetch(loader, place) + 0.5]
       end
+      deleted_files.each { |file, (_, before)| places[file] ||= places.fetch(before, -1) + 0.25 }
+      places
     end
 
     ##
@@ -534,6 +561,15 @@ module Padrino
     #
     def loaders
       @loaders ||= {}
+    end
+
+    ##
+    # The files that something else loaded once, a folder, a hook or a request, say. A reload loads these itself:
+    # a file that only another one requires comes with that one, or no longer does, and one that +autoload+
+    # finds comes once it's needed.
+    #
+    def own_files
+      @own_files ||= Set.new
     end
 
     ##
@@ -780,6 +816,8 @@ module Padrino
         [constant.value, module_call(constant.value, :singleton_class)].each do |user|
           module_call(user, :ancestors).each { |mod| in_use[mod] = true unless ::Class === mod }
         end
+        # Sequel includes these, a plugin's DatasetMethods say, in a class without a name.
+        constant.value.dataset_method_modules&.each { |mod| in_use[mod] = true } if defined?(::Sequel::Model) && constant.value <= ::Sequel::Model
       end
       in_use
     end
