@@ -34,6 +34,13 @@ describe 'FormatHelpers' do
       assert_equal "<p\\&>a</p\\&>\n\n<p\\&>b</p\\&>", simple_format("a\n\nb", tag: 'p\&')
     end
 
+    it 'should leave the options it is given as they are' do
+      options = { tag: :div, class: 'x' }
+      simple_format('a', options)
+      assert_equal({ tag: :div, class: 'x' }, options)
+      assert_equal '<div class="x">b</div>', simple_format('b', options.freeze)
+    end
+
     it 'should format simple text into html format' do
       actual_text = simple_format("Here is some basic text...\n...with a line break.")
       assert actual_text.html_safe?
@@ -121,6 +128,11 @@ describe 'FormatHelpers' do
       assert_equal "#{(1..30).to_a.join(' ')}\n#{(31..50).to_a.join(' ')}", actual_text
       actual_text = word_wrap((1..50).to_a.join(' '), 80)
       assert_equal "#{(1..30).to_a.join(' ')}\n#{(31..50).to_a.join(' ')}", actual_text
+    end
+    it 'should leave the options it is given as they are' do
+      options = { line_width: 8 }
+      assert_equal "Once\nupon\na\ntime", word_wrap('Once upon a time', 1, options)
+      assert_equal({ line_width: 8 }, options)
     end
   end
 

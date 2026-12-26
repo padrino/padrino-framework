@@ -76,6 +76,7 @@ module Padrino
       #   simple_format("hello\nworld", tag: :div, class: :foo) # => "<div class="foo">hello<br/>world</div>"
       #
       def simple_format(text, options = {})
+        options = options.dup
         t = options.delete(:tag) || :p
         start_tag = tag(t, options, true)
         end_tag = "</#{TagHelpers.html_tag_name(t)}>"
@@ -180,8 +181,8 @@ module Padrino
       #
       def word_wrap(text, *args)
         options = args.last.is_a?(Hash) ? args.pop : {}
-        options[:line_width] = args[0] || 80 unless args.empty?
         options = { line_width: 80 }.update(options)
+        options[:line_width] = args[0] || 80 unless args.empty?
 
         text.split("\n").map do |line|
           line.length > options[:line_width] ? line.gsub(/(.{1,#{options[:line_width]}})(\s+|$)/, "\\1\n").strip : line

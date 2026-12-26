@@ -401,6 +401,7 @@ module Padrino
       #   text_area_tag :username, class: 'long', value: 'Demo?'
       #
       def text_area_tag(name, options = {})
+        options = options.dup
         inner_html = TagHelpers::NEWLINE + TagHelpers.value_to_s(options.delete(:value))
         content_tag(:textarea, inner_html, { name: name }.update(options))
       end
@@ -612,7 +613,7 @@ module Padrino
       #   # </form>
       #
       def button_to(*args, &block)
-        options = args.last.is_a?(Hash) ? args.pop : {}
+        options = args.last.is_a?(Hash) ? args.pop.dup : {}
         name, url = *args
         options['data-remote'] = 'true' if options.delete(:remote)
         submit_options = options.delete(:submit_options) || {}

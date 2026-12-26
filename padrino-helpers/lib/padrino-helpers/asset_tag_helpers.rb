@@ -39,7 +39,7 @@ module Padrino
       #   # <div class="success">flash-success</div>
       #
       def flash_tag(*args)
-        options = args.last.is_a?(Hash) ? args.pop : {}
+        options = args.last.is_a?(Hash) ? args.pop.dup : {}
         bootstrap = options.delete(:bootstrap) if options[:bootstrap]
         args.inject(SafeBuffer.new) do |html, kind|
           next html unless flash[kind]

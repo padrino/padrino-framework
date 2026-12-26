@@ -566,6 +566,13 @@ describe 'FormHelpers' do
   end
 
   describe 'for #text_area_tag method' do
+    it 'should leave the options it is given as they are' do
+      options = { value: 'v' }
+      text_area_tag(:about, options)
+      assert_equal({ value: 'v' }, options)
+      assert_equal %(<textarea name="about">\nv</textarea>), text_area_tag(:about, options)
+    end
+
     it 'should display text area with text in another encoding' do
       text = "caf\xE9".dup.force_encoding(Encoding::ISO_8859_1)
       actual_html = text_area_tag(:about, value: text, placeholder: text)
@@ -1216,6 +1223,13 @@ describe 'FormHelpers' do
   end
 
   describe 'for #button_to method' do
+    it 'should leave the options it is given as they are' do
+      options = { submit_options: { class: 'x' } }
+      button_to('Go', '/users/1', options)
+      assert_equal({ submit_options: { class: 'x' } }, options)
+      assert_html_has_tag(button_to('Go', '/users/1', options), 'form input', type: 'submit', class: 'x')
+    end
+
     it 'should have a form and set the method properly' do
       actual_html = button_to('Delete', '/users/1', method: :delete)
       assert_html_has_tag(actual_html, 'form', action: '/users/1')
