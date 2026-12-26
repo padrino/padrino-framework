@@ -377,10 +377,19 @@ describe 'Message settings' do
   describe 'the content type' do
     before { mail_app }
 
-    it 'should stay plain text on any other body with a file' do
-      [:plain, 'text/plain; charset=iso-8859-1', 'text/csv'].each do |type|
+    it 'should be the one of the body when a file is added' do
+      %w[text/plain text/html text/csv].each do |type|
         email = deliver { content_type type; body 'café'; add_file filename: 'a.csv', content: 'file' }
-        assert_equal ['multipart/mixed', ['text/plain', 'café'], ['text/csv', 'file']], received(email)
+        assert_equal ['multipart/mixed', [type, 'café'], ['text/csv', 'file']], received(email)
+      end
+    end
+
+    it 'should keep its charset on a body with a file' do
+      [[], [{ filename: 'a.csv', content: 'file' }]].product(%w[text/plain text/html]).each do |files, type|
+        email = deliver { content_type "#{type}; charset=iso-8859-1"; body 'café'.encode('iso-8859-1'); files.each { |file| add_file file.dup } }
+        sent = Mail.new(email.encoded)
+        sent = sent.parts.first if files.any?
+        assert_equal [type, 'iso-8859-1', 'café'], [sent.mime_type, sent.charset, sent.decoded.encode('utf-8')]
       end
     end
 
