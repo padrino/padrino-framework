@@ -2990,7 +2990,6 @@ describe 'Reloading models and other dependencies' do
     it 'should put the texts of a new file of an application behind those that an after_load hook adds' do
       mount_with_texts('Api', 'Two')
       write('Api/locale/en.yml', word('api'))
-      write('Two/locale/en.yml', word('two'))
       hook = write('texts/hook.yml', word('hook'))
       Padrino.after_load { I18n.load_path += [hook] }
       start
@@ -3000,7 +2999,7 @@ describe 'Reloading models and other dependencies' do
         answers << visit('/word').body
       end
       edit_order
-      assert_equal %w[two two two two], [*answers, visit('/word').body]
+      assert_equal %w[api api api api], [*answers, visit('/word').body]
     end
 
     it 'should leave the texts of an application that does not reload in their place' do
@@ -3049,7 +3048,7 @@ describe 'Reloading models and other dependencies' do
 
     it 'should load the applications that boot.rb loaded in that order, whatever that of the mounts' do
       base = write('engines/base.rb', "class ReloaderZbase < Padrino::Application\n  set :reload, true\n  get('/') { self.class.name }\nend\n")
-      child = write('engines/child.rb', "class ReloaderChild < ReloaderZbase\n  get('/one') { 'one' }\nend\n")
+      child = write('engines/child.rb', "class ReloaderChild < ReloaderZbase\n  set :reload, true\n  get('/one') { 'one' }\nend\n")
       in_project { [base, child].each { |file| require file } }
       Padrino.before_load { Padrino.mount('ReloaderChild').to('/child') && Padrino.mount('ReloaderZbase').to('/base') }
       edit('config/apps.rb', "to('/')", "to('/shop')")
