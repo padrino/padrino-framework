@@ -171,6 +171,25 @@ module Padrino
       private_class_method :decimal_from
 
       ##
+      # What true and false may also be written as, in a form without a choice for them. Nil for other values.
+      #
+      # @api private
+      def self.boolean_digit(value)
+        case value
+        when true then '1'
+        when false then '0'
+        end
+      end
+
+      ##
+      # Kernel#Array, except that a Time stays one value: its +to_a+ lists the seconds, minutes, hours and so on.
+      #
+      # @api private
+      def self.wrap_values(value)
+        value.is_a?(Time) ? [value] : Array(value)
+      end
+
+      ##
       # Creates an HTML tag with given name, content, and options.
       #
       # @overload content_tag(name, content, options = nil)

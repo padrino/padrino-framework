@@ -172,7 +172,7 @@ module Padrino
           # TODO FIXME This doesn't make much sense in here. Review.
           # gsub_file destination_root("admin/views/#{@model_plural}/_form.#{ext}"), "f.text_field :role, class: :text_field", "f.select :role, options: access_control.roles"
 
-          # Destroy account only if not logged in.
+          # Destroy account only if not logged in: the page template checks it, a project's own copy may not.
           controller_after = File.binread(controller) if File.exist?(controller)
           gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
           return if self.behavior == :revoke
