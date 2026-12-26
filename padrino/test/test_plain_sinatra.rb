@@ -127,6 +127,17 @@ describe 'Padrino in a plain Sinatra app' do
                                      "[get('/').body, Rack::MockRequest.new(Child).get('/').body].join(' ')")
   end
 
+  it 'should route with a helper called filters and filters on Sinatra::Base' do
+    result = in_sinatra(<<~RUBY)
+      require 'padrino-core/application/routing'
+      Sinatra::Base.before('/files/*') { }
+      App.helpers(Module.new { def self.filters; %w[new sale]; end })
+      App.register Padrino::Routing
+      App.filters[:before].size.to_s
+    RUBY
+    assert_equal '0', result
+  end
+
   it 'should filter params with a route of Sinatra or of Padrino' do
     ['', "require 'padrino-core/application/routing'\nApp.register Padrino::Routing"].each do |routing|
       result = in_sinatra(<<~RUBY)

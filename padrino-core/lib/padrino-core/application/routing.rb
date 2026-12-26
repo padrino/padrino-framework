@@ -63,8 +63,8 @@ module Padrino
       # and of Padrino::Application, which sinatra/reloader adds to each subclass, are left alone: Padrino::Application
       # registers this as it loads, whether an app uses it or not.
       def refuse_sinatra_filters(app)
-        classes = app.ancestors.take_while { |base| base != ::Sinatra::Base && base.name != 'Padrino::Application' }
-        owner = classes.find { |base| base.respond_to?(:filters) && base.filters.values.flatten(1).any?(Array) }
+        classes = app.ancestors.select { |base| base < ::Sinatra::Base && base.name != 'Padrino::Application' }
+        owner = classes.find { |base| base.filters.to_h.values.flatten(1).any?(Array) }
         return unless owner
 
         raise "Padrino::Routing can't run the before and after filters that #{owner} already has. Register it " \
