@@ -27,7 +27,7 @@ module Padrino
     #
     #   # app/mailers/sample_mailer.rb
     #   MyAppName.mailers :sample do
-    #     defaults content_type: 'html'
+    #     defaults content_type: 'text/html'
     #     email :registration do |name, age|
     #       to      'user@domain.com'
     #       from    'admin@site.com'
