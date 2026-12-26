@@ -211,6 +211,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
+      @known_locales = @missing_locales = nil
       @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = nil
     end
 
@@ -430,7 +431,7 @@ module Padrino
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, loaders: loaders.dup, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
-                   late_hooks: late_hooks, later_hooks: later_hooks, locales: locale_order)
+                   late_hooks: late_hooks, later_hooks: later_hooks, locales: locale_order, steady: steady_folders)
     end
 
     ##
@@ -682,6 +683,7 @@ module Padrino
     # The folders of the mounted applications, the innermost first, if any of them stays.
     #
     def steady_folders
+      return @last_load.steady if @last_load # one that failed can have ended ahead of a mount
       folders = Padrino.mounted_apps.map do |app|
         [File.expand_path(app.app_root), reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)]
       end
@@ -1013,7 +1015,7 @@ module Padrino
     #
     def order_locales(files)
       return unless defined?(I18n)
-      now = locale_order
+      now = last_ones(I18n.load_path.flatten)
       own = last_ones(locale_files_of(Padrino.mounted_apps.map(&:app_obj))) & now
       ordered = insert_new(now, insert_new(own, files & now))
       places = Set.new(own)
@@ -1041,8 +1043,11 @@ module Padrino
       files.flatten.map { |file| File.expand_path(file) }
     end
 
+    ##
+    # The files of texts in the order that counts, with those that are gone in their old place.
+    #
     def locale_order
-      defined?(I18n) ? last_ones(I18n.load_path.flatten) : []
+      defined?(I18n) ? insert_new(@known_locales || [], last_ones(I18n.load_path.flatten)) : []
     end
 
     ##
@@ -1052,13 +1057,25 @@ module Padrino
       files.reverse.uniq.reverse
     end
 
+    ##
+    # Takes the files of texts that are gone out of I18n.load_path, where I18n would stop at them. One that boot.rb
+    # added, say, takes its place again if it comes back, as when you switch branches.
+    #
     def forget_deleted_locales
       return unless defined?(I18n)
       deleted = special_files.reject { |file| File.file?(file) }
-      return if deleted.empty?
-      self.special_files -= deleted
       deleted.each { |file| MTIMES.delete(file) }
-      I18n.load_path -= deleted
+      self.special_files -= deleted
+      back = missing_locales.select { |file| File.file?(file) }
+      gone = I18n.load_path.flatten.reject { |file| File.file?(file) }
+      return if gone.empty? && back.empty?
+      @known_locales = locale_order
+      missing_locales.subtract(back).merge(gone - deleted)
+      I18n.load_path = I18n.load_path.flatten - gone + back
+    end
+
+    def missing_locales
+      @missing_locales ||= Set.new
     end
 
     ###

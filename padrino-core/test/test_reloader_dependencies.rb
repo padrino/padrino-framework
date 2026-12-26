@@ -3019,6 +3019,40 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[late late late shared], [*answers, *bodies('/word', '/shared')]
     end
 
+    it 'should do without a file of texts that boot.rb added while it is away' do
+      mount_with_texts
+      files = %w[one two three].map { |name| write("texts/#{name}.yml", word(name)) }
+      I18n.load_path += files.first(2)
+      start
+      I18n.load_path << files.last
+      answers = [visit('/word').body]
+      File.rename(files.last, "#{files.last}.away")
+      File.rename(files.first, "#{files.first}.away")
+      2.times do |number|
+        edit('models/reloader_order.rb', 'def label', "def away#{number}; end\n  def label")
+        answers << visit('/word').body
+      end
+      File.rename("#{files.first}.away", files.first)
+      edit('models/reloader_order.rb', 'def label', "def first_back; end\n  def label")
+      answers << visit('/word').body
+      File.rename("#{files.last}.away", files.last)
+      edit('models/reloader_order.rb', 'def label', "def last_back; end\n  def label")
+      assert_equal %w[three two two two three], [*answers, visit('/word').body]
+    end
+
+    it 'should leave an application that does not reload as it is when it changes along with a model that fails' do
+      mount_with_texts('Gem', reload: false)
+      write('Gem/controllers/list.rb', "ReloaderGem.get(:list) { 'list' }\n")
+      start
+      answers = bodies('/Gem/list')
+      edit('Gem/app.rb', 'set :reload, false', "set :reload, false\n  set :other, 1")
+      source = File.read("#{@dir}/models/reloader_order.rb")
+      write('models/reloader_order.rb', "#{source}end\n")
+      assert_raises(SyntaxError) { visit('/Gem/list') }
+      write('models/reloader_order.rb', source)
+      assert_equal %w[list list], answers + bodies('/Gem/list')
+    end
+
     it 'should read a changed file of texts again that no application has, also when none reloads' do
       file = write('texts/own.yml', word('one'))
       write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
