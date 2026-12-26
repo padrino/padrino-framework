@@ -127,7 +127,9 @@ describe 'A form' do
       define_singleton_method(:name) { 'Sale' }
       records ? many_to_one(:step, class: :Buyer, key: :status) : belongs_to(:step, class_name: 'Buyer', foreign_key: :status, optional: true)
     end
-    assert SampleProject::Admin.new!.admin_save(record = sale.new, { 'status' => 'paid', 'stage' => 'packed' }, true, %w[status stage]), record.errors.to_a.inspect
+    app = SampleProject::Admin.new!
+    app.stubs(:current_account).returns(nil)
+    assert app.admin_save(record = sale.new, { 'status' => 'paid', 'stage' => 'packed' }, true, %w[status stage]), record.errors.to_a.inspect
     assert_equal 1, row('sales', 1)['status']
   end
 
