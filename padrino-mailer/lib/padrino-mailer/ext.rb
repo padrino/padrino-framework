@@ -391,12 +391,11 @@ module Mail # @private
     #
     def render(engine = nil, data = nil, options = {}, locals = {}, &block)
       warn_mail_message_deprecation
-      locals = @_locals || {} if !options[:locals] && locals.empty?
       @template_cache.clear if reload_templates?
 
       # render(nil, 'template', ...) as RenderHelpers#partial calls it: shift the arguments
       # the way Padrino::Rendering#render does, before defaulting to the message name.
-      engine, data, options = data, options, locals if engine.nil? && data && !data.is_a?(Hash)
+      engine, data, options, locals = data, options, locals, {} if engine.nil? && data && !data.is_a?(Hash)
       engine ||= message_name
 
       if mailer_name && !engine.to_s.index('/')
@@ -406,9 +405,12 @@ module Mail # @private
       end
 
       # Pass the views path per render: class-level settings are shared by every message.
+      # When +data+ is a Hash, Padrino::Rendering#render shifts (data, options) to (options, locals).
       if data.is_a?(Hash)
+        options = @_locals || {} if !data[:locals] && options.empty?
         data = { views: @_views }.merge(data)
       else
+        locals = @_locals || {} if !options[:locals] && locals.empty?
         options = { views: @_views }.merge(options)
       end
 
