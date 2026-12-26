@@ -13,9 +13,9 @@ module Padrino
       end
 
       ##
-      # Notes what is listed as an application is set up, which stands ahead of its own files.
+      # Notes what is listed as an application is set up: it stands ahead of the files of that one.
       #
-      def set_up(app)
+      def add(app)
         @listed[name(app)] = I18n.load_path.flatten
       end
 

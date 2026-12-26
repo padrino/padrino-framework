@@ -168,7 +168,7 @@ module Padrino
         return unless defined? I18n
 
         files = locale_path.flatten.map { |file| File.expand_path(file) }
-        Reloader.texts.set_up(self)
+        Reloader.texts.add(self)
         Reloader.special_files += files
         files.each { |file| Reloader::MTIMES[file] = File.mtime(file) if File.file?(file) }
         I18n.load_path = (I18n.load_path.flatten - files) + files # the last one of a text counts

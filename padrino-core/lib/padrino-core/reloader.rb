@@ -82,7 +82,7 @@ module Padrino
     def reload!
       refused, changed = changed_files.partition { |file| refused_files.include?(file) }
       refused.each { |file| skip_untracked(file) }
-      texts, changed = changed.partition { |file| locale_files.include?(file) }
+      changed -= locale_files
       excluded, code = changed.partition { |file| feature_excluded?(file) }
       return load_again(code) if code.any? || @last_load # as when the new file that failed is deleted
 
