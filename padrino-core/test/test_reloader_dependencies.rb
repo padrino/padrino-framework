@@ -2840,6 +2840,22 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should add once what a file adds that another one requires in a folder that is a symlink' do
+      common = "#{@dir}-common"
+      write_marks
+      write("../#{File.basename(common)}/reloader_a.rb", "require_relative 'reloader_b'\n")
+      write("../#{File.basename(common)}/reloader_b.rb", "Padrino.use(ReloaderMarks, 'b')\n")
+      @paths.unshift("#{@dir}/linked/**/*.rb")
+      File.symlink(common, "#{@dir}/linked")
+      start
+      2.times do |number|
+        assert_equal 'b 0', visit('/marks').body
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+      end
+    ensure
+      FileUtils.rm_rf(common)
+    end
+
     it 'should leave alone the same block of an earlier file when it takes back that of a file that failed' do
       Object.const_set(:ReloaderHook, -> { ReloaderRuns << :shared })
       write('lib/reloader_a.rb', "Padrino.after_load(&ReloaderHook)\n")
