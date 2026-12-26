@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ['3.2', '3.3', '3.4', 'jruby', '4.0']
+        ruby: ['3.2', '3.3', '3.4', 'jruby', '4.0', '4.1']
         haml_version: ['7']
         include:
           # ubuntu-latest is ubuntu-26.04, which has no Ruby 2.7 to 3.1 builds, and HAML 7 needs Ruby 3.2
@@ -68,7 +68,7 @@ jobs:
         - ruby: '2.7'
           haml: '6'
           os: ubuntu-24.04
-        - ruby: '4.0'
+        - ruby: '4.1'
           haml: '7'
           os: ubuntu-latest
     env:
