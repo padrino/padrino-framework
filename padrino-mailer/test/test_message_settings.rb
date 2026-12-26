@@ -105,6 +105,10 @@ describe 'Message settings' do
     end
     email = deliver { content_type 'text/calendar'; body 'BEGIN:VCALENDAR' }
     assert_equal 'text/calendar', Mail.new(email.encoded).mime_type
+    [nil, false].each do |value|
+      email = deliver(content_type: value) { add_file filename: 'a.txt', content: 'a'; body 'body' }
+      assert_equal 'multipart/mixed', Mail.new(email.encoded).mime_type
+    end
   end
 
   it 'should keep the parts for an interceptor, also when a failed delivery is tried again' do

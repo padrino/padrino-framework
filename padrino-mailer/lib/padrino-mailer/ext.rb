@@ -313,7 +313,11 @@ module Mail # @private
       @_defaults = attributes
       return unless @_defaults.is_a?(Hash)
 
-      @_defaults.each_pair { |k, v| k.to_sym == :content_type ? self.content_type = v : default(k.to_sym, v) }
+      @_defaults.each_pair do |k, v|
+        next default(k.to_sym, v) unless k.to_sym == :content_type
+
+        self.content_type = v if v
+      end
     end
 
     ##
