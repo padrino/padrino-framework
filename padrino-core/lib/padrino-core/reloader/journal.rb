@@ -16,7 +16,7 @@ module Padrino
       # The +sources+ are the files and hooks that were running then, the innermost first; +number+ tells the
       # additions of that one apart.
       #
-      Step = Struct.new(:sources, :number, :list, :way, :arguments, :added, :undone, :left) do
+      Step = Struct.new(:sources, :number, :list, :way, :arguments, :added) do
         def place
           [sources.first, number]
         end
@@ -62,25 +62,23 @@ module Padrino
       end
 
       ##
-      # Runs the block, which is the code of this file or hook. Once that ends without an error, nothing is left of a
-      # try that failed.
+      # Runs the block, which is the code of this file or hook.
       #
       def record(source)
         @running << [source, caller_locations.size]
         mark(:start)
-        yield.tap { undo(left_by(source)) }
+        yield
       ensure
         mark(:end)
         @running.pop
       end
 
       ##
-      # Notes what the block adds to a list, instead of the settings that this file or hook had left when it failed.
+      # Notes what the block adds to a list.
       #
       def add(list, method, arguments, &addition)
         return yield if @adding || list.name.nil?
         step = Step.new(sources, nil, list.name, method, arguments, entries(method, arguments))
-        undo(left_by(step.sources.first))
         step.number = @steps.count { |other| other.added && other.sources.first == step.sources.first }
         follow(step, &addition)
       end
@@ -103,41 +101,6 @@ module Padrino
       end
 
       ##
-      # The additions that these files made.
-      #
-      def of(files)
-        @steps.select { |step| step.added && !step.undone && !step.left && files.include?(step.owner) }
-      end
-
-      ##
-      # Takes back what these files added, which failed. What they mounted stays, in its place: Padrino.mount doesn't
-      # add it again. Their settings stay until they add something again, or finish: they may wait for another file,
-      # and an application that loads ahead of that needs them.
-      #
-      def leave(files)
-        steps = of(files).reject { |step| step.list == :mounted_apps }
-        settings, others = steps.partition { |step| step.list == :global_configurations }
-        undo(others)
-        settings.each do |step|
-          step.settle
-          step.left = true
-        end
-      end
-
-      ##
-      # Takes these additions out of Padrino's lists.
-      #
-      def undo(steps)
-        steps.each { |step| step.undone = true }
-        steps.group_by(&:list).each do |name, added|
-          times = Hash.new(0).compare_by_identity # the same block may be there twice
-          added.flat_map(&:added).each { |entry| times[entry] += 1 }
-          list = Padrino.public_send(name)
-          list.replace(list.reverse.reject { |entry| times[entry].positive? && (times[entry] -= 1) }.reverse)
-        end
-      end
-
-      ##
       # The files that added something while another one of these required them.
       #
       def nested(files)
@@ -149,19 +112,15 @@ module Padrino
       #
       def behind(hook, name)
         ended = @steps.rindex { |step| step.place == [hook, :end] }
-        ended ? @steps.drop(ended).select { |step| step.list == name && !step.undone } : []
+        ended ? @steps.drop(ended).select { |step| step.list == name } : []
       end
 
       private
 
-      def left_by(source)
-        @steps.select { |step| step.left && !step.undone && step.sources.include?(source) }
-      end
-
       def sources
         running, depth = @running.last
         locations = caller_locations
-        locations = locations.first(locations.size - depth) if depth
+        locations = locations.first(locations.size - depth) if depth && depth < locations.size # not from another thread
         files = locations.select { |location| FILE_LABELS.include?(location.label) }.map(&:path)
         [*files, *(running && @running.map(&:first).reverse)].uniq
       end
