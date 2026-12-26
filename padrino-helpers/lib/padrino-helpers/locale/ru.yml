@@ -93,7 +93,7 @@ ru:
         other: "более %{count} лет"
       almost_x_years:
         one:   "почти год"
-        other: "менее %{count} лет"
+        other: "почти %{count} года"
   models:
     errors:
       template:
