@@ -80,6 +80,16 @@ describe 'A form' do
     end
   end
 
+  it 'takes a link to a record that only the reader of the model finds' do
+    add :teams, title: 'Core'
+    add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
+    Page.any_instance.stubs(:author).returns(Struct.new(:id).new(300))
+    typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
+    save('/admin/pages/new', typed.merge('page[author_id]' => '301'))
+    assert_equal [['Author must match an existing record', '#page_author_id']], problems
+    assert_equal 302, save('/admin/pages/new', typed.merge('page[author_id]' => '300')).status
+  end
+
   it 'shows what is wrong at the top and at its field, and keeps what was typed' do
     add :teams, title: 'Core'
     add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }

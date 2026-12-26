@@ -188,7 +188,7 @@ module Padrino
           # The ORM can read another id into the text, such as 12 for "12a".
           return true unless record.public_send(column).to_s.casecmp?(typed)
 
-          !admin_info(record.class).linked?(record, link)
+          !admin_info(record.class).linked?(record, link, typed)
         end
 
         # A message for each column whose text is too long. +held+ has what they held before the form's values were set.

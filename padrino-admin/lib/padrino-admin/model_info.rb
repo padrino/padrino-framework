@@ -333,19 +333,18 @@ module Padrino
         @links.fetch(column.to_s) { |name| @links[name] = find_link(name) }
       end
 
-      # Whether the database has the record that +record+ points at through the +association+ of a link. It doesn't ask the
-      # model's reader, which can give something else in place of a missing record or refuse to load one.
-      # ceiling: except on Mongoid, which has only the reader.
-      def linked?(record, association)
-        case orm
-        when :activerecord then !record.association(association).scope.take.nil?
-        when :sequel then !record.public_send(model.association_reflection(association)[:dataset_method]).empty?
-        else !record.public_send(association).nil?
-        end
-      # A value that the database can't look up, such as text for a UUID, or a linked model that doesn't exist: there is
-      # nothing to look for then.
-      rescue StandardError => e
-        e.instance_of?(NameError)
+      # Whether the record that +record+ points at through the +association+ of a link exists: the database has it, or the
+      # model's reader gives one with that +key+, such as one that isn't in the database (ActiveHash) or that a default
+      # scope hides. The reader alone can give something else in place of a missing record, or refuse to load one.
+      def linked?(record, association, key)
+        return true if stored_link?(record, association)
+
+        linked = record.public_send(association)
+        return !linked.nil? if orm == :mongoid
+
+        linked.respond_to?(:id) && linked.id.to_s.casecmp?(key)
+      rescue StandardError
+        false
       end
 
       # The columns that hold a link to one other record, by the name of the association.
@@ -433,6 +432,15 @@ module Padrino
       end
 
       private
+
+      def stored_link?(record, association)
+        case orm
+        when :activerecord then !record.association(association).scope.take.nil?
+        when :sequel then !record.public_send(model.association_reflection(association)[:dataset_method]).empty?
+        end
+      rescue StandardError => e
+        e.instance_of?(NameError) # the linked model doesn't exist; others: a value the database can't look up, no ORM
+      end
 
       # Whether the column holds a time of day, which the ORM can give with a date that means nothing.
       def clock?(column)
