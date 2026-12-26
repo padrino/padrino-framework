@@ -1,0 +1,1 @@
+- FIX #2674 The 42 hour mark of distance_of_time_in_words reports 2 days (@basil-k-aji-dev)
