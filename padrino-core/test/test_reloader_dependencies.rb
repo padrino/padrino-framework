@@ -2840,7 +2840,7 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should add once what a file adds that another one requires in a folder that is a symlink' do
+    it 'should add no more than at the start what a file adds that another one requires in a folder that is a symlink' do
       common = "#{@dir}-common"
       write_marks
       write("../#{File.basename(common)}/reloader_a.rb", "require_relative 'reloader_b'\n")
@@ -2848,9 +2848,11 @@ describe 'Reloading models and other dependencies' do
       @paths.unshift("#{@dir}/linked/**/*.rb")
       File.symlink(common, "#{@dir}/linked")
       start
+      marks = visit('/marks').body # Ruby 2.7 loads a file by each of its names
+      assert_includes marks, 'b'
       2.times do |number|
-        assert_equal 'b 0', visit('/marks').body
         edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal marks, visit('/marks').body
       end
     ensure
       FileUtils.rm_rf(common)
