@@ -87,12 +87,13 @@ module Padrino
       return load_again(code) if code.any? || @last_load # as when the new file that failed is deleted
 
       excluded.each { |file| safe_load(file) }
-      restore_texts
-      keep_lists do
-        Padrino.before_load.each(&:call)
-        Padrino.after_load.each(&:call)
-        Padrino.mounted_apps.each { |mounted| add_texts(mounted.app_obj) }
-        reload_texts
+      without_app_texts do
+        keep_lists do
+          Padrino.before_load.each(&:call)
+          Padrino.after_load.each(&:call)
+          Padrino.mounted_apps.each { |mounted| add_texts(mounted.app_obj) }
+          reload_texts
+        end
       end
     end
 
@@ -107,7 +108,7 @@ module Padrino
       return if @loading # a hook asks for it
       begin
         @loading = true
-        load_project(edited, app)
+        without_app_texts { load_project(edited, app) }
       ensure
         @loading = nil
       end
@@ -381,7 +382,6 @@ module Padrino
     private
 
     def load_project(edited, app)
-      restore_texts # ahead of a file that reads a text as it loads
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
@@ -417,7 +417,7 @@ module Padrino
         mounted.setup_application!
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
-      I18n.reload! if defined?(I18n)
+      reload_texts # with those of an application that stays
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
@@ -1039,11 +1039,21 @@ module Padrino
     end
 
     ##
-    # Leaves out the files of texts that are gone, and what a reload that failed had added.
+    # Runs the block with the texts that a start has by then: without those of the applications, which come as they are
+    # set up, the files that are gone, and what a reload that failed had added.
     #
-    def restore_texts
-      return unless defined?(I18n)
-      texts.restore(Padrino.mounted_apps.map(&:app_obj), failed: !@last_load.nil?)
+    def without_app_texts
+      return yield unless defined?(I18n)
+      apps = @last_load ? @last_load.apps : Padrino.mounted_apps.map(&:app_obj)
+      texts.restore(apps, failed: !@last_load.nil?)
+      I18n.reload!
+      yield
+      loaded = true
+    ensure
+      unless loaded || apps.nil? # they still answer
+        texts.list(apps)
+        I18n.reload!
+      end
     end
 
     ##

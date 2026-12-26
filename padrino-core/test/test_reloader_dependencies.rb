@@ -3092,6 +3092,33 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[gem gem], [*answers, visit('/word').body]
     end
 
+    it 'should have the texts that a start has while the code loads' do
+      mount_with_texts('Api')
+      write('Api/locale/en.yml', word('api'))
+      I18n.load_path << write('texts/en.yml', "en:\n  reloader_note: one\n")
+      write('lib/notes.rb', "ReloaderNotes = [:reloader_word, :reloader_note].map { |text| I18n.t(text, default: 'none') }\n")
+      write('Api/controllers/notes.rb', "ReloaderApi.get(:notes) { [*ReloaderNotes, I18n.t(:reloader_word)].join(' ') }\n")
+      start
+      answers = bodies('/Api/notes')
+      write('texts/en.yml', "en:\n  reloader_note: two\n")
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal ['none one api', 'none two api'], answers + bodies('/Api/notes')
+    end
+
+    it 'should keep the texts of an application that still answers when a reload fails' do
+      mount_with_texts('Gem', reload: false)
+      write('Gem/locale/en.yml', word('gem'))
+      start
+      source = File.read("#{@dir}/models/reloader_order.rb")
+      write('models/reloader_order.rb', "#{source}end\n")
+      2.times do
+        capture_io { assert_raises(SyntaxError) { reload } }
+        assert_equal 'gem', I18n.t(:reloader_word)
+      end
+      write('models/reloader_order.rb', source)
+      assert_equal 'gem', visit('/word').body
+    end
+
     it 'should put what a hook adds while only a text changed ahead of the texts of an application' do
       mount_with_texts('Api')
       write('Api/locale/en.yml', word('api'))

@@ -20,11 +20,12 @@ module Padrino
       end
 
       ##
-      # Leaves out the files that are gone, where I18n would stop, and what a reload that failed had added.
+      # Leaves out the files of the applications, those that are gone, where I18n would stop, and what a reload that
+      # failed had added.
       #
       def restore(apps, failed: false)
         take(apps) unless failed && @order
-        list(files_of(apps))
+        list([])
       end
 
       ##
@@ -32,7 +33,20 @@ module Padrino
       #
       def arrange(apps)
         take(apps)
-        list(files_of(apps))
+        list(apps)
+      end
+
+      ##
+      # Lists the files in order, with those of these applications.
+      #
+      def list(apps)
+        own = files_of(apps)
+        files = last_ones(@order.flat_map { |entry| entry.is_a?(Symbol) ? own.fetch(entry, []) : [entry] })
+        away = files.reject { |file| File.file?(file) }
+        @away |= away # until they aren't listed, as something can interrupt this
+        files -= away
+        I18n.load_path = files unless I18n.load_path == files
+        @away = away
       end
 
       private
@@ -69,15 +83,6 @@ module Padrino
         entries = known.dup.insert(last ? known.index(last) + 1 : -1, *behind)
         ahead.each_cons(2).reverse_each { |entry, follower| entries.insert(entries.index(follower), entry) unless entries.include?(entry) }
         entries
-      end
-
-      def list(own)
-        files = last_ones(@order.flat_map { |entry| entry.is_a?(Symbol) ? own.fetch(entry, []) : [entry] })
-        away = files.reject { |file| File.file?(file) }
-        @away |= away # until they aren't listed, as something can interrupt this
-        files -= away
-        I18n.load_path = files unless I18n.load_path == files
-        @away = away
       end
 
       def files_of(apps)
