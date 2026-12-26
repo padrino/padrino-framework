@@ -62,12 +62,13 @@ module Padrino
       end
 
       ##
-      # Runs the block, which is the code of this file or hook.
+      # Runs the block, which is the code of this file or hook. Once that ends without an error, nothing is left of a
+      # try that failed.
       #
       def record(source)
         @running << [source, caller_locations.size]
         mark(:start)
-        yield
+        yield.tap { undo(left_by(source)) }
       ensure
         mark(:end)
         @running.pop
@@ -79,7 +80,7 @@ module Padrino
       def add(list, method, arguments, &addition)
         return yield if @adding || list.name.nil?
         step = Step.new(sources, nil, list.name, method, arguments, entries(method, arguments))
-        undo(@steps.select { |other| other.left && !other.undone && other.sources.include?(step.sources.first) })
+        undo(left_by(step.sources.first))
         step.number = @steps.count { |other| other.added && other.sources.first == step.sources.first }
         follow(step, &addition)
       end
@@ -109,7 +110,7 @@ module Padrino
       end
 
       ##
-      # Notes that this file failed: what it and those it required added goes once they add something again.
+      # Notes that this file failed: what it and those it required added goes once they add something again, or finish.
       #
       def leave(file, required)
         of([file, *required]).each do |step|
@@ -127,7 +128,7 @@ module Padrino
           times = Hash.new(0).compare_by_identity # the same block may be there twice
           added.flat_map(&:added).each { |entry| times[entry] += 1 }
           list = Padrino.public_send(name)
-          list.replace(list.reject { |entry| times[entry].positive? && (times[entry] -= 1) })
+          list.replace(list.reverse.reject { |entry| times[entry].positive? && (times[entry] -= 1) }.reverse)
         end
       end
 
@@ -147,6 +148,10 @@ module Padrino
       end
 
       private
+
+      def left_by(source)
+        @steps.select { |step| step.left && !step.undone && step.sources.include?(source) }
+      end
 
       def sources
         running, depth = @running.last

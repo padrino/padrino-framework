@@ -2773,6 +2773,27 @@ describe 'Reloading models and other dependencies' do
       ensure
         Padrino::Reloader.enabled = true
       end
+
+      it "should drop what a file adds only in the try that fails#{' in production' unless reloads}" do
+        Padrino::Reloader.enabled = reloads
+        write_marks
+        write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a') unless defined?(ReloaderB)\nReloaderB\n")
+        write('lib/later/reloader_b.rb', "class ReloaderB; end\n")
+        start
+        assert_equal '0', visit('/marks').body
+      ensure
+        Padrino::Reloader.enabled = true
+      end
+    end
+
+    it 'should leave alone the same block of an earlier file when it takes back that of a file that failed' do
+      Object.const_set(:ReloaderHook, -> { ReloaderRuns << :shared })
+      write('lib/reloader_a.rb', "Padrino.after_load(&ReloaderHook)\n")
+      write('lib/later/reloader_b.rb', "Padrino.after_load { ReloaderRuns << :between }\n")
+      write('lib/later/last/reloader_c.rb', "Padrino.after_load(&ReloaderHook)\nReloaderD\n")
+      write('lib/later/last/end/reloader_d.rb', "class ReloaderD; end\n")
+      start
+      assert_equal %i[shared between shared], ReloaderRuns
     end
 
     { 'for another one and then by itself' => ['', 'later/'], 'by itself and then for another one' => ['later/', ''] }.each do |name, (one, other)|
