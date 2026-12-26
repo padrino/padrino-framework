@@ -6,7 +6,7 @@ ActiveRecord::Schema.verbose = false
 ActiveRecord::Schema.define do
   create_table(:accounts) { |t| %i[name surname email crypted_password role].each { |name| t.string name }; t.integer :firm_id }
   create_table(:holdings) { |t| t.string :title }
-  %i[memos leases badges].each { |name| create_table(name) { |t| t.string :title; t.integer :holding_id } }
+  %i[memos leases badges].each { |name| create_table(name) { |t| t.string :title; t.integer :holding_id; t.foreign_key :holdings, on_delete: :cascade if name == :badges } }
   create_table(:firms) { |t| t.string :title; t.integer :holding_id }
   create_table(:countries, id: false) { |t| t.string :code, primary_key: true; t.string :name }
   create_table :buyers do |t|
@@ -23,7 +23,7 @@ ActiveRecord::Schema.define do
   %i[letters visits claims].each { |name| create_table(name) { |t| t.integer :buyer_id; t.string :title; t.string :type if name == :letters } }
   create_table(:remarks) { |t| t.string :about_type; t.integer :about_id }
   { dues: nil, marks: :cascade, pins: :nullify }.each do |name, rule|
-    create_table(name) { |t| t.integer :buyer_id; t.foreign_key :buyers, on_delete: rule }
+    create_table(name) { |t| t.integer :buyer_id; t.foreign_key :buyers, on_delete: rule; t.integer :payer_id; t.foreign_key :buyers, column: :payer_id, on_delete: :cascade }
   end
   create_table :parcels do |t|
     t.string :title; t.integer :units, limit: 2; t.decimal :price, precision: 6, scale: 2; t.float :weight

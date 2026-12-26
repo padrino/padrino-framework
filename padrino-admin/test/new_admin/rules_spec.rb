@@ -277,6 +277,8 @@ describe 'What an account may see and set' do
     assert_equal ['Delete F2?', refused], [question.at_css('#admin-delete h1').text, question.at_css('#admin-delete .alert').text]
     assert_equal [refused, refused, refused], [delete('firms/1'), delete('firms', %w[2 1]), delete('holdings/1')]
     assert_equal [before, 2, 2], [accounts, *%w[firms holdings].map { |table| stored("SELECT id FROM #{table}").size }]
+    add :buyers, name: 'Ada'
+    assert_equal ['Buyer Ada was deleted.', before], [delete('buyers/1'), accounts], 'which keeps its accounts'
     assert_equal 'Holding H2 was deleted.', delete('holdings/2')
     assert_equal before.map(&:first) - [3], accounts.map(&:first)
   end

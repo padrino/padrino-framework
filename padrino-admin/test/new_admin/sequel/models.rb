@@ -9,6 +9,7 @@ class Buyer < Sequel::Model
   many_to_one :country, key: :country_code
   many_to_one :manager, class: :Buyer
   one_to_many :reports, class: :Buyer, key: :manager_id
+  one_to_many :accounts, key: :firm_id
   one_to_many :large_sales, class: :Sale, conditions: { spare: 'large' }
   one_to_many :sales
   one_to_many :letters
@@ -32,6 +33,7 @@ class Team < Sequel::Model
 end
 
 class Sale < Sequel::Model
+  plugin :forbid_lazy_load
   plugin :enum
   enum :status, pending: 0, paid: 1
   enum :stage, packed: 'packed', in_transit: 'in_transit'

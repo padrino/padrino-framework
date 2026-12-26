@@ -187,7 +187,7 @@ module Padrino
           return false if typed.empty? || typed == before
 
           # The ORM can read another id into the text, such as 12 for "12a".
-          !record.public_send(column).to_s.casecmp?(typed) || record.public_send(link).nil?
+          !record.public_send(column).to_s.casecmp?(typed) || !admin_info(record.class).linked?(record, link)
         rescue NameError # the linked model doesn't exist
           false
         rescue StandardError # the database can't look up such a value, such as text for a UUID

@@ -334,6 +334,16 @@ module Padrino
         @links.fetch(column.to_s) { |name| @links[name] = find_link(name) }
       end
 
+      # Whether there is a record for the one that +record+ has through the +association+ of a link. It asks the database,
+      # as a model can forbid its associations to load records.
+      def linked?(record, association)
+        case orm
+        when :activerecord then record.association(association).tap(&:reset_scope).scope.exists?
+        when :sequel then !record.public_send(model.association_reflection(association)[:dataset_method]).empty?
+        else !record.public_send(association).nil?
+        end
+      end
+
       # The columns that hold a link to one other record, by the name of the association.
       # ceiling: leaves out links of several columns or to several kinds of records; they need the type beside the id.
       def link_columns
@@ -414,8 +424,9 @@ module Padrino
         end
         # Several can give the same records, such as all comments and the latest: what one of them deletes counts for all.
         @dependents = found.group_by { |one| [one.model, one.column, one.type] }.flat_map do |(target, column, _), same|
-          same.each { |one| one.deleted ||= cascades?(target, column) }
           parts, whole = same.partition(&:query)
+          cascade = whole.none? { |one| one.deleted == false } && cascades?(target, column)
+          same.each { |one| one.deleted ||= cascade }
           all = whole.find(&:deleted) || whole.first
           all ? [*(parts.select(&:deleted) unless all.deleted), all] : parts
         end
@@ -572,12 +583,15 @@ module Padrino
         !key.is_a?(Array) && key.to_s == primary_key
       end
 
-      # Whether the model says that deleting a record deletes those of the association.
+      # Whether the model says that deleting a record deletes those of the association, or nil when it says nothing.
       def deletes?(reflection)
-        return /\A(?:destroy|delete)/.match?(reflection.options[:dependent].to_s) unless orm == :sequel
+        return reflection.options[:dependent]&.to_s&.start_with?('destroy', 'delete') unless orm == :sequel
+        return unless model.respond_to?(:association_dependencies)
 
-        actions = model.respond_to?(:association_dependencies) ? model.association_dependencies : {}
-        actions.values_at(:before_delete, :before_destroy).compact.flatten.include?(reflection[:dataset_method])
+        actions = model.association_dependencies
+        return true if actions.values_at(:before_delete, :before_destroy).compact.flatten.include?(reflection[:dataset_method])
+
+        false if (actions[:before_nullify] || []).any? { |method, _| [reflection[:remove_all_method], reflection[:setter_method]].include?(method) }
       end
 
       # Whether the database deletes the records of +target+ whose +column+ points at a deleted one.

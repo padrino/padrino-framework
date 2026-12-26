@@ -7,6 +7,7 @@ class Buyer < ActiveRecord::Base
   belongs_to :country, foreign_key: :country_code, optional: true
   belongs_to :manager, class_name: 'Buyer', optional: true
   has_many :reports, class_name: 'Buyer', foreign_key: :manager_id
+  has_many :accounts, foreign_key: :firm_id
   has_many :large_sales, -> { where('total > 100') }, class_name: 'Sale'
   has_many :sales
   has_many :teams, through: :sales
@@ -33,6 +34,7 @@ end
 class Sale < ActiveRecord::Base
   enum :status, { pending: 0, paid: 1 }
   enum :stage, { packed: 'packed', in_transit: 'in_transit' }
+  self.strict_loading_by_default = true
   belongs_to :buyer, optional: true
   belongs_to :team, optional: true
 end
