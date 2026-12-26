@@ -367,12 +367,10 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   def drop_database(config)
-    before = connected_config
     case config[:adapter]
     when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
       # Connect without the database, which may not exist; DROP DATABASE IF EXISTS doesn't need it.
-      ActiveRecord::Base.establish_connection(config.merge(database: nil))
-      ActiveRecord::Base.connection.drop_database config[:database]
+      drop_through(config.merge(database: nil), config[:database])
     when /^sqlite/
       require 'pathname'
       path = Pathname.new(config[:database])
@@ -380,18 +378,22 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
 
       FileUtils.rm(file) if File.exist?(file)
     when 'postgresql'
-      ActiveRecord::Base.establish_connection(config.merge(database: 'postgres', schema_search_path: 'public'))
-      ActiveRecord::Base.connection.drop_database config[:database]
+      drop_through(config.merge(database: 'postgres', schema_search_path: 'public'), config[:database])
     end
-  ensure
-    # The next task must not write to the server's own database.
-    ActiveRecord::Base.establish_connection(before) if before && connected_config != before
   end
 
-  def connected_config
-    less_than_active_record_6_1? ? ActiveRecord::Base.connection_config : ActiveRecord::Base.connection_db_config
-  rescue ActiveRecord::ConnectionNotEstablished
-    nil
+  ##
+  # Drops the database over a connection of its own, so that the next task can't write to the server's database.
+  #
+  def drop_through(server_config, database)
+    unless PadrinoTasks.const_defined?(:DatabaseServer, false)
+      PadrinoTasks.const_set(:DatabaseServer, Class.new(ActiveRecord::Base) { self.abstract_class = true })
+    end
+    ActiveRecord::Base.connection_handler.clear_all_connections! # PostgreSQL drops no database in use
+    PadrinoTasks::DatabaseServer.establish_connection(server_config)
+    PadrinoTasks::DatabaseServer.connection.drop_database(database)
+  ensure
+    PadrinoTasks::DatabaseServer.remove_connection
   end
 
   def set_firebird_env(config)

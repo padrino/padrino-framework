@@ -96,9 +96,9 @@ describe 'ActiveRecord tasks' do
     assert_includes err, "Couldn't drop #{database}"
   end
 
-  # A boot for a server adapter whose connections are faked: verifying a connection
-  # raises +probe_error+, or NoDatabaseError if the database is +missing+.
-  def fake_server_boot(adapter, missing:, probe_error: nil, create_error: nil, connected: true, options: {})
+  # A boot for a server adapter whose connections are faked: connecting to a database named in
+  # +missing+ raises NoDatabaseError, and +probe_error+ is what verifying the app's connection raises.
+  def fake_server_boot(adapter, missing:, probe_error: nil, create_error: nil, options: {})
     File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
       require 'padrino-core'
       require 'active_record'
@@ -119,15 +119,12 @@ describe 'ActiveRecord tasks' do
       fake.define_singleton_method(:create_database) do |name, *|
         #{create_error ? "raise #{create_error}, 'create'" : '$calls << [:create, name]'}
       end
-      current = #{connected ? "{ database: 'app_db' }" : 'nil'}
       ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
-        current = config.is_a?(Hash) ? config : { database: 'app_db' }
-        $calls << [:connect, current[:database]]
+        db = config.is_a?(Hash) ? config[:database] : 'app_db'
+        raise ActiveRecord::NoDatabaseError, 'missing' if #{missing} && db == 'app_db' && $verifying.nil?
+        $calls << [:connect, db]
       end
       ActiveRecord::Base.define_singleton_method(:connection) { fake }
-      %i[connection_config connection_db_config].each do |name|
-        ActiveRecord::Base.define_singleton_method(name) { current || raise(ActiveRecord::ConnectionNotEstablished) }
-      end
       at_exit { $stdout.puts "CALLS \#{$calls.inspect}" }
     RUBY
   end
@@ -145,29 +142,24 @@ describe 'ActiveRecord tasks' do
     refute_includes err, "Couldn't drop"
     assert_includes out, '[:connect, nil], [:drop, "app_db"]'
 
-    out, = rake 'ar:create'
+    # The fake's database stays missing after the create, so the task's reconnect fails; the create is what counts.
+    out, = run_rake 'ar:create'
     assert_includes out, '[:connect, nil], [:create, "app_db"]'
   end
 
-  it "should give the app's own connection to the task after ar:drop, also when the drop fails" do
+  it "should drop a server's database over a connection of its own, for the next task to keep the app's" do
     { 'mysql2' => nil, 'postgresql' => 'postgres' }.each do |adapter, server_database|
       fake_server_boot(adapter, missing: false)
-      out, = rake 'ar:drop'
-      assert_includes out, "[[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
-      assert_equal out, rake('ar:drop:all').first
-
-      File.write(File.join(@root, 'config', 'boot.rb'), "fake.define_singleton_method(:drop_database) { |_name| raise 'in use' }\n", mode: 'a')
-      out, err, status = run_rake 'ar:drop'
-      refute status.success?
-      assert_includes err, "Couldn't drop app_db"
-      assert_includes out, "[[:connect, #{server_database.inspect}], [:connect, \"app_db\"]]"
+      File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
+        ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
+          $calls << [equal?(ActiveRecord::Base) ? :app_connects : :connect, config && config[:database]]
+        end
+        ActiveRecord::Base.connection_handler.define_singleton_method(:clear_all_connections!) { |*| $calls << [:close] }
+      RUBY
+      %w[ar:drop ar:drop:all].each do |task|
+        assert_includes rake(task).first, "CALLS [[:close], [:connect, #{server_database.inspect}], [:drop, \"app_db\"]]"
+      end
     end
-  end
-
-  it 'should add no connection after ar:drop if only models connect' do
-    fake_server_boot('postgresql', missing: false, connected: false)
-    out, = rake 'ar:drop', 'ar:create'
-    assert_includes out, 'CALLS [[:connect, "postgres"], [:drop, "app_db"], [:connect, "app_db"]]'
   end
 
   it 'should read the charset and collation of a trilogy database' do
