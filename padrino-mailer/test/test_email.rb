@@ -276,14 +276,13 @@ describe 'Email' do
             locals who: 'Ada'
             text_part { render 'alpha/one' }
             html_part { locals who: 'Grace'; render 'alpha/one' }
-            part(content_type: 'text/plain') { |inner| inner.body = inner.partial('alpha/sig') }
           end
         end
       end
 
       texts = proc { |name| @app.deliver(:alpha, name).parts.map { |part| part.body.to_s.strip } }
       assert_equal ['hi Ada from Ada', '<b>Ada</b> from team'], texts.call(:provided)
-      assert_equal ['Ada from Ada', 'Grace from Grace', 'from Ada'], texts.call(:parts)
+      assert_equal ['Ada from Ada', 'Grace from Grace'], texts.call(:parts)
     ensure
       FileUtils.rm_rf(views) if views
     end

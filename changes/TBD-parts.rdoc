@@ -1,1 +1,1 @@
-- FIX #TBD The parts of an email see its `locals`: a partial in a `provides :plain, :html` email, and a template in `text_part { ... }`, `html_part { ... }` or `part`, raised `NameError` unless they got the locals again (@nesquena)
+- FIX #TBD The parts of an email see its `locals`: a partial in a `provides :plain, :html` email, and a template in `text_part { ... }` or `html_part { ... }`, raised `NameError` unless they got the locals again (@nesquena)
