@@ -3545,7 +3545,7 @@ describe 'Reloading models and other dependencies' do
       edit('services/rate/word.rb', 'old', 'new')
       2.times do
         assert_equal %w[new], bodies('/rate')
-        edit('services/rate.rb', ':amount', ':sum')
+        edit('services/rate.rb', 'end', "end\n")
       end
     end
 
