@@ -187,12 +187,13 @@ describe 'Application' do
         end
         plain = Class.new(Padrino::Application) { set :environment, :production }
         { parent => 'parent error', plain => '<h1>Internal Server Error</h1>' }.each do |superclass, expected|
-          mock_app(superclass) do
+          app = Class.new(superclass) do
             set :environment, :production
+            set :host_authorization, {}
             get('/') { raise }
           end
-          get '/'
-          assert_equal [500, expected], [status, body]
+          answer = Rack::MockRequest.new(app).get('/')
+          assert_equal [500, expected], [answer.status, answer.body]
         end
       end
 
