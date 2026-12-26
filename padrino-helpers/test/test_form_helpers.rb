@@ -729,6 +729,12 @@ describe 'FormHelpers' do
   end
 
   describe 'for #select_tag method' do
+    it 'should send the caption of an option written with a Hash in place of its value' do
+      options = { options: [['Red', { class: 'r' }], ['Blue', 'b']], include_blank: ['Choose', { disabled: true }] }
+      assert_equal '<select name="color"><option value="Choose">Choose</option><option value="Red">Red</option><option value="b">Blue</option></select>',
+                   select_tag(:color, options).delete("\n")
+    end
+
     it 'should display select tag with options in another encoding' do
       text = "\u8868\u793A".encode(Encoding::Shift_JIS)
       actual_html = select_tag(:color, options: [text])

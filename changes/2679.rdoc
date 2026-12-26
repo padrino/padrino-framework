@@ -1,1 +1,1 @@
-- FIX #2679 A Hash given as `value:` to a tag or form helper is written as escaped text, as `text_area` does, instead of as `value-*` attributes, so `f.text_field :meta` shows the value of a Hash column (@nesquena)
+- FIX #2679 A Hash given as `value:` to a tag or form helper is written as escaped text, as `text_area` does, instead of as `value-*` attributes, so `f.text_field :meta` shows the value of a Hash column, also an empty one (@nesquena)
