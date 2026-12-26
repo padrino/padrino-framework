@@ -50,7 +50,7 @@
           description: "Forbudt"
         '404':
           title: "Feil 404"
-          description: "Finner ikke"
+          description: "Ikke funnet"
         '500':
           title: "Feil 500"
           description: "Serverfeil"
