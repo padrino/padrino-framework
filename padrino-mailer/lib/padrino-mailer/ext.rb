@@ -2,7 +2,58 @@ require 'mail'
 require 'padrino-support/utils'
 
 module Mail # @private
+  # The type a message is given is the type of its body, also when files make the body one of its parts. Mail
+  # would leave it on the message, or give the part the symbol that Padrino's reader returns.
+  module BodyType # @private
+    def content_type=(value)
+      if value && body.multipart? && multipart? && !value.to_s.match?(%r{\A\s*(multipart|message)/}i)
+        self.body_type = value
+      else
+        super
+      end
+    end
+
+    def convert_to_multipart
+      type = header[:content_type]&.value if mime_type == 'text/html'
+      super
+      @_body_part = body.parts.last
+      self.body_type = type
+    end
+
+    # Called for each file: the first one can come before the body.
+    def add_multipart_mixed_header
+      if has_content_type? && !multipart?
+        header[:content_type].parameters.delete(:boundary)
+        self.body_type = header[:content_type].value
+        header[:content_type] = nil
+      end
+      super
+    end
+
+    # Mail adds a body that comes after a file as a text part.
+    def body_lazy(value)
+      text = @text_part
+      super
+      return if @text_part.nil? || @text_part.equal?(text)
+
+      @_body_part = @text_part
+      self.body_type = @_body_type
+    end
+
+    private
+
+    def body_type=(type)
+      @_body_type = type
+      # An interceptor can have removed it, or moved it into a part that it signed.
+      return unless type && parts.any? { |part| part.equal?(@_body_part) }
+
+      @text_part = @_body_part # what an interceptor reads and changes, whatever its type
+      @_body_part.content_type = type
+    end
+  end
+
   class Message # @private
+    prepend BodyType
     include Sinatra::Templates
     include Padrino::Rendering if defined?(Padrino::Rendering)
     include Padrino::Helpers::RenderHelpers if defined? Padrino::Helpers::RenderHelpers
@@ -191,59 +242,6 @@ module Mail # @private
       new_part
     end
 
-    # Mail makes the body a text/plain part of its own when a file joins it: the type it copies to that part comes
-    # from the reader, which returns a symbol here. Keep an HTML type for set_body_type.
-    def convert_to_multipart_with_body_type
-      @_body_type = (content_type_without_symbol if mime_type == 'text/html')
-      convert_to_multipart_without_body_type
-      @_body_part = body.parts.last
-    end
-    alias convert_to_multipart_without_body_type convert_to_multipart
-    alias convert_to_multipart convert_to_multipart_with_body_type
-
-    # Gives the body's part its type, once it's known that the message has no other HTML part. A type set after
-    # a file, or before a file and then a body, is still on the message, which isn't multipart then.
-    def set_body_type
-      return unless body.multipart?
-
-      if has_content_type? && !multipart?
-        @_body_type = content_type_without_symbol
-        self.content_type = nil
-        text_part && html_part ? add_multipart_alternate_header : add_multipart_mixed_header
-        # Mail made it, unlike the parts a message is given with text_part or part.
-        @_body_part = parts.find { |part| part.mime_type == 'text/plain' && !part.attachment? && !part.instance_variable_get(:@_padrino_mailer_owned) }
-      end
-      return if !@_body_type || html_part
-
-      # An interceptor can have moved it, such as into a part that it signed, or given it another type.
-      body_part = parts.find { |part| part.equal?(@_body_part) && part.mime_type == 'text/plain' }
-      return unless body_part
-
-      @text_part = nil if @text_part.equal?(body_part)
-      body_part.content_type = @_body_type
-      body_part.header[:content_type].parameters.delete(:boundary)
-      # Mail doesn't convert the text to the type's charset, and a template gives UTF-8. A 7-bit text says nothing.
-      text = body_part.body.raw_source.dup.force_encoding('UTF-8')
-      body_part.charset = 'UTF-8' if text.valid_encoding? && !text.ascii_only?
-    end
-    private :set_body_type
-
-    # A delivery method can read the parts before the message is encoded. Interceptors come first: they may use
-    # the text part.
-    def inform_interceptors_with_body_type
-      inform_interceptors_without_body_type
-      set_body_type
-    end
-    alias inform_interceptors_without_body_type inform_interceptors
-    alias inform_interceptors inform_interceptors_with_body_type
-
-    def ready_to_send_with_body_type!
-      set_body_type
-      ready_to_send_without_body_type!
-    end
-    alias ready_to_send_without_body_type! ready_to_send!
-    alias ready_to_send! ready_to_send_with_body_type!
-
     def do_delivery_with_logging
       logger.debug "Sending email to: #{destinations.join(' ')}"
       encoded.each_line { |line| logger << "  #{line.strip}" } if logger.debug?
@@ -419,7 +417,8 @@ module Mail # @private
         warn_mail_message_deprecation
         value = Padrino::Mailer::Mime::MIME_TYPES.find { |_k, v| v == value }[0] rescue value
       end
-      mime = content_type_without_symbol(value)
+      self.content_type = value if value
+      mime = content_type_without_symbol
       Padrino::Mailer::Mime.mime_type(mime)
     end
     alias content_type_without_symbol content_type

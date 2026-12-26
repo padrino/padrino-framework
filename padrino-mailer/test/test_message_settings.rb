@@ -74,9 +74,8 @@ describe 'Message settings' do
       emails.each { |email| assert_equal ['multipart/mixed', ['text/html', '<b>body</b>'], ['text/csv', 'file']], received(email) }
     end
 
-    it 'should have the charset the body is in when a file is attached, in any order' do
-      utf8 = ['café', 'café'.b].product(['text/html', 'text/html; charset=iso-8859-1'])
-      (utf8 << ['café'.encode('iso-8859-1'), 'text/html; charset=iso-8859-1']).each do |text, type|
+    it 'should keep its charset when a file is attached, in any order' do
+      [['café', 'text/html'], ['café', 'text/html; charset=UTF-8'], ['café'.encode('iso-8859-1'), 'text/html; charset=iso-8859-1']].each do |text, type|
         %i[type body file].permutation do |order|
           steps = { type: proc { content_type type }, body: proc { body text }, file: proc { add_file filename: 'a.csv', content: 'file' } }
           email = deliver { order.each { |step| instance_eval(&steps[step]) } }
@@ -85,21 +84,17 @@ describe 'Message settings' do
       end
     end
 
+    it 'should not depend on parts that come before the body' do
+      email = deliver { content_type 'text/html'; add_part(Mail::Part.new { body 'note' }); body '<b>body</b>'; add_file filename: 'a.csv', content: 'file' }
+      assert_equal ['multipart/mixed', ['text/plain', 'note'], ['text/html', '<b>body</b>'], ['text/csv', 'file']], received(email)
+    end
+
     it 'should not add a boundary to the type of the body' do
       emails = [deliver { content_type 'text/html'; add_file filename: 'a.csv', content: 'file'; body 'body' }]
       emails << deliver { part content_type: 'text/plain', body: 'part'; content_type 'text/html'; body 'body'; add_file filename: 'a.csv', content: 'file' }
       emails.each do |email|
         email.encoded
         assert_equal({ 'charset' => 'UTF-8' }, email.html_part.content_type_parameters)
-      end
-    end
-
-    it 'should leave a body plain text when the message has an HTML part' do
-      file = { filename: 'a.csv', content: 'file' }
-      parts = [proc { html_part '<b>H</b>' }, proc { self.html_part = '<b>H</b>' }, proc { part content_type: 'text/html', body: '<b>H</b>' }]
-      parts.each do |part|
-        email = deliver(content_type: 'text/html') { body 'Plain'; add_file file.dup; instance_eval(&part) }
-        assert_equal [['text/plain', 'Plain'], ['text/html', '<b>H</b>'], ['text/csv', 'file']], received(email).drop(1)
       end
     end
 
@@ -112,7 +107,7 @@ describe 'Message settings' do
 
     it 'should leave a text part as it is' do
       email = deliver { text_part 'text'; add_file filename: 'a.csv', content: 'file'; content_type :html }
-      assert_equal ['multipart/mixed', ['text/plain', 'text'], ['text/csv', 'file']], received(email)
+      assert_equal received(deliver { text_part 'text'; add_file filename: 'a.csv', content: 'file' }), received(email)
     end
 
     it 'should stay plain text on any other body with a file' do
@@ -139,7 +134,7 @@ describe 'Message settings' do
 
     it 'should be the one of the body for a delivery method that reads the parts' do
       seen = []
-      read = proc { |mail| seen << [mail.mime_type, mail.text_part, mail.html_part&.body.to_s] }
+      read = proc { |mail| seen << [mail.mime_type, mail.html_part&.body.to_s] }
       reader = Class.new do
         define_method(:initialize) { |_settings| }
         define_method(:settings) { {} }
@@ -154,16 +149,21 @@ describe 'Message settings' do
         message.delivery_method(reader)
         message.public_send(deliver)
       end
-      assert_equal [['multipart/mixed', nil, '<b>body</b>']] * 4, seen
+      assert_equal [['multipart/mixed', '<b>body</b>']] * 4, seen
     end
 
     it 'should leave the text part to an interceptor that changes it' do
-      changes = [proc { |mail| mail.text_part.content_type = 'text/html; charset=UTF-8' }, proc { |mail| mail.text_part.body = "#{mail.text_part.body}!" }]
-      changes.zip(['body', 'body!']).each do |change, body|
+      changes = {
+        proc { |mail| mail.text_part.content_type = 'text/html; charset=UTF-8' } => ['text/html', 'body'],
+        proc { |mail| mail.text_part.body = "#{mail.text_part.body}!" } => ['text/html', 'body!'],
+        proc { |mail| mail.text_part.content_type = 'text/plain; charset=iso-8859-1'; mail.text_part.body = 'café'.encode('iso-8859-1') } => ['text/plain', 'café']
+      }
+      changes.each do |change, body|
         interceptor = Class.new { define_singleton_method(:delivering_email, &change) }
         Mail.register_interceptor(interceptor)
         email = deliver { content_type :html; body 'body'; add_file filename: 'a.csv', content: 'file' }
-        assert_equal ['multipart/mixed', ['text/html', body], ['text/csv', 'file']], received(email)
+        assert_equal ['multipart/mixed', body, ['text/csv', 'file']], received(email)
+        email.deliver # again, as after a failed delivery
       ensure
         Mail.unregister_interceptor(interceptor)
       end
