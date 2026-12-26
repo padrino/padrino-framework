@@ -40,7 +40,11 @@ Bundler.require(:default, RACK_ENV)
 #
 # ## Add helpers to mailer
 #
-# Padrino::Mailer.helpers Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers
+# Padrino::Mailer.helpers do
+#   def signature
+#     'The Padrino team'
+#   end
+# end
 
 ##
 # Require initializers before all other dependencies.

@@ -52,8 +52,14 @@ module Padrino
       # @param [Array<Module>] extensions Modules with the helpers.
       # @yield Defines helpers.
       #
-      # @example In config/boot.rb
-      #   Padrino::Mailer.helpers Padrino::Helpers::NumberHelpers do
+      # Emails already have Padrino's own helpers. Call this where those are loaded, such as in
+      # the app class.
+      #
+      # @example In app/app.rb, with a module of lib/mail_helper.rb
+      #   Padrino::Mailer.helpers MailHelper
+      #
+      # @example With a block
+      #   Padrino::Mailer.helpers do
       #     def signature
       #       'The Padrino team'
       #     end

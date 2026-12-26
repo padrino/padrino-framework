@@ -75,7 +75,7 @@ describe "Padrino's message and the mail gem's" do
       require 'padrino-helpers'
       require 'padrino-mailer'
       Padrino::Mailer.helpers(Module.new { def shout(text); text.upcase; end }) { def signature; 'The team'; end }
-      Padrino::Mailer.helpers Padrino::Helpers::NumberHelpers
+      Padrino::Mailer.helpers(Module.new { def number_to_currency(number); "\#{super} net"; end })
       app = Sinatra.new(Padrino::Application) { register Padrino::Mailer; set :delivery_method, :test }
       message = app.email do
         to 'a@example.com'
@@ -86,7 +86,7 @@ describe "Padrino's message and the mail gem's" do
       end
       print [message.subject, message.text_part.body.to_s, message.html_part.body.to_s, Mail.new.respond_to?(:signature)].inspect
     RUBY
-    assert_equal '["HI", "The team $5.00", "<b>THE TEAM</b>", false]', out
+    assert_equal '["HI", "The team $5.00 net", "<b>THE TEAM</b>", false]', out
   end
 
   it 'should find a template that changed its engine while the app reloads templates' do
