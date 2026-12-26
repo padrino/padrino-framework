@@ -370,7 +370,7 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     case config[:adapter]
     when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
       # Connect without the database, which may not exist; DROP DATABASE IF EXISTS doesn't need it.
-      drop_through(config.merge(database: nil), config[:database])
+      drop_from_server(config, database: nil)
     when /^sqlite/
       require 'pathname'
       path = Pathname.new(config[:database])
@@ -378,22 +378,19 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
 
       FileUtils.rm(file) if File.exist?(file)
     when 'postgresql'
-      drop_through(config.merge(database: 'postgres', schema_search_path: 'public'), config[:database])
+      drop_from_server(config, database: 'postgres', schema_search_path: 'public')
     end
   end
 
   ##
-  # Drops the database over a connection of its own, so that the next task can't write to the server's database.
+  # Drops the database over a connection to its server, then points back at the dropped one. Active Record only
+  # connects once a task needs it, which stops with an error then instead of writing to the server's own database.
   #
-  def drop_through(server_config, database)
-    unless PadrinoTasks.const_defined?(:DatabaseServer, false)
-      PadrinoTasks.const_set(:DatabaseServer, Class.new(ActiveRecord::Base) { self.abstract_class = true })
-    end
-    ActiveRecord::Base.connection_handler.clear_all_connections! # PostgreSQL drops no database in use
-    PadrinoTasks::DatabaseServer.establish_connection(server_config)
-    PadrinoTasks::DatabaseServer.connection.drop_database(database)
+  def drop_from_server(config, server)
+    ActiveRecord::Base.establish_connection(config.merge(server))
+    ActiveRecord::Base.connection.drop_database config[:database]
   ensure
-    PadrinoTasks::DatabaseServer.remove_connection
+    ActiveRecord::Base.establish_connection(config)
   end
 
   def set_firebird_env(config)
