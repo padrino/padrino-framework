@@ -2474,13 +2474,16 @@ describe 'Filters' do
         before('/edit/:id') { params[:id] = 'edited' }
         before('/delete/:id') { params.delete(:id) }
         before('/kept/:id') { params[:added] = params[:id] }
+        before(['/either/:id', '/or/:id']) {}
+        before(['/many/:id', '/or/:id'], agent: /Bot/) {}
+        before(['/docs/*', '/or/*']) {}
       end
       # Sinatra leaves the captures of a filter's regexp behind; a route with a regexp has its own.
       show = proc { JSON.generate(params.slice(:id, :team_id, :splat, :name, :added).compact.sort) }
       routes = {
         '/users/:id' => '/users/42', '/groups/:id' => '/groups/3?id=7', '/teams/:team_id/posts/:id' => '/teams/1/posts/99',
         '/files/*/raw' => '/files/a/raw', '/names/:name' => '/names/bob', '/edit/:id' => '/edit/1', '/delete/:id' => '/delete/1',
-        '/kept/:id' => '/kept/5?added=no'
+        '/kept/:id' => '/kept/5?added=no', '/either/:id' => '/either/6', '/many/:id' => '/many/7', '/docs/*' => '/docs/a'
       }
       sinatra = Class.new(Sinatra::Base) { class_eval(&define); routes.each_key { |path| get(path, &show) }; get(%r{/pair/(\w+)}) { params[:captures].inspect } }
       padrino = Class.new(Sinatra::Base) do

@@ -1179,8 +1179,13 @@ module Padrino
           process_route(pattern, conditions, block)
           nil
         ensure
-          [*pattern.names, 'captures'].each { |name| params.key?(name) ? @params[name] = params[name] : @params.delete(name) }
+          [*pattern_names(pattern), 'captures'].each { |name| params.key?(name) ? @params[name] = params[name] : @params.delete(name) }
         end
+      end
+
+      # The names of all captures, also for the several paths of +before ['/a/:id', '/b/:id']+.
+      def pattern_names(pattern)
+        pattern.respond_to?(:patterns) ? pattern.patterns.flat_map { |part| pattern_names(part) } : pattern.names
       end
 
       # Returns only the route- and controller-level filters on +route_list+, excluding app-level
