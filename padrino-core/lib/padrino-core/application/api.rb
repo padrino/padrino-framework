@@ -24,11 +24,13 @@ module Padrino
   #     end
   #   end
   #
-  # Every 4xx and 5xx answer is JSON: one without a body says what its status means,
-  # as in <tt>{"error":"Not Found"}</tt>, one with a text has the text as its error,
-  # and one that is already JSON stays as it is. That includes what the app's own
-  # +error+ blocks give. A 401 names the Bearer scheme in +WWW-Authenticate+ unless
-  # it names another.
+  # The 4xx and 5xx answers of the app are JSON: one without a body, or with an HTML
+  # page, says what its status means, as in <tt>{"error":"Not Found"}</tt>, one with a
+  # text has the text as its error, and one that is already JSON stays as it is. That
+  # includes what the app's own +error+ blocks give. In development an exception that no
+  # block takes still shows its backtrace. Streams, files and what a middleware answers,
+  # such as the CSRF protection, stay as they are. A 401 names the Bearer scheme in
+  # +WWW-Authenticate+ unless it names another.
   #
   module Api
     # application/json and the types built on it, such as application/vnd.api+json.
@@ -37,12 +39,8 @@ module Padrino
     class << self
       def registered(app)
         app.helpers Helpers
-        # Instead of the HTML that Sinatra gives for its own errors.
-        app.error(400, 404) do
-          error = env['sinatra.error']
-          error && error.message != error.class.name ? error.message : response.body
-        end
-        app.error { '' }
+        # So that error blocks also answer in development, where the page with the backtrace comes first.
+        app.set :show_exceptions, :after_handler if app.show_exceptions == true
       end
 
       # @api private
@@ -61,6 +59,7 @@ module Padrino
       #
       def POST # rubocop:disable Naming/MethodName
         @json_fields ||= begin
+          body.rewind if body.respond_to?(:rewind)
           text = body ? body.read.to_s : ''
           set_header(Rack::RACK_INPUT, StringIO.new(text))
           json = text.dup.force_encoding(Encoding::UTF_8)
@@ -76,15 +75,16 @@ module Padrino
 
     module Helpers
       ##
-      # Answers with an object as JSON.
+      # Answers with an object as JSON. Options go to its +to_json+.
       #
       # @example
       #   json note
+      #   json note, include: :comments # with a Sequel or Active Record model
       #   halt 422, json(errors: note.errors)
       #
-      def json(object)
+      def json(object, *options)
         content_type :json unless Api.json_type?(response['content-type'])
-        object.to_json
+        object.to_json(*options)
       end
 
       ##
@@ -100,26 +100,25 @@ module Padrino
 
       ##
       # Tells if the request carries this token, compared in constant time.
-      # An empty or missing +expected+ token never matches.
+      # An +expected+ token that is missing, empty or no string never matches.
       #
       # @example
       #   before { halt 401 unless bearer_token?(ENV['API_TOKEN']) }
       #
       def bearer_token?(expected)
         token = bearer_token
-        !token.nil? && Rack::Utils.secure_compare(token, expected.to_s)
+        !token.nil? && expected.is_a?(String) && Rack::Utils.secure_compare(token, expected)
       end
 
       # @private
       def call!(env)
         answer = super
-        return answer unless status >= 400 && response.body.is_a?(Array)
+        return answer if @forwarded || response.status < 400 || !response.body.is_a?(Array)
 
-        response['www-authenticate'] ||= 'Bearer' if status == 401
-        text = response.body.join.force_encoding(Encoding::UTF_8).scrub
-        text = Rack::Utils::HTTP_STATUS_CODES.fetch(status, 'Error') if text.empty?
-        body(json_document?(text) ? text : json(error: text))
-        content_type :json unless Api.json_type?(response['content-type'])
+        response['www-authenticate'] ||= 'Bearer' if response.status == 401
+        text = response.body.map(&:b).join.force_encoding(Encoding::UTF_8).scrub
+        response.body = [json_document?(text) ? text : { error: error_text(text) }.to_json]
+        response['content-type'] = 'application/json' unless Api.json_type?(response['content-type'])
         response.delete_header('content-length')
         response.finish
       end
@@ -131,10 +130,27 @@ module Padrino
         super
       end
 
+      # As a middleware, the app leaves the answers of the app behind it alone.
+      def forward
+        @forwarded = true
+        super
+      end
+
       def json_document?(text)
-        text.start_with?('{', '[') && !JSON.parse(text).nil?
+        return false unless Api.json_type?(response['content-type']) || text.match?(/\A\s*[{\[]/)
+
+        JSON.parse(text)
+        true
       rescue JSON::ParserError
         false
+      end
+
+      def error_text(text)
+        return Rack::Utils::HTTP_STATUS_CODES.fetch(response.status, 'Error') if text.empty? || text.match?(/\A\s*<[!a-z]/i)
+
+        # Sinatra escapes the message of its own errors for HTML.
+        message = env['sinatra.error']&.message.to_s
+        text == Rack::Utils.escape_html(message) ? message : text
       end
     end
   end

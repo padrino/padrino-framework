@@ -76,9 +76,14 @@ describe 'Padrino::Api' do
           get('/problem') { halt 422, { 'content-type' => 'application/problem+json' }, '{"title":"x"}' }
           get('/brace') { halt 422, '{title} is required' }
           get('/bytes') { halt 422, "no \xFF".b }
-          get('/message') { raise Sinatra::NotFound, 'No such note' }
+          get('/message') { raise Sinatra::NotFound, "No note 'x' <y>" }
+          get('/string') { halt 422, json('a string') }
+          get('/template') { halt 422, "\n{\"error\":\"from a template\"}\n" }
+          get('/mixed') { halt 422, ['é', "\xFF".b] }
+          get('/unknown') { halt 499 }
           get('/raise') { raise 'secret' }
           get('/html') { halt 409, { 'content-type' => 'text/html', 'content-length' => '4' }, ['<h1>'] }
+          get('/less') { halt 422, '< 3 letters' }
           get('/down') { halt 503, 'Back at 5pm' }
           get('/ok') { 'fine' }
         end
@@ -90,13 +95,19 @@ describe 'Padrino::Api' do
           '/to_json' => [422, [1]],
           '/brace' => [422, { 'error' => '{title} is required' }],
           '/bytes' => [422, { 'error' => 'no �' }],
-          '/message' => [404, { 'error' => 'No such note' }],
+          '/message' => [404, { 'error' => "No note 'x' <y>" }],
+          '/string' => [422, 'a string'],
+          '/template' => [422, { 'error' => 'from a template' }],
+          '/mixed' => [422, { 'error' => 'é�' }],
+          '/unknown' => [499, { 'error' => 'Error' }],
           '/raise' => [500, { 'error' => 'Internal Server Error' }],
-          '/html' => [409, { 'error' => '<h1>' }],
+          '/html' => [409, { 'error' => 'Conflict' }],
+          '/less' => [422, { 'error' => '< 3 letters' }],
           '/down' => [503, { 'error' => 'Back at 5pm' }]
         }.each do |path, (status, error)|
           get path
           assert_equal [status, 'application/json', error], answer, path
+          assert_equal body.bytesize.to_s, last_response['content-length'] if last_response['content-length']
         end
         get '/problem'
         assert_equal [422, 'application/problem+json', { 'title' => 'x' }], answer
@@ -121,9 +132,110 @@ describe 'Padrino::Api' do
         assert_equal [422, 'application/json', { 'error' => 'bad argument' }], answer
       end
 
+      it 'should run the error blocks of a parent class and those defined before it' do
+        parent = Class.new(base) do
+          error(404) { json(code: 'parent') }
+        end
+        ran = []
+        app = Class.new(parent) do
+          set :environment, :production
+          set :host_authorization, {}
+          set :dump_errors, false
+          error do
+            ran << env['sinatra.error'].message
+            halt 503
+          end
+          register Padrino::Api
+          get('/raise') { raise 'broken' }
+        end
+        request = Rack::MockRequest.new(app)
+        assert_equal '{"code":"parent"}', request.get('/none').body
+        assert_equal '{"error":"Service Unavailable"}', request.get('/raise').body
+        assert_equal ['broken'], ran
+      end
+
+      it "should not depend on the app's own json helper" do
+        json_app do
+          helpers do
+            def json(status, object)
+              halt status, object.to_json
+            end
+          end
+        end
+        get '/none'
+        assert_equal [404, 'application/json', { 'error' => 'Not Found' }], answer
+      end
+
+      it 'should leave streams, files and the app behind it alone' do
+        json_app do
+          get('/stream') { [500, { 'content-type' => 'text/plain' }, Enumerator.new { |out| out << 'streamed' }] }
+          get('/file') { send_file __FILE__, status: 404, type: 'text/plain' }
+        end
+        get '/stream'
+        assert_equal [500, 'streamed'], [status, body]
+        get '/file'
+        assert_equal [404, File.binread(__FILE__)], [status, body.b]
+
+        api = @app
+        outer = Rack::Builder.new do
+          use api
+          run ->(env) { env['PATH_INFO'] == '/page' ? [404, { 'content-type' => 'text/html' }, ['<h1>Mine</h1>']] : [200, {}, [env['rack.input'].read]] }
+        end
+        request = Rack::MockRequest.new(outer)
+        page = request.get('/page')
+        assert_equal ['text/html', '<h1>Mine</h1>'], [page.media_type, page.body]
+        assert_equal '{"a":1}', request.post('/echo', 'CONTENT_TYPE' => 'application/json', input: '{"a":1}').body
+      end
+
+      it 'should read a body that something read before' do
+        json_app do
+          before { request.body.read }
+          post('/a') { call(env.merge('PATH_INFO' => '/b')) }
+          post('/b') { json(params.to_h) }
+        end
+        send_json(:post, '/a', '{"a":1}')
+        assert_equal({ 'a' => 1 }, JSON.parse(body))
+      end
+
       it 'should show an exception where the app does' do
         json_app { get('/') { raise 'visible' } }
         assert_equal('visible', assert_raises(RuntimeError) { get '/' }.message)
+      end
+
+      it 'should answer with error blocks in development, and show the exceptions they leave' do
+        app = Class.new(base) do
+          set :environment, :development
+          set :host_authorization, {}
+          set :dump_errors, false
+          register Padrino::Api
+          error(ArgumentError) { halt 422, 'bad argument' }
+          get('/argument') { raise ArgumentError }
+          get('/raise') { raise 'visible' }
+        end
+        request = Rack::MockRequest.new(app)
+        answer = request.get('/argument')
+        assert_equal [422, '{"error":"bad argument"}'], [answer.status, answer.body]
+        answer = request.get('/raise')
+        assert_equal 500, answer.status
+        assert_match(/RuntimeError.*visible/, answer.body)
+
+        app = Class.new(base) do
+          set :show_exceptions, false
+          register Padrino::Api
+        end
+        refute app.show_exceptions
+      end
+
+      it 'should pass options on to the object' do
+        json_app do
+          note = Object.new
+          def note.to_json(options = {})
+            JSON.generate(options)
+          end
+          get('/') { json note, include: :comments }
+        end
+        get '/'
+        assert_equal [200, 'application/json', { 'include' => 'comments' }], answer
       end
 
       it 'should check a bearer token' do
@@ -155,6 +267,24 @@ describe 'Padrino::Api' do
         assert_equal 'Basic realm="x"', headers['www-authenticate']
       end
     end
+  end
+
+  it "should log an exception with the app's logger in production" do
+    logged = StringIO.new
+    logger = Padrino.logger
+    Padrino.logger = Logger.new(logged)
+    app = Class.new(Padrino::Application) do
+      set :environment, :production
+      set :host_authorization, {}
+      set :dump_errors, false
+      register Padrino::Api
+      get('/') { raise 'boom' }
+    end
+    answer = Rack::MockRequest.new(app).get('/')
+    assert_equal [500, '{"error":"Internal Server Error"}'], [answer.status, answer.body]
+    assert_includes logged.string, 'RuntimeError - boom'
+  ensure
+    Padrino.logger = logger
   end
 
   it 'should filter a JSON body with the params of a route' do
