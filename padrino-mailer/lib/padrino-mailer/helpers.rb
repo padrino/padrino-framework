@@ -137,9 +137,12 @@ module Padrino
         def email(mail_attributes = {}, &block)
           message = Padrino::Mailer.send(:build_message, _padrino_mailer, self)
           message.delivery_method(*delivery_settings)
+          defaults = respond_to?(:mailer_defaults) ? mailer_defaults : {}
+          # The block's own type wins, and Mail needs the type before the files.
+          type, defaults = defaults.partition { |name,| name.to_s == 'content_type' }.map(&:to_h)
+          type.each_value { |value| message.content_type(value) }
           message.instance_eval(&block) if block_given?
-          mail_attributes = mailer_defaults.merge(mail_attributes) if respond_to?(:mailer_defaults)
-          mail_attributes.each_pair { |k, v| message.method(k).call(v) }
+          defaults.merge(mail_attributes).each_pair { |k, v| message.method(k).call(v) }
           message.deliver
         end
 

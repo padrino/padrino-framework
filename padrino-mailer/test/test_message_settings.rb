@@ -65,7 +65,20 @@ describe 'Message settings' do
     assert_equal ['multipart/mixed', ['text/plain', 'a < b'], ['text/csv', 'file']], received(plain)
   end
 
-  it 'should take the name of a content type wherever it is set' do
+  it 'should let an email block set another type than the default of the app, or add files' do
+    [{ content_type: :html }, { 'content_type' => 'html' }].each do |defaults|
+      mail_app mailer_defaults: defaults.merge(from: 'app@padrino.com', to: 'you@padrino.com')
+      assert_equal ['text/html'], received(@app.email { body '<b>x</b>' })
+      assert_equal ['text/plain'], received(@app.email { content_type :plain; body 'a < b' })
+      assert_equal ['text/plain'], received(@app.email(content_type: :plain, body: 'a < b'))
+      email = @app.email { body '<b>x</b>'; add_file filename: 'a.csv', content: 'file' }
+      assert_equal ['multipart/mixed', ['text/html', '<b>x</b>'], ['text/csv', 'file']], received(email)
+      email = @app.email { text_part { body 'x' }; html_part { body '<b>x</b>' } }
+      assert_equal ['text/plain', 'text/html'], received(email).drop(1).map(&:first)
+    end
+  end
+
+  it 'should take the names of content types in content_type and in defaults' do
     { html: 'text/html', plain: 'text/plain', xml: 'text/xml' }.each do |symbol, type|
       [symbol, symbol.to_s, type, "#{type}; charset=UTF-8"].each do |value|
         mail_app
