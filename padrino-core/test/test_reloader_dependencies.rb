@@ -3106,12 +3106,13 @@ describe 'Reloading models and other dependencies' do
     it 'should give the place of an application that is no longer mounted to the one that replaces it' do
       mounts = mount_with_texts('Api', 'Two')
       write('Two/locale/en.yml', word('two'))
-      edit('config/apps.rb', mounts.last, '')
+      %w[Api Two].each { |name| write("#{name}/controllers/word.rb", "Reloader#{name}.get(:word) { I18n.t(:reloader_word) }\n") }
+      write('config/apps.rb', mounts.first)
       start
       I18n.load_path << write('texts/late.yml', word('late'))
-      answers = [visit('/word').body]
-      edit('config/apps.rb', mounts.first, mounts.last)
-      assert_equal %w[late late], [*answers, visit('/word').body]
+      answers = bodies('/Api/word')
+      write('config/apps.rb', mounts.last)
+      assert_equal %w[late late], answers + bodies('/Two/word')
     end
 
     it 'should follow the files of a list with no other texts' do
