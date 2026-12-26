@@ -107,6 +107,36 @@ describe 'Message settings' do
     assert_equal 'text/calendar', Mail.new(email.encoded).mime_type
   end
 
+  it 'should keep the parts for an interceptor, also when a failed delivery is tried again' do
+    seen = []
+    interceptor = Class.new do
+      define_singleton_method(:delivering_email) do |email|
+        seen << [email.text_part, email.html_part].map { |part| part&.body&.decoded }
+        email.text_part&.content_type = 'text/plain; charset=iso-8859-1'
+      end
+    end
+    server = Class.new do
+      define_method(:initialize) { |_settings| }
+      define_method(:deliver!) { |email| raise IOError, 'server down' if email.encoded && seen.size == 1 }
+    end
+    Mail.register_interceptor(interceptor)
+    [[nil, proc { content_type :html; body '<b>Hi</b>' }],
+     ['Hi', proc { text_part { body 'Hi' }; html_part { body '<b>Hi</b>' } }]].each do |text, block|
+      mail_app
+      email = deliver { instance_eval(&block); add_file filename: 'a.txt', content: 'a' }
+      seen.clear
+      email.delivery_method(server)
+      assert_raises(IOError) { email.deliver }
+      email.deliver
+      assert_equal [[text, '<b>Hi</b>']] * 2, seen
+      parts = Mail.new(email.encoded).parts.map { |part| [part.mime_type, part.charset] }
+      assert_equal %w[text/plain iso-8859-1], parts.shift if text
+      assert_equal 'text/html', parts.dig(0, 0)
+    end
+  ensure
+    Mail.unregister_interceptor(interceptor)
+  end
+
   it 'should deliver from a Sinatra app without padrino-helpers' do
     File.write(File.join(@tmp, 'app.rb'), <<~RUBY)
       require 'sinatra/base'
