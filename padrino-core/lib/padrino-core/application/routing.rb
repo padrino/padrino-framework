@@ -1168,22 +1168,19 @@ module Padrino
         end
       end
 
+      # A filter that Sinatra defined is a pattern, conditions and a block. What its pattern captures is
+      # for that block only, and here the route's own captures are in params already.
       def run_filter(filter)
         return instance_eval(&filter) unless filter.is_a?(Array)
 
         pattern, conditions, block = filter
-        before_keys = @params.keys
-        kept = nil
-        ran = false
-        process_route(pattern, conditions) do |app, values|
-          block[app, values]
-          ran = true
+        params = Sinatra::IndifferentHash[@params]
+        begin
+          process_route(pattern, conditions, block)
+          nil
         ensure
-          kept = @params.slice(*before_keys)
+          [*pattern.names, 'captures'].each { |name| params.key?(name) ? @params[name] = params[name] : @params.delete(name) }
         end
-        ran ? nil : Filter::SKIPPED
-      ensure
-        kept&.each { |k, v| @params[k] = v unless @params.key?(k) }
       end
 
       # Returns only the route- and controller-level filters on +route_list+, excluding app-level

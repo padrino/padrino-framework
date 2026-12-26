@@ -2461,6 +2461,53 @@ describe 'Filters' do
       assert_equal [:sin_before, :pad_before, :ctrl_before, [:sin_after, 200], :pad_after], events
     end
 
+    it "leaves the route's own params alone in Sinatra filters with a path" do
+      define = proc do
+        set :environment, :test
+        set(:member) { |_| condition { false } }
+        before('/users/:id', agent: /Bot/) {}
+        before('/groups/:id', member: true) {}
+        before('/teams/:id/*') {}
+        before('/files/*') {}
+        before(%r{/(\w+)/.*}) {}
+        before(%r{/(?<name>\w+)/.*}) {}
+        before('/edit/:id') { params[:id] = 'edited' }
+        before('/delete/:id') { params.delete(:id) }
+        before('/kept/:id') { params[:added] = params[:id] }
+      end
+      # Sinatra leaves the captures of a filter's regexp behind; a route with a regexp has its own.
+      show = proc { JSON.generate(params.slice(:id, :team_id, :splat, :name, :added).compact.sort) }
+      routes = {
+        '/users/:id' => '/users/42', '/groups/:id' => '/groups/3?id=7', '/teams/:team_id/posts/:id' => '/teams/1/posts/99',
+        '/files/*/raw' => '/files/a/raw', '/names/:name' => '/names/bob', '/edit/:id' => '/edit/1', '/delete/:id' => '/delete/1',
+        '/kept/:id' => '/kept/5?added=no'
+      }
+      sinatra = Class.new(Sinatra::Base) { class_eval(&define); routes.each_key { |path| get(path, &show) }; get(%r{/pair/(\w+)}) { params[:captures].inspect } }
+      padrino = Class.new(Sinatra::Base) do
+        class_eval(&define)
+        register Padrino::Routing
+        routes.each_key { |path| get(path, &show) }
+        get(%r{/pair/(\w+)}) { params[:captures].inspect }
+      end
+      [*routes.values, '/pair/a'].each do |url|
+        expected, actual = [sinatra, padrino].map { |app| Rack::MockRequest.new(app).get(url).body }
+        assert_equal expected, actual, url
+      end
+    end
+
+    it 'runs a Sinatra filter that passes once, whichever routes are tried' do
+      events = []
+      @app = Class.new(Sinatra::Base) do
+        set :environment, :test
+        before('/passer') { events << :passed; pass }
+        register Padrino::Routing
+        get(:first, map: '/passer') { pass }
+        get(:second, map: '/passer') { 'ok' }
+      end
+      get '/passer'
+      assert_equal ['ok', [:passed]], [body, events]
+    end
+
     it 'supports halt and pass inside Sinatra before filters added before register Padrino::Routing' do
       events = []
       @app = Class.new(Sinatra::Base) do
