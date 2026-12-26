@@ -136,9 +136,9 @@ module Padrino
         # Why the model didn't delete +record+, or nothing when it doesn't say.
         def admin_destroy_reason(record)
           errors = record.errors
-          # The words of an association that restricts are Active Record's, and often only in English.
+          # The words of an association that restricts are Active Record's or Mongoid's, and often only in English.
           kinds = errors.respond_to?(:details) ? errors.details.values.flatten.map { |detail| detail[:error] } : []
-          return pat(:record_in_use) if kinds.any? { |kind| kind.is_a?(Symbol) && kind.to_s.include?('restrict') }
+          return pat(:record_in_use) if kinds.any? { |kind| kind.is_a?(Symbol) && kind.to_s.start_with?('restrict_dependent_destroy', 'destroy_restrict') }
 
           admin_other_errors(record, admin_model_key(record.class), []).join(' ')
         end

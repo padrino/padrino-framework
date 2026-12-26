@@ -185,12 +185,20 @@ module Padrino
         # Whether the +typed+ key is new and no record has it.
         def admin_save_broken?(record, link, column, typed, before)
           return false if typed.empty? || typed == before
-
           # The ORM can read another id into the text, such as 12 for "12a".
-          !record.public_send(column).to_s.casecmp?(typed) || record.public_send(link).nil?
-        rescue NameError # the linked model doesn't exist
-          false
-        rescue StandardError # a model that forbids to load records so, or a value the database can't look up, such as text for a UUID
+          return true unless record.public_send(column).to_s.casecmp?(typed)
+
+          linked = record.public_send(link)
+          info = admin_info(record.class)
+          return linked.nil? if linked.nil? || info.orm == :mongoid || (ModelInfo.orm(linked.class) && !Records.new?(linked))
+
+          # A reader of the model's own can give something else in place of a missing record.
+          !info.linked?(record, link)
+        # A model that forbids to load records so, a reader that needs one, or a value the database can't look up, such as
+        # text for a UUID.
+        rescue StandardError => e
+          return false if e.instance_of?(NameError) # the linked model doesn't exist
+
           !admin_info(record.class).linked?(record, link)
         end
 

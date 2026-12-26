@@ -68,6 +68,18 @@ describe 'A form' do
     assert_equal ['#parcel_units', 'Raises', 'a few'], [problems[0][1], *%w[title units].map { |name| shown.at_css("[name='parcel[#{name}]']")['value'] }]
   end
 
+  it 'finds a missing link also where the reader of the model gives something else for it' do
+    add :teams, title: 'Core'
+    add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
+    typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
+    [[:returns, Buyer.new], [:returns, 'Nobody'], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
+      Page.any_instance.stubs(:author).public_send(*answer)
+      save('/admin/pages/new', typed.merge('page[author_id]' => '99999'))
+      assert_equal [['Author must match an existing record', '#page_author_id']], problems
+      assert_equal 302, save('/admin/pages/new', typed.merge('page[author_id]' => id.to_s, 'page[slug]' => "a#{id}")).status
+    end
+  end
+
   it 'shows what is wrong at the top and at its field, and keeps what was typed' do
     add :teams, title: 'Core'
     add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
