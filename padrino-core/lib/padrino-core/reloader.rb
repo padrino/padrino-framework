@@ -253,7 +253,21 @@ module Padrino
     # Padrino, for the next try to run. What only a file that stays had required wouldn't run then.
     #
     def undo_load(file, features)
-      unload([file, *($LOADED_FEATURES - features - own_files.to_a)])
+      loaded = required_by_another($LOADED_FEATURES - features)
+      unload([file, *loaded.reject { |_, by_another| by_another }.keys])
+    end
+
+    ##
+    # These features, latest first, with whether a file of the project that stays loaded after each. It may have
+    # required it, and doesn't run again.
+    #
+    def required_by_another(features)
+      stays = false
+      gems = gem_folders
+      features.reverse.to_h do |file|
+        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
+        [file, stays]
+      end
     end
 
     ##
@@ -261,17 +275,10 @@ module Padrino
     #
     def track_required
       count = $LOADED_FEATURES.size
-      required = {}
       yield
     ensure
-      stays = false # a file of the project that loaded later, and may have required it, doesn't run again
-      gems = gem_folders
-      $LOADED_FEATURES.drop(count).reverse.each do |file|
-        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
+      required_by_another($LOADED_FEATURES.drop(count)).reverse_each do |file, by_another|
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
-        required[file] = stays
-      end
-      required.reverse_each do |file, by_another|
         update_modification_time(file)
         loaders[file] = loading_files.first
         own_files << file if by_another
