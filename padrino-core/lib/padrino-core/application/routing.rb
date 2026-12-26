@@ -58,6 +58,20 @@ module Padrino
       alias included registered
 
       ##
+      # Gives the filter back, unless it's one that Sinatra made before +app+ registered this. Sinatra keeps
+      # those in a form of its own, and matches their paths by other rules than Padrino's routes: a filter for
+      # '/admin' wouldn't run for '/admin/', which the route serves.
+      #
+      # @api private
+      def runnable_filter(filter, app)
+        return filter unless filter.is_a?(Array)
+
+        raise TypeError, "Padrino::Routing can't run a before or after filter that #{app} already had. Register " \
+                         'it first: above the filters, in the parent class if they are there, and above other ' \
+                         'extensions, since some of them add filters'
+      end
+
+      ##
       # Decodes the %XX escapes in a request path, %2F included; a '+' stays a
       # plus, as it does for the router and Sinatra. Returns a new UTF-8 string
       # and leaves +path+ untouched.
@@ -442,8 +456,8 @@ module Padrino
             pending.each do |routes|
               routes.each do |(route, dest)|
                 route.to(&dest)
-                route.before_filters.flatten!
-                route.after_filters.flatten!
+                route.before_filters.flatten!(1)
+                route.after_filters.flatten!(1)
               end
             end
             @deferred_routes = nil
@@ -1151,7 +1165,7 @@ module Padrino
 
       def filter!(type, base = settings)
         filter! type, base.superclass if base.superclass.respond_to?(:filters)
-        base.filters[type].each { |block| instance_eval(&block) }
+        base.filters[type].each { |block| instance_eval(&Routing.runnable_filter(block, base)) }
       end
 
       # Runs the app's before filters for the route being tried. Each runs to its end at most once
@@ -1161,7 +1175,7 @@ module Padrino
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
           next if @_ran_filters[block]
-          next if Filter::SKIPPED.equal?(instance_eval(&block))
+          next if Filter::SKIPPED.equal?(instance_eval(&Routing.runnable_filter(block, base)))
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
