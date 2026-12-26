@@ -57,12 +57,13 @@ describe 'ModelInfo' do
     it 'should know what deleting a record does to those that point at it' do
       letter = model(:MongoTicket)
       options = { 'kept' => {}, 'destroyed' => { dependent: :destroy }, 'dropped' => { dependent: :delete_all }, 'unlinked' => { dependent: :nullify },
-                  'blocking' => { dependent: :restrict_with_error }, 'about' => { as: :subject }, 'some' => { scope: -> {} } }
+                  'blocking' => { dependent: :restrict_with_error }, 'about' => { as: :subject }, 'some' => { scope: -> {}, dependent: :destroy } }
       many = Class.new(relation) { def type; 'subject_type'; end; def class; Struct.new(:name).new('Mongoid::Association::Referenced::HasMany'); end }
-      author = model(:MongoAuthor, relations: options.to_h { |name, chosen| [name, many.new(nil, letter, "#{name}_id", chosen)] })
+      one = relation.new('HasOne', letter, 'card_id', { dependent: :destroy })
+      author = model(:MongoAuthor, relations: options.to_h { |name, chosen| [name, many.new(nil, letter, "#{name}_id", chosen)] }.merge('card' => one))
 
       found = info(author).dependents
-      assert_equal({ 'kept' => :keeps, 'destroyed' => :deletes, 'dropped' => :deletes, 'unlinked' => :unlinks, 'blocking' => :blocks, 'about' => :keeps },
+      assert_equal({ 'kept' => :keeps, 'destroyed' => :deletes, 'dropped' => :deletes, 'unlinked' => :unlinks, 'blocking' => :blocks, 'about' => :keeps, 'card' => :deletes },
                    found.to_h { |dependents| [dependents.name, dependents.effect] })
       about = found.find { |dependents| dependents.name == 'about' }
       assert_equal [letter, 'about_id', { 'subject_type' => 'MongoAuthor' }], [about.model, about.column, about.type]
@@ -135,6 +136,16 @@ describe 'ModelInfo' do
       assert_equal(%w[09:30 09:30:15.250], ['09:30', '09:30:15.250', '25:99:99', 'soon'].select { |text| info(model).holds?(column, text) })
     end
     assert_nil info(model).kind('kind')
+  end
+
+  it 'should know what a foreign key does on MySQL, where Sequel lists the keys without it' do
+    { 'CASCADE' => :deletes, 'SET NULL' => :unlinks, 'NO ACTION' => :blocks, 'RESTRICT' => :blocks }.each do |rule, effect|
+      db = Sequel.mock(host: 'mysql', fetch: ->(sql) { sql.include?('REFERENTIAL_CONSTRAINTS') ? { delete_rule: rule } : { name: 'lines_order', column: 'order_id', table: 'orders', key: 'id' } })
+      line = Class.new(Sequel::Model(db[:lines]))
+      order = Class.new(Sequel::Model(db[:orders])) { one_to_many :lines, class: line, key: :order_id }
+      assert_equal([['lines', effect]], info(order).dependents.map { |dependents| [dependents.name, dependents.effect] })
+      assert_includes db.sqls.join, "CONSTRAINT_NAME = 'lines_order'"
+    end
   end
 
   it 'should know which tables a model of several writes to' do

@@ -152,8 +152,15 @@ end
 class Holding < Sequel::Model
   plugin :association_dependencies
   one_to_many :firms
-  add_association_dependencies firms: :destroy
+  one_to_many :done_memos, class: :Memo, conditions: { title: 'done' }
+  one_to_one :lease
+  one_to_one :badge
+  add_association_dependencies firms: :destroy, done_memos: :destroy, lease: :destroy, badge: :nullify
 end
+
+class Memo < Sequel::Model; end
+class Lease < Sequel::Model; end
+class Badge < Sequel::Model; end
 
 class Firm < Sequel::Model
   plugin :association_dependencies

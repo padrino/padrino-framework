@@ -150,13 +150,17 @@ module Padrino
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
           template "account/#{orm}.rb.tt", model_path, force: !model_exists
 
-          # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
-          seed_destination = destination_root('db', 'seeds.rb')
-          seed_backup      = destination_root('db/seeds.old')
-          if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
-            run "mv #{seed_destination} #{seed_backup}"
+          # The seeds ask for the email of the first account. Those of the admin model stay in place; moving others aside
+          # never replaces an earlier move.
+          seeded = !@missing_columns.include?('email')
+          if seeded
+            seed_destination = destination_root('db', 'seeds.rb')
+            seed_backup      = destination_root('db/seeds.old')
+            if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
+              run "mv #{seed_destination} #{seed_backup}"
+            end
+            template 'account/seeds.rb.tt', seed_destination
           end
-          template 'account/seeds.rb.tt', seed_destination
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -209,7 +213,7 @@ module Padrino
             instructions << "Run 'bundle exec rake db:migrate'"
           end
           instructions << "Run 'bundle exec rake mi:create_indexes'" if orm == :mongoid
-          instructions << "Run 'bundle exec rake db:seed'"
+          instructions << (seeded ? "Run 'bundle exec rake db:seed'" : "Create the first #{@model_name} in 'bundle exec padrino console': without a column `email`, db/seeds.rb has none")
           instructions << "Visit the admin panel in the browser at '/#{@admin_path}'"
           instructions.map! { |i| "  #{instructions.index(i) + 1}) #{i}" }
 

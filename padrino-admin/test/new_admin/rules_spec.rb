@@ -371,6 +371,18 @@ describe 'What an account may see and set' do
       assert_equal [302], statuses[minute + 60, '9.9.9.1', 'password123']
     end
 
+    it 'goes by the address from the proxy, not by one in a header that the proxy passes on as the visitor wrote it' do
+      Time.stubs(:now).returns(Time.at(1_800_000_120))
+      statuses = (1..12).map do |i|
+        browser = Rack::Test::Session.new(Padrino.application)
+        browser.header 'X-Forwarded-For', '9.9.9.3'
+        browser.header 'Forwarded', "for=8.8.8.#{i}"
+        send_password(browser, 'wrong')
+        browser.last_response.status
+      end
+      assert_equal [*[200] * 10, 429, 429], statuses
+    end
+
     # What the session of +account+ holds for each value of the setting, where it has one.
     def mark(account, *setting)
       SampleProject::Admin.set :admin_password_column, *setting unless setting.empty?

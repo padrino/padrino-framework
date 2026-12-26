@@ -178,6 +178,16 @@ describe 'Deleting' do
     assert_equal 11, left('buyers').size
   end
 
+  it 'says what happens to the one record of a has_one, and to those of an association with conditions that names it' do
+    add :holdings, { title: 'H1' }, { title: 'H2' }, { title: 'H3' }
+    add :memos, { title: 'open', holding_id: 1 }, { title: 'done', holding_id: 1 }, { title: 'done', holding_id: 2 }
+    add :leases, holding_id: 1
+    add :badges, holding_id: 1
+    assert_equal({ DELETES => ['Done memos: 1', 'Lease: 1'], UNLINKS => ['Badge: 1'] }, effects(visit('/admin/holdings/delete/1')))
+    assert_equal ['Done memos: 2', 'Lease: 1'], effects(visit('/admin/holdings/delete?ids[]=1&ids[]=2&ids[]=3'))[DELETES]
+    assert_equal ['Holding H1 was deleted.', [1, 3], [], [nil]], [delete('holdings/1'), left('memos'), left('leases'), stored('SELECT holding_id FROM badges').flatten]
+  end
+
   it 'offers no button when it is certain that nothing would be deleted, and says what foreign keys do' do
     add :buyers, *(1..6).map { |i| { name: "B#{i}" } }
     add :claims, buyer_id: 1

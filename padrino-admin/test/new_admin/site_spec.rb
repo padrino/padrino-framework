@@ -528,7 +528,9 @@ describe 'Every page' do
       assert_equal %w[name surname password password_confirmation], fields_in(form)
       assert_includes controller, 'fields: [:name, :surname, :password, :password_confirmation]'
       assert_includes controller, ', sort: ["name", "surname"], search: ["name", "surname"])'
-      assert_includes seeds, 'Buyer.new(email: email, name: "Foo", surname: "Bar", password: password, password_confirmation: password)'
+      refute_includes seeds, 'Buyer', 'they ask for an email'
+      assert_includes said, "Create the first Buyer in 'bundle exec padrino console'"
+      refute_includes said, 'rake db:seed'
     end
 
     it 'has the usual fields for a model whose table is not there yet' do

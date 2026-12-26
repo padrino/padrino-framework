@@ -54,6 +54,17 @@ module Padrino
         end
 
         ##
+        # Returns the address that the request came from, for counting attempts. Behind a proxy it is the one that the proxy
+        # adds to +X-Forwarded-For+. +request.ip+ goes by the header +Forwarded+ first, and a proxy that doesn't know that
+        # one passes on what the visitor wrote there.
+        #
+        # @return [String, nil]
+        #
+        def admin_request_address
+          Rack::Request.new(env.merge('HTTP_FORWARDED' => nil)).ip
+        end
+
+        ##
         # Whether +password+ is that of the person who is signed in. The model says so as for signing in: with what was typed
         # there, or with the email of the account, which may be another one by now.
         #

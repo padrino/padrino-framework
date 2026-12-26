@@ -6,6 +6,7 @@ ActiveRecord::Schema.verbose = false
 ActiveRecord::Schema.define do
   create_table(:accounts) { |t| %i[name surname email crypted_password role].each { |name| t.string name }; t.integer :firm_id }
   create_table(:holdings) { |t| t.string :title }
+  %i[memos leases badges].each { |name| create_table(name) { |t| t.string :title; t.integer :holding_id } }
   create_table(:firms) { |t| t.string :title; t.integer :holding_id }
   create_table(:countries, id: false) { |t| t.string :code, primary_key: true; t.string :name }
   create_table :buyers do |t|

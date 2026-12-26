@@ -144,8 +144,8 @@ module Padrino
           return admin_save_invalid(record, column, typed, problems) if admin_own_role?(record, column)
 
           info = admin_info(record.class)
-          # A link to nothing: a foreign key refuses an empty text.
-          return if typed == '' && info.foreign_keys.include?(column)
+          # A link to nothing, which a foreign key refuses as an empty text, or a key that the model or the database makes.
+          return if typed == '' && [*info.foreign_keys, *info.key].include?(column)
 
           if info.enum?(column)
             # Sequel would store a name it is given as text, in a column of numbers too.

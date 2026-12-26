@@ -120,7 +120,14 @@ end
 # An account goes with its firm, and a firm with its holding.
 class Holding < ActiveRecord::Base
   has_many :firms, dependent: :destroy
+  has_many :done_memos, -> { where(title: 'done') }, class_name: 'Memo', dependent: :destroy
+  has_one :lease, dependent: :destroy
+  has_one :badge, dependent: :nullify
 end
+
+class Memo < ActiveRecord::Base; end
+class Lease < ActiveRecord::Base; end
+class Badge < ActiveRecord::Base; end
 
 class Firm < ActiveRecord::Base
   has_many :accounts, dependent: :destroy

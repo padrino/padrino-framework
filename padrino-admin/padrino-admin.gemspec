@@ -27,6 +27,7 @@ Gem::Specification.new do |s|
   s.require_paths = ['lib']
   s.rdoc_options  = ['--charset=UTF-8']
 
+  s.add_dependency('padrino-cache', Padrino.version)
   s.add_dependency('padrino-core', Padrino.version)
   s.add_dependency('padrino-helpers', Padrino.version)
 end

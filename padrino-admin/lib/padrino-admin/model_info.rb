@@ -31,10 +31,19 @@ module Padrino
 
       # The records of +model+ whose +column+ points at the owner of the association +name+.
       Children = Struct.new(:name, :model, :column)
-      # The records of +model+ that point at an owner through its has_many +name+, and what deleting the owner does
-      # to them (+effect+): :keeps, :deletes, :unlinks or :blocks. They hold the owner's +owner_key+ in +column+ and,
-      # when they can point at several kinds of records, its kind as +type+ says.
-      Dependents = Struct.new(:name, :model, :column, :type, :owner_key, :effect)
+      # The records of +model+ that point at an owner through its has_many or has_one +name+, and what deleting the owner
+      # does to them (+effect+): :keeps, :deletes, :unlinks or :blocks. They hold the owner's +owner_key+ in +column+ and,
+      # when they can point at several kinds of records, its kind as +type+ says. +query+ finds those of one owner when
+      # the association has conditions of its own.
+      Dependents = Struct.new(:name, :model, :column, :type, :owner_key, :effect, :query) do
+        # How many point at the +owners+, as {Records#count}.
+        def count(owners)
+          return Records.cap(owners.sum { |owner| Records.of(query.call(owner)).count.first }) if query
+
+          keys = owners.map { |owner| owner.public_send(owner_key) }.compact
+          Records.of(model).where({ column => keys }.merge(type || {})).count
+        end
+      end
 
       # The ORM of +model+: :activerecord, :sequel, :mongoid or nil.
       def self.orm(model)
@@ -381,28 +390,33 @@ module Padrino
       end
 
       ##
-      # The Dependents of each has_many and one_to_many of the model.
-      # ceiling: not one through another, or with conditions of its own; those need the ORM's own query for them.
+      # The Dependents of each has_many, has_one, one_to_many and one_to_one of the model.
+      # ceiling: not one through another; one with conditions of its own only when it says what deleting does, and not on
+      # Mongoid.
       #
       def dependents
         return @dependents if @dependents
 
-        found = has_many.filter_map do |name, reflection|
+        found = has_many.merge(has_one).filter_map do |name, reflection|
           target = target_of(reflection)
           column = single_key(reflection)
-          next unless target && column && whole?(reflection)
+          next unless target && column
 
           owner_key = orm == :activerecord ? reflection.active_record_primary_key : reflection.primary_key
           next if owner_key.is_a?(Array)
 
           type = { reflection.type.to_s => orm == :activerecord ? model.polymorphic_name : model.name } if orm != :sequel && reflection.options[:as]
           effect = delete_effect(reflection)
+          unless whole?(reflection)
+            query = own_query(name, reflection) unless effect == :keeps
+            next unless query
+          end
           effect = foreign_key_effect(target, column) || effect if effect == :keeps
-          Dependents.new(name.to_s, target, column, type, owner_key.to_s, effect)
+          Dependents.new(name.to_s, target, column, type, owner_key.to_s, effect, query)
         rescue StandardError
           nil
         end
-        @dependents = found.uniq { |dependents| [dependents.model, dependents.column, dependents.type] }
+        @dependents = found.uniq { |one| [one.model, one.column, one.type, one.effect, (one.name if one.query)] }
       end
 
       private
@@ -512,11 +526,28 @@ module Padrino
       end
 
       def has_many
+        associations(:has_many, :one_to_many, 'HasMany')
+      end
+
+      def has_one
+        associations(:has_one, :one_to_one, 'HasOne')
+      end
+
+      # By name, those of the kind that each ORM calls so.
+      def associations(active_record, sequel, mongoid)
         case orm
-        when :activerecord then model.reflect_on_all_associations(:has_many).to_h { |ref| [ref.name, ref] }
-        when :sequel then model.association_reflections.select { |_, ref| ref[:type] == :one_to_many }
-        when :mongoid then model.relations.select { |_, rel| rel.class.name.to_s.end_with?('HasMany') }
+        when :activerecord then model.reflect_on_all_associations(active_record).to_h { |ref| [ref.name, ref] }
+        when :sequel then model.association_reflections.select { |_, ref| ref[:type] == sequel }
+        when :mongoid then model.relations.select { |_, rel| rel.class.name.to_s.end_with?(mongoid) }
         else {}
+        end
+      end
+
+      # The ORM's own query for what one record has through the association, or nil without one.
+      def own_query(name, reflection)
+        case orm
+        when :activerecord then ->(record) { record.association(name).scope } unless reflection.options[:through]
+        when :sequel then ->(record) { record.public_send(reflection[:dataset_method]) }
         end
       end
 
@@ -544,7 +575,8 @@ module Padrino
           actions = model.respond_to?(:association_dependencies) ? model.association_dependencies : {}
           return :deletes if actions.values_at(:before_delete, :before_destroy).compact.flatten.include?(reflection[:dataset_method])
 
-          return actions[:before_nullify].to_a.flatten.include?(reflection[:remove_all_method]) ? :unlinks : :keeps
+          nullified = actions[:before_nullify].to_a.flatten
+          return nullified.intersection(reflection.values_at(:remove_all_method, :setter_method).compact).any? ? :unlinks : :keeps
         end
 
         case reflection.options[:dependent].to_s
@@ -557,7 +589,6 @@ module Padrino
 
       # What the database does to the records of +target+ whose +column+ points at a deleted one, when a foreign key
       # says so.
-      # ceiling: on MySQL Sequel doesn't say what the key does; that needs information_schema.
       def foreign_key_effect(target, column)
         case orm
         when :activerecord
@@ -565,14 +596,21 @@ module Padrino
           rule = key.on_delete || :restrict if key
         when :sequel
           key = target.db.foreign_key_list(target.table_name).find { |one| one[:columns] == [column.to_sym] }
-          rule = key[:on_delete] if key
+          rule = key.fetch(:on_delete) { mysql_delete_rule(target.db, key[:name]) } if key
         end
-        { cascade: :deletes, nullify: :unlinks, set_null: :unlinks, restrict: :blocks, no_action: :blocks }[rule]
+        { cascade: :deletes, nullify: :unlinks, set_null: :unlinks, set_default: :unlinks, restrict: :blocks, no_action: :blocks }[rule]
       rescue StandardError, NotImplementedError # a database that can't list them
         nil
       end
 
-      # Whether a has_many gives every record that points at its owner, whatever its order.
+      # Sequel lists the foreign keys of MySQL without what they do.
+      def mysql_delete_rule(database, name)
+        rule = database.fetch('SELECT DELETE_RULE AS delete_rule FROM information_schema.REFERENTIAL_CONSTRAINTS ' \
+                              'WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = ?', name.to_s).get(:delete_rule)
+        rule&.downcase&.tr(' ', '_')&.to_sym
+      end
+
+      # Whether an association gives every record that points at its owner, whatever its order.
       def whole?(reflection)
         case orm
         when :activerecord

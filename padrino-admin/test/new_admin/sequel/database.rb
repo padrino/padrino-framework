@@ -5,6 +5,7 @@ DB = Sequel::Model.db = Sequel.sqlite
 Sequel::Model.raise_on_save_failure = false
 DB.create_table(:accounts) { primary_key :id; %i[name surname email crypted_password role].each { |name| String name }; Integer :firm_id }
 DB.create_table(:holdings) { primary_key :id; String :title }
+%i[memos leases badges].each { |name| DB.create_table(name) { primary_key :id; String :title; Integer :holding_id } }
 DB.create_table(:firms) { primary_key :id; String :title; Integer :holding_id }
 DB.create_table(:countries) { String :code, primary_key: true; String :name }
 DB.create_table :buyers do

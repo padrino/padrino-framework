@@ -102,7 +102,7 @@ module Padrino
         def admin_deletes_own_account?(record)
           account = current_account
           admin_own_account?(record) || admin_info(record.class).dependents.any? do |dependents|
-            next unless dependents.effect == :deletes && dependents.model <=> account.class
+            next unless dependents.effect == :deletes && dependents.query.nil? && dependents.model <=> account.class
 
             { dependents.column => record.public_send(dependents.owner_key) }.merge(dependents.type || {}).all? do |column, value|
               !value.nil? && account.respond_to?(column) && account.public_send(column) == value
@@ -134,8 +134,7 @@ module Padrino
 
         # How many records point at +records+, or nil without any.
         def admin_dependents_count(dependents, records)
-          keys = records.map { |record| record.public_send(dependents.owner_key) }.compact
-          count = Records.of(dependents.model).where({ dependents.column => keys }.merge(dependents.type || {})).count
+          count = dependents.count(records)
           admin_count(count) if count.first.positive?
         # A table that is missing.
         rescue StandardError

@@ -10,7 +10,7 @@
   # everyone has the proxy's address. Processes count together with a Padrino.cache that they share, such as Redis.
   post :create do
     email, password = %i[email password].map { |name| params[name].to_s.scrub.delete("\0") }
-    failed = "admin/sign_in/#{request.ip}/#{Time.now.to_i / 60}"
+    failed = "admin/sign_in/#{admin_request_address}/#{Time.now.to_i / 60}"
     if Padrino.cache.increment(failed, 1, expires: 60) > 10
       status 429
       @page_title = pat(:sign_in)

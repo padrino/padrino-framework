@@ -390,7 +390,7 @@ describe 'A form' do
     submit(form, 'country[name]' => 'Norway')
     assert_equal [%w[no Norway]], stored('SELECT code, name FROM countries')
     # The model makes this one.
-    save('/admin/items/new', 'item[title]' => 'ABC')
+    save('/admin/items/new', 'item[code]' => '', 'item[title]' => 'ABC')
     assert_equal '/admin/items/show/abc', visit('/admin/items').at_css('tbody th a')['href']
     save('/admin/products/new', 'product[title]' => 'Pen')
     save('/admin/products/edit/1', 'product[title]' => 'Pencil')
