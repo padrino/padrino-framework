@@ -313,6 +313,7 @@ module Padrino
         loading_files << file
         take_back(journal.left_by(file))
         required = journal.record(file) { with_silence { require(file) } }
+        ($LOADED_FEATURES - features).each { |feature| take_back(journal.left_by(feature)) }
       rescue Exception
         app ? give_up(file, []) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise

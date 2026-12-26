@@ -2748,6 +2748,20 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    [true, false].each do |reloads|
+      it "should give an application once the settings of a file that fails until another one requires it#{' in production' unless reloads}" do
+        Padrino::Reloader.enabled = reloads
+        write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
+        write('lib/reloader_a.rb', "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:a] }\nReloaderB\n")
+        write('lib/reloader_c.rb', "class ReloaderB; end\nrequire '#{@dir}/lib/reloader_a'\n")
+        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { settings.names.join(' ') }\n")
+        start
+        assert_equal 'a', visit('/names').body
+      ensure
+        Padrino::Reloader.enabled = true
+      end
+    end
+
     it 'should give an application once the settings of a file that fails for another one and by itself' do
       write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{@dir}/lib/reloader_b'\n")}'\n")
       write('lib/reloader_b.rb', "Padrino.configure_apps { set :names, (respond_to?(:names) ? names : []) + [:b] }\nReloaderC\n")
