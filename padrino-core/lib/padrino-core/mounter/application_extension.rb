@@ -6,7 +6,7 @@ module Padrino
 
       def dependencies
         return [] unless app_file
-        @__dependencies ||= Dir.glob("#{root}/**/*.rb").delete_if { |path| path == app_file }
+        Dir.glob("#{root}/**/*.rb").delete_if { |path| path == app_file }
       end
 
       def prerequisites

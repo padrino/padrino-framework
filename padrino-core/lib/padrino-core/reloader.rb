@@ -123,6 +123,7 @@ module Padrino
     def loaded!
       @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
       @loaded_lists = lists
+      with_silence { all_constants(within: project_file_pattern) } if any_app_reloads? # records the autoloads
     end
 
     ##
@@ -170,7 +171,7 @@ module Padrino
     def clear!
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, added, loaders].each(&:clear)
+      [MTIMES, untracked_files, added, loaders, autoloads].each(&:clear)
       @unfinished = false
       @last_load = @loaded_files = @loaded_lists = @error = @looked_at = nil
     end
@@ -257,10 +258,13 @@ module Padrino
       file = figure_path(file)
       features = $LOADED_FEATURES.dup
       begin
+        loading_files << file
         required = record_added(file) { with_silence { require(file) } }
       rescue Exception
         app ? unload([file]) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
+      ensure
+        loading_files.delete(file)
       end
       return if feature_excluded?(file) || !File.file?(file)
       # A file the reloader loaded before keeps its state: an app that reloads may track it.
@@ -321,7 +325,7 @@ module Padrino
       restore_lists(last.opening)
 
       forget_columns(last.classes)
-      unload((MTIMES.keys | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
+      unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       run_hooks(:before_load)
       add_to_lists(last.lasting)
       Padrino.require_dependencies(Padrino.dependency_paths, last.loaded_files, track: true)
@@ -339,15 +343,15 @@ module Padrino
       @last_load = nil
     end
 
-    def last_load(constants, app)
+    def last_load(all, app)
       apps = [*reloadable_apps, *app]
       set_up = listed_files(apps)
       locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
       paths = source_paths(MTIMES.keys)
-      constants = constants.select { |constant| paths.include?(constant.file) } # of many more, from gems
+      constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems
       # The file of a constant to keep runs again only when it's edited itself.
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
-      staying = Set.new(MTIMES.keys - (tracked_files | set_up) + locale_files + kept)
+      staying = Set.new(project_files(all) - (tracked_files | set_up) + locale_files + kept)
       entries = lasting_lists(staying)
       mounted = entries.flat_map { |group| group[:mounted_apps].map(&:app_obj) }
       places = last_places
@@ -357,6 +361,13 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       LastLoad.new(places: places, staying: staying, loaded: @loaded_files || Set.new, set_up: set_up,
                    app_files: app_files + parts_ahead(apps, set_up), lists: entries, classes: classes, late_hooks: late_hooks)
+    end
+
+    ##
+    # The files of the project that ran, whatever loaded them. One that failed is known by what it defined.
+    #
+    def project_files(constants)
+      MTIMES.keys | (constants.map(&:file) + $LOADED_FEATURES).uniq.grep(project_file_pattern)
     end
 
     ##
@@ -702,9 +713,10 @@ module Padrino
     def all_constants(namespace = ::Object, prefix = '', found = [], within: nil)
       constants, autoload, get, location, name_of = MODULE_METHODS.values_at(:constants, :autoload?, :const_get, :const_source_location, :name)
       constants.bind_call(namespace, false).each do |name|
-        next if autoload.bind_call(namespace, name, false)
+        path = "#{prefix}#{name}"
+        feature = autoload.bind_call(namespace, name, false)
+        next autoloads[path] = feature if feature
         value = get.bind_call(namespace, name, false)
-        path  = "#{prefix}#{name}"
         named = ::Module === value && name_of.bind_call(value) == path
         file  = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
         file  = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
@@ -833,7 +845,16 @@ module Padrino
 
     def remove_from(namespace, name, path)
       module_call(namespace, :remove_const, name)
+      module_call(namespace, :autoload, name, autoloads[path]) if autoloads.key?(path)
       logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
+    end
+
+    ##
+    # The feature that each constant to load with +autoload+ comes from, by its path. A constant that goes gets it
+    # back, as at the boot, since what called +autoload+ doesn't run again if it's boot.rb or an initializer.
+    #
+    def autoloads
+      @autoloads ||= {}
     end
 
     ##
@@ -967,7 +988,7 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name constants autoload? const_defined? const_get const_source_location remove_const ancestors singleton_class]
+    MODULE_METHODS = %i[name constants autoload autoload? const_defined? const_get const_source_location remove_const ancestors singleton_class]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS
 

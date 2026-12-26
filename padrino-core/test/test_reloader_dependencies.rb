@@ -1566,6 +1566,23 @@ describe 'Reloading models and other dependencies' do
       Padrino::Reloader.enabled = enabled
     end
 
+    it 'should keep what Padrino.configure_apps sets while reloading is disabled elsewhere' do
+      enabled = Padrino::Reloader.instance_variable_get(:@enabled)
+      Padrino::Reloader.enabled = false
+      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n    get(:mark) { settings.mark + 'one' }\n  end\nend\n")
+      write('config/apps.rb', "Padrino.configure_apps { set :reload, true; set :mark, 'set ' }\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      assert_equal ['set one', 'old'], bodies('/mark', '/order')
+      edit('app/controllers/order.rb', '.label', ".label + '!'")
+      assert_equal ['set one', 'old!'], bodies('/mark', '/order')
+      edit('app/app.rb', "'one'", "'two'")
+      assert_equal ['set two', 'old!'], bodies('/mark', '/order')
+      edit('app/controllers/order.rb', "'!'", "'?'")
+      assert_equal ['set two', 'old?'], bodies('/mark', '/order')
+    ensure
+      Padrino::Reloader.enabled = enabled
+    end
+
     it 'should run the middleware of Padrino.use as edited, once' do
       write('lib/reloader_mark.rb', <<-RUBY)
         ReloaderMark = Struct.new(:app) do
@@ -1596,6 +1613,10 @@ describe 'Reloading models and other dependencies' do
       edit('config/apps.rb', '/api/api', '/app/../api/api.rb')
       assert_equal ['api new new'], bodies('/api/order')
       refute changed?
+      write('api/routes.rb', "ReloaderApi.get('/new') { 'one' }\n")
+      assert_equal ['one', 'api new new'], bodies('/api/new', '/api/order')
+      edit('api/routes.rb', 'one', 'two')
+      assert_equal ['two', 'api new new'], bodies('/api/new', '/api/order')
     end
 
     it 'should answer with the new classes when a server holds the class of the application' do
@@ -1767,6 +1788,50 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[EUReur new], bodies('/word', '/order')
       break_and_repair('app/app.rb', 2)
       assert_equal %w[EUReur], bodies('/word')
+    end
+
+    it 'should run a file again that a before_load block loads, after an error in what it calls' do
+      write('lib/reloader_word.rb', "module ReloaderWord\n  def self.load!; @word = 'one'; end\n  def self.word; @word; end\nend\n")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { ReloaderWord.word }\n")
+      show_exceptions
+      Padrino.before_load { require("#{@dir}/lib/reloader_word.rb") && ReloaderWord.load! }
+      start
+      assert_equal %w[one], bodies('/word')
+      edit('lib/reloader_word.rb', "'one'", 'ReloaderTypo')
+      assert_includes heading(visit('/word')), 'ReloaderTypo'
+      edit('lib/reloader_word.rb', 'ReloaderTypo', "'two'")
+      assert_equal %w[two], bodies('/word')
+
+      edit('models/reloader_order.rb', 'def label', 'raise IOError; def label')
+      assert_includes heading(visit('/word')), 'IOError'
+      edit('models/reloader_order.rb', 'raise IOError; ', '')
+      edit('lib/reloader_word.rb', "'two'", "'three'")
+      assert_equal %w[three], bodies('/word')
+
+      write('lib/reloader_word/part.rb', "module ReloaderWord\n  def self.part; ReloaderTypo; end\nend\n")
+      edit('lib/reloader_word.rb', "@word = 'three'", "require('#{@dir}/lib/reloader_word/part.rb') && @word = part")
+      assert_includes heading(visit('/word')), 'ReloaderTypo'
+      edit('lib/reloader_word/part.rb', 'ReloaderTypo', "'part'")
+      assert_equal %w[part], bodies('/word')
+    end
+
+    it 'should start a module anew whose file failed, also a new file' do
+      registry = "module ReloaderList\n  def self.all; @all ||= []; end\nend\n"
+      write('lib/reloader_list.rb', registry)
+      %w[a b].each { |name| write("models/reloader_#{name}.rb", "class Reloader#{name.upcase}\n  ReloaderList.all << '#{name}'\nend\n") }
+      write('app/controllers/list.rb', "ReloaderShop::App.get(:list) { ReloaderList.all.sort.join }\n")
+      start
+      assert_equal %w[ab], bodies('/list')
+      2.times do
+        capture_io do
+          write('lib/reloader_list.rb', "#{registry}ReloaderList.typo\n")
+          assert_raises(NoMethodError) { visit('/list') }
+        end
+        write('lib/reloader_list.rb', registry)
+        assert_equal %w[ab], bodies('/list')
+        File.delete("#{@dir}/lib/reloader_list.rb")
+        capture_io { assert_raises(NameError) { visit('/list') } }
+      end
     end
 
     it "should show the error of an application's file, not that config/apps.rb can't find it" do
@@ -2080,6 +2145,22 @@ describe 'Reloading models and other dependencies' do
         edit('services/reloader_rate.rb', "'rate'", "'new'")
         assert_equal %w[new], bodies('/rate')
       end
+    end
+
+    it 'should find a class that a request loaded by autoload once a file names it as it loads' do
+      write('config/boot.rb', "module ReloaderPay; end\nReloaderPay.autoload(:Card, '#{@dir}/services/card')\n")
+      write('services/card.rb', "class ReloaderPay::Card\n  def label; 'card'; end\nend\n")
+      write('app/controllers/pay.rb', "ReloaderShop::App.get(:pay) { ReloaderPay::Card.new.label }\n")
+      require "#{@dir}/config/boot.rb"
+      Padrino::Reloader.lock!
+      start
+      assert_equal %w[card old], bodies('/pay', '/order')
+      write('models/reloader_order.rb', "class ReloaderOrder < ReloaderPay::Card\nend\n")
+      assert_equal %w[card card], bodies('/pay', '/order')
+      edit('services/card.rb', "'card'", "'paid'")
+      assert_equal %w[paid paid], bodies('/pay', '/order')
+      break_and_repair('services/card.rb', 2)
+      assert_equal %w[paid paid], bodies('/pay', '/order')
     end
 
     it 'should load a file again that a request loaded and that needs a controller' do
