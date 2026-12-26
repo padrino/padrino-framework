@@ -2,58 +2,7 @@ require 'mail'
 require 'padrino-support/utils'
 
 module Mail # @private
-  # The type a message is given is the type of its body, also when files make the body one of its parts. Mail
-  # would leave it on the message, or give the part the symbol that Padrino's reader returns.
-  module BodyType # @private
-    def content_type=(value)
-      if value && body.multipart? && multipart? && !value.to_s.match?(%r{\A\s*(multipart|message)/}i)
-        self.body_type = value
-      else
-        super
-      end
-    end
-
-    def convert_to_multipart
-      type = header[:content_type]&.value if mime_type == 'text/html'
-      super
-      @_body_part = body.parts.last
-      self.body_type = type
-    end
-
-    # Called for each file: the first one can come before the body.
-    def add_multipart_mixed_header
-      if has_content_type? && !multipart?
-        header[:content_type].parameters.delete(:boundary)
-        self.body_type = header[:content_type].value
-        header[:content_type] = nil
-      end
-      super
-    end
-
-    # Mail adds a body that comes after a file as a text part.
-    def body_lazy(value)
-      text = @text_part
-      super
-      return if @text_part.nil? || @text_part.equal?(text)
-
-      @_body_part = @text_part
-      self.body_type = @_body_type
-    end
-
-    private
-
-    def body_type=(type)
-      @_body_type = type
-      # An interceptor can have removed it, or moved it into a part that it signed.
-      return unless type && parts.any? { |part| part.equal?(@_body_part) }
-
-      @text_part = @_body_part # what an interceptor reads and changes, whatever its type
-      @_body_part.content_type = type
-    end
-  end
-
   class Message # @private
-    prepend BodyType
     include Sinatra::Templates
     include Padrino::Rendering if defined?(Padrino::Rendering)
     include Padrino::Helpers::RenderHelpers if defined? Padrino::Helpers::RenderHelpers
@@ -362,7 +311,9 @@ module Mail # @private
     def defaults=(attributes)
       warn_mail_message_deprecation
       @_defaults = attributes
-      @_defaults.each_pair { |k, v| default(k.to_sym, v) } if @_defaults.is_a?(Hash)
+      return unless @_defaults.is_a?(Hash)
+
+      @_defaults.each_pair { |k, v| k.to_sym == :content_type ? self.content_type = v : default(k.to_sym, v) }
     end
 
     ##
@@ -406,23 +357,26 @@ module Mail # @private
     end
 
     ##
-    # If the value is empty return a symbol that represent the content type so:
+    # The content type as a symbol, or sets it. A name from {Padrino::Mailer::Mime::MIME_TYPES}
+    # stands for its type:
     #
-    #   "text/plain" => :plain
-    #
-    # See Padrino::Mailer::Mime for more usage informations.
+    #   content_type :html # the same as content_type 'text/html'
+    #   content_type       # => :html
     #
     def content_type_with_symbol(value = nil)
-      if value.is_a?(Symbol)
-        warn_mail_message_deprecation
-        value = Padrino::Mailer::Mime::MIME_TYPES.find { |_k, v| v == value }[0] rescue value
-      end
       self.content_type = value if value
-      mime = content_type_without_symbol
-      Padrino::Mailer::Mime.mime_type(mime)
+      Padrino::Mailer::Mime.mime_type(content_type_without_symbol)
     end
     alias content_type_without_symbol content_type
     alias content_type content_type_with_symbol
+
+    # Mail also gives what the reader returned to the part it makes of the body when a file is added.
+    def content_type_with_symbol=(value)
+      warn_mail_message_deprecation if value.is_a?(Symbol)
+      self.content_type_without_symbol = Padrino::Mailer::Mime::MIME_TYPES.key(value.to_s.to_sym) || value
+    end
+    alias content_type_without_symbol= content_type=
+    alias content_type= content_type_with_symbol=
 
     private
 
