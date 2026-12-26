@@ -187,7 +187,7 @@ describe "Padrino's message and the mail gem's" do
     views = File.expand_path('fixtures/views', __dir__)
     Dir.mktmpdir do |stub|
       File.write(File.join(stub, 'erubi.rb'), "raise LoadError, 'no erubi'\n")
-      File.write(File.join(stub, 'name.erb'), "<%= 'A & B' %>")
+      File.write(File.join(stub, 'any.erb'), "<%= 'A & B' %>")
       File.write(File.join(stub, 'name.plain.erb'), "<%= 'A & B' %><%= nil %> <%= 1 %>")
       out, = run_script(<<~RUBY)
         $LOAD_PATH.unshift #{stub.inspect}
@@ -199,11 +199,11 @@ describe "Padrino's message and the mail gem's" do
           set :views, #{views.inspect}
           set :delivery_method, :test
           mailer(:sample) { email(:foo) { to 'a@example.com'; from 'b@example.com'; render 'foo' } }
-          mailer(:named) { %w[name name.plain].each { |file| email(file) { to 'a@example.com'; from 'b@example.com'; views #{stub.inspect}; render "/\#{file}" } } }
+          mailer(:named) { %w[any name].each { |file| email(file) { to 'a@example.com'; from 'b@example.com'; views #{stub.inspect}; render "/\#{file}" } } }
         end
         app.deliver(:sample, :foo)
-        %w[name name.plain].each { |file| app.deliver(:named, file) }
-        print [defined?(Erubi).inspect, Mail::TestMailer.deliveries.map(&:body)].join('|')
+        %w[any name].each { |file| app.deliver(:named, file) }
+        print [defined?(Erubi).inspect, Mail::TestMailer.deliveries.map { |mail| mail.body.to_s.strip }].join('|')
       RUBY
       assert_equal 'nil|This is a foo message in mailers/sample dir|A &amp; B|A & B 1', out.strip
     end
