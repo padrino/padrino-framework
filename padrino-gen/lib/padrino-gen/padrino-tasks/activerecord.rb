@@ -372,7 +372,6 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
       # Connect without the database, which may not exist; DROP DATABASE IF EXISTS doesn't need it.
       ActiveRecord::Base.establish_connection(config.merge(database: nil))
       ActiveRecord::Base.connection.drop_database config[:database]
-      ActiveRecord::Base.establish_connection(config)
     when /^sqlite/
       require 'pathname'
       path = Pathname.new(config[:database])
@@ -382,7 +381,6 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     when 'postgresql'
       ActiveRecord::Base.establish_connection(config.merge(database: 'postgres', schema_search_path: 'public'))
       ActiveRecord::Base.connection.drop_database config[:database]
-      ActiveRecord::Base.establish_connection(config)
     end
   end
 
@@ -454,8 +452,10 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   def with_database(env_name)
     db_configs = ActiveRecord::Base.configurations.configs_for(env_name: env_name.to_s)
 
-    db_configs.each do |db_config|
-      yield configuration_hash(db_config)
+    keep_connection do
+      db_configs.each do |db_config|
+        yield configuration_hash(db_config)
+      end
     end
   end
 
@@ -467,9 +467,23 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   def with_all_databases(&block)
-    ActiveRecord::Base.configurations.configs_for.each do |db_config|
-      block.call(configuration_hash(db_config))
+    keep_connection do
+      ActiveRecord::Base.configurations.configs_for.each do |db_config|
+        block.call(configuration_hash(db_config))
+      end
     end
+  end
+
+  # The tasks that connect to one database after another leave the app's own connection to the next task.
+  def keep_connection
+    config = begin
+      less_than_active_record_6_1? ? ActiveRecord::Base.connection_config : ActiveRecord::Base.connection_db_config
+    rescue ActiveRecord::ConnectionNotEstablished
+      nil
+    end
+    yield
+  ensure
+    ActiveRecord::Base.establish_connection(config) if config
   end
 
   def configuration_hash(configuration)

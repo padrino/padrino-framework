@@ -124,6 +124,9 @@ describe 'ActiveRecord tasks' do
         $calls << [:connect, db]
       end
       ActiveRecord::Base.define_singleton_method(:connection) { fake }
+      %i[connection_config connection_db_config].each do |name|
+        ActiveRecord::Base.define_singleton_method(name) { { database: 'app_db' } }
+      end
       at_exit { $stdout.puts "CALLS \#{$calls.inspect}" }
     RUBY
   end
@@ -151,6 +154,21 @@ describe 'ActiveRecord tasks' do
       out, = rake 'ar:drop'
       assert_includes out, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
     end
+  end
+
+  it 'should migrate the database of the environment after creating or dropping others' do
+    boot = File.join(@root, 'config', 'boot.rb')
+    File.write(boot, File.read(boot).sub(' } }', " }, test: { adapter: 'sqlite3', database: Padrino.root('db', 'test.db') } }"))
+    2.times do
+      rake 'ar:drop:all', 'ar:create:all', 'ar:migrate'
+      assert_includes File.binread(database), 'widgets'
+      refute_includes File.binread(File.join(@root, 'db', 'test.db')), 'widgets'
+    end
+
+    File.write(boot, File.read(boot).sub('{ development: {', '{ development: { primary: {').sub(' }, test: {', ' }, animals: {').sub(' } }', ' } } }'))
+    rake 'ar:drop', 'ar:create', 'ar:migrate'
+    assert_includes File.binread(database), 'widgets'
+    refute_includes File.binread(File.join(@root, 'db', 'test.db')), 'widgets'
   end
 
   it 'should read the charset and collation of a trilogy database' do
