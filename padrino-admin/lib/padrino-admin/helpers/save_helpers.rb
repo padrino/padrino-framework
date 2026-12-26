@@ -45,8 +45,8 @@ module Padrino
         def admin_save(record, values, ready = true, fields = admin_answering_page(record.class)&.fetch(:fields))
           raise ArgumentError, "This controller has no admin_page for #{record.class}: name the fields that a form may set as the last argument of admin_save" unless fields
 
-          links = admin_info(record.class).link_columns.select { |_, column| record.respond_to?(column) }
-          linked = links.transform_values { |column| record.public_send(column).to_s }
+          links = admin_info(record.class).link_columns.values.uniq.select { |column| record.respond_to?(column) }
+          linked = links.to_h { |column| [column, record.public_send(column).to_s] }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
           values = admin_save_listed(record, values, fields, problems).reject { |column, typed| admin_save_unchanged?(record, column, typed) }
@@ -54,8 +54,8 @@ module Padrino
           held = values.keys.to_h { |column| [column, record[column.to_sym]] }
           Records.assign(record, values)
 
-          broken = links.select { |link, column| admin_save_broken?(record, link, column, values[column].to_s.strip, linked[link]) }
-          problems.update(broken.values.to_h { |column| [column, pat(:link_missing)] }, admin_save_too_long(record, held))
+          broken = linked.select { |column, before| admin_save_broken?(record, column, values[column].to_s.strip, before) }
+          problems.update(broken.transform_values { pat(:link_missing) }, admin_save_too_long(record, held))
           saved = ready && problems.empty? ? Records.save(record) : admin_save_refuse(record, problems)
           # The password may be a new one, and the session goes by it.
           set_current_account(record) if saved && admin_own_account?(record) && session.key?(settings.session_id)
@@ -183,12 +183,12 @@ module Padrino
         end
 
         # Whether the +typed+ key is new and no record has it.
-        def admin_save_broken?(record, link, column, typed, before)
+        def admin_save_broken?(record, column, typed, before)
           return false if typed.empty? || typed == before
           # The ORM can read another id into the text, such as 12 for "12a".
           return true unless record.public_send(column).to_s.casecmp?(typed)
 
-          !admin_info(record.class).linked?(record, link, typed)
+          admin_info(record.class).broken_key?(column, record.public_send(column))
         end
 
         # A message for each column whose text is too long. +held+ has what they held before the form's values were set.

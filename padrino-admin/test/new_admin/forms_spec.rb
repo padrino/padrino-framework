@@ -68,11 +68,11 @@ describe 'A form' do
     assert_equal ['#parcel_units', 'Raises', 'a few'], [problems[0][1], *%w[title units].map { |name| shown.at_css("[name='parcel[#{name}]']")['value'] }]
   end
 
-  it 'finds a missing link also where the reader of the model gives something else for it' do
+  it 'refuses a link to a missing record, without asking the reader of the model' do
     add :teams, title: 'Core'
     add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
     typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
-    [[:returns, Buyer.new], [:returns, Buyer.first], [:returns, 'Nobody'], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
+    [[:returns, Buyer.new], [:returns, Buyer.first], [:raises, NoMethodError]].each.with_index(1) do |answer, id|
       Page.any_instance.stubs(:author).public_send(*answer)
       save('/admin/pages/new', typed.merge('page[author_id]' => '99999'))
       assert_equal [['Author must match an existing record', '#page_author_id']], problems
@@ -80,14 +80,41 @@ describe 'A form' do
     end
   end
 
-  it 'takes a link to a record that only the reader of the model finds' do
-    add :teams, title: 'Core'
-    add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }
-    Page.any_instance.stubs(:author).returns(Struct.new(:id).new(300))
-    typed = { 'page[title]' => 'A', 'page[slug]' => 'a' }
-    save('/admin/pages/new', typed.merge('page[author_id]' => '301'))
-    assert_equal [['Author must match an existing record', '#page_author_id']], problems
-    assert_equal 302, save('/admin/pages/new', typed.merge('page[author_id]' => '300')).status
+  it 'refuses the keys that a foreign key would' do
+    add :countries, code: 'no', name: 'Norge'
+    add :buyers, name: 'Ada', surname: 'Byron', country_code: 'no'
+    one = Class.new(Country)
+    link = Buyer.respond_to?(:many_to_one) ? :many_to_one : :belongs_to
+    model = lambda do |scope, *links|
+      Class.new(Page) do
+        define_singleton_method(:name) { 'Page' }
+        links.each { |name, options| link == :belongs_to ? belongs_to(name, *scope, **options) : many_to_one(name, **options) { |rows| scope ? rows.where(name: 'x') : rows } }
+      end
+    end
+    broken = ->(owner, column, *keys) { keys.select { |key| Padrino::Admin::ModelInfo.new(owner).broken_key?(column, key) } }
+
+    assert_equal [2, 10**30], broken.call(Page, 'author_id', 1, 2, 10**30)
+    assert_equal %w[xx NO], broken.call(Page, 'country_code', 'no', 'xx', 'NO')
+    assert_equal %w[Bob], broken.call(Page, 'author_name', 'Ada', 'Bob'), 'by another column than the key'
+    assert_empty broken.call(Page, 'ghost_id', 9), 'a model that is missing'
+    assert_empty broken.call(Page, 'about_id', 9), 'any kind of record'
+    assert_empty broken.call(Page, 'title', 'x')
+
+    scoped = link == :belongs_to ? -> { where(name: 'x') } : true
+    twice = model.call(scoped, [:hidden, { class_name: 'Buyer', foreign_key: :author_id }]) if link == :belongs_to
+    twice ||= model.call(scoped, [:hidden, { class: :Buyer, key: :author_id }])
+    assert_equal [2], broken.call(twice, 'author_id', 1, 2), 'a scope that leaves it out'
+    outside = link == :belongs_to ? { class_name: 'String', foreign_key: :author_id } : { class: String, key: :author_id }
+    assert_empty broken.call(model.call(nil, [:text, outside]), 'author_id', 2), 'also something that is no record'
+
+    # A row that the linked model itself leaves out.
+    link == :belongs_to ? one.default_scope { where(name: 'x') } : one.set_dataset(Country.dataset.where(name: 'x'))
+    assert_nil one.first
+    Object.const_set(:HiddenCountry, one)
+    options = link == :belongs_to ? { class_name: 'HiddenCountry', foreign_key: :title } : { class: :HiddenCountry, key: :title }
+    assert_equal %w[xx], broken.call(model.call(nil, [:hidden, options]), 'title', 'no', 'xx')
+  ensure
+    Object.send(:remove_const, :HiddenCountry) if Object.const_defined?(:HiddenCountry, false)
   end
 
   it 'shows what is wrong at the top and at its field, and keeps what was typed' do

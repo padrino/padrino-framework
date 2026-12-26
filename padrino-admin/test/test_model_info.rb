@@ -54,6 +54,18 @@ describe 'ModelInfo' do
       assert_equal([['tickets', ticket, 'author_id']], info(author).children.map(&:to_a))
     end
 
+    it 'should refuse the keys of links that no document has' do
+      author = model(:MongoAuthor)
+      author.define_singleton_method(:unscoped) do
+        Class.new { def where(key); Struct.new(:exists?).new(key.fetch(:_id) { raise } == 1); end }.new
+      end
+      relations = { 'author' => ['BelongsTo', author, 'author_id'], 'subject' => ['BelongsTo', nil, 'subject_id', {}, true], 'editors' => ['HasMany', author, 'editor_id'] }
+      ticket = info(model(:MongoTicket, relations: relations.transform_values { |values| relation.new(*values) }))
+      assert_equal([[1, false], [2, true]], [1, 2].map { |key| [key, ticket.broken_key?('author_id', key)] })
+      refute ticket.broken_key?('subject_id', 2)
+      refute ticket.broken_key?('editor_id', 2)
+    end
+
     it 'should know the records that point at one' do
       letter = model(:MongoTicket)
       options = { 'kept' => {}, 'destroyed' => { dependent: :destroy }, 'about' => { as: :subject }, 'some' => { scope: -> {} } }

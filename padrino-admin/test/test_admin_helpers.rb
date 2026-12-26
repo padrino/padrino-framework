@@ -229,7 +229,15 @@ describe 'The helpers of the new admin' do
       I18n.load_path |= [File.expand_path('../lib/padrino-admin/locale/admin/en.yml', __dir__)]
       document = Module.new
       Object.const_set(:Mongoid, @mongoid = Module.new).const_set(:Document, document)
+      author = Class.new do
+        include document
+        def self.unscoped; self; end
+        # As PostgreSQL does for a text where it has UUIDs.
+        def self.where(key); key[:_id] == 'zz' ? raise(ArgumentError, 'invalid input syntax') : Struct.new(:exists?).new(key[:_id] == 'known'); end
+      end
       link = Struct.new(:name, :foreign_key, :polymorphic?) do
+        define_method(:klass) { author }
+        def primary_key; '_id'; end
         def class; Struct.new(:name).new('Mongoid::Association::Referenced::BelongsTo'); end
       end
       @note = Class.new do
@@ -245,7 +253,6 @@ describe 'The helpers of the new admin' do
         def [](name); public_send(name); end
         def _id; 1; end
         def new_record?; false; end
-        def author; author_id if author_id == 'known'; end
         def collection; Struct.new(:name).new('notes'); end
         def valid?; errors.clear; title.to_s.empty? ? !errors.add(:title, "can't be blank") : true; end
         def save; raise failure if failure; @saved = valid?; end
@@ -270,8 +277,6 @@ describe 'The helpers of the new admin' do
       refute view.admin_save(note, 'title' => '', 'author_id' => 'missing')
       assert_equal({ title: ["can't be blank"], author_id: ['must match an existing record'] }, note.errors.to_h)
       refute note.saved
-      # As PostgreSQL does for a text where it has UUIDs.
-      note.define_singleton_method(:author) { author_id == 'zz' ? raise(ArgumentError, 'invalid input syntax') : super() }
       refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz')
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known')
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')

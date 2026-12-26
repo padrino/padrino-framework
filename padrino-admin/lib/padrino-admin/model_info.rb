@@ -333,18 +333,12 @@ module Padrino
         @links.fetch(column.to_s) { |name| @links[name] = find_link(name) }
       end
 
-      # Whether the record that +record+ points at through the +association+ of a link exists: the database has it, or the
-      # model's reader gives one with that +key+, such as one that isn't in the database (ActiveHash) or that a default
-      # scope hides. The reader alone can give something else in place of a missing record, or refuse to load one.
-      def linked?(record, association, key)
-        return true if stored_link?(record, association)
-
-        linked = record.public_send(association)
-        return !linked.nil? if orm == :mongoid
-
-        linked.respond_to?(:id) && linked.id.to_s.casecmp?(key)
-      rescue StandardError
-        false
+      # Whether a foreign key in the database would refuse the +key+ in this column: the table that the column links to has
+      # no such row. Like a foreign key it doesn't ask the models, so a row that a scope hides counts too, and it says
+      # nothing about what no foreign key can stand for: a link to several kinds of records, or to one outside the database.
+      def broken_key?(column, key)
+        tables = all_belongs_to.select { |reflection| single_key(reflection) == column.to_s }.map { |reflection| linked_table(reflection) }
+        tables.none?(&:nil?) && tables.none? { |rows, name| row?(rows, name, key) }
       end
 
       # The columns that hold a link to one other record, by the name of the association.
@@ -433,13 +427,29 @@ module Padrino
 
       private
 
-      def stored_link?(record, association)
-        case orm
-        when :activerecord then !record.association(association).scope.take.nil?
-        when :sequel then !record.public_send(model.association_reflection(association)[:dataset_method]).empty?
-        end
-      rescue StandardError => e
-        e.instance_of?(NameError) # the linked model doesn't exist; others: a value the database can't look up, no ORM
+      # All rows of the table that a link points into, and the column there that holds its keys; nil without such a table.
+      def linked_table(reflection)
+        return if orm != :sequel && reflection.polymorphic?
+
+        target = target_of(reflection)
+        return if target.nil? || ModelInfo.orm(target) != orm
+
+        rows, name =
+          case orm
+          when :activerecord then [target.base_class.unscoped, reflection.association_primary_key]
+          when :sequel then [target.db.from(target.dataset.first_source_table), reflection.primary_key]
+          else [target.unscoped, reflection.primary_key]
+          end
+        [rows, name.to_sym] if name.is_a?(String) || name.is_a?(Symbol)
+      rescue StandardError # a model that doesn't exist, or has no key
+        nil
+      end
+
+      def row?(rows, name, key)
+        rows = rows.where(name => key)
+        orm == :sequel ? !rows.empty? : rows.exists?
+      rescue StandardError # a value that the column with the keys can't hold
+        false
       end
 
       # Whether the column holds a time of day, which the ORM can give with a date that means nothing.
