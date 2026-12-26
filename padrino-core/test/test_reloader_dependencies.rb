@@ -2194,7 +2194,7 @@ describe 'Reloading models and other dependencies' do
       write_marks
       write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'b')\n")
       write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nrequire '#{@dir}/config/reloader_extra'\nPadrino.use(ReloaderMarks, 'c')\n")
-      write('lib/reloader_z.rb', "Padrino.use(ReloaderMarks, 'z')\n")
+      write('models/reloader_z.rb', "Padrino.use(ReloaderMarks, 'z')\n")
       start
       assert_equal 'a b c z 0', visit('/marks').body
       2.times do |number|
@@ -2240,7 +2240,7 @@ describe 'Reloading models and other dependencies' do
 
     { 'a file of lib' => ->(line) { write('lib/reloader_a.rb', line) },
       'config/apps.rb' => ->(line) { write('config/apps.rb', line + File.read("#{@dir}/config/apps.rb")) },
-      'an after_load block' => ->(line) { Padrino.after_load { eval(line) } },
+      'an after_load block' => ->(_) { Padrino.after_load { Padrino.dependency_paths << "#{@dir}/services/*.rb" } },
       'prerequisites of an application' => ->(line) { edit('app/app.rb', 'set :reload, true', "set :reload, true\n#{line.sub('Padrino.dependency_paths', 'prerequisites')}") } }.each do |name, add|
       it "should load the folder that #{name} adds to the paths, once" do
         write_service
