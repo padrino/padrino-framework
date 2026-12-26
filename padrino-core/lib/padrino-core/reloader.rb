@@ -423,7 +423,8 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       required = (places.keys - own_files.to_a).to_h { |file| [file, loaders[file]] }
       early = deleted_files.select { |_, (early, _)| early }.keys
-      LastLoad.new(places: places, direct: direct, parts: parts.dup, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead_files.to_a,
+      ahead = ahead_files.to_a - journal.nested(ahead_files)
+      LastLoad.new(places: places, direct: direct, parts: parts.dup, staying: staying, required: required, loaded: Set.new(@loaded_files) + early, set_up: set_up, ahead: ahead,
                    app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes, late_hooks: late_hooks, later_hooks: later_hooks)
     end
 
@@ -533,7 +534,7 @@ module Padrino
     def require_excluded(file)
       features = $LOADED_FEATURES.size
       required = journal.record(file) { require(file) }
-      ahead_files.merge($LOADED_FEATURES.drop(features).grep(project_file_pattern)) if required
+      ahead_files.merge($LOADED_FEATURES.drop(features).reject { |feature| feature_excluded?(feature) }.grep(project_file_pattern)) if required
       update_modification_time(file) if File.file?(file)
       record_autoloads(within: project_file_pattern) if required
       required

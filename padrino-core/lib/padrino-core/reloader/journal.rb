@@ -108,6 +108,13 @@ module Padrino
       end
 
       ##
+      # The files that added something while another one of these required them.
+      #
+      def nested(files)
+        @steps.map(&:sources).select { |file, other| files.include?(file) && files.include?(other) }.map(&:first)
+      end
+
+      ##
       # The additions to a list behind the end of that hook.
       #
       def behind(hook, name)
@@ -122,7 +129,7 @@ module Padrino
         locations = caller_locations
         locations = locations.first(locations.size - depth) if depth
         files = locations.select { |location| FILE_LABELS.include?(location.label) }.map(&:path)
-        [*files, *(running && @running.map(&:first).reverse)]
+        [*files, *(running && @running.map(&:first).reverse)].uniq
       end
 
       def mark(number)
@@ -133,6 +140,7 @@ module Padrino
       # Takes a step: behind what came ahead of it in the last load, and ahead of what came right behind it.
       #
       def follow(step)
+        close(step)
         index = @places[step.place].find { |place| place >= @next } if @places.key?(step.place)
         bring_back(index) if index
         @steps << step
@@ -141,6 +149,17 @@ module Padrino
         @next += 1
         bring_back((@next...@coming.size).find { |place| !@lasting.key?(@coming[place]) } || @coming.size)
         result
+      end
+
+      ##
+      # Marks the end of the files that others required, which nothing tells of: they were running at the last
+      # step and aren't now.
+      #
+      def close(step)
+        last = @steps.last
+        return if last.nil? || @coming.any? && @lasting.key?(last)
+        open = last.number == :end ? last.sources.drop(1) : last.sources
+        (open - step.sources).each { |file| @steps << Step.new(open.drop(open.index(file)), :end) }
       end
 
       ##
