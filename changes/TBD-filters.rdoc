@@ -1,1 +1,1 @@
-- FIX #TBD Run Sinatra `before`/`after` filters registered before `Padrino::Routing` (or on a `Sinatra::Base` parent class) with their pattern and conditions instead of raising `TypeError` (@nesquena)
+- FIX #TBD In a Sinatra app, `before` and `after` filters defined before `register Padrino::Routing`, by a part registered before it such as Padrino::Cache or Padrino::Flash, or in a parent class run as Sinatra runs them, with their path and conditions. Every request to such an app raised a TypeError (@nesquena)
