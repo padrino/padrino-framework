@@ -121,7 +121,7 @@ describe 'ActiveRecord tasks' do
       end
       ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
         db = config.is_a?(Hash) ? config[:database] : 'app_db'
-        raise ActiveRecord::NoDatabaseError, 'missing' if #{missing} && db == 'app_db' && $verifying.nil?
+        raise ActiveRecord::NoDatabaseError, 'missing' if #{missing} && db == 'app_db' && $verifying.nil? && !$calls.include?([:drop, db])
         $calls << [:connect, db]
       end
       ActiveRecord::Base.define_singleton_method(:connection) { fake }
@@ -145,6 +145,26 @@ describe 'ActiveRecord tasks' do
     # The fake's database stays missing after the create, so the task's reconnect fails; the create is what counts.
     out, = run_rake 'ar:create'
     assert_includes out, '[:connect, nil], [:create, "app_db"]'
+  end
+
+  it 'should connect to the dropped database again, for the next task not to write to that of the server' do
+    { 'mysql2' => nil, 'postgresql' => 'postgres' }.each do |adapter, server_database|
+      fake_server_boot(adapter, missing: false)
+      File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
+        ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
+          $calls << [:connect, config && config[:database]]
+        end
+      RUBY
+      %w[ar:drop ar:drop:all].each do |task|
+        assert_includes rake(task).first, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]]"
+      end
+      File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
+        fake.define_singleton_method(:drop_database) { |_| raise ActiveRecord::StatementInvalid, 'in use' }
+      RUBY
+      out, _, status = run_rake 'ar:drop'
+      refute status.success?
+      assert_includes out, "[:connect, #{server_database.inspect}], [:connect, \"app_db\"]]"
+    end
   end
 
   it 'should read the charset and collation of a trilogy database' do
