@@ -3211,7 +3211,7 @@ describe 'Reloading models and other dependencies' do
     it 'should read the texts of the code in the language of the start, not of the last visitor' do
       mount_with_texts('Gem')
       write('Gem/locale/xx.yml', "xx:\n  reloader_word: gem\n")
-      edit('Gem/app.rb', "class ReloaderGem < Padrino::Application\n", "class ReloaderGem < Padrino::Application\n  before { I18n.locale = params[:lang] }\n  get(:word) { [ReloaderSeen, I18n.t(:reloader_word)].join(' ') }\n")
+      write('Gem/controllers/word.rb', "ReloaderGem.before { I18n.locale = params[:lang] }\nReloaderGem.get(:word) { [ReloaderSeen, I18n.t(:reloader_word)].join(' ') }\n")
       write('lib/zeta.rb', "ReloaderSeen = I18n.with_locale(:en) { I18n.t(:reloader_word, default: 'none') } + I18n.t(:reloader_word, default: 'none')\n")
       start
       language = I18n.locale
@@ -3235,7 +3235,7 @@ describe 'Reloading models and other dependencies' do
         edit('models/reloader_order.rb', from, to)
         visit('/order').body
       end
-      assert_equal %w[one two], labels.map { |body| body[/one|two/] }
+      assert_equal(%w[one two], labels.map { |body| body[/one|two/] })
       write('config/apps.rb', gem + File.read("#{@dir}/config/apps.rb"))
       assert_equal 'part', visit('/Gem/part').body
     end
