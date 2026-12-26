@@ -110,6 +110,9 @@ describe 'Padrino in a plain Sinatra app' do
   it 'should say that Padrino::Routing comes before the filters, when a request needs one' do
     ["before('/admin') { halt 403 }; register Padrino::Routing",
      'after { }; register Padrino::Routing',
+     'after("/admin") { abort "ran for /" }; register Padrino::Routing',
+     'after(agent: /Bot/) { }; register Padrino::Routing',
+     'after("/users/:id") { |id| }; register Padrino::Routing',
      'register Padrino::Flash; register Padrino::Routing',
      'before { }; const_set(:Child, Class.new(self) { register Padrino::Routing })'].each do |body|
       message = in_sinatra(<<~RUBY)

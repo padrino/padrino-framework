@@ -456,8 +456,8 @@ module Padrino
             pending.each do |routes|
               routes.each do |(route, dest)|
                 route.to(&dest)
-                route.before_filters.flatten!
-                route.after_filters.flatten!
+                route.before_filters.flatten!(1)
+                route.after_filters.flatten!(1)
               end
             end
             @deferred_routes = nil
