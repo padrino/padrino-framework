@@ -252,9 +252,10 @@ module Padrino
             end
           end
 
-          self.body = super(engine, data, options, locals, &block) if provides.empty?
+          self.body = own_text(super(engine, data, options, locals, &block)) if provides.empty?
         ensure
           @_rendering = false
+          @_plain_text = nil
         end
       end
 
@@ -263,13 +264,17 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, *locals, &block)
         formats = data.is_a?(Symbol) ? File.basename(data.to_s).split('.').drop(1) : []
         inside = @_plain_text
-        @_plain_text = inside.nil? ? formats.include?('plain') && !other_content_type? : inside && !formats.include?('html')
+        @_plain_text =
+          inside.nil? ? engine == :erb && formats.include?('plain') && !other_content_type? : inside && !formats.include?('html')
         options = options.merge(plain_text: true) if @_plain_text && engine == :erb
-        output = super
-        # The text isn't HTML that a template of the HTML part can take as it is.
-        options[:plain_text] && inside.nil? ? output.to_str : output
+        super
       ensure
-        @_plain_text = inside
+        @_plain_text = inside unless inside.nil?
+      end
+
+      # Plain text isn't HTML that a template of the HTML part can take as it is.
+      def own_text(output)
+        @_plain_text ? output.to_str : output
       end
 
       # A body given to a multipart message becomes its text part.
@@ -283,11 +288,11 @@ module Padrino
 
         begin
           @_rendering = true
-          output = super
+          self.body = own_text(super)
         ensure
           @_rendering = false
+          @_plain_text = nil
         end
-        self.body = output
       end
     end
 

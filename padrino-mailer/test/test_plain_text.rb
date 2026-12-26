@@ -112,11 +112,35 @@ describe 'A template named .plain' do
     view 'page.html.erb', '<pre><%= text %></pre>'
     email = received { text = render('hello'); html_part { render 'page', {}, text: text } }
     assert_equal({ 'text/plain' => sons, 'text/html' => "<pre>#{escaped}</pre>" }, email)
+    view '_sign.plain.erb'
+    locals = { name: sons }
+    email = received do
+      text = partial('sign', locals: locals)
+      content_type :html
+      render 'page', {}, text: text
+    end
+    assert_equal({ 'text/html' => "<pre>#{escaped}</pre>" }, email)
+  end
+
+  it 'should be escaped after another one raised an error' do
+    view 'broken.plain.erb', '<% raise ArgumentError %>'
+    view 'hello.plain.erb'
+    email = received do
+      [-> { render 'broken' }, -> { partial 'broken' }].each { |broken| instance_exec(&broken) rescue nil }
+      content_type :html
+      render 'hello'
+    end
+    assert_equal({ 'text/html' => escaped }, email)
   end
 
   it 'should be the only kind that is not escaped' do
     view 'hello.erb'
     view 'welcome.html.erb'
+    view 'plain.erb'
+    view 'folder.plain/hello.erb'
+    view 'letter.plain.haml', "= partial 'sign', locals: { name: name }"
+    view '_sign.erb'
+    ['plain', 'folder.plain/hello', 'letter'].each { |name| assert_equal({ 'text/plain' => escaped }, received { render name }, name) }
     assert_equal({ 'text/plain' => escaped }, received { render 'hello' })
     assert_equal({ 'text/plain' => escaped }, received { content_type :plain; render 'hello' })
     assert_equal({ 'text/plain' => escaped }, received { content_type :plain; render 'welcome.html' })
