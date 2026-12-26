@@ -2972,6 +2972,91 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['true false'], bodies('/api/')
     end
 
+    # Mounts applications ahead of the project's, by name; each has the texts of its folder.
+    def mount_with_texts(*names, reload: true)
+      mounts = names.map do |name|
+        file = write("#{name}/app.rb", "class Reloader#{name} < Padrino::Application\n  set :reload, #{reload}\n  set :locale_path, proc { Dir[\"#{@dir}/#{name}/locale/*.yml\"].sort }\nend\n")
+        "Padrino.mount('Reloader#{name}', app_file: '#{file}').to('/#{name}')\n"
+      end
+      write('config/apps.rb', "#{mounts.join}#{File.read("#{@dir}/config/apps.rb")}")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word, default: 'none') }\n")
+      mounts
+    end
+
+    def word(name)
+      "en:\n  reloader_word: #{name}\n"
+    end
+
+    it 'should put the texts of a new file of an application behind those that an after_load hook adds' do
+      mount_with_texts('Api', 'Two')
+      write('Api/locale/en.yml', word('api'))
+      write('Two/locale/en.yml', word('two'))
+      hook = write('texts/hook.yml', word('hook'))
+      Padrino.after_load { I18n.load_path += [hook] }
+      start
+      answers = [visit('/word').body]
+      %w[Two Api].each do |name|
+        write("#{name}/locale/zz.yml", word("#{name} new"))
+        answers << visit('/word').body
+      end
+      edit_order
+      assert_equal ['two', 'Two new', 'Two new', 'Two new'], [*answers, visit('/word').body]
+    end
+
+    it 'should leave the texts of an application that does not reload in their place' do
+      mounts = mount_with_texts('Api') + mount_with_texts('Gem', reload: false)
+      write('config/apps.rb', File.read("#{@dir}/config/apps.rb").delete_prefix(mounts.last).sub(mounts.first) { mounts.join })
+      write('Gem/locale/en.yml', word('gem'))
+      edit('Gem/app.rb', '/Gem/locale/*.yml', '/{Gem,shared}/locale/*.yml')
+      edit('Api/app.rb', '/Api/locale/*.yml', '/{Api,shared}/locale/*.yml')
+      write('shared/locale/en.yml', "en:\n  reloader_shared: shared\n")
+      write('app/controllers/shared.rb', "ReloaderShop::App.get(:shared) { I18n.t(:reloader_shared, default: 'none') }\n")
+      start
+      I18n.load_path << write('texts/late.yml', word('late'))
+      answers = [visit('/word').body]
+      write('Api/locale/en.yml', word('api'))
+      answers << visit('/word').body
+      edit('config/apps.rb', mounts.first, '')
+      assert_equal %w[late late late shared], [*answers, *bodies('/word', '/shared')]
+    end
+
+    it 'should read a changed file of texts again that no application has, also when none reloads' do
+      file = write('texts/own.yml', word('one'))
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      edit('app/app.rb', 'set :reload, true', 'set :reload, false')
+      I18n.load_path << file
+      start
+      Padrino::Reloader.special_files << file
+      answers = [visit('/word').body]
+      edit('texts/own.yml', 'one', 'two')
+      assert_equal %w[one two], [*answers, visit('/word').body]
+    end
+
+    it 'should load an application again that a file of config requires, which lib does' do
+      file = write('api/app.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\n  get('/') { 'one' }\nend\n")
+      write('config/reloader_init.rb', "require '#{file}'\n")
+      write('lib/reloader_a.rb', "require '#{@dir}/config/reloader_init'\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderApi').to('/api')\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      answers = bodies('/api/')
+      edit('models/reloader_order.rb', 'old', 'new')
+      answers += bodies('/api/')
+      edit('api/app.rb', 'one', 'two')
+      assert_equal %w[one one two], answers + bodies('/api/')
+    end
+
+    it 'should load the applications that boot.rb loaded in that order, whatever that of the mounts' do
+      base = write('zbase/app.rb', "class ReloaderZbase < Padrino::Application\n  set :reload, true\n  get('/') { self.class.name }\nend\n")
+      child = write('child/app.rb', "class ReloaderChild < ReloaderZbase\n  get('/one') { 'one' }\nend\n")
+      in_project { [base, child].each { |file| require file } }
+      Padrino.before_load { Padrino.mount('ReloaderChild').to('/child') && Padrino.mount('ReloaderZbase').to('/base') }
+      edit('config/apps.rb', "to('/')", "to('/shop')")
+      start
+      answers = bodies('/child/one', '/base/')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[one ReloaderZbase] * 2, answers + bodies('/child/one', '/base/')
+    end
+
     it 'should put the texts of a file that lib or a controller starts to add where a start does' do
       word = ->(name) { "en:\n  reloader_word: #{name}\n  reloader_#{name}: #{name}\n" }
       files = %w[init lib ours].to_h { |name| [name, write("texts/#{name}.yml", word.call(name))] }
