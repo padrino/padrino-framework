@@ -3214,11 +3214,11 @@ describe 'Reloading models and other dependencies' do
     it 'should run the code again for an edited text, which it can have read' do
       mount_with_texts('Gem')
       write('Gem/locale/en.yml', word('old'))
-      write('Gem/controllers/word.rb', "ReloaderGem::WORD = I18n.t(:reloader_word)\nReloaderGem.get(:word) { [ReloaderGem::WORD, I18n.t(:reloader_word)].join(' ') }\n")
+      write('app/controllers/words.rb', "ReloaderShop::App::WORD = I18n.t(:reloader_word)\nReloaderShop::App.get(:words) { [ReloaderShop::App::WORD, I18n.t(:reloader_word)].join(' ') }\n")
       start
-      answers = [visit('/Gem/word').body]
+      answers = [visit('/words').body]
       edit('Gem/locale/en.yml', 'old', 'new')
-      assert_equal ['old old', 'new new'], [*answers, visit('/Gem/word').body]
+      assert_equal ['old old', 'new new'], [*answers, visit('/words').body]
     end
 
     it 'should give the texts to a hook that asks the application for them, after an edit of a text too' do
