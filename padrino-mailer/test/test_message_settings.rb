@@ -333,6 +333,19 @@ describe 'Message settings' do
       end
     end
 
+    it 'should render a template for each type a message provides when it only adds a file' do
+      view 'report.plain.erb', 'plain <%= name %>'
+      view 'report.html.erb', 'html <%= name %>'
+      template = { from: 'app@padrino.com', to: 'you@padrino.com', locals: { name: 'Ann' }, render: 'report' }
+      file = proc { add_file(filename: 'a.csv', content: 'x') }
+      mail_app mailer_defaults: template
+      block = @app.email { provides(:plain, :html) && instance_eval(&file) }
+      mail_app mailer_defaults: template.merge(provides: %i[plain html])
+      [block, @app.email(&file)].each do |email|
+        assert_equal ['multipart/alternative', ['text/plain', 'plain Ann'], ['text/html', 'html Ann'], ['text/csv', 'x']], received(email)
+      end
+    end
+
     it 'should not have the body read in their transfer encoding' do
       [:content_transfer_encoding, 'Content-Transfer-Encoding'].each do |name|
         mail_app mailer_defaults: { name => 'base64', body: 'default' }

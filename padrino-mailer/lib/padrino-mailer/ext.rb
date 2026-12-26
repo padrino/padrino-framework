@@ -379,7 +379,8 @@ module Mail # @private
     private :calls_method?
 
     def add_default_body(defaults) # @private
-      return self.defaults = defaults if parts.empty?
+      # A template that the message provides in several types makes its own parts.
+      return self.defaults = defaults if parts.empty? || (provides.any? && defaults.key?(:render))
 
       # Mail leaves the type of the message as it was when a file joins an empty one.
       type = content_type_without_symbol unless multipart?
