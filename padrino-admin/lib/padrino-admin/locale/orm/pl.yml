@@ -23,5 +23,5 @@ pl:
         odd: "musi być nieparzyste"
         even: "musi być parzyste"
         record_invalid: "Negatywne sprawdzenie poprawności: %{errors}"
-        content_type: "nieodozwolony format pliku"
+        content_type: "niedozwolony format pliku"
   activerecord: *activemodel
