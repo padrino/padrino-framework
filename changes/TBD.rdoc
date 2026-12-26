@@ -1,1 +1,0 @@
-- FIX #TBD Cucumber starts in a project generated with `--lean -t cucumber`: `features/support/env.rb` tests `Padrino.application` instead of an app that doesn't exist (@nesquena)
