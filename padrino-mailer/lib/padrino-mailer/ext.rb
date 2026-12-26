@@ -332,8 +332,9 @@ module Mail # @private
 
     ##
     # Sets up the message, each step winning over the ones before it: the defaults, the block, then
-    # the attributes given in a call. A default body comes last, for a message that has none by then.
-    # An app that keeps its mail, as in tests, keeps it whatever the mailer or the message says.
+    # the attributes given in a call. A default body or text or HTML part comes last, for a message that has none
+    # by then, and so do other parts and files. An app that keeps its mail, as in tests, keeps it whatever the
+    # mailer or the message says.
     #
     def compose(defaults, attributes = {}, block_arguments = [self], mailer_settings = nil, &block) # @private
       app_delivery_method = delivery_method
@@ -341,18 +342,54 @@ module Mail # @private
       @_own_delivery_method = mailer_settings ? delivery_method(*mailer_settings) : app_delivery_method
       defaults, attributes = [defaults, attributes].map { |values| values.to_h.transform_keys(&:to_sym) }
       # What a render in the block needs is set before it too.
-      settings = defaults.reject { |name,| attributes.key?(name) }.merge(attributes.slice(:content_type, :locals, :provides, :views))
+      settings = in_order(defaults.reject { |name,| attributes.key?(name) }.merge(attributes.slice(:content_type, :locals, :provides, :views)))
       # Mail picks the transfer encoding itself, and reads a body that is set after one as already encoded.
       settings.reject! { |name,| name.to_s.match?(/\Acontent.transfer.encoding\z/i) }
-      body, settings = settings.partition { |name,| %i[body partial render].include?(name) }.map(&:to_h)
-      # Mail needs the type before the files.
-      self.defaults = settings.slice(:content_type).merge(settings)
+      self.defaults = settings.reject { |name,| (BODIES + PARTS).include?(name) }
       instance_exec(*block_arguments, &block) if block
-      attributes.each { |name, value| method(name).call(value) unless name == :content_type && multipart? }
+      in_order(attributes).each { |name, value| method(name).call(value) unless name == :content_type && multipart? }
       # An empty one would drop the files.
-      self.defaults = body.reject { |_, value| value == '' } if self.body.empty? && parts.all?(&:attachment?)
+      add_default_body(settings.slice(*BODIES).reject { |_, value| [nil, ''].include?(value) }) if self.body.empty? && parts.all?(&:attachment?)
+      add_default_parts(settings.slice(*PARTS).compact)
       @delivery_method = app_delivery_method if keeps_mail?(app_delivery_method) && !keeps_mail?(delivery_method)
     end
+
+    BODIES = %i[body partial render].freeze # @private
+    PARTS = %i[text_part html_part add_part part add_file].freeze # @private
+
+    # A template is rendered for the type, and Mail makes a part of the body as it is when a part or a file joins it.
+    def in_order(settings) # @private
+      order = [:content_type, nil, *BODIES, *PARTS]
+      settings.sort_by.with_index { |(name, _), index| [order.index(name) || 1, index] }.to_h
+    end
+    private :in_order
+
+    def add_default_body(defaults) # @private
+      return self.defaults = defaults if parts.empty?
+
+      # Mail leaves the type of the message as it was when a file joins an empty one.
+      type = content_type_without_symbol unless multipart?
+      self.content_type = nil if type
+      add_boundary
+      return if defaults.empty?
+
+      part(content_type: type || 'text/plain') do |body|
+        body.mailer_name = mailer_name
+        body.message_name = message_name
+        defaults.each { |name, value| body.send(name, value) }
+      end
+    end
+    private :add_default_body
+
+    def add_default_parts(defaults) # @private
+      own_type = mime_type || 'text/plain' unless multipart? || body.empty?
+      defaults.delete(:text_part) if own_type == 'text/plain' || text_part
+      defaults.delete(:html_part) if own_type == 'text/html' || html_part
+      # Mail would send it as plain text.
+      convert_to_multipart if own_type && (defaults.keys - [:add_file]).any?
+      self.defaults = defaults
+    end
+    private :add_default_parts
 
     def keeps_mail?(method) # @private
       %w[Mail::TestMailer Mail::FileDelivery Mail::LoggerDelivery].include?(method.class.name)

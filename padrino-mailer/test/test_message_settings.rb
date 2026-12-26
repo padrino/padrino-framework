@@ -505,6 +505,47 @@ describe 'Message settings' do
     end
   end
 
+  it 'should add a default file to an email of any type' do
+    file = { filename: 'a.csv', content: 'file' }
+    [[{}, :html], [{}, 'text/plain'], [{ content_type: :html }, nil], [{ content_type: 'text/plain' }, nil], [{ 'content_type' => 'html' }, :plain]].each do |defaults, type|
+      whole = ['multipart/mixed', [(type || defaults[:content_type]).to_s.include?('html') ? 'text/html' : 'text/plain', '<b>x</b>'], ['text/csv', 'file']]
+      mail_app mailer_defaults: { add_file: file }.merge(defaults)
+      assert_equal whole, received(deliver { content_type type if type; body '<b>x</b>' })
+      assert_equal whole, received(deliver { body '<b>x</b>'; content_type type if type })
+      email = @app.email({ to: 'you@padrino.com', from: 'app@padrino.com', body: '<b>x</b>', content_type: type }.compact)
+      assert_equal whole, received(email)
+      mail_app
+      assert_equal whole, received(deliver({ add_file: file }.merge(defaults)) { content_type type if type; body '<b>x</b>' })
+    end
+    mail_app mailer_defaults: { content_type: :html, body: '<b>x</b>' }
+    assert_equal ['multipart/mixed', ['text/html', '<b>x</b>'], ['text/csv', 'file']], received(deliver { add_file file.dup })
+    mail_app mailer_defaults: { content_type: :html }
+    assert_equal ['multipart/mixed', ['text/csv', 'file']], received(deliver { add_file file.dup })
+    view 'sample/hello.erb', '<b>view</b>'
+    mail_app mailer_defaults: { content_type: :html, render: 'hello' }
+    assert_equal ['multipart/mixed', ['text/html', '<b>view</b>'], ['text/csv', 'file']], received(deliver { add_file file.dup })
+  end
+
+  it 'should use a default text or HTML part in an email that has none' do
+    mail_app mailer_defaults: { text_part: 'default' }
+    both = ['multipart/alternative', ['text/plain', 'default'], ['text/html', '<b>x</b>']]
+    assert_equal both, received(deliver { content_type :html; body '<b>x</b>' })
+    assert_equal both, received(deliver { html_part '<b>x</b>' })
+    assert_equal ['text/plain'], received(deliver { body 'own' })
+    assert_equal ['multipart/alternative', ['text/plain', 'own'], ['text/html', '<b>x</b>']], received(deliver { text_part 'own'; html_part '<b>x</b>' })
+    mail_app mailer_defaults: { html_part: '<b>default</b>' }
+    assert_equal ['multipart/alternative', ['text/plain', 'own'], ['text/html', '<b>default</b>']], received(deliver { body 'own' })
+    assert_equal ['text/html'], received(deliver { content_type :html; body 'own' })
+  end
+
+  it 'should add a default part to the ones of an email' do
+    note = { content_type: 'text/calendar', body: 'note' }
+    mail_app mailer_defaults: { part: note }
+    email = deliver { content_type :html; body '<b>x</b>' }
+    assert_equal [['text/calendar', 'note'], ['text/html', '<b>x</b>'], 'multipart/mixed'], received(email).sort_by(&:to_s)
+    assert_equal ['text/calendar', 'text/html', 'text/plain'], received(deliver { text_part 'x'; html_part '<b>x</b>' }).drop(1).map(&:first).sort
+  end
+
   it 'should keep the files and parts of an email given as a hash, wherever its type is' do
     file = { filename: 'a.csv', content: 'file' }
     [:html, 'text/plain', nil].each do |default|
