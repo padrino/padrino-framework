@@ -232,7 +232,7 @@ describe 'The helpers of the new admin' do
       author = Class.new do
         include document
         def self.unscoped; self; end
-        def self.where(key); key[:_id] == 'zz' ? raise(ArgumentError, 'no answer') : Struct.new(:exists?).new(key[:_id] == 'known'); end
+        def self.where(key); %w[7 zz].include?(key[:_id]) ? raise(ArgumentError, 'no answer') : Struct.new(:exists?).new(key[:_id] == 'known'); end
       end
       link = Struct.new(:name, :foreign_key, :polymorphic?) do
         define_method(:klass) { author }
@@ -245,7 +245,7 @@ describe 'The helpers of the new admin' do
         attr_reader :errors, :saved
 
         %i[name to_s].each { |said| define_singleton_method(said) { 'Note' } }
-        define_singleton_method(:fields) { {} }
+        define_singleton_method(:fields) { { 'author_id' => Struct.new(:type) { def mongoize(text); Integer(text, 10); end }.new(Integer) } }
         define_singleton_method(:relations) { { 'author' => link.new(:author, 'author_id', false) } }
         def initialize(title = nil); @title = title; @errors = Class.new(Hash) { def add(name, text); (self[name] ||= []) << text; end }.new; end
         def assign_attributes(values); values.each { |name, value| public_send("#{name}=", value) }; end
@@ -276,11 +276,14 @@ describe 'The helpers of the new admin' do
       refute view.admin_save(note, 'title' => '', 'author_id' => 'missing')
       assert_equal({ title: ["can't be blank"], author_id: ['must match an existing record'] }, note.errors.to_h)
       refute note.saved
-      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz'), 'nobody knows'
-      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known')
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '7'), 'nobody knows'
+      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'zz'), 'nor can the column hold it'
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known'), 'in the table, whatever a number looks like'
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')
       note.define_singleton_method(:author_id=) { |key| super(key&.downcase) }
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'Known'), 'as the model writes it'
+      note.define_singleton_method(:author_id=) { |key| super(key&.chomp('a')) }
+      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'knowna'), 'read as another key'
 
       note.author_id = 'gone'
       assert view.admin_save(note, 'title' => 'Renamed', 'author_id' => 'gone')

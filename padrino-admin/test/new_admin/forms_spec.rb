@@ -121,6 +121,16 @@ describe 'A form' do
     %i[HiddenCountry OwnBuyer].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
   end
 
+  it 'takes an enum value as the model does, also where it is a link' do
+    records = Sale.superclass == Sequel::Model if defined?(Sequel::Model)
+    sale = Class.new(Sale) do
+      define_singleton_method(:name) { 'Sale' }
+      records ? many_to_one(:step, class: :Buyer, key: :status) : belongs_to(:step, class_name: 'Buyer', foreign_key: :status, optional: true)
+    end
+    assert SampleProject::Admin.new!.admin_save(record = sale.new, { 'status' => 'paid' }, true, ['status']), record.errors.to_a.inspect
+    assert_equal 1, row('sales', 1)['status']
+  end
+
   it 'shows what is wrong at the top and at its field, and keeps what was typed' do
     add :teams, title: 'Core'
     add :buyers, *Array.new(201) { |i| { name: "B#{i}" } }

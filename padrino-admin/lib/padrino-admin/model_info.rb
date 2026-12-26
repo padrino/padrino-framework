@@ -335,10 +335,14 @@ module Padrino
 
       # Whether a foreign key in the database would refuse the +key+ in this column: the table that the column links to has
       # no such row. Like a foreign key it doesn't ask the models, so a row that a scope hides counts too, and it says
-      # nothing about what no foreign key can stand for: a link to several kinds of records, or to one outside the database.
+      # nothing (nil) about what no foreign key can stand for: a link to several kinds of records, or to one outside the
+      # database.
       def broken_key?(column, key)
         tables = all_belongs_to.select { |reflection| single_key(reflection) == column.to_s }.map { |reflection| linked_table(reflection) }
-        tables.any? && tables.all? { |rows, name| rows && !row?(rows, name, key) }
+        found = tables.map { |rows, name| row?(rows, name, key) if rows }
+        return false if found.any?
+
+        true unless found.empty? || found.include?(nil)
       end
 
       # The columns that hold a link to one other record, by the name of the association.
@@ -449,7 +453,7 @@ module Padrino
         rows = rows.where(name => key)
         orm == :sequel ? !rows.empty? : rows.exists?
       rescue StandardError # it can't be told, as for a dataset that isn't a table
-        true
+        nil
       end
 
       # Whether the column holds a time of day, which the ORM can give with a date that means nothing.

@@ -24,7 +24,7 @@ module Padrino
         # - an enum value that the model has no name for, unless the record already held it;
         # - bytes that aren't text, a list or a hash for a field that takes none, another role for the person's own
         #   account, and a number or a date that isn't one, or that the column can't hold. The record keeps the value it
-        #   had. A column whose setter the model defines itself takes any text;
+        #   had. A column whose setter the model defines itself takes any text, but for a link;
         # - a text that is longer than its column holds, unless the record already held it;
         # - a value that must be unique, or that is missing, and that only the database refused.
         #
@@ -45,7 +45,8 @@ module Padrino
         def admin_save(record, values, ready = true, fields = admin_answering_page(record.class)&.fetch(:fields))
           raise ArgumentError, "This controller has no admin_page for #{record.class}: name the fields that a form may set as the last argument of admin_save" unless fields
 
-          links = admin_info(record.class).link_columns.values.uniq.select { |column| record.respond_to?(column) }
+          info = admin_info(record.class)
+          links = info.link_columns.values.uniq.select { |column| record.respond_to?(column) && !info.enum?(column) }
           linked = links.to_h { |column| [column, record.public_send(column).to_s] }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
@@ -189,7 +190,10 @@ module Padrino
           info = admin_info(record.class)
           key = record.public_send(column)
           # The ORM can read another id into the text, such as 12 for "12a".
-          !key.to_s.casecmp?(typed) || !info.holds?(column, typed) || info.broken_key?(column, key)
+          return true unless key.to_s.casecmp?(typed)
+
+          broken = info.broken_key?(column, key)
+          broken.nil? ? !info.holds?(column, typed) : broken
         end
 
         # A message for each column whose text is too long. +held+ has what they held before the form's values were set.
