@@ -2703,6 +2703,22 @@ describe 'Reloading models and other dependencies' do
       assert_equal sizes, @lists.map(&:size)
     end
 
+    it 'should run once a block of after_load that comes later, when a folder added to the paths loads' do
+      hook = write('config/reloader_hook.rb', "Padrino.after_load { ReloaderRuns << ReloaderOrder.new.label }\n")
+      write('app/controllers/home.rb', "require '#{hook}'\nReloaderShop::App.get(:home) { 'home' }\n")
+      write('late/reloader_late.rb', "class ReloaderLate; end\n")
+      job = write('jobs/reloader_job.rb', "class ReloaderJob; end\n")
+      initializer("Padrino.require_dependencies('#{@dir}/jobs/*.rb')\nPadrino.dependency_paths << '#{@dir}/late/*.rb'\n")
+      start
+      visit('/home')
+      File.delete(job)
+      %w[old new newer newest].each_cons(2) do |from, to|
+        ReloaderRuns.clear
+        edit_order("'#{from}'", "'#{to}'")
+        assert_equal ['home', [to]], [visit('/home').body, ReloaderRuns]
+      end
+    end
+
     it 'should go on at once with a reload that was interrupted' do
       Object.const_set(:ReloaderStop, Class.new(Exception)) # rubocop:disable Lint/InheritException
       start

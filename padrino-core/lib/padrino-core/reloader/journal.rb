@@ -47,6 +47,7 @@ module Padrino
         @coming = []
         @lasting = {}.compare_by_identity
         @places = Hash.new { |places, place| places[place] = [] }
+        @hooks = []
         @next = 0
         return unless last
         present = {}.compare_by_identity
@@ -56,6 +57,7 @@ module Padrino
           next if stays && step.undone
           step = step.only(present) if stays
           stays ? @lasting[step] = true : @places[step.place] << @coming.size
+          @hooks << @coming.size if step.number == :start && step.sources.first.is_a?(Symbol)
           @coming << step
         end
       end
@@ -96,7 +98,7 @@ module Padrino
       #
       def finish
         bring_back(@coming.size)
-        [@coming, @lasting, @places].each(&:clear) # they keep the old code
+        [@coming, @lasting, @places, @hooks].each(&:clear) # they keep the old code
         @next = 0
       end
 
@@ -141,7 +143,7 @@ module Padrino
       #
       def follow(step)
         close(step)
-        index = @places[step.place].find { |place| place >= @next } if @places.key?(step.place)
+        index = coming(step)
         bring_back(index) if index
         @steps << step
         result = yield if block_given?
@@ -149,6 +151,16 @@ module Padrino
         @next += 1
         bring_back((@next...@coming.size).find { |place| !@lasting.key?(@coming[place]) } || @coming.size)
         result
+      end
+
+      ##
+      # Where that step is among the next ones of the last load. What came behind the hooks stays behind them, also
+      # when the file that added it now loads ahead of them.
+      #
+      def coming(step)
+        return unless @places.key?(step.place)
+        hooks = @hooks.find { |place| place >= @next } || @coming.size
+        @places[step.place].find { |place| place.between?(@next, hooks) }
       end
 
       ##
