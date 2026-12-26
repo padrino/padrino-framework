@@ -286,10 +286,7 @@ module Padrino
       required = {}
       yield
     ensure
-      stays = false # a file of the project that loaded later, and may have required it, doesn't run again
-      gems = gem_folders
-      $LOADED_FEATURES.drop(count).reverse.each do |file|
-        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
+      loaded_since(count).each do |file, stays|
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
         required[file] = stays
       end
@@ -303,19 +300,32 @@ module Padrino
     end
 
     ##
+    # The files that Ruby loaded since then, the last first, with whether each stays when the one that led to it
+    # runs again: a file of the project that loaded later, and may have required it, won't run again.
+    #
+    def loaded_since(count)
+      stays = false
+      gems = gem_folders
+      $LOADED_FEATURES.drop(count).reverse.map do |file|
+        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
+        [file, stays]
+      end
+    end
+
+    ##
     # A Kernel::require for when tracking is disabled. Only the modification time is
     # recorded, so later changes are detected but the file is not reloaded.
     #
     def untracked_load(file, app: false)
       file = figure_path(file)
-      features = $LOADED_FEATURES.dup
+      count = $LOADED_FEATURES.size
       begin
         loading_files << file
         take_back(journal.left_by(file))
         required = journal.record(file) { with_silence { require(file) } }
-        ($LOADED_FEATURES - features).each { |feature| take_back(journal.left_by(feature)) }
+        $LOADED_FEATURES.drop(count).each { |feature| take_back(journal.left_by(feature)) }
       rescue Exception
-        app ? give_up(file, []) : rollback_untracked(file, $LOADED_FEATURES - features)
+        app ? give_up(file, []) : rollback_untracked(file, loaded_since(count).reject(&:last).map(&:first))
         raise
       ensure
         loading_files.delete(file)

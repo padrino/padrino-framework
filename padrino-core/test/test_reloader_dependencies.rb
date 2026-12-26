@@ -2323,6 +2323,19 @@ describe 'Reloading models and other dependencies' do
       Padrino::Reloader.enabled = true
     end
 
+    it 'should keep in production what a file of config loads for one of lib that has to wait' do
+      Padrino::Reloader.enabled = false
+      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
+      write_marks
+      part = write('parts/extra.rb', "class ReloaderExtra; end\nPadrino.use(ReloaderMarks, 'kept')\n")
+      write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{part}'\n")}'\nReloaderB\n")
+      write('lib/reloader_b.rb', "class ReloaderB; end\n")
+      boot
+      assert_equal ['kept 0', 'constant'], [visit('/marks', in_project { Padrino.application }).body, defined?(ReloaderExtra)]
+    ensure
+      Padrino::Reloader.enabled = true
+    end
+
     { 'a file of lib' => ->(line) { write('lib/reloader_a.rb', line) },
       'config/apps.rb' => ->(line) { write('config/apps.rb', line + File.read("#{@dir}/config/apps.rb")) },
       'an after_load block' => ->(_) { Padrino.after_load { Padrino.dependency_paths << "#{@dir}/services/*.rb" } },
