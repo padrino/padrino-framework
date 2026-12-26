@@ -6,7 +6,7 @@ zh_cn:
       # You can provide other formats here if you like!
       default: "%Y年%m月%d日"
       short: "%b月%d日"
-      long: "%Y年%B月%d日"
+      long: "%Y年%B%d日"
       only_day: "%e"
 
     day_names: [星期日, 星期一, 星期二, 星期三, 星期四, 星期五, 星期六]

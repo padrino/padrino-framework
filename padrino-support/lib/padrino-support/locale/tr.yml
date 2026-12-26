@@ -20,7 +20,7 @@ tr:
 
   time:
     formats:
-      default: "%a, %b %b %Y %H:%M:%S %z"
+      default: "%a, %d %b %Y %H:%M:%S %z"
       short: "%b %d %H:%M"
       long: "%d %B, %Y %H:%M"
     am: "öö"
