@@ -107,8 +107,11 @@ module Padrino
         names = (@orm.column_fields - @orm.form_columns).map { |column| column[:name] }
         return if names.empty?
 
+        # The new pages save what a form sent, also nothing.
+        no_fields = " With no field left, a controller you kept needs `params[:#{@orm.name_param}] || {}`." if @orm.form_columns.empty? && admin_ui != CURRENT_ADMIN_UI
         say "A text field can't hold these #{@orm.klass_name} columns: #{names.join(', ')}. New forms have no field for them, " \
-            'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.', :yellow
+            'so give a required one a default in the database, or set it in the model before saving. If you kept an older form or use your own template, remove their fields from it.' \
+            "#{no_fields}", :yellow
       end
 
       def report_secret_columns

@@ -1020,6 +1020,13 @@ describe 'AdminPageGenerator' do
         assert_equal(%i[title area], subject.form_columns.map { |column| column[:name] })
       end
 
+      it 'should leave out a Mongoid field that can hold anything, but keep the key of a link' do
+        subject = orm(:mongoid, title: String, meta: Object)
+        key = Struct.new(:name, :type) { def foreign_key?; true; end }
+        subject.columns.push(key.new('author_id', Object), key.new('tag_ids', Array))
+        assert_equal([:title, 'author_id'], subject.form_columns.map { |column| column[:name] })
+      end
+
       it 'should not look at the model when the columns are given' do
         model = Class.new { def self.type_for_attribute(*); raise 'no table yet'; end }
         columns = [Padrino::Admin::Generators::Orm::Column.new(:email, :string)]
@@ -1049,21 +1056,36 @@ describe 'AdminPageGenerator' do
 
           page = -> { capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }.first }
           path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
-          said = page.call
-          assert_includes said, "can't hold these SqJsonItem columns: payload. New"
+          advice = page.call
+          assert_includes advice, "can't hold these SqJsonItem columns: payload. New"
+          refute_includes advice, 'With no field left'
           form = File.read(path)
           refute_includes form, ':payload'
           assert_match(/text_field :title.*autofocus: true/, form)
           assert_includes form, 'text_field :meta'
           controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
-          assert_includes controller, admin == 'erb' ? 'admin_save(@record, params[:sq_json_item])' : 'SqJsonItem.new(params[:sq_json_item] || {})'
+          assert_includes controller, admin == 'erb' ? 'admin_save(@record, params[:sq_json_item])' : 'SqJsonItem.new(params[:sq_json_item])'
           if admin == 'erb'
-            assert_includes said, 'the form leave them out: api_token. To show one, add it to index.erb and show.erb in admin/views/sq_json_items. To let people ' \
+            assert_includes advice, 'the form leave them out: api_token. To show one, add it to index.erb and show.erb in admin/views/sq_json_items. To let people ' \
                                   'type one, add a field to _form.erb there and its name to `fields` in admin/controllers/sq_json_items.rb.'
             refute_includes form, 'api_token'
             assert_includes controller, "admin_page 'SqJsonItem', title: :title,\n             fields: [:title, :meta]"
           else
             assert_includes form, 'text_field :api_token'
+            # Missing values are an error, not an update of nothing, unless the form has no fields.
+            refute_includes controller, '|| {}'
+
+            db.alter_table(:sq_json_items) do
+              drop_column :title
+              drop_column :meta
+              drop_column :api_token
+            end
+            SqJsonItem.set_dataset(db[:sq_json_items])
+            FileUtils.rm_rf(["#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb", File.dirname(path)])
+            assert_includes page.call, 'With no field left, a controller you kept needs `params[:sq_json_item] || {}`.'
+            controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+            assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
+            assert_match(/update(_attributes)?\(params\[:sq_json_item\] \|\| {}\)/, controller)
           end
 
           out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }

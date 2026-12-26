@@ -21,11 +21,12 @@ module Padrino
         FRACTIONAL_TYPES = %i[float decimal bigdecimal decimal128].freeze
 
         # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
-        # arrays a type only with the extension that converts them; without it they are plain text.
+        # arrays a type only with the extension that converts them; without it they are plain text. Mongoid gives
+        # Object to a field that can hold anything: a json field of padrino g model, or one declared without a type.
         UNEDITABLE_TYPES = {
           activerecord: /\A(binary|jsonb?|hstore)\z/,
           sequel: /\A(blob|jsonb?|hstore|\w+_array)\z/,
-          mongoid: /\A(BSON::Binary|Hash|Array|Set)\z/
+          mongoid: /\A(BSON::Binary|Hash|Array|Set|Object)\z/
         }.freeze
 
         attr_reader :klass_name, :klass, :name_plural, :name_singular, :orm, :name_param
@@ -107,10 +108,10 @@ module Padrino
 
         Column = Struct.new(:name, :type) # for compatibility
 
-        # Whether a text field can hold what the column does.
         def text_editable?(name)
           column = columns.find { |candidate| candidate.name.to_s == name.to_s }
-          return true if column.nil?
+          # Mongoid gives a link's key the type Object too, and it is an id.
+          return true if column.nil? || (column.respond_to?(:foreign_key?) && column.foreign_key? && column.type == Object)
 
           uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
           # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
