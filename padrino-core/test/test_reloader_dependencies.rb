@@ -6,8 +6,8 @@ describe 'Reloading models and other dependencies' do
   before do
     Padrino.clear! # an application that another test left mounted would reload once these clear the reloader
     @dir = File.realpath(Dir.mktmpdir('reloader-dependencies'))
-    @paths = %w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" }
-    @apps = []
+    @paths = Padrino::Reloader::List.new(%w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" })
+    @apps = Padrino::Reloader::List.new
     @clock = Time.now
     @load_path = I18n.load_path.dup
     # Like the macros of an ORM, which refuse to define an enum twice or add a callback twice.
@@ -2130,6 +2130,142 @@ describe 'Reloading models and other dependencies' do
     def initializer(source)
       write('config/initializers/reloader_first.rb', source)
       @paths.unshift("#{@dir}/config/initializers/*.rb")
+    end
+
+    # Middleware that marks each answer, and a page that shows the marks.
+    def write_marks
+      write('app/controllers/marks.rb', "ReloaderShop::App.get(:marks) { [*env['marks'], settings.respond_to?(:extra) ? 1 : 0].join(' ') }\n")
+      Object.const_set(:ReloaderMarks, Struct.new(:app, :mark) do
+        def call(env)
+          app.call(env.merge('marks' => [*env['marks'], mark]))
+        end
+      end)
+    end
+
+    marks = "Padrino.use(ReloaderMarks, 'kept')\nPadrino.configure_apps { set :extra, true }\n"
+    # With the file and what it has besides the line that requires the other.
+    { 'a file of lib' => ['lib/reloader_a.rb', ''],
+      'a file of lib that waits' => ['lib/reloader_a.rb', "class ReloaderChild < ReloaderParent; end\n"],
+      'a part of one' => ['parts/reloader_part.rb', ''],
+      'an application' => ['app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n    set :reload, true\n  end\nend\n"],
+      'config/apps.rb' => ['config/apps.rb', nil],
+      'an initializer' => ['config/initializers/reloader_first.rb', ''] }.each do |name, (requirer, source)|
+      { 'a file of config' => 'config/reloader_extra', 'a gem' => '../%s-gem/reloader_extra' }.each do |other, path|
+        it "should keep what #{other} adds when #{name} requires it" do
+          file = write("#{format(path, File.basename(@dir))}.rb", marks)
+          write_marks
+          write('lib/reloader_parent.rb', "class ReloaderParent; end\n")
+          write('lib/reloader_with_part.rb', "require '#{@dir}/parts/reloader_part'\n") if name == 'a part of one'
+          write(requirer, "require '#{File.expand_path(file)}'\n#{source || File.read("#{@dir}/config/apps.rb")}")
+          @paths.unshift("#{@dir}/config/initializers/*.rb")
+          start
+          assert_equal 'kept 1', visit('/marks').body
+          edit_order
+          assert_equal ['kept 1', 'new'], bodies('/marks', '/order')
+          break_and_repair('models/reloader_order.rb', 2)
+          assert_equal ['kept 1', 'new'], bodies('/marks', '/order')
+        ensure
+          FileUtils.rm_rf("#{@dir}-gem")
+        end
+      end
+    end
+
+    it 'should keep what a gem adds that a hook requires' do
+      file = write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'kept')\n")
+      write_marks
+      Padrino.before_load { require file }
+      start
+      edit_order
+      assert_equal ['kept 0', 'new'], bodies('/marks', '/order')
+    end
+
+    it 'should keep the applications that a file of config mounts for config/apps.rb' do
+      write('admin/app.rb', "class ReloaderAdmin < Padrino::Application\n  set :reload, true\n  get('/') { ReloaderOrder.new.label }\nend\n")
+      write('config/reloader_mounts.rb', "Padrino.mount('ReloaderAdmin', app_file: '#{@dir}/admin/app.rb').to('/admin')\n")
+      write('config/apps.rb', "require_relative 'reloader_mounts'\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      edit_order
+      assert_equal %w[new new], bodies('/admin/', '/order')
+      edit_order('new', 'last')
+      assert_equal %w[last last], bodies('/admin/', '/order')
+    end
+
+    it 'should bring back what a file of config adds between the entries of the file that requires it' do
+      write_marks
+      write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'b')\n")
+      write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'a')\nrequire '#{@dir}/config/reloader_extra'\nPadrino.use(ReloaderMarks, 'c')\n")
+      write('lib/reloader_z.rb', "Padrino.use(ReloaderMarks, 'z')\n")
+      start
+      assert_equal 'a b c z 0', visit('/marks').body
+      2.times do |number|
+        edit('models/reloader_order.rb', 'def label', "def try#{number}; end\n  def label")
+        assert_equal 'a b c z 0', visit('/marks').body
+      end
+      File.rename("#{@dir}/lib/reloader_a.rb", "#{@dir}/lib/reloader_b.rb")
+      assert_equal 'a c z b 0', visit('/marks').body # as it may be needed, though a restart brings it earlier
+    end
+
+    it 'should add once what a file of lib adds that an initializer requires' do
+      write_marks
+      file = write('lib/reloader_a.rb', "Padrino.use(ReloaderMarks, 'one')\n")
+      initializer("require '#{file}'\n")
+      start
+      edit_order
+      assert_equal 'one 0', visit('/marks').body
+      edit('lib/reloader_a.rb', 'one', 'two')
+      assert_equal 'two 0', visit('/marks').body
+    end
+
+    it 'should add once what a file adds that another one loads with load' do
+      write_marks
+      write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'one')\n")
+      write('lib/reloader_a.rb', "load '#{@dir}/config/reloader_extra.rb'\n")
+      start
+      edit_order
+      assert_equal 'one 0', visit('/marks').body
+    end
+
+    it 'should keep in production what a file adds when the controller that requires it has to wait' do
+      Padrino::Reloader.enabled = false
+      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
+      write_marks
+      file = write('config/reloader_extra.rb', "Padrino.use(ReloaderMarks, 'kept')\n")
+      write('app/controllers/a.rb', "require '#{file}'\nclass ReloaderChild < ReloaderParent; end\n")
+      write('app/controllers/b.rb', "class ReloaderParent; end\n")
+      boot
+      assert_equal 'kept 0', visit('/marks', in_project { Padrino.application }).body
+    ensure
+      Padrino::Reloader.enabled = true
+    end
+
+    { 'a file of lib' => ->(line) { write('lib/reloader_a.rb', line) },
+      'config/apps.rb' => ->(line) { write('config/apps.rb', line + File.read("#{@dir}/config/apps.rb")) },
+      'an after_load block' => ->(line) { Padrino.after_load { eval(line) } },
+      'prerequisites of an application' => ->(line) { edit('app/app.rb', 'set :reload, true', "set :reload, true\n#{line.sub('Padrino.dependency_paths', 'prerequisites')}") } }.each do |name, add|
+      it "should load the folder that #{name} adds to the paths, once" do
+        write_service
+        instance_exec("Padrino.dependency_paths << '#{@dir}/services/*.rb'\n", &add)
+        write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { defined?(ReloaderRate) ? ReloaderRate.of : 'none' }\n")
+        start
+        assert_equal 'rateold', visit('/rate').body
+        loads = Padrino::Reloader.loads
+        assert_equal %w[rateold rateold], bodies('/rate', '/rate')
+        assert_equal loads, Padrino::Reloader.loads
+        edit('services/reloader_rate.rb', "'rate'", "'price'")
+        edit_order
+        assert_equal 'pricenew', visit('/rate').body
+      end
+    end
+
+    it 'should load a part with its model, which waits for another, though a hook loads the folder of the part' do
+      write('models/reloader_invoice.rb', "class ReloaderInvoice < ReloaderRecord\n  require '#{@dir}/services/reloader_invoice_pdf'\nend\n")
+      write('models/reloader_record.rb', "class ReloaderRecord; end\n")
+      write('services/reloader_invoice_pdf.rb', "class ReloaderInvoice\n  def pdf; 'pdf'; end\nend\n")
+      Padrino.after_load { Padrino.require_dependencies("#{@dir}/services/*.rb") }
+      start
+      edit_order
+      assert_equal 'new', visit('/order').body
+      assert_equal 'pdf', ReloaderInvoice.new.pdf
     end
 
     { 'config/boot.rb loads after Padrino.load!' => ->(files) { [boot, in_project { Padrino.require_dependencies(files) }, start] },

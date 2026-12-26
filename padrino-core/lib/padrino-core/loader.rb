@@ -25,7 +25,7 @@ module Padrino
     #   end
     #
     def before_load(&block)
-      @_before_load ||= []
+      @_before_load ||= Reloader::List.new
       @_before_load << block if block_given?
       @_before_load
     end
@@ -45,7 +45,7 @@ module Padrino
     #   end
     #
     def after_load(&block)
-      @_after_load ||= []
+      @_after_load ||= Reloader::List.new
       @_after_load << block if block_given?
       @_after_load
     end
@@ -216,7 +216,7 @@ module Padrino
     #   Padrino.dependency_paths << "#{Padrino.root}/uploaders/*.rb"
     #
     def dependency_paths
-      @_dependency_paths ||= default_dependency_paths + modules_dependency_paths
+      @_dependency_paths ||= Reloader::List.new(default_dependency_paths + modules_dependency_paths)
     end
 
     private

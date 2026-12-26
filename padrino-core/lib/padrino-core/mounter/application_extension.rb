@@ -38,8 +38,8 @@ module Padrino
       end
 
       ##
-      # Raises the error of a reload that failed, as Reloader::Rack does in a Padrino application, unless
-      # the application comes from a gem, say, and so stays as it is.
+      # Raises the error of a reload that failed, as Reloader::Rack does for every Padrino application, but not
+      # in one that never reloads, such as Sidekiq::Web.
       #
       def call(env)
         Reloader.raise_error if @shows_reload_error

@@ -103,7 +103,7 @@ module Padrino
     # Stores global configuration blocks.
     #
     def global_configurations
-      @_global_configurations ||= []
+      @_global_configurations ||= Reloader::List.new
     end
 
     ##
@@ -125,7 +125,7 @@ module Padrino
     #   The middleware classes.
     #
     def middleware
-      @middleware ||= []
+      @middleware ||= Reloader::List.new
     end
 
     ##
@@ -135,7 +135,7 @@ module Padrino
     #   An empty array
     #
     def clear_middleware!
-      @middleware = []
+      @middleware = Reloader::List.new
     end
 
     ##
@@ -177,13 +177,13 @@ module Padrino
     ##
     # @returns [Gem::Specification]
     def gems
-      @gems ||= []
+      @gems ||= Reloader::List.new
     end
 
     ##
     # @returns [<Padrino::Module>]
     def modules
-      @modules ||= []
+      @modules ||= Reloader::List.new
     end
 
     ##
