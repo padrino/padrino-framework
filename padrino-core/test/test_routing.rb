@@ -153,6 +153,97 @@ describe 'Routing' do
     end
   end
 
+  describe 'static files listed at boot' do
+    def static_app(dir, &block)
+      mock_app do
+        set :public_folder, "#{dir}/public"
+        instance_eval(&block) if block
+        get('/*') { 'route' }
+      end
+    end
+
+    it 'should serve only the files public/ held at the first request when reloading is off' do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p("#{dir}/public/css")
+        File.write("#{dir}/public/css/a.css", 'a')
+        static_app(dir)
+        get '/css/a.css'
+        assert_equal 'a', body
+        File.write("#{dir}/public/css/b.css", 'b')
+        get '/css/b.css'
+        assert_equal 'route', body
+      end
+    end
+
+    it 'should serve a file added after the first request with static_files_at_boot off' do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p("#{dir}/public")
+        static_app(dir) { set :static_files_at_boot, false }
+        get '/a.txt'
+        assert_equal 'route', body
+        File.write("#{dir}/public/a.txt", 'a')
+        get '/a.txt'
+        assert_equal 'a', body
+      end
+    end
+
+    it 'should check files on every request in an app that reloads' do
+      refute mock_app { set :reload, true }.static_files_at_boot
+      assert mock_app { set :reload, false }.static_files_at_boot
+    end
+
+    it 'should let the routes answer for a listed file deleted since' do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p("#{dir}/public")
+        File.write("#{dir}/public/a.txt", 'a')
+        static_app(dir)
+        get '/a.txt'
+        assert_equal 'a', body
+        File.delete("#{dir}/public/a.txt")
+        get '/a.txt'
+        assert_equal 'route', body
+      end
+    end
+
+    it 'should list the files again when the public folder changes' do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(["#{dir}/public", "#{dir}/other"])
+        File.write("#{dir}/public/a.txt", 'a')
+        File.write("#{dir}/other/b.txt", 'b')
+        static_app(dir)
+        get '/a.txt'
+        assert_equal 'a', body
+        @app.set :public_folder, "#{dir}/other"
+        get '/b.txt'
+        assert_equal 'b', body
+        get '/a.txt'
+        assert_equal 'route', body
+      end
+    end
+
+    it 'should serve files through symlinks and paths that name a file in more than one way' do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(["#{dir}/public/css", "#{dir}/assets"])
+        File.write("#{dir}/public/a.txt", 'a')
+        File.write("#{dir}/public/.hidden", 'hidden')
+        File.write("#{dir}/assets/c.js", 'c')
+        File.symlink("#{dir}/assets", "#{dir}/public/js")
+        File.symlink("#{dir}/public", "#{dir}/public/css/loop")
+        static_app(dir)
+        get '/js/c.js'
+        assert_equal 'c', body
+        get '/css/../a.txt'
+        assert_equal 'a', body
+        get '/css/./../a.txt'
+        assert_equal 'a', body
+        get '/.hidden'
+        assert_equal 'hidden', body
+        get '/css/loop/a.txt'
+        assert_equal 'a', body
+      end
+    end
+  end
+
   describe 'decode_path' do
     it 'decodes %XX escapes and keeps a plus sign' do
       assert_equal '/posts/1', Padrino::Routing.decode_path('/posts/1')

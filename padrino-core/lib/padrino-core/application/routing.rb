@@ -568,6 +568,52 @@ module Padrino
       end
 
       ##
+      # The files of the public folders, by the request path that names each
+      # one (as binary), the public folder's first, and the paths under which
+      # a symlink leads back to a folder being listed, whose files static_file?
+      # checks as it did. Listed again when the folders change.
+      #
+      # @api private
+      def static_files_listed
+        # The shared folder follows from these two, and costs more to work out.
+        folder = public_folder
+        root = uri_root if respond_to?(:uri_root)
+        listed = @_static_files_listed
+        return listed if listed && @_static_files_folder == folder && @_static_files_root == root
+
+        files = {}
+        loops = []
+        [folder, shared_public_folder].compact.each { |dir| list_static_files(File.expand_path(dir), ''.b, [files, loops], {}) }
+        @_static_files_folder = folder
+        @_static_files_root = root
+        @_static_files_listed = [files.freeze, loops.freeze].freeze
+      end
+
+      private
+
+      def list_static_files(dir, prefix, listed, seen)
+        real = File.realpath(dir)
+        return listed.last << "#{prefix}/" if seen[real]
+
+        seen[real] = true
+        Dir.each_child(dir) do |name|
+          path = File.join(dir, name)
+          key = "#{prefix}/#{name.b}".b
+          if File.directory?(path)
+            list_static_files(path, key, listed, seen)
+          elsif File.file?(path)
+            listed.first[key] ||= path
+          end
+        end
+      rescue SystemCallError
+        nil
+      ensure
+        seen.delete(real) if real
+      end
+
+      public
+
+      ##
       # Processes the existing path and prepends the 'parent' parameters onto the route
       # Used for calculating path in route method.
       #
@@ -1082,9 +1128,22 @@ module Padrino
       # serving files from the public directory. An app mounted under a sub-path
       # falls back to the shared public/ for files missing from public/<uri_root>.
       #
+      # With +static_files_at_boot+ on, a path is looked up among the files the
+      # public folders held at the first request, so that a request for a route
+      # costs no path or file checks. A path with '//' or '/.' in it, which
+      # names a file in more than one way, is checked as it was.
+      #
       def static_file?(path_info)
         return unless (public_dir = settings.public_folder)
         file = Routing.decode_path(path_info)
+        if settings.respond_to?(:static_files_at_boot) && settings.static_files_at_boot && !file.include?('//') && !file.include?('/.')
+          files, loops = settings.static_files_listed
+          key = file.b
+          # A listed file deleted since falls through, as it did.
+          path = files[key]
+          return (path if File.file?(path)) if path
+          return if loops.none? { |prefix| key.start_with?(prefix) }
+        end
         [File.expand_path(public_dir), settings.shared_public_folder].compact.each do |dir|
           path = "#{dir}#{file}"
           next unless Rack::Utils.valid_path?(path)

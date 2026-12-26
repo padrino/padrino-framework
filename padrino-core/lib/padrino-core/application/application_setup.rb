@@ -17,6 +17,7 @@ module Padrino
 
         set :environment, Padrino.env
         set :reload, proc { development? }
+        set :static_files_at_boot, proc { !reload? }
         set :logging, proc { development? }
 
         set :method_override, true
