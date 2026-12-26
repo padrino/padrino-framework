@@ -209,7 +209,7 @@ module Padrino
     def clear!
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, parts, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, parts, early_files, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
       @unfinished = false
       @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = nil
     end
@@ -287,7 +287,6 @@ module Padrino
       last = files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
       files.each_with_index do |file, index|
         by_another = last && index <= last
-        loaders[file] ||= loading_files.first if MTIMES.key?(file) # an application that it mounted as well
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
         required << file
         update_modification_time(file)
@@ -376,6 +375,7 @@ module Padrino
 
       forget_columns(last.classes)
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
+      Padrino.require_dependencies(early_files.to_a & last.files, track: true, partly: true)
       run_hooks(:before_load)
       Padrino.require_dependencies(last.boot_files(dependency_files), dependency_files, track: true)
       Padrino.mounted_apps.each(&:remount)
@@ -399,6 +399,7 @@ module Padrino
     def last_load(all, app)
       apps = [*reloadable_apps, *app]
       set_up = listed_files(apps)
+      early_files.merge(set_up.select { |file| locked_files.include?(file) })
       locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
       paths = source_paths(MTIMES.keys)
       constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems
@@ -414,7 +415,7 @@ module Padrino
         next if loaded.app_file.nil?
         mounts = mounted_by[loaded]
         next true if mounts ? !run_again?(mounts, staying, again) : loaded == app
-        ahead?(loaded, places, mounts || apps_file) # or that file loads the application, if it still mounts it
+        (early_files | ahead_files).include?(File.expand_path(loaded.app_file)) # or that file loads the application, if it still mounts it
       end
       app_files.map! { |loaded| File.expand_path(loaded.app_file) }
       late_hooks = journal.behind(:before_load, :before_load).flat_map(&:added)
@@ -487,14 +488,6 @@ module Padrino
     def untold
       told = journal.steps.flat_map { |step| step.added.to_a }
       lists { |_, list| without(list, told) }
-    end
-
-    ##
-    # Tells if the file of the application loaded ahead of the one that mounts it, which may only name it then.
-    #
-    def ahead?(app, places, mounts)
-      place = places[File.expand_path(app.app_file)]
-      place && places.key?(mounts) && place < places[mounts]
     end
 
     ##
@@ -609,6 +602,13 @@ module Padrino
     #
     def ahead_files
       @ahead_files ||= Set.new
+    end
+
+    ##
+    # The files of applications that loaded ahead of Padrino.load!, for a hook to mount, say.
+    #
+    def early_files
+      @early_files ||= Set.new
     end
 
     ##
@@ -996,22 +996,23 @@ module Padrino
     def reload_locales
       return unless defined?(I18n)
       self.special_files += locale_files
+      reloadable_apps.each { |app| app.send(:setup_locale) if app.respond_to?(:setup_locale, true) } # which has I18n read them again
       forget_deleted_locales
-      I18n.load_path |= app_locale_files # which has I18n read them again
       special_files.each { |file| update_modification_time(file) }
     end
 
     ##
-    # Puts these files of texts back in their order, as the last one that has a text counts. Those that the
-    # reload added come behind them, but those of the applications follow the order of the mounts, as at a start.
+    # Puts these files of texts back in their order, as the last one that has a text counts. A new one comes where a
+    # start has it: ahead of the one that follows it now or, as the last one, behind the one that it follows.
     #
     def order_locales(files)
       return unless defined?(I18n)
       now = locale_order
-      apps = Padrino.mounted_apps.map(&:app_obj).select { |app| app.respond_to?(:locale_path) }
-      own = apps.reduce([]) { |others, app| (others - (paths = expand_files(app.locale_path))) | paths } & now
-      places = Set.new(own)
-      ordered = ((files & now) | now).map { |file| places.include?(file) ? own.shift : file }
+      ordered = files & now
+      now.each_with_index.reject { |file, _| ordered.include?(file) }.reverse_each do |file, index|
+        follower = now[index + 1]
+        ordered.insert(follower ? ordered.index(follower) : ordered.size - ordered.reverse.index((now & ordered).last).to_i, file)
+      end
       I18n.load_path = ordered unless I18n.load_path == ordered
     end
 

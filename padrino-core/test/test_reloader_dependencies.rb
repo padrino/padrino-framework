@@ -2907,28 +2907,57 @@ describe 'Reloading models and other dependencies' do
       assert_operator counts.last, :<=, 2, 'the list grows with each reload'
     end
 
-    it 'should put the texts of a new file and of applications mounted in another order where a start does' do
+    it 'should put the texts of a new file of an application where a start does' do
       word = ->(name) { "en:\n  reloader_word: #{name}\n" }
-      app = ->(name) { "class Reloader#{name} < Padrino::Application\n  set :reload, true\nend\n" }
-      mounts = %w[Api Two Six].to_h do |name|
+      mounts = %w[Api Two].map do |name|
         write("#{name}/locale/en.yml", word.call(name))
-        [name, "Padrino.mount('Reloader#{name}', app_file: '#{write("#{name}/app.rb", app.call(name))}').to('/#{name}')\n"]
+        file = write("#{name}/app.rb", "class Reloader#{name} < Padrino::Application\n  set :reload, true\n  set :locale_path, proc { Dir[\"#{@dir}/#{name}/locale/*.yml\"].sort }\nend\n")
+        "Padrino.mount('Reloader#{name}', app_file: '#{file}').to('/#{name}')\n"
       end
-      shop = File.read("#{@dir}/config/apps.rb")
-      write('config/apps.rb', "#{mounts['Api']}#{mounts['Two']}#{shop}")
-      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) }\n")
+      write('config/apps.rb', "#{mounts.join}#{File.read("#{@dir}/config/apps.rb")}")
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { [I18n.t(:reloader_word), I18n.t(:reloader_last)].join(' ') }\n")
       start
-      words = [visit('/word').body]
-      write('Api/locale/zz.yml', word.call('new'))
-      words << visit('/word').body
-      edit('models/reloader_order.rb', 'def label', "def try; end\n  def label")
-      words << visit('/word').body
-      [%w[Api Six Two], %w[Two Api]].each do |names|
-        write('config/apps.rb', "#{mounts.values_at(*names).join}#{shop}")
-        words << visit('/word').body
+      I18n.load_path << write('texts/last.yml', "en:\n  reloader_last: last\n")
+      answers = [visit('/word').body]
+      { 'Api/locale/zz.yml' => word.call('new'), 'Two/locale/zz.yml' => "#{word.call('newer')}  reloader_last: newer\n" }.each do |file, text|
+        write(file, text)
+        answers << visit('/word').body
+        edit('models/reloader_order.rb', 'def label', "def try#{answers.size}; end\n  def label")
+        answers << visit('/word').body
       end
-      last = Dir.glob("#{@dir}/Api/locale/*.yml").last # Ruby 2.7 doesn't sort them
-      assert_equal %w[Two Two Two Two] + [last.end_with?('zz.yml') ? 'new' : 'Api'], words
+      File.delete("#{@dir}/Two/locale/zz.yml")
+      assert_equal ['Two last', 'Two last', 'Two last', 'newer last', 'newer last', 'Two last'], [*answers, visit('/word').body]
+    end
+
+    it 'should put the texts of a file that lib or a controller starts to add where a start does' do
+      word = ->(name) { "en:\n  reloader_word: #{name}\n  reloader_#{name}: #{name}\n" }
+      files = %w[init lib ours].to_h { |name| [name, write("texts/#{name}.yml", word.call(name))] }
+      write('app/locale/en.yml', word.call('app'))
+      I18n.load_path << files['init']
+      write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { I18n.t(:reloader_word) + I18n.t(:reloader_ours, default: '') }\n")
+      start
+      answers = [visit('/word').body]
+      write('lib/reloader_a.rb', "I18n.load_path += ['#{files['lib']}', '#{files['init']}', '#{files['lib']}']\n")
+      answers << visit('/word').body
+      edit('app/controllers/word.rb', 'ReloaderShop', "I18n.load_path << '#{files['ours']}'\nReloaderShop")
+      assert_equal %w[app app appours], [*answers, visit('/word').body]
+      assert_equal([*files.values, "#{@dir}/app/locale/en.yml"], I18n.load_path.flatten.last(4))
+    end
+
+    it 'should load an application again that boot.rb loaded for a hook that mounts it by name' do
+      %i[before_load after_load].each_with_index do |hook, number|
+        name = "ReloaderSub#{number}"
+        file = write("sub#{number}/app.rb", "class #{name} < Padrino::Application\n  set :reload, true\n  get('/') { 'one' }\nend\n")
+        in_project { require file }
+        Padrino.public_send(hook) { Padrino.mount(name).to("/sub#{number}") }
+      end
+      edit('config/apps.rb', "to('/')", "to('/shop')")
+      start
+      assert_equal %w[one one], bodies('/sub0/', '/sub1/')
+      edit('models/reloader_order.rb', 'old', 'new')
+      assert_equal %w[one one], bodies('/sub0/', '/sub1/')
+      edit('sub1/app.rb', 'one', 'two')
+      assert_equal %w[one two], bodies('/sub0/', '/sub1/')
     end
 
     it 'should add no more than at the start what a file adds that another one requires in a folder that is a symlink' do
