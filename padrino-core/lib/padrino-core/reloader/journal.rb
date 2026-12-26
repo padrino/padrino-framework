@@ -92,6 +92,14 @@ module Padrino
       end
 
       ##
+      # Adds what boot.rb had added ahead of an application that it loads, or ahead of Padrino.load!.
+      #
+      def catch_up(file)
+        index = @coming.index { |step| step.sources.include?(file) } || @hooks.first
+        bring_back(index) if index && index > @next
+      end
+
+      ##
       # Adds the rest of what the last load left.
       #
       def finish

@@ -376,7 +376,10 @@ module Padrino
 
       forget_columns(last.classes)
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
-      Padrino.require_dependencies(early_files.to_a & last.files, track: true, partly: true)
+      (early_files.to_a & last.files).each do |file|
+        journal.catch_up(file)
+        Padrino.require_dependencies(file, track: true, partly: true)
+      end
       run_hooks(:before_load)
       Padrino.require_dependencies(last.boot_files(dependency_files), dependency_files, track: true)
       Padrino.mounted_apps.each(&:remount)

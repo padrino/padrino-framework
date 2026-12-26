@@ -2988,19 +2988,20 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should load an application again that boot.rb loaded for a hook that mounts it by name' do
+      Padrino.configure_apps { set :word, 'boot' }
       %i[before_load after_load].each_with_index do |hook, number|
         name = "ReloaderSub#{number}"
-        file = write("sub#{number}/app.rb", "class #{name} < Padrino::Application\n  set :reload, true\n  get('/') { 'one' }\nend\n")
+        file = write("sub#{number}/app.rb", "class #{name} < Padrino::Application\n  set :reload, true\n  get('/') { \"one \#{settings.word}\" }\nend\n")
         in_project { require file }
         Padrino.public_send(hook) { Padrino.mount(name).to("/sub#{number}") }
       end
       edit('config/apps.rb', "to('/')", "to('/shop')")
       start
-      assert_equal %w[one one], bodies('/sub0/', '/sub1/')
+      assert_equal ['one boot', 'one boot'], bodies('/sub0/', '/sub1/')
       edit('models/reloader_order.rb', 'old', 'new')
-      assert_equal %w[one one], bodies('/sub0/', '/sub1/')
+      assert_equal ['one boot', 'one boot'], bodies('/sub0/', '/sub1/')
       edit('sub1/app.rb', 'one', 'two')
-      assert_equal %w[one two], bodies('/sub0/', '/sub1/')
+      assert_equal ['one boot', 'two boot'], bodies('/sub0/', '/sub1/')
     end
 
     it 'should add no more than at the start what a file adds that another one requires in a folder that is a symlink' do
