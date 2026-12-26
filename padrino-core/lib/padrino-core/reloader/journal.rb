@@ -75,7 +75,7 @@ module Padrino
       end
 
       ##
-      # Notes what the block adds to a list, instead of what this file or hook had added when it failed.
+      # Notes what the block adds to a list, instead of the settings that this file or hook had left when it failed.
       #
       def add(list, method, arguments, &addition)
         return yield if @adding || list.name.nil?
@@ -106,14 +106,19 @@ module Padrino
       # The additions that these files made.
       #
       def of(files)
-        @steps.select { |step| step.added && !step.undone && files.include?(step.owner) }
+        @steps.select { |step| step.added && !step.undone && !step.left && files.include?(step.owner) }
       end
 
       ##
-      # Notes that this file failed: what it and those it required added goes once they add something again, or finish.
+      # Takes back what these files added, which failed. What they mounted stays, in its place: Padrino.mount doesn't
+      # add it again. Their settings stay until they add something again, or finish: they may wait for another file,
+      # and an application that loads ahead of that needs them.
       #
-      def leave(file, required)
-        of([file, *required]).each do |step|
+      def leave(files)
+        steps = of(files).reject { |step| step.list == :mounted_apps }
+        settings, others = steps.partition { |step| step.list == :global_configurations }
+        undo(others)
+        settings.each do |step|
           step.settle
           step.left = true
         end

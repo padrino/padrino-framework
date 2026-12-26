@@ -207,7 +207,7 @@ module Padrino
     def clear!
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, parts, ahead_files, own_files, autoloads, lasting_autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, parts, ahead_files, own_files, autoloads, lasting_autoloads, left_out].each(&:clear)
       @unfinished = false
       @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = nil
     end
@@ -246,12 +246,12 @@ module Padrino
       if $LOADED_FEATURES.include?(file)
         # Another file required it.
         return update_modification_time(file) if file_new?(file) && !options[:force]
-        unload([file])
+        give_up(file)
       end
       logger.devel(file_new?(file) ? :loading : :reload, began_at, file)
       removed = {}
       settled = false
-      required = []
+      required = {}
       begin
         loading_files << file
         modified = File.mtime(file)
@@ -278,11 +278,10 @@ module Padrino
 
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
-    # Adds to the list those that run again if the block does.
+    # Tells which these are, and whether each may have come with a file that doesn't run again if the block does.
     #
-    def track_required(files = [])
+    def track_required(required = {})
       count = $LOADED_FEATURES.size
-      required = {}
       yield
     ensure
       loaded_since(count).each do |file, stays|
@@ -292,21 +291,21 @@ module Padrino
       required.reverse_each do |file, by_another|
         update_modification_time(file)
         loaders[file] = loading_files.first
-        by_another ? own_files << file : files << file
+        own_files << file if by_another
         parts << file unless by_another || loading_files.include?(file)
       end
     end
 
     ##
-    # The files that Ruby loaded since then, the last first, with whether each stays when the one that led to it
-    # runs again: a file of the project that loaded later, and may have required it, won't run again.
+    # The files that Ruby loaded since then, the last first, with whether another one than the first may have required
+    # each: a file of +config+ that loaded later, which won't run again.
     #
     def loaded_since(count)
-      stays = false
+      by_another = false
       gems = gem_folders
       $LOADED_FEATURES.drop(count).reverse.map do |file|
-        stays ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
-        [file, stays]
+        by_another ||= path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
+        [file, by_another]
       end
     end
 
@@ -321,7 +320,7 @@ module Padrino
         loading_files << file
         required = journal.record(file) { with_silence { require(file) } }
       rescue Exception
-        app ? give_up(file, []) : rollback_untracked(file, loaded_since(count).reject(&:last).map(&:first))
+        app ? give_up(file) : rollback_untracked(file, loaded_since(count).to_h)
         raise
       ensure
         loading_files.delete(file)
@@ -630,11 +629,11 @@ module Padrino
     # required, so they can be required again. Only the failure pays for
     # walking Object.constants, which keeps boot as fast as a plain require.
     #
-    def rollback_untracked(file, features)
-      features = features.reject { |feature| feature_excluded?(feature) || untracked_files.include?(feature) }
-      journal.leave(file, features)
-      features.each { |feature| $LOADED_FEATURES.delete(feature) }
-      files = Set.new(features << file)
+    def rollback_untracked(file, required)
+      required = required.reject { |feature, _| feature_excluded?(feature) || untracked_files.include?(feature) }
+      leave_out(file, required)
+      required.each_key { |feature| $LOADED_FEATURES.delete(feature) }
+      files = Set.new([file, *required.keys])
       Object.constants.each do |name|
         next if Object.autoload?(name)
         next unless files.include?(Object.const_source_location(name)&.first)
@@ -756,26 +755,51 @@ module Padrino
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false, keep: false)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
-      added = keep ? [] : journal.of(files)
       remove_constants(constants, paths, modules)
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
       files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
-      journal.undo(added)
     end
 
     ##
-    # Removes what a file that failed and those it required had defined. What they added to Padrino stays until they
-    # add it again: when the file waits for another one, an application may load ahead of that, and needs the settings.
+    # Removes what a file that failed, or runs again, and those it required had defined and added to Padrino.
     #
-    def give_up(file, required)
-      journal.leave(file, required)
-      unload([file, *required], keep: true)
+    def give_up(file, required = {})
+      leave_out(file, required)
+      unload([file, *required.keys])
       loaders.each { |other, loader| loaders[other] = other if loader == file } # those stay, in a place of their own
+    end
+
+    def leave_out(file, required)
+      journal.leave([file, *required.keys])
+      others = required.select { |_, by_another| by_another }.keys.reverse
+      left_out[file] = left_out.fetch(file, []) | others if others.any?
+    end
+
+    ##
+    # The files that went with one that failed, which that one doesn't require itself: a file of +config+ may have,
+    # and doesn't run again.
+    #
+    def left_out
+      @left_out ||= {}
+    end
+
+    ##
+    # Yields those of the files that have loaded since, unless they came with it.
+    #
+    def load_left_out
+      left_out.keys.each do |file|
+        next unless $LOADED_FEATURES.include?(file)
+        while (other = left_out[file].first)
+          yield other unless $LOADED_FEATURES.include?(other)
+          left_out[file].shift # behind that: one that has to wait comes again
+        end
+        left_out.delete(file)
+      end
     end
 
     def remove_constants(constants, paths, modules)

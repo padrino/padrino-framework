@@ -187,7 +187,9 @@ module Padrino
 
         files.dup.each do |file|
           tracked = Reloader.enabled? || options[:force] || options[:track]
-          tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
+          load = ->(name) { tracked ? Reloader.safe_load(name, options) : Reloader.untracked_load(name, app: options[:app]) }
+          load.call(file)
+          Reloader.send(:load_left_out, &load)
           files.delete(file)
           loaded = true
         rescue NameError, LoadError, Mounter::MounterException => error
