@@ -141,7 +141,7 @@ module Padrino
           if block_given?
             # The block's own type wins over the default one, and Mail needs the type before the files.
             type, attributes = attributes.partition { |k,| k.to_s == 'content_type' && !mail_attributes.key?(k) }
-            type.each { |_, v| message.content_type(v) }
+            type.to_h.each_value { |v| message.content_type(v) }
             message.instance_eval(&block)
           end
           attributes.each { |k, v| message.method(k).call(v) }
