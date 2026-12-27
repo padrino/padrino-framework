@@ -125,7 +125,7 @@ module Padrino
         uppercase_test_component = test_component.upcase
         controller_template_name = "#{uppercase_test_component}_CONTROLLER_TEST"
         helper_template_name     = "#{uppercase_test_component}_HELPER_TEST"
-        return unless singleton_class.const_defined?(controller_template_name)
+        return unless singleton_class.const_defined?(controller_template_name) && singleton_class.const_defined?(helper_template_name)
 
         controller_content = instance_eval(controller_template_name).gsub(/!PATH!/, 'Controller').gsub(/!NAME!/, '').gsub(/!EXPANDED_PATH!/, '/')
         helper_name        = "#{@project_name}::#{@app_name}::#{DEFAULT_HELPER_NAME}"

@@ -815,6 +815,17 @@ describe 'ProjectGenerator' do
       Thor::LineEditor.stubs(:readline).returns('sequel')
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=bogus') }
       assert_match_in_file(/Sequel.connect/, "#{@apptmp}/sample_project/config/database.rb")
+      assert_match_in_file(/PadrinoTasks\.use\(:database\)/, "#{@apptmp}/sample_project/Rakefile")
+      assert_match_in_file(/PadrinoTasks\.use\(:sequel\)/, "#{@apptmp}/sample_project/Rakefile")
+      assert_no_match_in_file(/PadrinoTasks\.use\(:bogus\)/, "#{@apptmp}/sample_project/Rakefile")
+    end
+
+    it 'should omit database tasks from Rakefile when --orm is corrected to none at the prompt' do
+      Thor::LineEditor.stubs(:readline).returns('none')
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=bogus') }
+      assert_no_match_in_file(/PadrinoTasks\.use\(:database\)/, "#{@apptmp}/sample_project/Rakefile")
+      assert_no_match_in_file(/PadrinoTasks\.use\(:bogus\)/, "#{@apptmp}/sample_project/Rakefile")
+      assert_no_match_in_file(/PadrinoTasks\.use\(:none\)/, "#{@apptmp}/sample_project/Rakefile")
     end
   end
 
@@ -1029,6 +1040,62 @@ describe 'ProjectGenerator' do
     ensure
       Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
     end
+
+    it 'should resolve cucumber url helpers across mounted apps when Capybara.app is Padrino.application' do
+      capture_io { generate(:project, 'sample_project', '--lean', "--root=#{@apptmp}", '--test=cucumber', '--script=none') }
+      url_code = File.read("#{@apptmp}/sample_project/features/support/url.rb")
+
+      capybara = Module.new do
+        class << self
+          attr_accessor :app
+        end
+      end
+      had_capybara = Object.const_defined?(:Capybara, false)
+      saved_capybara = Object.const_get(:Capybara) if had_capybara
+      Object.send(:remove_const, :Capybara) if had_capybara
+      Object.const_set(:Capybara, capybara)
+
+      had_cucumber = Object.const_defined?(:Cucumber, false)
+      saved_cucumber = Object.const_get(:Cucumber) if had_cucumber
+      Object.send(:remove_const, :Cucumber) if had_cucumber
+
+      world_mods = []
+      loader = Object.new
+      loader.stubs(:World).with { |mod| world_mods << mod; true }
+      loader.instance_eval(url_code, 'features/support/url.rb')
+
+      world = Object.new
+      world_mods.each { |mod| world.extend(mod) }
+
+      other_app = Object.new
+      other_app.define_singleton_method(:url_for) { |*_args| raise Padrino::Routing::UnrecognizedException, 'missing' }
+      main_app = Object.new
+      main_app.define_singleton_method(:url_for) { |*names| names == %i[pages home] ? '/main/' : raise(Padrino::Routing::UnrecognizedException, 'missing') }
+      rack_app = Object.new
+
+      mounted = [
+        Struct.new(:app_obj).new(rack_app),
+        Struct.new(:app_obj).new(other_app),
+        Struct.new(:app_obj).new(main_app)
+      ]
+      Padrino.stubs(:mounted_apps).returns(mounted)
+
+      capybara.app = Padrino::Router.new
+      assert_equal '/main/', world.url(:pages, :home)
+      assert_equal '/main/', world.url_for(:pages, :home)
+      assert_equal 'http://www.example.com/main/', world.absolute_url(:pages, :home)
+      assert_equal 'http://www.example.com/main/', world.absolute_url_for(:pages, :home)
+      assert_raises(Padrino::Routing::UnrecognizedException) { world.url_for(:missing, :route) }
+
+      capybara.app = main_app
+      assert_equal '/main/', world.url_for(:pages, :home)
+      assert_equal 'http://www.example.com/main/', world.absolute_url_for(:pages, :home)
+    ensure
+      Object.send(:remove_const, :Capybara) if Object.const_defined?(:Capybara, false)
+      Object.const_set(:Capybara, saved_capybara) if had_capybara
+      Object.send(:remove_const, :Cucumber) if Object.const_defined?(:Cucumber, false)
+      Object.const_set(:Cucumber, saved_cucumber) if had_cucumber
+    end
   end
 
   describe 'the generator for stylesheet component' do
@@ -1193,6 +1260,15 @@ describe 'ProjectGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/spec")
     end
 
+    it 'should skip tiny test files when the test component defines no template constants' do
+      generator = Padrino::Generators::Project.new(['sample_project'], ['--tiny', "--root=#{@apptmp}"])
+      generator.destination_root = "#{@apptmp}/sample_project"
+      generator.instance_variable_set(:@_components, { test: 'custom' })
+      assert_nil generator.setup_test_files
+      assert_no_file_exists("#{@apptmp}/sample_project/test")
+      assert_no_file_exists("#{@apptmp}/sample_project/spec")
+    end
+
     it 'should omit database tasks from Rakefile when --orm=none is passed explicitly' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=none') }
       assert_no_match_in_file(/PadrinoTasks\.use\(:database\)/, "#{@apptmp}/sample_project/Rakefile")
@@ -1244,9 +1320,22 @@ describe 'ProjectGenerator' do
     it 'should finish a --tiny project from a template' do
       template_path = "#{@apptmp}/tiny_template.rb"
       File.write(template_path, "project test: :none, orm: :none\n")
-      _, err = capture_io { generate(:project, 'sample_tiny', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
+      _, err = capture_subprocess_io { generate(:project, 'sample_tiny', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
       assert_empty err
       assert_file_exists("#{@apptmp}/sample_tiny/Rakefile")
+      assert_file_exists("#{@apptmp}/sample_tiny/app/controllers.rb")
+      assert_file_exists("#{@apptmp}/sample_tiny/app/helpers.rb")
+      assert_no_dir_exists("#{@apptmp}/sample_tiny/app/controllers")
+      assert_no_file_exists("#{@apptmp}/sample_tiny/test")
+    end
+
+    it 'should let a template override --tiny with tiny: false' do
+      template_path = "#{@apptmp}/full_template.rb"
+      File.write(template_path, "project test: :none, orm: :none, tiny: false\n")
+      _, err = capture_subprocess_io { generate(:project, 'sample_full', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
+      assert_empty err
+      assert_dir_exists("#{@apptmp}/sample_full/app/controllers")
+      assert_no_file_exists("#{@apptmp}/sample_full/app/controllers.rb")
     end
 
     it 'should run a valid local template to completion' do

@@ -58,12 +58,20 @@ CUCUMBER_URL = <<~TEST unless defined?(CUCUMBER_URL)
     module Web
       module URLs
         def url_for(*names)
-          Capybara.app.url_for(*names)
+          return Capybara.app.url_for(*names) if Capybara.app.respond_to?(:url_for)
+
+          Padrino.mounted_apps.each do |mounted|
+            next unless mounted.app_obj.respond_to?(:url_for)
+            return mounted.app_obj.url_for(*names)
+          rescue Padrino::Routing::UnrecognizedException
+            next
+          end
+          raise Padrino::Routing::UnrecognizedException, "Route mapping for url(\#{names.inspect}) could not be found"
         end
         alias_method :url, :url_for
 
         def absolute_url_for(*names)
-          "http://www.example.com" + Capybara.app.url_for(*names)
+          "http://www.example.com" + url_for(*names)
         end
         alias_method :absolute_url, :absolute_url_for
       end
