@@ -1,0 +1,1 @@
+- FIX #2668 `ar:drop` and `ar:drop:all` point back at the dropped database afterwards. With PostgreSQL `rake ar:drop ar:migrate` ran the migrations in the server's own `postgres` database; now they stop with an error, as the database is gone. Run `rake ar:drop ar:create ar:migrate` (@nesquena)
