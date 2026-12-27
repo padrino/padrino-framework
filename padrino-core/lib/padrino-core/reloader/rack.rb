@@ -22,12 +22,14 @@ module Padrino
       serve do
         looked_at = @looked_at # another thread can clear it
         reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
-        ahead = project_features if reloading? || starting?
+        by_code = reloading? || (@steady_files.nil? && loading_code?)
+        beside = !by_code && @steady_files.nil? && starting?
+        ahead = project_features if by_code || beside
         record_start unless @started_with || ahead
         begin
           yield
         ensure
-          ahead ? record_requested_by_code(ahead) : record_requested
+          ahead ? record_requested_by_code(ahead, beside: beside) : record_requested
         end
       rescue StandardError, ScriptError => e # of a middleware or a Rack application, which don't record it
         check(e)
@@ -43,9 +45,10 @@ module Padrino
       raise @error if @error
     end
 
-    # The label of a file's own code in a backtrace.
+    # The label of a file's own code in a backtrace, and the method of Rack::Builder that runs a config.ru.
     FILE_LINE = /\A(?<file>.+?):\d+:in [`'](?:<top \(required\)>|<main>)'/.freeze
-    private_constant :FILE_LINE
+    RACKUP = /new_from_string'\z/.freeze
+    private_constant :FILE_LINE, :RACKUP
 
     ##
     # Has the next request load the code again, as a restart would, if the error of this one stopped a file of the project
@@ -156,11 +159,22 @@ module Padrino
 
     ##
     # Tells if a file that the server starts with makes this request, as config/boot.rb does in a hook or below
-    # Padrino.load! to warm up: it isn't among those that Ruby has loaded until it ends. The script that runs the
-    # server is no such file.
+    # Padrino.load! to warm up. The script that runs the server is no such file.
+    #
+    def loading_code?
+      (project_files_in(caller) - source_paths([$PROGRAM_NAME]).to_a).any?
+    end
+
+    ##
+    # Tells if the server still runs config.ru or the file that called Padrino.load!, around this request or beside it.
     #
     def starting?
-      @steady_files.nil? && (project_files_in(caller) - source_paths([$PROGRAM_NAME]).to_a).any?
+      lines = Thread.main.backtrace.to_a
+      lines.any?(RACKUP) || (project_files_in(lines) & start_files.to_a - source_paths([$PROGRAM_NAME]).to_a).any?
+    end
+
+    def start_files
+      source_paths([File.expand_path(Padrino.called_from)])
     end
 
     # The files of the project whose own code the lines of a backtrace name.

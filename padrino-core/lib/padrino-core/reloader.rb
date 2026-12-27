@@ -411,10 +411,15 @@ module Padrino
 
     ##
     # Records the files that loaded during a request which the project's code made as it loads, at the start or in a
-    # reload. Those that load around it are the ones of the start, or the reload's own (see #record_steady).
+    # reload. Those that load around it are the ones of the start, or the reload's own (see #record_steady). So are
+    # those of +config+ that load beside the request of a thread, while the server still starts.
     #
-    def record_requested_by_code(ahead)
-      RECORDS.synchronize { requested_files.merge((project_features - ahead - MTIMES.keys).reject { |file| left_alone?(file) }) }
+    def record_requested_by_code(ahead, beside: false)
+      RECORDS.synchronize do
+        files = (project_features - ahead - MTIMES.keys).reject { |file| left_alone?(file) }
+        files.reject! { |file| path_excluded?(file) || start_files.include?(file) } if beside
+        requested_files.merge(files)
+      end
     end
 
     # The files of the project that Ruby has loaded.

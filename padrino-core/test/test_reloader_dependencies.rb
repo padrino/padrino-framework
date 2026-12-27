@@ -2282,6 +2282,7 @@ describe 'Reloading models and other dependencies' do
 
     describe 'when the code sends the application a request as it loads' do
       before do
+        Padrino::Reloader.exclude << "#{@dir}/config"
         write('services/bill.rb', "class ReloaderBill; def self.label; 'one'; end; end\n")
         write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; ReloaderBill.label }\n")
         write('app/controllers/started.rb', "ReloaderShop::App.get(:started) { [ReloaderStart, ReloaderLater].map(&:label).join(' ') }\n")
@@ -2296,13 +2297,14 @@ describe 'Reloading models and other dependencies' do
       end
 
       after do
+        Padrino::Reloader.exclude.delete("#{@dir}/config")
         $reloader_meanwhile = nil
         %i[ReloaderStart ReloaderLater ReloaderMark].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
       end
 
-      def start
+      def start(file = 'config/start')
         in_project do
-          require "#{@dir}/config/start"
+          require "#{@dir}/#{file}"
           @front = Padrino.application
         end
       end
@@ -2316,6 +2318,75 @@ describe 'Reloading models and other dependencies' do
         edit('services/bill.rb', 'one', 'two')
         assert_equal ['two', 'start later'], bodies('/bill', '/started')
         assert_equal [:later], ReloaderRuns
+      end
+
+      %w[config/start start].each do |file|
+        it "should keep what #{file}.rb defines when a thread sends it meanwhile" do
+          answer = $reloader_meanwhile
+          $reloader_meanwhile = -> { Thread.new(&answer).join }
+          File.rename("#{@dir}/config/start.rb", "#{@dir}/#{file}.rb")
+          start(file)
+          assert_equal 'one', @answer
+          assert_equal ['start later', 'one'], bodies('/started', '/bill')
+          %w[old new newer].each_cons(2) do |from, to|
+            edit_order(from, to)
+            assert_equal ['start later', to, 'one'], bodies('/started', '/order', '/bill')
+          end
+          edit('services/bill.rb', 'one', 'two')
+          assert_equal ['two', 'start later'], bodies('/bill', '/started')
+          assert_equal [:later], ReloaderRuns
+        end
+
+        it "should keep what #{file}.rb defines when a thread's request ends after it" do
+          write('app/controllers/slow.rb', "ReloaderShop::App.get(:slow) { $reloader_begun << 1; $reloader_ended.pop; require '#{@dir}/services/bill'; ReloaderBill.label }\n")
+          $reloader_begun = Queue.new
+          $reloader_ended = Queue.new
+          request = nil
+          $reloader_meanwhile = lambda do
+            request = Thread.new { Rack::MockRequest.new(ReloaderShop::App).get('/slow').body }
+            $reloader_begun.pop
+          end
+          File.rename("#{@dir}/config/start.rb", "#{@dir}/#{file}.rb")
+          start(file)
+          $reloader_ended << 1
+          assert_equal('one', in_project { request.value })
+          assert_equal ['start later'], bodies('/started')
+          edit_order
+          assert_equal ['start later', 'new'], bodies('/started', '/order')
+          edit('services/bill.rb', 'one', 'two')
+          assert_equal ['two', 'start later'], bodies('/bill', '/started')
+          assert_equal [:later], ReloaderRuns
+        ensure
+          $reloader_begun = $reloader_ended = nil
+        end
+      end
+
+      [true, false].each do |thread|
+        it "should keep what config.ru requires below one that #{thread ? 'a thread' : 'it'} sends" do
+          answer = $reloader_meanwhile
+          $reloader_meanwhile = -> {}
+          write('config/stack.rb', "class ReloaderMark; def self.label; 'stack'; end; end\n")
+          write('app/controllers/mark.rb', "ReloaderShop::App.get(:mark) { ReloaderMark.label }\n")
+          write('config.ru', "require '#{@dir}/config/start'\n$reloader_meanwhile.call\nrequire '#{@dir}/config/stack'\nrun Padrino.application\n")
+          write('config/start.rb', "#{File.read("#{@dir}/config/start.rb")}$reloader_meanwhile = $reloader_later\n")
+          $reloader_later = thread ? -> { Thread.new(&answer).join } : answer
+          in_project { @front, = Rack::Builder.parse_file("#{@dir}/config.ru") }
+          assert_equal 'one', @answer
+          assert_equal ['stack', 'start later'], bodies('/mark', '/started')
+          edit_order
+          assert_equal ['stack', 'start later', 'new'], bodies('/mark', '/started', '/order')
+        ensure
+          $reloader_later = nil
+        end
+      end
+
+      it 'should reload a file of config that the request of config/boot.rb required' do
+        write('config/bill.rb', "class ReloaderBill; def self.label; 'one'; end; end\n")
+        write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/config/bill'; ReloaderBill.label }\n")
+        start
+        assert_equal ['one'], bodies('/bill')
+        edit('config/bill.rb', 'one', 'two')
+        assert_equal ['two', 'start later'], bodies('/bill', '/started')
       end
 
       it 'should keep what a new initializer requires around it' do
@@ -2332,6 +2403,22 @@ describe 'Reloading models and other dependencies' do
         edit('services/bill.rb', 'one', 'two')
         assert_equal ['two', 'start later'], bodies('/bill', '/started')
         assert_equal %i[later mark], ReloaderRuns
+      end
+
+      it 'should take the requests beside a script that loads the project and is a server for those of visitors' do
+        write('config/bill.rb', "class ReloaderBill; def self.label; 'one'; end; end\n")
+        write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/config/bill'; ReloaderBill.label }\n")
+        write('server.rb', "$reloader_meanwhile.call\n")
+        boot
+        in_project { @front = Padrino.application }
+        program = $PROGRAM_NAME
+        $PROGRAM_NAME = "#{@dir}/server.rb"
+        visits = -> { bodies('/bill').tap { edit('config/bill.rb', 'one', 'two') } + bodies('/bill') }
+        $reloader_meanwhile = -> { @answer = Thread.new(&visits).value }
+        Padrino.stub(:called_from, $PROGRAM_NAME) { require "#{@dir}/server" }
+        assert_equal %w[one two], @answer
+      ensure
+        $PROGRAM_NAME = program
       end
 
       it 'should take the requests of a script that is a server itself for those of visitors' do
