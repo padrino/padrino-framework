@@ -189,12 +189,12 @@ module Padrino
 
           info = admin_info(record.class)
           key = record.public_send(column)
-          broken = info.broken_key?(column, key)
-          return broken if broken || (broken == false && key.to_s.casecmp?(typed))
+          # The ORM can read another id into the text, such as 12 for "12a".
+          # ceiling: refuses another text for the same key, such as "10:00" for 10:00:00; compare by the key's type if such keys matter.
+          return true unless key.to_s.casecmp?(typed)
 
-          # Another text can be the same key, such as that of a time, or one that the ORM read into it: 12 for "12a", or true
-          # for any text where MySQL's tinyint(1) holds the keys.
-          key == true || !info.holds?(column, typed)
+          broken = info.broken_key?(column, key)
+          broken.nil? ? !info.holds?(column, typed) : broken
         end
 
         # A message for each column whose text is too long. +held+ has what they held before the form's values were set.
