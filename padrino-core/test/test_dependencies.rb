@@ -151,6 +151,8 @@ describe 'Dependencies' do
     after do
       Padrino.clear!
       Padrino::Reloader.enabled = @enabled
+      # Or a later test's reload takes them for files that a request required.
+      $LOADED_FEATURES.reject! { |file| file.start_with?(Padrino.root('fixtures/dependencies/')) }
       Padrino::Logger::Config[:test] = @log_level
       Padrino::Logger.setup!
     end
