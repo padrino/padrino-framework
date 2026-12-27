@@ -181,6 +181,18 @@ describe 'ModelInfo' do
     %i[MockManager MockStaff].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
   end
 
+  it "should read a column that Sequel has no reader for, and the model's own reader of another" do
+    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id method tap price])[:things])) do
+      plugin :dirty
+      def price; "#{super} EUR"; end
+      def label; 'thing'; end
+    end
+    model.columns << :initial_value # of a plugin
+    record = model.call(id: 1, method: 'cash', tap: nil, price: 5, initial_value: 3)
+    read = %i[id method tap price label initial_value].to_h { |name| [name, info(model).value(record, name)] }
+    assert_equal({ id: 1, method: 'cash', tap: nil, price: '5 EUR', label: 'thing', initial_value: 3 }, read)
+  end
+
   it 'should know the column that says which class a record is of' do
     things = Sequel.mock(columns: %i[id type kind])[:things]
     assert_nil info(Class.new(Sequel::Model(things))).inheritance_column

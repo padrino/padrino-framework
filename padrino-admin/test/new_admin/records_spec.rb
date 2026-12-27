@@ -236,6 +236,17 @@ describe 'Deleting' do
     assert_equal ['2 parcels were deleted.', [3]], [delete('parcels', %w[2 5]), left('parcels')], 'the database deletes 5 with 2'
   end
 
+  it 'shows and saves a column that has the name of a method of every record' do
+    yes_or_no = ON_SEQUEL ? :update : :remove # Active Record refuses that one
+    run_sql %(INSERT INTO rights (method, "values", "#{yes_or_no}", token_hash) VALUES ('GET', 'one', 1, 'xyzzy'), ('PUT', 'one', 1, 'xyzzy'))
+    pages = %w[rights rights/show/1 rights/edit/1 rights/new].map { |page| visit("/admin/#{page}").to_s }
+    assert_equal([[true, true, false]] * 3, pages.first(3).map { |page| %w[GET one xyzzy].map { |text| page.include?(text) } })
+    save('/admin/rights/new', 'right[method]' => 'POST', "right[#{yes_or_no}]" => '1')
+    save('/admin/rights/edit/2', 'right[method]' => 'PATCH', "right[#{yes_or_no}]" => '0')
+    save('/admin/rights/edit/1')
+    assert_equal [['GET', 'one', 1], ['PATCH', 'one', 0], ['POST', nil, 1]], stored(%(SELECT method, "values", "#{yes_or_no}" FROM rights ORDER BY id))
+  end
+
   it "never deletes the person's own account" do
     refused = "You can't delete your own account."
     question = visit('/admin/accounts/delete?ids[]=1&ids[]=2').at_css('#admin-delete')

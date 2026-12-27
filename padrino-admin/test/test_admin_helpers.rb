@@ -132,7 +132,7 @@ describe 'The helpers of the new admin' do
   it 'should let the later dates of a row take two lines' do
     row = record(title: 'A', sent_at: Time.utc(2026, 3, 4), note: 'x', paid_on: Date.new(2026, 3, 5), closed_at: nil)
     view.instance_variable_set(:@_admin_list, stub(records: [row], state: nil))
-    view.stubs(admin_info: stub(kind: nil))
+    view.stubs(admin_info: Padrino::Admin::ModelInfo.new(row.class).tap { |info| info.stubs(kind: nil) })
     columns = row.members
     wrapped = columns.drop(1).select { |column| Nokogiri::HTML("<table><tr>#{view.admin_list_cell(row, column, columns)}</tr></table>").at_css('td')['class'].split.include?('text-wrap') }
     assert_equal %i[paid_on], wrapped

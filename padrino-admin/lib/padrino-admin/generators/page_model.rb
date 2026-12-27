@@ -43,6 +43,13 @@ module Padrino
           orm == :sequel ? "#{klass_name}.dataset" : all
         end
 
+        # The key of the record in the variable +record+, as code.
+        def key_of(record)
+          return "#{record}.#{key_name}" if key_name.to_s.match?(/\A[a-z_]\w*\z/i) && (info.nil? || info.reader?(key_name))
+
+          "#{record}[#{key_name.to_sym.inspect}]"
+        end
+
         # First text/string column suitable as a display label and show link. A key, such as a
         # UUID that points at another record, would name the wrong one, and the class of a record all of them.
         def display_column

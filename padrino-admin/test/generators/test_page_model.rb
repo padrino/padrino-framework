@@ -198,6 +198,15 @@ describe 'PageModel' do
     assert_equal %w[author_id country_id], things.filterable_columns
   end
 
+  it 'should read a key by its column when its name is no method for that' do
+    read = [:id, :code, :hash, :'customer id'].map do |key|
+      Object.send(:remove_const, :PagedThing) if Object.const_defined?(:PagedThing, false)
+      Object.const_set(:PagedThing, Class.new(Sequel::Model(Sequel.mock(columns: [key, :title])[:things])) { set_primary_key key })
+      Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel).key_of('@record')
+    end
+    assert_equal ['@record.id', '@record.code', '@record[:hash]', '@record[:"customer id"]'], read
+  end
+
   it 'should write a page for columns whose names need quotes' do
     mongoid_model(:PagedThing, _id: String, 'first name': String, '2nd-price': BigDecimal)
     root = Dir.mktmpdir

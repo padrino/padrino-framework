@@ -85,7 +85,7 @@ module Padrino
 
         def admin_link_child(model, record)
           state = admin_linked_page(model)[:detail]
-          state = nil unless state && admin_info(model).kind(state) == :enum && record.public_send(state)
+          state = nil unless state && admin_info(model).kind(state) == :enum && admin_info(model).value(record, state)
           { name: admin_linked_label(record), path: admin_link_path(model, :show, id: admin_record_key(record)),
             detail: (admin_value(record, state) if state), time: (record.created_at if record.respond_to?(:created_at)) }
         end
@@ -94,10 +94,11 @@ module Padrino
         # account may open, and "#" with the key without a record. On a list, one query for each column loads the
         # records that all its rows link to.
         def admin_link_to_record(record, column, target)
-          key = record.public_send(column)
+          info = admin_info(record.class)
+          key = info.value(record, column)
           unless admin_link_known(target).key?(key.to_s)
             rows = admin_listed&.records&.include?(record) ? admin_listed.records : [record]
-            admin_link_records(target, rows.map { |row| row.public_send(column) })
+            admin_link_records(target, rows.map { |row| info.value(row, column) })
           end
           path = admin_link_path(target, :show, id: key) if admin_link_known(target)[key.to_s]
           name = admin_link_name(target, key)

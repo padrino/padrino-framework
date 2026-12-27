@@ -27,6 +27,8 @@ class Buyer < ActiveRecord::Base
   end
 end
 
+class Right < ActiveRecord::Base; end
+
 class Team < ActiveRecord::Base
   has_many :sales
 end

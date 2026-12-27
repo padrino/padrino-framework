@@ -43,7 +43,7 @@ module Padrino
         #
         def admin_record_label(record, attribute = nil, limit: ViewHelpers::LABEL_LIMIT)
           named = attribute && !%w[id _id].include?(attribute.to_s) && record.respond_to?(attribute)
-          text = admin_short_text(record.public_send(attribute), limit: limit) if named
+          text = admin_short_text(admin_info(record.class).value(record, attribute), limit: limit) if named
           text.to_s.empty? ? "##{admin_short_text(admin_record_key(record), limit: limit)}" : text
         end
 
@@ -79,7 +79,7 @@ module Padrino
         # The value of a column. Ruby can't count with a BSON::Decimal128, so it is a BigDecimal here, or the text MongoDB has
         # for one that would take a line of digits.
         def admin_read(record, column)
-          value = record.public_send(column)
+          value = admin_info(record.class).value(record, column)
           return value unless value.respond_to?(:to_big_decimal)
 
           number = value.to_big_decimal
@@ -125,8 +125,8 @@ module Padrino
         end
 
         def admin_record_key(record)
-          key = admin_info(record.class).key
-          key.is_a?(Array) ? key.map { |name| record.public_send(name) } : key && record.public_send(key)
+          info = admin_info(record.class)
+          info.key.is_a?(Array) ? info.key.map { |name| info.value(record, name) } : info.key && info.value(record, info.key)
         end
 
         # A record's kind and its label, such as "Order #10338".
@@ -158,7 +158,7 @@ module Padrino
 
         # One record that can't give its name must not take the whole page down.
         def admin_try_text(record, attribute)
-          admin_short_text(record.public_send(attribute))
+          admin_short_text(admin_info(record.class).value(record, attribute))
         rescue StandardError
           ''
         end

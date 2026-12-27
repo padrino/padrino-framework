@@ -5,6 +5,7 @@ ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:'
 ActiveRecord::Schema.verbose = false
 ActiveRecord::Schema.define do
   create_table(:accounts) { |t| %i[name surname email crypted_password role].each { |name| t.string name }; t.integer :firm_id }
+  create_table(:rights) { |t| %i[method values token_hash].each { |name| t.string name }; t.boolean :remove }
   create_table(:holdings) { |t| t.string :title }
   %i[memos leases badges].each { |name| create_table(name) { |t| t.string :title; t.integer :holding_id; t.foreign_key :holdings, on_delete: :cascade if name == :badges } }
   create_table(:firms) { |t| t.string :title; t.integer :holding_id }

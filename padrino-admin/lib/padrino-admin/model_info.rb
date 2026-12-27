@@ -82,6 +82,21 @@ module Padrino
         end
       end
 
+      # The value of a column, or of another reader, of +record+.
+      def value(record, name)
+        reader?(name) ? record.public_send(name) : record[name.to_sym]
+      end
+
+      # Whether the record's method +name+ is what reads that column. Sequel defines none for a column with the name of a
+      # method that every model has: there, reading a column called method would call that one. Its own +id+ reads
+      # the column.
+      def reader?(name)
+        return true unless orm == :sequel && name.to_s != 'id' && columns.include?(name.to_s) && model.method_defined?(name)
+
+        owner = model.instance_method(name).owner
+        !(owner >= ::Sequel::Model || owner.name.to_s.start_with?('Sequel::Plugins::'))
+      end
+
       # What the values of +column+ are when they don't say it themselves: an :enum, a :boolean, a :link to a record,
       # a time of day (:clock), or nil.
       def kind(column)

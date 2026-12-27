@@ -27,7 +27,7 @@
     @record = <%= @orm.build %>
     if admin_save(@record, params[:<%= @orm.name_param %>])
       flash[:success] = admin_saved(@record)
-      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= @orm.key_of('@record') %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
     else
       @page_title = pat(:add_model, model: admin_model_word(:<%= @orm.name_singular %>))
       render '<%= @orm.name_plural %>/new'
@@ -65,7 +65,7 @@
     @page_title = pat(:edit_record, record: @record_name)
     if admin_save(@record, params[:<%= @orm.name_param %>])
       flash[:success] = admin_saved(@record)
-      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: @record.<%= @orm.key_name %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
+      redirect params[:save_and_continue] ? url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= @orm.key_of('@record') %>)) : admin_list_url(:<%= @orm.name_plural %>, @record)
     else
       render '<%= @orm.name_plural %>/edit'
     end

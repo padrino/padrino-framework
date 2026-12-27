@@ -220,7 +220,7 @@ module Padrino
         # The first record of the list that has a value in +column+.
         def admin_list_sample(column)
           (@_admin_list_samples ||= {}).fetch(column.to_s) do |name|
-            @_admin_list_samples[name] = admin_listed && admin_listed.records.find { |record| !record.public_send(name).nil? }
+            @_admin_list_samples[name] = admin_listed && admin_listed.records.find { |record| !admin_info(record.class).value(record, name).nil? }
           end
         end
 

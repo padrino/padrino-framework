@@ -5,6 +5,21 @@ module Padrino
       # Helpers for the fields of the forms of a new admin: their labels, menus and errors.
       #
       module FieldHelpers
+        # What a form's fields show for a column of the record (see {ModelInfo#value}).
+        module FieldValues
+          protected
+
+          def field_value(field)
+            @object.respond_to?(field) ? ModelInfo.new(@object.class).value(@object, field) : ''
+          end
+        end
+        private_constant :FieldValues
+
+        # @api private
+        def builder_instance(object, options = {})
+          super.extend(FieldValues)
+        end
+
         ##
         # Returns the label's text of +column+, which says so when the model always requires a value.
         #
@@ -33,7 +48,7 @@ module Padrino
         def admin_field_options(form, column, options = {})
           # The list of errors takes the focus.
           options = options.reject { |name, _| name == :autofocus } if form.object.errors.any?
-          value = form.object.public_send(column)
+          value = admin_info(form.object.class).value(form.object, column)
           raw = value.is_a?(String) && value.encoding == Encoding::BINARY && !value.ascii_only?
           options = { value: value.dup.force_encoding(Encoding::UTF_8) }.merge(options) if raw
           options = { disabled: true }.merge(options) if admin_own_role?(form.object, column) || admin_fixed?(form.object, column)
@@ -64,9 +79,9 @@ module Padrino
           choices, value, blank =
             case info.kind(column)
             when :enum then [admin_choices(record.class, column), admin_enum_name(record, column), pat(:not_set)]
-            when :boolean then [admin_choices(record.class, column), record.public_send(column).to_s, pat(:not_set)]
-            when :link then [admin_link_options(info.link(column)), record.public_send(column).to_s, true]
-            else [access_control.roles.map { |role| [role.to_s, role.to_s] }, record.public_send(column).to_s, false]
+            when :boolean then [admin_choices(record.class, column), info.value(record, column).to_s, pat(:not_set)]
+            when :link then [admin_link_options(info.link(column)), info.value(record, column).to_s, true]
+            else [access_control.roles.map { |role| [role.to_s, role.to_s] }, info.value(record, column).to_s, false]
             end
           return admin_field_key(form, column, options) unless choices
 
@@ -147,7 +162,7 @@ module Padrino
         # The box for the key of a link that has no menu.
         def admin_field_key(form, column, options)
           info = admin_info(form.object.class)
-          key = form.object.public_send(column).to_s
+          key = info.value(form.object, column).to_s
           target = info.link(column)
           if !admin_names_open?(target)
             hints = [pat(:cannot_open, page: admin_page_name(admin_linked_page(target)[:controller]))]

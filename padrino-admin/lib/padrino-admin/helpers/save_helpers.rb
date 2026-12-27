@@ -47,7 +47,7 @@ module Padrino
 
           info = admin_info(record.class)
           links = info.link_columns.values.uniq.select { |column| record.respond_to?(column) && !info.enum?(column) }
-          linked = links.to_h { |column| [column, record.public_send(column).to_s] }
+          linked = links.to_h { |column| [column, info.value(record, column).to_s] }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
           values = admin_save_listed(record, values, fields, problems).reject { |column, typed| admin_save_unchanged?(record, column, typed) }
@@ -109,7 +109,7 @@ module Padrino
           info = admin_info(record.class)
           return false unless typed.is_a?(String) && typed.valid_encoding? && info.columns.include?(column) && record.respond_to?(column)
 
-          value = info.enum?(column) ? admin_enum_name(record, column) : record.public_send(column)
+          value = info.enum?(column) ? admin_enum_name(record, column) : info.value(record, column)
           if value.nil? || (value == '' && info.enum?(column))
             # A check box says no without a value too. Where the column takes no blank, this is the time to set one.
             return info.optional?(column) if typed.empty?
@@ -188,7 +188,7 @@ module Padrino
           return false if typed.empty? || typed == before
 
           info = admin_info(record.class)
-          key = record.public_send(column)
+          key = info.value(record, column)
           # The ORM can read another id into the text, such as 12 for "12a".
           # ceiling: refuses another text for the same key, such as "10:00" for 10:00:00; compare by the key's type if such keys matter.
           return true unless key.to_s.casecmp?(typed)

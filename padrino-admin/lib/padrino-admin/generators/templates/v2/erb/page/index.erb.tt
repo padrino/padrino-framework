@@ -38,12 +38,12 @@
         <tbody>
           <%% @list.records.each do |record| %>
             <%% name = <%= label %> %>
-            <tr id="<%%= h("row-#{record.<%= @orm.key_name %>}") %>">
+            <tr id="<%%= h("row-#{<%= @orm.key_of('record') %>}") %>">
               <%%= content_tag :td, admin_list_check_box(record, name), class: 'admin-check' if selectable %>
               <%% columns.each do |column| %>
-                <%%= admin_list_cell(record, column, columns, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: record.<%= @orm.key_name %>))) %>
+                <%%= admin_list_cell(record, column, columns, link: url(:<%= @orm.name_plural %>, :show, admin_list_params(id: <%= @orm.key_of('record') %>))) %>
               <%% end %>
-              <td class="admin-actions text-end d-none d-sm-table-cell"><a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: record.<%= @orm.key_name %>)) %>" aria-label="<%%= h("#{pat(:edit)} #{name}") %>"><%%= h(pat(:edit)) %></a></td>
+              <td class="admin-actions text-end d-none d-sm-table-cell"><a href="<%%= url(:<%= @orm.name_plural %>, :edit, admin_list_params(id: <%= @orm.key_of('record') %>)) %>" aria-label="<%%= h("#{pat(:edit)} #{name}") %>"><%%= h(pat(:edit)) %></a></td>
             </tr>
           <%% end %>
         </tbody>

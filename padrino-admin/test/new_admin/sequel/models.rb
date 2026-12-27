@@ -28,6 +28,8 @@ class Buyer < Sequel::Model
   end
 end
 
+class Right < Sequel::Model; end
+
 class Team < Sequel::Model
   one_to_many :sales
 end

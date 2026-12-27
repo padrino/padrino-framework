@@ -125,7 +125,7 @@ module Padrino
           title, detail = page.values_at(:title, :detail)
           detail = nil if detail && enum_only && admin_info(record.class).kind(detail) != :enum
           { name: admin_record_label(record, title), path: admin_page_path(page, :show, id: admin_record_key(record)),
-            detail: (admin_value(record, detail) unless detail.nil? || record.public_send(detail).nil?) }
+            detail: (admin_value(record, detail) unless detail.nil? || admin_info(record.class).value(record, detail).nil?) }
         end
 
         def admin_dashboard_warn(name, error)

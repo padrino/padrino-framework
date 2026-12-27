@@ -30,7 +30,7 @@ end
 
 # The project, and what its developer changed in it.
 module Shop
-  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job holding firm boss booking].freeze
+  PAGES = %w[country buyer sale letter claim visit parcel page title text metric blog/note draft item product year detail log event job holding firm boss booking right].freeze
 
   # What templates, controllers or Ruby have something of their own for; for each a table with a title, a model and a page.
   NAMES = %w[column name page_title request response layout case record record_name list flash param setting env app option field form url link klass
