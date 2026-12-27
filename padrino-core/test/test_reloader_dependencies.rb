@@ -1655,7 +1655,7 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[line new true], bodies('/line', '/paid', '/kept')
     end
 
-    it 'should leave a class to the request that requires it, with a part that opens it again' do
+    it 'should load a class again that a request required, with a part that opens it again' do
       write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  require_relative 'rate/word'\nend\n")
       write('services/rate/word.rb', "class ReloaderRate\n  def self.word; 'old'; end\nend\n")
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/services/rate'; ReloaderRate.word }\n")
@@ -1663,10 +1663,76 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old], bodies('/rate')
       edit_order
       assert_equal %w[new], bodies('/order')
-      refute Object.const_defined?(:ReloaderRate, false)
       assert_equal %w[old], bodies('/rate')
       edit('services/rate/word.rb', 'old', 'edited')
       assert_equal %w[edited], bodies('/rate')
+    end
+
+    it 'should load again what an object that stays had a request load once' do
+      initializer(<<-RUBY)
+        module ReloaderPrinter
+          def self.pdf; @pdf ||= (require '#{@dir}/services/pdf') && ReloaderPdf.new; end
+          def self.page; @page ||= load('#{@dir}/services/page.rb'); ReloaderPage; end
+          def self.task; @task ||= load('#{@dir}/services/task.rake'); ReloaderTask; end
+        end
+      RUBY
+      write('services/pdf.rb', <<-RUBY)
+        require_relative 'pdf/font'
+        class ReloaderFont; def self.size; '9'; end; end
+        class ReloaderPdf; def draw; ReloaderFont::NAME + ReloaderFont.size + ReloaderOrder.new.label; end; end
+      RUBY
+      write('services/pdf/font.rb', "class ReloaderFont; NAME = 'Arial'; end\n")
+      write('services/page.rb', "class ReloaderPage; def self.to_s; ReloaderOrder.new.label; end; end\n")
+      write('services/task.rake', "ReloaderRuns << 1\nclass ReloaderTask; def self.to_s; ReloaderOrder.new.label; end; end\n")
+      write('app/controllers/pdf.rb', "ReloaderShop::App.get(:pdf) { [ReloaderPrinter.pdf.draw, ReloaderPrinter.page, ReloaderPrinter.task].join(' ') }\n")
+      start
+      assert_equal ['Arial9old old old'], bodies('/pdf')
+      edit_order
+      assert_equal ['Arial9new new new'], bodies('/pdf')
+      edit_order('new', 'last')
+      assert_equal ['Arial9last last last'], bodies('/pdf')
+      assert_equal [1], ReloaderRuns
+    end
+
+    it 'should load what a request had required for the next one that needs it, whichever that is' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate < Struct.new(:amount); require_relative 'rate_tax'; end\n")
+      write('services/rate_tax.rb', "class ReloaderRate; def self.tax; ReloaderOrder.new.label; end; end\n")
+      write('Gem/part.rb', "require_relative '../services/rate'\nmodule ReloaderPart; def self.tax; ReloaderRate.tax; end; end\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/services/rate'; ReloaderRate.tax }\n")
+      write('Gem/controllers/rate.rb', "ReloaderGem.get(:rate) { require_relative '../part'; ReloaderPart.tax }\n")
+      start
+      assert_equal %w[old old], bodies('/rate', '/Gem/rate')
+      edit_order
+      assert_equal %w[new new], bodies('/Gem/rate', '/rate')
+      write('services/rate.rb', "class ReloaderRate < ReloaderOrder; require_relative 'rate_tax'; end\n")
+      assert_equal %w[new new], bodies('/Gem/rate', '/rate')
+      edit_order('new', 'last')
+      assert_equal %w[last last], bodies('/Gem/rate', '/rate')
+    end
+
+    it 'should show the error of a file that a request requires to that request only' do
+      write('services/rate.rb', "class ReloaderRate; def self.of; 'rate'; end; end\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/services/rate'; ReloaderRate.of }\n")
+      start
+      assert_equal %w[rate], bodies('/rate')
+      edit('services/rate.rb', "'rate'; end", "'late'; end; reloader_missing")
+      assert_equal %w[old], bodies('/order')
+      assert_raises(NameError) { visit('/rate') }
+      edit('services/rate.rb', '; reloader_missing', '')
+      assert_equal %w[late old], bodies('/rate', '/order')
+    end
+
+    it 'should find what a line of config has autoload find, once a request runs that line' do
+      write('services/rate.rb', "class ReloaderRate; def self.of; ReloaderOrder.new.label; end; end\n")
+      write('config/rate.rb', "autoload :ReloaderRate, '#{@dir}/services/rate'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/config/rate'; ReloaderRate.of }\n")
+      start
+      assert_equal %w[old], bodies('/rate')
+      edit_order
+      assert_equal %w[new], bodies('/rate')
+      edit_order('new', 'last')
+      assert_equal %w[last], bodies('/rate')
     end
 
     it 'should run files again that a request loaded by autoload, or that a file no longer requires' do
