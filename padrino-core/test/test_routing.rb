@@ -341,6 +341,46 @@ describe 'Routing' do
     assert_equal 'nr=5', body
   end
 
+  it 'should not pass a query list or hash as an optional capture the path left empty' do
+    mock_app do
+      get('/posts(/:page)?') { |page| "page=#{page.inspect}:#{params[:page].inspect}" }
+      get('/items/?:id?') { |id| "id=#{id.inspect}" }
+      get('/two(/:a)?(/:b)?') { |a, b| "a=#{a.inspect} b=#{b.inspect}" }
+      get(%r{/rx(?:/(?<id>\d+))?}) { |id| "rx=#{id.inspect}" }
+      get('/files/*') { |path| "path=#{path.inspect}" }
+      controller :shop do
+        get(:index, with: :'id?') { |id| "shop=#{id.inspect}" }
+      end
+    end
+
+    get '/posts?page[]=1&page[]=2'
+    assert_equal 200, status
+    assert_equal 'page=nil:["1", "2"]', body
+    get '/posts?page[]=1'
+    assert_equal 'page=nil:["1"]', body
+    get '/posts?page[a]=1'
+    assert_match(/\Apage=nil:\{"a" ?=> ?"1"\}\z/, body)
+    get '/posts?page=3'
+    assert_equal 'page="3":"3"', body
+    get '/posts/2?page[]=1&page[]=2'
+    assert_equal 'page="2":"2"', body
+    get '/posts'
+    assert_equal 'page=nil:nil', body
+
+    get '/items?id[]=1&id[]=2'
+    assert_equal 'id=nil', body
+    get '/two?a[]=1&a[]=2&b=3'
+    assert_equal 'a=nil b="3"', body
+    get '/rx?id[]=1&id[]=2'
+    assert_equal 'rx=nil', body
+    get '/rx/7?id[]=1&id[]=2'
+    assert_equal 'rx="7"', body
+    get '/shop/?id[]=1&id[]=2'
+    assert_equal 'shop=nil', body
+    get '/files/a/b?splat[]=x'
+    assert_equal 'path="a/b"', body
+  end
+
   it 'should accept regexp routes' do
     mock_app do
       get(%r{/fob|/baz}) { 'regexp' }
