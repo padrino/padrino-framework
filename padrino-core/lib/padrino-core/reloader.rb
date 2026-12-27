@@ -517,6 +517,9 @@ module Padrino
 
     # The names that Ruby may have looked for when it finds none in the module: there, in its ancestors, and around them.
     def looked_for(mod, name)
+      if mod.singleton_class? # inside <tt>class << self</tt>
+        mod = ::ObjectSpace.each_object(mod).find { |one| ::Module === one && module_call(one, :singleton_class).equal?(mod) } || mod
+      end
       module_call(mod, :ancestors).flat_map do |ancestor|
         *names = constant_name(ancestor).to_s.split('::')
         names.size.downto(1).map { |size| [*names.first(size), name].join('::') }
@@ -1088,8 +1091,8 @@ module Padrino
         file = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
         file = file[EVALUATED, :file] || file if file
         if feature
-          # Ruby only knows the last file that said so. (#remove_from isn't one.)
-          autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq)
+          # Ruby only knows the last file that said so, which can be this one (see #remove_from and #renew_autoloads).
+          autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq) unless file == __FILE__
           next
         end
         value = get.bind_call(namespace, name, false)

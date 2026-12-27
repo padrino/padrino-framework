@@ -1781,15 +1781,19 @@ describe 'Reloading models and other dependencies' do
           def self.pdf; load('pdf'); ReloaderPay::Pdf.label; end
           def self.csv; load('csv'); ReloaderPay::Csv.label; end
         end
+        module ReloaderPay; class << self; def own; Pdf.label; end; end; end
       RUBY
       write('services/base.rb', "module ReloaderPay; class Base; def self.label; name[/\\w+$/] + ReloaderOrder.new.label; end; end; end\n")
       write('services/pdf.rb', "require_relative 'base'\nmodule ReloaderPay; class Pdf < Base; end; end\n")
       write('services/csv.rb', "module ReloaderPay; class Csv; def self.label; 'Csv' + ReloaderOrder.new.label; end; end; end\n")
-      write('app/controllers/pay.rb', "ReloaderShop::App.get(:pdf) { ReloaderPrinter.pdf }\nReloaderShop::App.get(:csv) { ReloaderPrinter.csv }\n")
+      write('app/controllers/pay.rb', "ReloaderShop::App.get(:pdf) { ReloaderPrinter.pdf }\nReloaderShop::App.get(:csv) { ReloaderPrinter.csv }\nReloaderShop::App.get(:own) { ReloaderPay.own }\n")
       start
       assert_equal %w[Pdfold Csvold], bodies('/pdf', '/csv')
       edit_order
       assert_equal %w[Csvnew Pdfnew], bodies('/csv', '/pdf')
+      edit_order('new', 'other')
+      assert_equal %w[Pdfother], bodies('/own')
+      edit_order('other', 'new')
       { 'class Pdf' => 'class Pfd', 'Pfd' => 'Pdf' }.each { |from, to| edit('services/pdf.rb', from, to) && (to == 'Pdf' ? visit('/pdf') : assert_raises(NameError) { visit('/pdf') }) }
       source = File.read("#{@dir}/services/pdf.rb")
       File.delete("#{@dir}/services/pdf.rb")

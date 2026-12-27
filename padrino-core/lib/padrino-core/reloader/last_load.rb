@@ -34,7 +34,7 @@ module Padrino
       # The files that may come with nothing that runs again (see Reloader#adrift_files).
       attr_reader :adrift
 
-      # The constants of the files that requests required, by their path, with the file that +autoload+ is to find.
+      # The constants of the files that requests required, by their path, with that file (see Reloader#require_again).
       attr_reader :left
 
       ##

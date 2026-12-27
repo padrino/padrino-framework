@@ -11,7 +11,8 @@ module Padrino
         begin
           super
         rescue NameError => e
-          e.set_backtrace(e.backtrace.drop_while { |line| line.start_with?(__FILE__) }) # show the line that names it
+          own = e.backtrace.index { |line| line.start_with?(__FILE__) } # JRuby has one of its own ahead of it
+          e.set_backtrace(e.backtrace.drop(own + 1)) if own # it starts with the line that names the constant
           raise
         end
       end
