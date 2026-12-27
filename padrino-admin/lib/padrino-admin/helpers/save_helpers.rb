@@ -17,6 +17,7 @@ module Padrino
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
         # were sent. The page of a saved record says which fields somebody changed, in +changed_fields+ (see application.js), and
         # the other columns stay as they are: what a field can't show, and what somebody else saved since the page opened.
+        # A value that the action puts into +values+ itself is always set.
         # Without JavaScript it doesn't say, and each field is compared with what the record shows. Returns whether it was saved;
         # if not, the record's errors say why.
         # Besides what the model validates, those can be:
