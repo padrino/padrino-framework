@@ -1311,7 +1311,12 @@ module Padrino
         if params.key?(:captures)
           params.delete(:captures)
         else
-          params.values_at(*route.matcher.names).flatten
+          # The path can give several values for a name (a splat, or a name used twice). A capture that it
+          # left empty is one value for the block, so a list of the query or the body can't fill it with more.
+          route.matcher.names.flat_map do |name|
+            values = [params[name]].flatten
+            values.size == 1 || @_path_params.key?(name) ? values : [nil]
+          end
         end
       end
     end
