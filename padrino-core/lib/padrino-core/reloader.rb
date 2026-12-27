@@ -1044,9 +1044,11 @@ module Padrino
       constants.bind_call(namespace, false).each do |name|
         path = "#{prefix}#{name}"
         feature = autoload.bind_call(namespace, name, false)
-        file  = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
-        file  = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
-        file  = file[EVALUATED, :file] || file if file
+        file = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
+        # Ruby 3.1 and older have none for what +autoload+ would find, once something required that file.
+        file ||= "#{autoloads[path].feature.delete_suffix('.rb')}.rb" if autoloads.key?(path)
+        file = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
+        file = file[EVALUATED, :file] || file if file
         if feature
           # Ruby only knows the last file that said so. (#remove_from isn't one.)
           autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq - [__FILE__]) unless file == __FILE__
