@@ -1111,12 +1111,17 @@ module Padrino
     #
     def module_names
       name_of = MODULE_METHODS[:name]
-      ::ObjectSpace.each_object(::Module).each_with_object(Hash.new { |names, prefix| names[prefix] = [] }) do |mod, names|
+      listed_modules.each_with_object(Hash.new { |names, prefix| names[prefix] = [] }) do |mod, names|
         prefix, colons, name = name_of.bind_call(mod).to_s.rpartition('::')
         names[prefix + colons] << name.to_sym if name.match?(/\A[[:upper:]][[:word:]]*\z/)
       end
-    rescue StandardError # JRuby 10 calls the +hash+ of each one, which a class can define with arguments
-      {}
+    end
+
+    def listed_modules
+      ::ObjectSpace.each_object(::Module).to_a
+    rescue ArgumentError # JRuby 10 calls the +hash+ of each one, which a class can define with arguments
+      classes = [::BasicObject] # so all but the modules
+      classes.each { |parent| classes.concat(::Class.instance_method(:subclasses).bind_call(parent)) }
     end
 
     ##

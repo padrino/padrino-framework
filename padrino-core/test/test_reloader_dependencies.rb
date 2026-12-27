@@ -795,6 +795,7 @@ describe 'Reloading models and other dependencies' do
       Padrino::Reloader.lock!
       row = "module ReloaderMarks\n  class Row; extend ReloaderMacro; macro :paid, 1; end\n  private_constant :Row\nend\n"
       write('lib/reloader_row.rb', row)
+      write('lib/reloader_client.rb', "class ReloaderClient; def self.hash(key); key; end; end\n")
       boot
       write('models/reloader_order.rb', "class ReloaderOrder; end\n")
       reload
