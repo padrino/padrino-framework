@@ -1,6 +1,6 @@
 <%
   one = @orm.name_singular
-  label = "admin_record_label(record#{", :#{@orm.display_column.name}" if @orm.display_column})"
+  label = "admin_record_label(record#{", #{@orm.display_column.name.to_sym.inspect}" if @orm.display_column})"
 -%>
 <%%# The columns of the list. To change them, take a line out or add one, such as :id, with any column of the model.
      The first one links to the record. The controller says which ones sort. %>

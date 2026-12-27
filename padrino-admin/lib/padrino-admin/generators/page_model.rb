@@ -44,10 +44,10 @@ module Padrino
         end
 
         # First text/string column suitable as a display label and show link. A key, such as a
-        # UUID that points at another record, would name the wrong one.
+        # UUID that points at another record, would name the wrong one, and the class of a record all of them.
         def display_column
           shown_columns.find do |column|
-            !(%w[id _id] + TIMES).include?(column.name.to_s) && !enum?(column.name) && !linked?(column) && text_editable?(column.name) && text?(column)
+            !(%w[id _id] + TIMES + [info&.inheritance_column]).include?(column.name.to_s) && !enum?(column.name) && !linked?(column) && text_editable?(column.name) && text?(column)
           end
         end
 
@@ -110,10 +110,9 @@ module Padrino
         def column_fields
           names = columns.map { |column| column.name.to_s }
           secret = secret_columns.map { |column| column.name.to_s }
-          own = [info&.inheritance_column, info&.locking_column]
           super.reject do |field|
             name = field[:name].to_s
-            own.include?(name) || (secret.include?(name) && !field[:key]) || (info && names.include?(name) && !info.settable?(name))
+            [info&.inheritance_column, info&.locking_column].include?(name) || (secret.include?(name) && !field[:key]) || (info && names.include?(name) && !info.settable?(name))
           end
         end
 
@@ -156,9 +155,9 @@ module Padrino
           end
         end
 
-        # The columns a page can show: all but those that hold bytes or a secret.
+        # The columns a page can show: all but those that hold bytes, a secret or how often a record was saved.
         def shown_columns
-          columns.reject { |column| %i[binary blob].include?(type_name(column.type)) } - secret_columns
+          columns.reject { |column| %i[binary blob].include?(type_name(column.type)) || column.name.to_s == info&.locking_column } - secret_columns
         end
 
         # The column whose value links to the record in the list: its name, else its id, else one that isn't

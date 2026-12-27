@@ -25,7 +25,7 @@ describe 'PageModel' do
       klass.define_singleton_method(:fields) { fields.to_h { |field, type| [field.to_s, Struct.new(:name, :type).new(field.to_s, type)] } }
       klass.define_singleton_method(:relations) { relations }
       klass.define_singleton_method(:readonly_attributes) { ['sealed'] }
-      klass.attr_accessor(*fields.keys)
+      fields.each_key { |field| [field, :"#{field}="].each { |name| klass.define_method(name) { |*| nil } } } # attr_accessor refuses 'first name'
     end
   end
 
@@ -152,6 +152,17 @@ describe 'PageModel' do
     assert_equal %w[title], things.sortable_columns
   end
 
+  it 'should not name records by their class, nor show how often they were saved' do
+    things = Sequel.mock(columns: %i[id kind plate saves])[:things]
+    model = Object.const_set(:PagedThing, Class.new(Sequel::Model(things)) { plugin :single_table_inheritance, :kind; plugin :optimistic_locking, lock_column: :saves })
+    types = { id: %w[integer integer], kind: %w[string text], plate: %w[string text], saves: %w[integer integer] }
+    model.instance_variable_set(:@db_schema, types.transform_values { |type, db_type| { type: type.to_sym, db_type: db_type } })
+    things = Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel)
+    assert_equal 'plate', things.display_column.name.to_s
+    assert_equal [%w[plate], %w[kind plate]], [names(things.list_columns), names(things.record_columns)]
+    assert_nil things.detail_column
+  end
+
   it "should leave what a text field can't hold out of the form and the list" do
     listed = Struct.new(:name, :type, :array)
     { activerecord: [[:binary], [:json], [:string, true]], sequel: [[:blob], [:jsonb]], mongoid: [[Hash], [Array]] }.each do |orm, types|
@@ -185,6 +196,24 @@ describe 'PageModel' do
     assert_equal({ 'title' => :text_field, 'price' => :number_field, 'made_at' => :text_field, 'author_id' => :select, 'country_id' => :text_field,
                    'author_slug' => :text_field, 'subject_id' => :text_field }, things.column_fields.to_h { |field| [field[:name], field[:field_type]] })
     assert_equal %w[author_id country_id], things.filterable_columns
+  end
+
+  it 'should write a page for columns whose names need quotes' do
+    mongoid_model(:PagedThing, _id: String, 'first name': String, '2nd-price': BigDecimal)
+    root = Dir.mktmpdir
+    capture_io do
+      generate(:project, 'paged', "--root=#{root}", '-d=mongoid', '-e=erb')
+      generate(:admin_app, "--root=#{root}/paged")
+      generate(:admin_page, 'paged_thing', "--root=#{root}/paged")
+    end
+    controller, *views = %w[controllers/paged_things.rb views/paged_things/index.erb views/paged_things/_form.erb views/paged_things/show.erb].map { |file| File.read("#{root}/paged/admin/#{file}") }
+    assert_includes controller, %(title: :"first name", detail: :"2nd-price")
+    [controller, *views].each do |code|
+      refute_match(/:first name|:2nd/, code)
+      assert_match(/:"first name"/, code)
+    end
+  ensure
+    FileUtils.rm_rf(root) if root
   end
 
   it 'should write the page of a Mongoid model' do

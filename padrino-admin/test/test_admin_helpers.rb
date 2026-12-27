@@ -247,7 +247,7 @@ describe 'The helpers of the new admin' do
       end
       @note = Class.new do
         include document
-        attr_accessor :title, :author_id, :failure
+        attr_accessor :title, :author_id, :failure, :method # a column can have that name
         attr_reader :errors, :saved
 
         %i[name to_s].each { |said| define_singleton_method(said) { 'Note' } }

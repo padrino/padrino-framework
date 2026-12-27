@@ -165,8 +165,8 @@ module Padrino
           return typed unless typed.is_a?(String)
 
           if info.readable?(column, typed)
-            # A setter of the model's own can take other texts; those of the ORMs are in a module.
-            return typed if info.text?(column) || record.method("#{column}=").owner.is_a?(Class)
+            # A setter of the model's own can take other texts; those of the ORMs are in a module. A column can be called method.
+            return typed if info.text?(column) || ::Object.instance_method(:method).bind_call(record, "#{column}=").owner.is_a?(Class)
 
             text = typed.gsub(/\A[[:space:]]+|[[:space:]]+\z/, '')
             return if text.empty?

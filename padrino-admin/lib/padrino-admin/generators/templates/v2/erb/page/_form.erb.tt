@@ -8,7 +8,7 @@
   <div class="card-body">
 <% form_fields.each_with_index do |column, index| -%>
 <%
-  name = ":#{column[:name]}"
+  name = column[:name].to_sym.inspect
   label = "f.label #{name}, caption: admin_field_caption(f, #{model}, #{name})"
   autofocus = ', autofocus: true' if index == 0
   width = @orm.field_width(column)
