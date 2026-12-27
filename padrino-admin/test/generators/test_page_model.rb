@@ -170,6 +170,18 @@ describe 'PageModel' do
     assert_equal %w[title], names(Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel).form_columns)
   end
 
+  it 'should treat a column as an enum only when its names can be read, not when every record has a method of that name' do
+    model = Object.const_set(:PagedThing, Class.new(Sequel::Model(Sequel.mock(columns: %i[id title mood display])[:things])) do
+      plugin :enum
+      enum :mood, good: 'g', bad: 'b'
+      enum :display, wide: 'w', narrow: 'n'
+    end)
+    types = { id: %w[integer integer], title: %w[string varchar(50)], mood: %w[string varchar(9)], display: %w[string varchar(9)] }
+    model.instance_variable_set(:@db_schema, types.transform_values { |type, db_type| { type: type.to_sym, db_type: db_type } })
+    page = Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel)
+    assert_equal [%w[title display], %w[mood], %w[mood]], [page.searchable_columns, page.filterable_columns, page.change_columns.map(&:to_s)]
+  end
+
   it "should leave what a text field can't hold out of the form and the list" do
     listed = Struct.new(:name, :type, :array)
     { activerecord: [[:binary], [:json], [:string, true]], sequel: [[:blob], [:jsonb]], mongoid: [[Hash], [Array]] }.each do |orm, types|

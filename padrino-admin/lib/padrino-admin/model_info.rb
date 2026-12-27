@@ -271,7 +271,12 @@ module Padrino
 
       # Whether the column is for numbers or dates.
       def measure?(column)
-        (NUMBERS + TIMES).include?(type_name(column))
+        time?(column) || NUMBERS.include?(type_name(column))
+      end
+
+      # Whether the column is for dates or times.
+      def time?(column)
+        TIMES.include?(type_name(column))
       end
 
       ##

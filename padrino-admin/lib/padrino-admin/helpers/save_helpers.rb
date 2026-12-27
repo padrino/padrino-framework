@@ -13,6 +13,10 @@ module Padrino
         # @api private
         MISSING_COLUMN = /NOT NULL constraint failed: \w+\.(\w+)|null value in column "(\w+)"|(?:Column|Field) '(\w+)' (?:cannot be null|doesn't have a default)/.freeze
 
+        # What a browser takes as the value of a number's box.
+        # @api private
+        NUMBER = /\A-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?\z/i.freeze
+
         ##
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
         # were sent. A column isn't set when its field says what the record has now, so it keeps what a field can't show: a NULL,
@@ -117,21 +121,24 @@ module Padrino
             return typed == '0' && info.kind(column) == :boolean && info.nullable?(column)
           end
 
-          time = value.respond_to?(:strftime)
+          time = info.time?(column) || value.respond_to?(:strftime)
           admin_save_shown(info, column, value).map { |text| admin_save_plain(text, time) }.include?(admin_save_plain(typed, time))
         end
 
-        # The texts that a field can have for a +value+, by its type. A box of one line drops line breaks.
+        # The texts that a browser can send for a field that shows this +value+. In a box of one line it drops line breaks. What
+        # the column's kind of box can't show, such as a price that the model reads as "$9.50", leaves that box empty.
         def admin_save_shown(info, column, value)
-          return [value.to_s, value ? '1' : '0'] if [true, false].include?(value)
-          return [value.strftime('%T.%L')] if info.kind(column) == :clock && value.respond_to?(:strftime)
+          text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(admin_text_of_bytes(value)))
+          check = %w[1 true].include?(text) ? '1' : '0'
+          return [text, check] if info.kind(column) == :boolean
+          return [text] if info.long_text?(column)
 
-          text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(value))
-          texts = [text, *(text.delete("\r\n") unless info.long_text?(column))]
-          texts += %w[%Y-%m-%d %Y-%m-%dT%T].map { |format| value.strftime(format) } if value.respond_to?(:strftime)
-          texts << admin_safe_text(value.map { |item| Padrino::Helpers::TagHelpers.value_to_s(item) }.join(' ')) if value.is_a?(Array) # as a box of one line has it
-          texts << '' if value.respond_to?(:finite?) && !value.finite? # a box for a number or a date is empty then
-          texts
+          line = value.is_a?(Array) ? admin_safe_text(value.map { |item| Padrino::Helpers::TagHelpers.value_to_s(item) }.join(' ')) : text
+          time = datetime_value(value) if info.time?(column) || value.respond_to?(:strftime)
+          times = time.respond_to?(:strftime) ? %w[%Y-%m-%d %Y-%m-%dT%T %T.%L].map { |format| time.strftime(format) } : []
+          return times.last(1) if times.any? && info.kind(column) == :clock
+          empty = info.time?(column) ? times.empty? : info.measure?(column) && !line.match?(NUMBER)
+          [text, line.delete("\r\n"), *times, *('' if empty), *(check if [true, false].include?(value))]
         end
 
         # A browser sends a line break as two characters, and leaves out the zeros at the end of a time.

@@ -92,16 +92,33 @@ describe 'What an account may see and set' do
     assert_equal [['V', 'viewer', 'hashed:password123']], stored("SELECT name, role, crypted_password FROM accounts WHERE id = #{account_id('viewer')}")
   end
 
-  it 'keeps a text that the record reads as a list, unless it is changed' do
-    add :buyers, name: 'A', surname: 'red,blue'
-    Buyer.class_eval { def surname; super.to_s.split(','); end }
-    assert_equal 'red blue', visit('/admin/buyers/edit/1').at_css('[name="buyer[surname]"]')['value']
-    assert_equal 302, submit(shown.at_css('form.admin-form'), 'buyer[name]' => 'New').status
-    assert_equal [%w[New red,blue]], stored('SELECT name, surname FROM buyers')
-    save('/admin/buyers/edit/1', 'buyer[surname]' => 'green')
-    assert_equal [%w[green]], stored('SELECT surname FROM buyers')
+  # What a browser has in the box, by what the model reads for the column.
+  { 'title' => [%W[red\r blue], 'red blue'], 'units' => [true, ''], 'boxes' => ['$1.50', ''], 'sent_on' => ['01/15/2026', ''],
+    'sent_at' => ['15.01.2026', '2026-01-15T00:00'], 'opens_at' => ['half past nine', ''] }.each do |column, (value, box)|
+    it "keeps the #{column} of a record that reads it as #{value.inspect}, unless it is changed" do
+      add :parcels, title: "red\r\nblue", units: 1, boxes: 2, sent_on: '2026-01-15', sent_at: '2026-01-15 03:04:05', opens_at: '2000-01-01 09:30:00', code: 'A'
+      before = stored("SELECT #{column} FROM parcels")
+      reader = Parcel.instance_method(column)
+      Parcel.define_method(column) { value }
+      assert_equal 302, save('/admin/parcels/edit/1', "parcel[#{column}]" => box, 'parcel[code]' => 'B').status
+      assert_equal [before, [%w[B]]], [stored("SELECT #{column} FROM parcels"), stored('SELECT code FROM parcels')]
+      typed = { 'title' => 'red', 'units' => '7', 'boxes' => '7', 'sent_on' => '2026-02-01', 'sent_at' => '2026-02-01T01:00', 'opens_at' => '10:00' }[column]
+      assert_equal 302, save('/admin/parcels/edit/1', "parcel[#{column}]" => typed).status
+      refute_equal before, stored("SELECT #{column} FROM parcels")
+    ensure
+      reader.owner == Parcel ? Parcel.define_method(column, reader) : Parcel.send(:remove_method, column)
+    end
+  end
+
+  it 'saves a text of several lines that says the same as the list the record reads' do
+    add :sales, number: 'S', stage: 'packed', remarks: 'red,blue'
+    Sale.define_method(:remarks) { super().to_s.split(',') }
+    assert_equal 302, save('/admin/sales/edit/1', 'sale[number]' => 'T').status
+    assert_equal [%w[red,blue]], stored('SELECT remarks FROM sales')
+    save('/admin/sales/edit/1', 'sale[remarks]' => 'red blue')
+    assert_equal [['red blue']], stored('SELECT remarks FROM sales')
   ensure
-    Buyer.send(:remove_method, :surname)
+    Sale.send(:remove_method, :remarks)
   end
 
   it 'keeps the key of a saved record, also when the page has a field for the key of a new one' do

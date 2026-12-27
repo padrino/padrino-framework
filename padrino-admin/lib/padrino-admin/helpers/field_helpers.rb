@@ -50,8 +50,8 @@ module Padrino
           # The list of errors takes the focus.
           options = options.reject { |name, _| name == :autofocus } if form.object.errors.any?
           value = admin_info(form.object.class).value(form.object, column)
-          raw = value.is_a?(String) && value.encoding == Encoding::BINARY && !value.ascii_only?
-          options = { value: value.dup.force_encoding(Encoding::UTF_8) }.merge(options) if raw
+          text = admin_text_of_bytes(value)
+          options = { value: text }.merge(options) unless text.equal?(value)
           options = { disabled: true }.merge(options) if admin_own_role?(form.object, column) || admin_fixed?(form.object, column)
           return options if admin_field_errors(form.object, column).empty?
 
@@ -159,6 +159,13 @@ module Padrino
         end
 
         private
+
+        # The +value+, but as UTF-8 for text that the database gave as raw bytes.
+        def admin_text_of_bytes(value)
+          return value unless value.is_a?(String) && value.encoding == Encoding::BINARY && !value.ascii_only?
+
+          value.dup.force_encoding(Encoding::UTF_8)
+        end
 
         # The box for the key of a link that has no menu.
         def admin_field_key(form, column, options)
