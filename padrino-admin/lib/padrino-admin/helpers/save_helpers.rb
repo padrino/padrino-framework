@@ -15,9 +15,10 @@ module Padrino
 
         ##
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
-        # were sent. The page of a saved record sends only the fields that somebody changed (see application.js), so what a
-        # field can't show stays as it is, and so does what somebody else saved since the page opened. Without JavaScript a
-        # browser sends them all. Returns whether it was saved; if not, the record's errors say why.
+        # were sent. The page of a saved record says which fields somebody changed, in +changed_fields+ (see application.js), and
+        # the other columns stay as they are: what a field can't show, and what somebody else saved since the page opened.
+        # Without JavaScript it doesn't say, and each field is compared with what the record shows. Returns whether it was saved;
+        # if not, the record's errors say why.
         # Besides what the model validates, those can be:
         #
         # - a link to a record that doesn't exist, as a foreign key would refuse it, unless the record already had that link;
@@ -50,6 +51,7 @@ module Padrino
           linked = links.to_h { |column| [column, info.value(record, column).to_s] }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
+          values = admin_save_changed(info, values) unless Records.new?(record)
           (@_admin_sent ||= {}.compare_by_identity)[record] = values
           values = admin_save_listed(record, values, fields, problems).reject { |column, typed| admin_save_unchanged?(record, column, typed) }
           values = values.to_h { |column, typed| [column, admin_save_read(record, column, typed, problems)] }.reject { |_, value| value == :keep }
@@ -102,6 +104,21 @@ module Padrino
           names = left.first(5).map { |column, typed| "#{admin_short_text(column)}#{': []' if typed.respond_to?(:each)}" }
           Padrino.logger&.warn("The form of #{record.class} sent #{names.join(', ')}, which isn't saved: `fields` of admin_page doesn't have it")
           values.reject { |column, _| left.key?(column) }
+        end
+
+        # The names of the fields that the page says somebody changed, or nil if it doesn't say, as without JavaScript.
+        def admin_changed_fields
+          names = JSON.parse(request.POST['changed_fields'].to_s)
+          names if names.is_a?(Array) && names.all?(String)
+        rescue JSON::ParserError, EncodingError
+          nil
+        end
+
+        # The +values+ without the columns that nobody changed. What isn't a column goes to the model as it was sent: that
+        # can compare it with another field, as it does with a password that is typed twice.
+        def admin_save_changed(info, values)
+          changed = admin_changed_fields&.map { |name| name[/\[([^\]]*)/, 1] }
+          changed ? values.reject { |name, _| info.columns.include?(name) && !changed.include?(name) } : values
         end
 
         # Whether +typed+ is the text or the choice that the +record+ has already, or an empty text where it has no value.

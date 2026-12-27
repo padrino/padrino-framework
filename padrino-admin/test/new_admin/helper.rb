@@ -197,10 +197,10 @@ module ShopHelpers
   def submit(form, typed = {}, role = 'admin', env = {})
     pairs = fields(form).reject { |name, _| typed.key?(name) }
     if form.key?('data-sent') && form.at_css('[name=_method]')
-      # What application.js does: it leaves out what nobody changed.
-      sent = JSON.parse(form['data-sent'])
+      # What application.js does: it says what somebody changed.
       shown = form.css('[name]:not([type=hidden])').map { |field| field['name'] }
-      pairs.select! { |name, _| !shown.include?(name) || sent.include?(name) }
+      changed = JSON.parse(form['data-sent']) | typed.keys.map(&:to_s) | (pairs.map(&:first).grep(/\[/) - shown)
+      pairs << ['changed_fields', JSON.generate(changed)]
     end
     pairs += typed.flat_map { |name, value| [value].flatten.map { |one| [name, one] } }
     browser(role).post(form['action'], URI.encode_www_form(pairs), env)

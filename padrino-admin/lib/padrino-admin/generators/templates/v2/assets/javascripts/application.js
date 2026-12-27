@@ -87,14 +87,14 @@
     /* As it came: after Back, the browser has put what was typed in its fields, of which some can be outside of it. */
     var fresh = document.createElement('form');
     Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
-    fresh.reset();
+    HTMLFormElement.prototype.reset.call(fresh); /* a button can be named reset */
     var came = new FormData(fresh);
     var again = JSON.parse(editForm.getAttribute('data-sent')); /* the fields that this page answers, none when it was opened */
     var saved = again && !again.length ? values(fresh) : null;
-    /* For a saved record only the fields that somebody changed are sent, so it keeps what a field can't show, and what somebody
-       else saved since. One that was changed and put back is sent too: after Back, the record can have the change already. So is
-       one with hidden inputs alone, whose value is the page's own. On the answer to a save, such as one with an error, those
-       that were sent go again. A form that doesn't say which sends them all. */
+    /* The form says which fields somebody changed, for admin_save: a saved record keeps the rest, such as what a field can't
+       show, and what somebody else saved since. One that was changed and put back counts: after Back, the record can have the
+       change already. So does one with hidden inputs alone, whose value is the page's own, and on the answer to a save, such
+       as one with an error, what that one named. Without the list, admin_save takes every field. */
     var touched = {};
     var fieldOf = function (name) { return (/^[^[]+\[[^\]]*\]/.exec(name) || [])[0]; }; /* post[tags] for each post[tags][] */
     ['input', 'change'].forEach(function (type) {
@@ -108,14 +108,24 @@
       });
       return found;
     };
-    editForm.addEventListener('formdata', function (event) {
-      if (sending !== editForm || !again || !editForm.querySelector('[name="_method"]')) return;
+    var changed = function (data) {
       var shown = Array.prototype.filter.call(editForm.elements, function (field) { return field.type !== 'hidden'; }).map(function (field) { return fieldOf(field.name); });
       var before = parts(came);
-      var now = parts(event.formData);
-      Object.keys(now).forEach(function (field) {
-        if (touched[field] || again.indexOf(field) !== -1 || shown.indexOf(field) === -1 || JSON.stringify(now[field]) !== JSON.stringify(before[field])) return;
-        now[field].forEach(function (pair) { event.formData.delete(pair[0]); });
+      var now = parts(data);
+      return Object.keys(now).filter(function (field) {
+        return touched[field] || again.indexOf(field) !== -1 || shown.indexOf(field) === -1 || JSON.stringify(now[field]) !== JSON.stringify(before[field]);
+      });
+    };
+    editForm.addEventListener('formdata', function (event) {
+      if (sending === editForm && again) event.formData.append('changed_fields', JSON.stringify(changed(event.formData)));
+    });
+    /* After Back a browser restores a menu or a box as it was, also one that nobody changed: over what was saved since. */
+    window.addEventListener('pagehide', function () {
+      if (!again) return;
+      var kept = changed(new FormData(editForm));
+      editForm.querySelectorAll('select, [type="checkbox"], [type="radio"]').forEach(function (field) {
+        if (kept.indexOf(fieldOf(field.name)) === -1) field.setAttribute('autocomplete', 'off');
+        else field.removeAttribute('autocomplete');
       });
     });
     window.addEventListener('beforeunload', function (event) {

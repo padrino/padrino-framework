@@ -10,7 +10,7 @@ describe 'The helpers of the new admin' do
                       Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers,
                       *%i[View Text Record Value Field Link Save Delete List].map { |name| Padrino::Admin::Helpers.const_get("#{name}Helpers") }).tap do |object|
       page = { controller: :notes, title: :title, fields: %i[title author_id] }
-      object.stubs(current_account: nil, request: stub(controller: 'notes'), settings: stub(admin_pages: { 'notes' => page }, admin_pages_for: [page]))
+      object.stubs(current_account: nil, request: stub(controller: 'notes', POST: {}), settings: stub(admin_pages: { 'notes' => page }, admin_pages_for: [page]))
     end
   end
 

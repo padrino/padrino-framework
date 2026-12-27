@@ -148,14 +148,15 @@ module Padrino
         end
 
         ##
-        # Returns the names of the fields that the request sent, for the +data-sent+ of a form: the script of the page sends
-        # them again with the next save, whether the page says what was wrong or not.
+        # Returns the names of the fields that somebody changed in the form that this request sent, for the +data-sent+ of a
+        # form: they count as changed in the next save too, whether the page says what was wrong or not. Without JavaScript those
+        # are all that it sent.
         #
         # @return [String]
-        #   A list in JSON, such as <tt>["post[title]","tag_ids[]"]</tt>, empty for a page that was opened.
+        #   A list in JSON, such as <tt>["post[title]"]</tt>, empty for a page that was opened.
         #
         def admin_sent_fields
-          names = request.POST.flat_map do |name, value|
+          names = admin_changed_fields || request.POST.flat_map do |name, value|
             case value
             when Hash then value.keys.map { |field| "#{name}[#{field}]" }
             when Array then ["#{name}[]"]

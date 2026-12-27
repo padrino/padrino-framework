@@ -420,6 +420,32 @@ describe 'A form' do
     assert_equal %w[q new], row('pages', 1).values_at('slug', 'body')
   end
 
+  it 'sets the columns that somebody changed, and hands on what is not a column' do
+    repeated = []
+    somebody_else = -> { run_sql "UPDATE pages SET body = 'by somebody else' WHERE id = 1" }
+    own = lambda do |record, values, *|
+      somebody_else.call
+      record.define_singleton_method(:slug_again=) { |text| repeated << text }
+      Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save).bind_call(self, record, values.merge('slug_again' => ''), false, %i[body slug slug_again])
+    end
+    form = refused_page(own, 'page[slug]' => 'q')
+    assert_equal [''], repeated
+    assert_equal %w[q old], [form.at_css('#page_slug')['value'], form.at_css('#page_body').text.strip]
+    assert_equal '["page[slug]"]', form['data-sent']
+    submit(form)
+    assert_equal ['q', 'by somebody else'], row('pages', 1).values_at('slug', 'body')
+  end
+
+  it 'takes every field when the list of the changed ones is missing or odd' do
+    add :teams, title: 'T'
+    add :pages, title: 'P', slug: 'p', body: 'old', team_id: 1
+    [nil, '', '{', '5', '[1]', "\xFF", '["\\ud800'].each_with_index do |list, index|
+      token = visit('/admin/pages/edit/1').at_css('[name=authenticity_token]')['value']
+      browser.put('/admin/pages/update/1', { page: { body: "new #{index}" }, changed_fields: list, authenticity_token: token }.compact)
+      assert_equal "new #{index}", row('pages', 1)['body'], list.inspect
+    end
+  end
+
   it 'names what the request sent, also outside the model and in odd bytes' do
     form = visit('/admin/pages/new').at_css('form.admin-form')
     assert_equal '[]', form['data-sent']
