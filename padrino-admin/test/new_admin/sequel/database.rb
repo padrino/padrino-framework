@@ -53,8 +53,8 @@ DB.create_table(:years) { Integer :year, primary_key: true; String :title }
 DB.create_table(:details) { foreign_key :product_id, :products, primary_key: true; String :title }
 DB.create_table(:bookings) do
   primary_key :id; Integer :units, null: false; BigDecimal :price, size: [6, 2], null: false; Date :starts_on, null: false; foreign_key :team_id, :teams, null: false
-  Integer :level, null: false, default: 3; TrueClass :active, null: false; Integer :filled, null: false; TrueClass :open, default: true; TrueClass :listed, null: false, default: true; Integer :phase, null: false, default: 0
-  String :nick, unique: true; foreign_key :country_code, :countries, type: String
+  Integer :level, null: false, default: 3; TrueClass :active, null: false; Integer :filled, null: false; TrueClass :open, default: true; TrueClass :listed, null: false, default: true
+  Integer :phase, null: false, default: 0; String :nick, unique: true; foreign_key :country_code, :countries, type: String
 end
 DB.create_table(:logs) { Integer :id; String :title }
 DB.create_table(:events) { Integer :id; Integer :year; String :title; primary_key %i[id year] }

@@ -55,8 +55,8 @@ ActiveRecord::Schema.define do
   end
   create_table :bookings do |t|
     t.integer :units, null: false; t.decimal :price, precision: 6, scale: 2, null: false; t.date :starts_on, null: false; t.references :team, null: false
-    t.integer :level, null: false, default: 3; t.boolean :active, null: false; t.integer :filled, null: false; t.boolean :open, default: true; t.boolean :listed, null: false, default: true; t.integer :phase, null: false, default: 0
-    t.string :nick, index: { unique: true }; t.string :country_code; t.foreign_key :countries, column: :country_code, primary_key: :code
+    t.integer :level, null: false, default: 3; t.boolean :active, null: false; t.integer :filled, null: false; t.boolean :open, default: true; t.boolean :listed, null: false, default: true
+    t.integer :phase, null: false, default: 0; t.string :nick, index: { unique: true }; t.string :country_code; t.foreign_key :countries, column: :country_code, primary_key: :code
   end
   create_table(:logs, id: false) { |t| t.integer :id; t.string :title }
   create_table(:events, primary_key: %i[id year]) { |t| t.integer :id; t.integer :year; t.string :title }

@@ -378,10 +378,10 @@ describe 'A form' do
   it 'keeps the empty values of a record without the script of the page too' do
     { buyers: { name: 'B' }, parcels: { title: 'P' }, jobs: { title: 'J' } }.each { |table, row| add table, row }
     %w[buyers parcels jobs].each do |table|
-      before = row(table, 1).reject { |name, _| name == 'lock_version' }
+      before = row(table, 1)
       form = visit("/admin/#{table}/edit/1").at_css('form.admin-form')
       assert_equal 302, browser.post(form['action'], URI.encode_www_form(fields(form))).status, problems.inspect
-      assert_equal before, row(table, 1).reject { |name, _| name == 'lock_version' }
+      assert_empty(row(table, 1).reject { |name, value| before[name] == value || name == 'lock_version' })
     end
   end
 
