@@ -69,7 +69,7 @@ describe 'Padrino loaded state' do
       FileUtils.mkdir_p(File.dirname(file))
       [file, "#{dir}/engine/engine.rb"].each { |path| File.write(path, '') }
       late = Module.new { define_singleton_method(:dependency_paths) { ["#{dir}/late/*.rb"] } }
-      specs = { 'engine' => Struct.new(:full_gem_path).new(File.dirname(file)) }
+      specs = Gem.loaded_specs.merge('engine' => Struct.new(:full_gem_path).new(File.dirname(file)))
       Gem.stub(:loaded_specs, specs) do
         Padrino.stub(:root, ->(*args) { File.join(dir, *args) }) do
           require "#{dir}/engine/engine"
