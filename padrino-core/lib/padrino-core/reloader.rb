@@ -253,8 +253,9 @@ module Padrino
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, autoloads].each(&:clear)
+      @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
-      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @steady_files = @recorded = @doubted_times = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -386,6 +387,8 @@ module Padrino
     #
     def record_requested
       RECORDS.synchronize do
+        since = @recorded_at
+        @recorded_at = Time.now
         features = [$LOADED_FEATURES.size, $LOADED_FEATURES.last]
         next if features == @recorded || @steady_files.nil?
         @recorded = features
@@ -395,7 +398,7 @@ module Padrino
           next if left_alone?(file)
           requested_files << file
           next unless file.end_with?('.rb')
-          MTIMES[file] = time_as_loaded(file)
+          MTIMES[file] = time_as_loaded(file, since)
           loaders[file] = nil
           chains[file] = []
           (last && index < last ? borrowed_files : parts) << file
@@ -404,12 +407,12 @@ module Padrino
     end
 
     ##
-    # The modification time of a file that a request loaded, unless the file is gone or can have changed since: then
-    # one that has the next request load it again. Only once for each time, which can be ahead of the clock here.
+    # The modification time of a file that was loaded after +since+, unless it is gone or can have changed once it was
+    # loaded: then one that has the next request load it again. Only once for each time, which can be ahead of the clock.
     #
-    def time_as_loaded(file)
+    def time_as_loaded(file, since)
       modified = File.mtime(file)
-      return modified if modified < @busy_since || doubted_times[file] == modified
+      return modified if modified < since || doubted_times[file] == modified
       doubted_times[file] = modified
       Time.at(0)
     rescue SystemCallError
@@ -631,6 +634,7 @@ module Padrino
     def record_start
       RECORDS.synchronize do
         # Those that Ruby has but that aren't recorded stay, as the ones of +config+ do.
+        @recorded_at ||= Time.now
         @steady_files ||= Set.new($LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys)
         @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : []
       end

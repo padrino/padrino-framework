@@ -7,8 +7,6 @@ module Padrino
     @gate = Mutex.new
     @gate_changed = ConditionVariable.new
     @readers = 0
-    # When the first of the requests came that run now (see #time_as_loaded).
-    @busy_since = Time.now
     @writers_waiting = 0
     @writing = false
     # Counts the reloads done, so the requests that saw the same changes reload them once.
@@ -218,7 +216,6 @@ module Padrino
     def change_turn(thread, key, value)
       counted = serving?(thread)
       thread.thread_variable_set(key, value)
-      @busy_since = Time.now if @readers.zero?
       @readers += (serving?(thread) ? 1 : 0) - (counted ? 1 : 0)
     end
 

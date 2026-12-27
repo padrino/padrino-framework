@@ -2042,7 +2042,7 @@ describe 'Reloading models and other dependencies' do
       it 'should reload once for an edit' do
         bodies('/bill')
         edit('services/bill.rb', 'one', 'two')
-        File.utime(now = Time.now, now, "#{@dir}/services/bill.rb")
+        File.utime(edited = Time.now + (@minutes * 60) + 30, edited, "#{@dir}/services/bill.rb")
         assert_equal %w[two], bodies('/bill')
         loads = Padrino::Reloader.loads
         assert_equal %w[two], bodies('/bill')
@@ -2078,6 +2078,17 @@ describe 'Reloading models and other dependencies' do
         $reloader_meanwhile = nil
         edit('services/bill.rb', 'one', 'two')
         assert_equal %w[two new], bodies('/bill', '/order')
+      end
+
+      it 'should see an edit of a file that a streamed answer required after the request' do
+        write('services/document.rb', "class ReloaderDocument; def self.label; 'one'; end; end\n")
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { stream { |out| require '#{@dir}/services/document'; out << ReloaderDocument.label } }\n")
+        start
+        assert_equal %w[one], bodies('/late')
+        edit('services/document.rb', 'one', 'two')
+        File.utime(edited = Time.now + (@minutes * 60) + 30, edited, "#{@dir}/services/document.rb")
+        bodies('/order')
+        assert_equal %w[two], bodies('/late')
       end
 
       it 'should reload a file that a thread requires after the request that left it' do
