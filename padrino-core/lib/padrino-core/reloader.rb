@@ -521,8 +521,8 @@ module Padrino
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
     end
 
-    # Held by the request that records what the load left. Requests can come together, and #with_silence is for the
-    # whole process: two at a time could leave it without warnings.
+    # Held by the request that records what the load left: requests can come together, and what another one defined
+    # meanwhile isn't part of that.
     START = Mutex.new
     private_constant :START
 
@@ -1294,14 +1294,32 @@ module Padrino
       Padrino.mounted_apps.map(&:app_obj).select { |app| app_reloads?(app) }
     end
 
+    # Counts the threads that have Ruby's warnings off (see #with_silence).
+    SILENCE = Mutex.new
+    @silencers = 0
+    private_constant :SILENCE
+
     ##
-    # Disables output, yields block, switches output back.
+    # Runs the block without Ruby's warnings. That is for the whole process, and threads can do it together: the last
+    # one turns them on again.
     #
     def with_silence
-      verbosity_level, $-v = $-v, nil
+      silent = false
+      Thread.handle_interrupt(Object => :never) do
+        SILENCE.synchronize do
+          @verbose = $-v if @silencers.zero?
+          @silencers += 1
+          $-v = nil
+        end
+        silent = true
+      end
       yield
     ensure
-      $-v = verbosity_level
+      if silent
+        Thread.handle_interrupt(Object => :never) do
+          SILENCE.synchronize { $-v = @verbose if (@silencers -= 1).zero? }
+        end
+      end
     end
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one

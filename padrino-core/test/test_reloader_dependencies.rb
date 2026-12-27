@@ -2518,6 +2518,16 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old new], answers + bodies('/invoice')
     end
 
+    it 'should leave the warnings on when two threads turn them off together' do
+      verbose, $VERBOSE = $VERBOSE, true
+      turns = Array.new(2) { Queue.new }
+      threads = turns.map { |turn| Thread.new { Padrino::Reloader.send(:with_silence) { turn.pop } }.tap { |thread| Thread.pass until thread.stop? } }
+      threads.zip(turns).each { |thread, turn| turn.push(true) && thread.join }
+      assert $VERBOSE
+    ensure
+      $VERBOSE = verbose
+    end
+
     it 'should leave the warnings on when the first requests come together' do
       start
       scans = Queue.new
