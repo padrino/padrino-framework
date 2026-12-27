@@ -124,7 +124,9 @@ describe 'ActiveRecord tasks' do
       File.write(File.join(@root, 'Rakefile'), "task(open: :skeleton) { ActiveRecord::Base.connection.execute('SELECT 1') }\n", mode: 'a')
       rake 'ar:migrate'
       rake 'open', 'ar:drop', 'ar:migrate'
-      assert_includes File.binread(database), 'CREATE TABLE "widgets"'
+      # SQLite can still have the last writes in a file of their own.
+      written = [database, "#{database}-wal"].select { |file| File.exist?(file) }.map { |file| File.binread(file) }.join
+      assert written.include?('CREATE TABLE "widgets"'), 'the new database has no table'
     end
   end
 
