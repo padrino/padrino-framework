@@ -69,22 +69,62 @@ describe 'ActiveRecord tasks' do
     assert_match(/create_table "widgets"/, schema)
   end
 
-  it 'should migrate the database of the environment after a task that creates or drops others' do
-    path = proc { |name| File.join(@root, 'db', "#{name}.db") }
-    configs = { development: %i[first second], test: %i[test] }.transform_values do |names|
-      names.to_h { |name| [name, { adapter: 'sqlite3', database: path[name] }] }
+  describe 'when a task connects to other databases' do
+    # Runs each task and says which database Active Record has after it, for an application that connects to +own+.
+    def databases_after(tasks, own, extra = '')
+      File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
+        require 'padrino-core'
+        require 'active_record'
+        file = proc { |name| { adapter: 'sqlite3', database: Padrino.root('db', "\#{name}.db") } }
+        ActiveRecord::Base.configurations = {
+          development: { first: file['first'], second: file['second'] }, test: file['test'],
+          production: { adapter: 'mysql2', host: 'db.example.com', database: 'live' }
+        }
+        #{"ActiveRecord::Base.establish_connection(#{own})" if own}
+        #{extra}
+      RUBY
+      File.write(File.join(@root, 'Rakefile'), <<~RUBY)
+        require 'padrino-core/cli/rake'
+        PadrinoTasks.use(:activerecord)
+        PadrinoTasks.init
+        task walk: :skeleton do
+          #{tasks.inspect}.each do |name|
+            begin
+              Rake::Task[name].invoke
+            rescue StandardError => e
+              puts "FAILED \#{name}: \#{e.message}"
+            end
+            puts "AFTER \#{name}: \#{File.basename(connection_in_use&.database || 'none')}"
+          end
+        end
+      RUBY
+      rake('walk').first.scan(/^(?:AFTER|FAILED) .*/)
     end
-    File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY)
-      require 'padrino-core'
-      require 'active_record'
-      ActiveRecord::Base.configurations = #{configs.inspect}
-      ActiveRecord::Base.establish_connection(:development)
-    RUBY
-    [%w[ar:migrate], %w[ar:create ar:migrate], %w[ar:create:all ar:migrate], %w[ar:drop:all ar:migrate], %w[ar:drop ar:migrate]].each do |tasks|
-      FileUtils.rm_f(%w[first second test].map(&path))
-      rake(*tasks)
-      migrated = %w[first second test].select { |name| File.exist?(path[name]) && File.binread(path[name]).include?('CREATE TABLE "widgets"') }
-      assert_equal %w[first], migrated, tasks.inspect
+
+    it 'should give back the connection of the application' do
+      tasks = %w[ar:create:all ar:create ar:drop ar:drop:all]
+      { ':development' => 'first.db', ':second' => 'second.db', "file['own']" => 'own.db', nil => 'none' }.each do |own, database|
+        assert_equal tasks.map { |task| "AFTER #{task}: #{database}" }, databases_after(tasks, own), own
+      end
+    end
+
+    it 'should give it back when the task fails' do
+      File.write(File.join(@root, 'blocker'), '')
+      after = databases_after(%w[ar:create:all ar:create], ':second', <<~RUBY)
+        ActiveRecord::Base.configurations = {
+          development: { second: file['second'], broken: { adapter: 'sqlite3', database: Padrino.root('blocker', 'broken.db') } }
+        }
+        ActiveRecord::Base.establish_connection(:second)
+      RUBY
+      assert_equal 4, after.size, after.inspect
+      assert_equal ['AFTER ar:create:all: second.db', 'AFTER ar:create: second.db'], after.grep(/AFTER/)
+    end
+
+    it 'should migrate a new database where the dropped one was open' do
+      File.write(File.join(@root, 'Rakefile'), "task(open: :skeleton) { ActiveRecord::Base.connection.execute('SELECT 1') }\n", mode: 'a')
+      rake 'ar:migrate'
+      rake 'open', 'ar:drop', 'ar:migrate'
+      assert_includes File.binread(database), 'CREATE TABLE "widgets"'
     end
   end
 
@@ -129,6 +169,7 @@ describe 'ActiveRecord tasks' do
       end
       fake.define_singleton_method(:drop_database) { |name| $calls << [:drop, name] }
       fake.define_singleton_method(:charset) { 'fake_charset' }
+      fake.define_singleton_method(:encoding) { 'fake_charset' }
       fake.define_singleton_method(:collation) { 'fake_collation' }
       fake.define_singleton_method(:dump_schema_information) { '' }
       ActiveRecord::Tasks::DatabaseTasks.define_singleton_method(:structure_dump) do |config, file|
@@ -166,23 +207,25 @@ describe 'ActiveRecord tasks' do
     assert_includes out, '[:connect, nil], [:create, "app_db"]'
   end
 
-  it 'should connect to the dropped database again, for the next task not to write to that of the server' do
+  it 'should give back the connection of the application after connecting to a server' do
     { 'mysql2' => nil, 'postgresql' => 'postgres' }.each do |adapter, server_database|
       fake_server_boot(adapter, missing: false)
       File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
-        ActiveRecord::Base.define_singleton_method(:establish_connection) do |config = nil|
-          $calls << [:connect, config.is_a?(Hash) ? config[:database] : 'app_db']
+        %i[connection_config connection_db_config].each do |name|
+          ActiveRecord::Base.define_singleton_method(name) { { database: 'own_db' } }
         end
       RUBY
       %w[ar:drop ar:drop:all].each do |task|
-        assert_includes rake(task).first, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"app_db\"]"
+        assert_includes rake(task).first, "[:connect, #{server_database.inspect}], [:drop, \"app_db\"], [:connect, \"own_db\"]]"
       end
+      assert_includes rake('ar:charset').first, '[:connect, "app_db"], [:connect, "own_db"]]'
+      assert_includes rake('ar:collation').first, '[:connect, "own_db"]]'
       File.write(File.join(@root, 'config', 'boot.rb'), <<~RUBY, mode: 'a')
         fake.define_singleton_method(:drop_database) { |_| raise ActiveRecord::StatementInvalid, 'in use' }
       RUBY
       out, _, status = run_rake 'ar:drop'
       refute status.success?
-      assert_includes out, "[:connect, #{server_database.inspect}], [:connect, \"app_db\"]]"
+      assert_includes out, "[:connect, #{server_database.inspect}], [:connect, \"own_db\"]]"
     end
   end
 

@@ -13,32 +13,34 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     namespace :create do
       desc 'Create all the local databases defined in config/database.yml'
       task all: :skeleton do
-        with_all_databases do |config|
-          # Skip entries that don't have a database key, such as the first entry here:
-          #
-          #  defaults: &defaults
-          #    adapter: mysql
-          #    username: root
-          #    password:
-          #    host: localhost
-          #
-          #  development:
-          #    database: blog_development
-          #    <<: *defaults
-          next unless config[:database]
-          # Only connect to local databases
-          local_database?(config) { create_database(config) }
+        giving_back_connection do
+          with_all_databases do |config|
+            # Skip entries that don't have a database key, such as the first entry here:
+            #
+            #  defaults: &defaults
+            #    adapter: mysql
+            #    username: root
+            #    password:
+            #    host: localhost
+            #
+            #  development:
+            #    database: blog_development
+            #    <<: *defaults
+            next unless config[:database]
+            # Only connect to local databases
+            local_database?(config) { create_database(config) }
+          end
         end
-        connect_to_environment
       end
     end
 
     desc 'Creates the database defined in config/database.yml for the current Padrino.env'
     task create: :skeleton do
-      with_database(Padrino.env) do |config|
-        create_database(config)
+      giving_back_connection do
+        with_database(Padrino.env) do |config|
+          create_database(config)
+        end
       end
-      connect_to_environment
     end
 
     def create_database(config)
@@ -109,28 +111,30 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     namespace :drop do
       desc 'Drops all the local databases defined in config/database.yml'
       task all: :skeleton do
-        with_all_databases do |config|
-          # Skip entries that don't have a database key
-          next unless config[:database]
-          begin
-            # Only connect to local databases
-            local_database?(config) { drop_database(config) }
-          rescue StandardError => e
-            catch_error(:drop, e, config)
+        giving_back_connection do
+          with_all_databases do |config|
+            # Skip entries that don't have a database key
+            next unless config[:database]
+            begin
+              # Only connect to local databases
+              local_database?(config) { drop_database(config) }
+            rescue StandardError => e
+              catch_error(:drop, e, config)
+            end
           end
         end
-        connect_to_environment
       end
     end
 
     desc 'Drops the database for the current Padrino.env'
     task drop: :skeleton do
-      with_database(Padrino.env || :development) do |config|
-        drop_database(config)
-      rescue StandardError => e
-        catch_error(:drop, e, config)
+      giving_back_connection do
+        with_database(Padrino.env || :development) do |config|
+          drop_database(config)
+        rescue StandardError => e
+          catch_error(:drop, e, config)
+        end
       end
-      connect_to_environment
     end
 
     def local_database?(config, &block)
@@ -186,29 +190,33 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
 
     desc "Retrieves the charset for the current environment's database"
     task charset: :skeleton do
-      with_database(Padrino.env || :development) do |config|
-        case config[:adapter]
-        when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
-          ActiveRecord::Base.establish_connection(config)
-          puts ActiveRecord::Base.connection.charset
-        when 'postgresql'
-          ActiveRecord::Base.establish_connection(config)
-          puts ActiveRecord::Base.connection.encoding
-        else
-          puts 'Sorry, your database adapter is not supported yet, feel free to submit a patch.'
+      giving_back_connection do
+        with_database(Padrino.env || :development) do |config|
+          case config[:adapter]
+          when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
+            ActiveRecord::Base.establish_connection(config)
+            puts ActiveRecord::Base.connection.charset
+          when 'postgresql'
+            ActiveRecord::Base.establish_connection(config)
+            puts ActiveRecord::Base.connection.encoding
+          else
+            puts 'Sorry, your database adapter is not supported yet, feel free to submit a patch.'
+          end
         end
       end
     end
 
     desc "Retrieves the collation for the current environment's database."
     task collation: :skeleton do
-      with_database(Padrino.env || :development) do |config|
-        case config[:adapter]
-        when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
-          ActiveRecord::Base.establish_connection(config)
-          puts ActiveRecord::Base.connection.collation
-        else
-          puts 'sorry, your database adapter is not supported yet, feel free to submit a patch'
+      giving_back_connection do
+        with_database(Padrino.env || :development) do |config|
+          case config[:adapter]
+          when 'mysql', 'mysql2', 'em_mysql2', 'jdbcmysql', 'trilogy'
+            ActiveRecord::Base.establish_connection(config)
+            puts ActiveRecord::Base.connection.collation
+          else
+            puts 'sorry, your database adapter is not supported yet, feel free to submit a patch'
+          end
         end
       end
     end
@@ -386,15 +394,10 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
     end
   end
 
-  ##
-  # Drops the database over a connection to its server, then points back at the dropped one. Active Record only
-  # connects once a task needs it, which stops with an error then instead of writing to the server's own database.
-  #
+  # Drops the database over a connection to its server.
   def drop_from_server(config, server)
     ActiveRecord::Base.establish_connection(config.merge(server))
     ActiveRecord::Base.connection.drop_database config[:database]
-  ensure
-    ActiveRecord::Base.establish_connection(config)
   end
 
   def set_firebird_env(config)
@@ -471,11 +474,21 @@ if PadrinoTasks.load?(:activerecord, defined?(ActiveRecord))
   end
 
   ##
-  # Points Active Record at the database of the environment, the first if it has several, as the generated
-  # config/database.rb does, for the tasks that run after the ones that connect to other databases.
+  # Connects to other databases in the block, then gives Active Record the connection back that the application had,
+  # for the tasks that run next. It is a new one, as the block can have dropped the database, and opens when it is used.
   #
-  def connect_to_environment
-    ActiveRecord::Base.establish_connection(Padrino.env) if ActiveRecord::Base.configurations.configs_for(env_name: Padrino.env.to_s).any?
+  def giving_back_connection
+    config = connection_in_use
+    yield
+  ensure
+    ActiveRecord::Base.remove_connection
+    ActiveRecord::Base.establish_connection(config) if config
+  end
+
+  def connection_in_use
+    less_than_active_record_6_1? ? ActiveRecord::Base.connection_config : ActiveRecord::Base.connection_db_config
+  rescue ActiveRecord::ConnectionNotEstablished
+    nil
   end
 
   def dump_targets(env_name)
