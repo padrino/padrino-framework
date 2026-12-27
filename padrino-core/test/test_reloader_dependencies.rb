@@ -3738,6 +3738,35 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[two two], answers + bodies('/two/')
     end
 
+    it 'should give a class a superclass on a later edit, whose part an application that does not reload brought in too' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate; require_relative 'rate_tax'; end\n")
+      write('services/rate_tax.rb', "class ReloaderRate; def self.tax; ReloaderOrder.new.label; end; end\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "require_relative '../services/rate'\nclass ReloaderGem")
+      write('Gem/controllers/rate.rb', "ReloaderGem.get(:rate) { ReloaderRate.tax }\n")
+      start
+      edit_order
+      assert_equal %w[new], bodies('/Gem/rate')
+      edit('services/rate.rb', 'ReloaderRate;', 'ReloaderRate < ReloaderOrder;')
+      assert_equal %w[new new], bodies('/order', '/Gem/rate')
+      edit_order('new', 'last')
+      assert_equal %w[last last], bodies('/order', '/Gem/rate')
+    end
+
+    it 'should show the error of a file to the request that needs it, which a file of config brought in' do
+      write('services/rate.rb', "class ReloaderRate; def self.tax; ReloaderOrder.new.label; end; end\n")
+      write('config/rate.rb', "require_relative '../services/rate'\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/config/rate'; ReloaderRate.tax }\n")
+      start
+      assert_equal %w[old], bodies('/rate')
+      edit('services/rate.rb', 'end; end', 'end; oops; end')
+      assert_equal %w[old], bodies('/order')
+      assert_raises(NameError) { visit('/rate') }
+      edit('services/rate.rb', 'oops; ', '')
+      edit_order
+      assert_equal %w[new new], bodies('/order', '/rate')
+    end
+
     it 'should not load a controller of an application that is gone when one that stays has required a file for a request' do
       mounts = mount_with_texts('Gem', 'Two')
       edit('Gem/app.rb', 'set :reload, true', "set :reload, false\n  get('/part') { require_relative 'part'\n 'part' }")

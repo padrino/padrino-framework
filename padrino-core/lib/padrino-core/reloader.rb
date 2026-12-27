@@ -243,7 +243,7 @@ module Padrino
     # Unloads the files loaded so far, but for those of applications.
     #
     def clear!
-      @stayed = nil # whose files are unloaded too
+      @stayed = @adrift = nil # whose files are unloaded too
       forget_left
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
@@ -337,7 +337,7 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        own_files << file if by_another
+        own_files << file if by_another && chain.any? # not of a request, see #leave_to_autoload
         parts << file unless by_another || loading_files.include?(file)
       end
     end
@@ -440,6 +440,7 @@ module Padrino
       finish_apps(last)
       record_deleted(last)
       @stayed = last.steady.reject(&:last)
+      @adrift = last.adrift
       @last_load = @started_with = nil
     end
 
@@ -564,7 +565,8 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
-      adrift = adrift_files(staying, steady, apps)
+      # Those that a reload loaded itself for that reason are so until a restart.
+      adrift = adrift_files(staying, steady, apps) | @adrift.to_a.select { |file| loaders[file] == file }
       # The file that loaded these can name them, but no longer loads them itself: they go ahead of it.
       adrift.each { |file| places[file] -= 1 if places[file] && loaders[file] && loaders[file] != file }
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift,
