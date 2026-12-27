@@ -1897,6 +1897,104 @@ describe 'Reloading models and other dependencies' do
         edit('services/invoice.rb', "oops; def self.label; 'invoice'", "def self.label; 'paid'")
         assert_equal %w[new paidnew], bodies('/order', '/billing')
       end
+
+      it 'should leave them to another request that loads their folder, too' do
+        write('app/controllers/all.rb', "ReloaderShop::App.get(:all) { Padrino.require_dependencies('#{@dir}/services/*.rb'); ReloaderInvoice.label }\n")
+        assert_equal %w[invoiceold], bodies('/billing')
+        File.rename("#{@dir}/services/document.rb", "#{@dir}/services/paper.rb")
+        assert_equal %w[old invoice], bodies('/order', '/all')
+        edit_order
+        assert_equal %w[invoice new], bodies('/all', '/order')
+      end
+    end
+
+    it 'should load what a file of an excluded folder required during a request again once it is repaired' do
+      write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\n")
+      write('steady/billing.rb', "require '#{@dir}/services/invoice'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+      write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
+      load "#{@dir}/config/boot.rb"
+      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
+      start
+      assert_equal %w[invoice], bodies('/billing')
+      edit('services/invoice.rb', 'def self', 'oops; def self')
+      assert_equal %w[old], bodies('/order')
+      assert_raises(NameError) { visit('/billing') }
+      edit('services/invoice.rb', "oops; def self.label; 'invoice'", "def self.label; 'paid'")
+      assert_equal %w[paid], bodies('/billing')
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/steady")
+      Object.send(:remove_const, :ReloaderBilling) if Object.const_defined?(:ReloaderBilling)
+    end
+
+    it 'should not load what a request required ahead of a file of config by itself' do
+      write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\n")
+      write('config/settings.rb', "RELOADER_SETTINGS = 'set' unless defined?(RELOADER_SETTINGS)\n")
+      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/services/invoice'; require '#{@dir}/config/settings'; ReloaderInvoice.label }\n")
+      start
+      assert_equal %w[invoice], bodies('/billing')
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      refute Object.const_defined?(:ReloaderInvoice)
+      assert_equal %w[invoice], bodies('/billing')
+    ensure
+      Object.send(:remove_const, :RELOADER_SETTINGS) if Object.const_defined?(:RELOADER_SETTINGS)
+    end
+
+    describe 'with a folder that a request loads with require_dependencies' do
+      before do
+        write('services/bill.rb', "class ReloaderBill < ReloaderDocument; def self.label; \"bill \#{NAME}\"; end; end\n")
+        write('services/document.rb', "class ReloaderDocument; sleep 0.2; NAME = 'one'; end\n")
+        write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { Padrino.require_dependencies('#{@dir}/services/*.rb'); ReloaderBill.label }\n")
+        start
+      end
+
+      it 'should reload after requests that loaded it together' do
+        in_project { Array.new(3) { Thread.new { Rack::MockRequest.new(@front).get('/bill') }.tap { sleep 0.05 } }.each(&:join) }
+        edit_order
+        assert_equal ['new', 'bill one'], bodies('/order', '/bill')
+        edit('services/document.rb', 'one', 'two')
+        assert_equal ['new', 'bill two'], bodies('/order', '/bill')
+      end
+
+      it 'should reload all of it after an edit that a request came too early for' do
+        assert_equal ['bill one'], bodies('/bill')
+        edit('services/document.rb', 'one', 'two')
+        @minutes -= 1 # the last look at the files was less than a second ago
+        visit('/bill')
+        assert_equal ['bill two'], bodies('/bill')
+      end
+
+      it 'should start a file over that needs another one of it' do
+        kinds = "class ReloaderBill; include Comparable; Kind = Struct.new(:name); private_constant :Kind; end\n"
+        write('services/bill.rb', "#{kinds}class ReloaderBill; RUNS = [*(RUNS if const_defined?(:RUNS)), 1]; NAME = ReloaderDocument::NAME; def self.label; RUNS.size.to_s; end; end\n")
+        assert_equal %w[1], bodies('/bill')
+        write('services/bill.rb', "class ReloaderBillKind < Struct.new(:name); end\nObject.private_constant :ReloaderBillKind\nclass ReloaderBill < ReloaderDocument; def self.label; NAME; end; end\n")
+        assert_equal %w[one], bodies('/bill')
+      end
+    end
+
+    it 'should run a file again that a request loads with force' do
+      write('services/bill.rb', "class ReloaderBill; @id = object_id; def self.id; @id.to_s; end; end\n")
+      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { Padrino.require_dependencies('#{@dir}/services/bill.rb', force: true); ReloaderBill.id }\n")
+      start
+      refute_equal(*bodies('/bill', '/bill'))
+    end
+
+    it 'should start over at once after an error that stopped a file halfway, but not for one that stays' do
+      write('services/bill.rb', "class ReloaderBill; end\nraise 'halfway'\n")
+      write('steady/bill.rb', "raise 'halfway'\n")
+      write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
+      load "#{@dir}/config/boot.rb"
+      write('app/controllers/bill.rb', "ReloaderShop::App.get('/bill/:folder') { require \"#{@dir}/\#{params[:folder]}/bill\" }\nReloaderShop::App.get(:loads) { Padrino::Reloader.loads.to_s }\n")
+      start
+      before = bodies('/loads')
+      assert_raises(RuntimeError) { visit('/bill/steady') }
+      assert_equal before, bodies('/loads')
+      assert_raises(RuntimeError) { visit('/bill/services') }
+      @minutes -= 1
+      refute_equal before, bodies('/loads')
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/steady")
     end
 
     it 'should load what a request loads with require_dependencies again with the next one that does' do

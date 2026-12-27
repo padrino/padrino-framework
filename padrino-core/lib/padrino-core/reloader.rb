@@ -273,12 +273,9 @@ module Padrino
     def safe_load(file, options = {})
       began_at = Time.now
       file     = figure_path(file)
-      if serving? && loading_files.empty? && !options[:app]
-        by_request = !$LOADED_FEATURES.include?(file)
-        requested_files << file unless !by_request || left_alone?(file)
-      elsif loading_files.empty? && !options[:app]
-        own_files << file # also when another one required it already
-      end
+      return load_for_request(file, force: options[:force]) if serving? && !options[:app]
+
+      own_files << file if loading_files.empty? && !options[:app] # also when another one required it already
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
@@ -298,8 +295,8 @@ module Padrino
         modified = File.mtime(file)
         journal.record(file) { track_required(required) { with_silence { require(file) } } }
         MTIMES[file] = modified
-        loaders[file] = by_request ? nil : loading_files.first
-        chains[file] = by_request ? [] : loading_files.to_a
+        loaders[file] = loading_files.first
+        chains[file] = loading_files.to_a
         settled = true
       rescue Exception => e
         unless options[:cyclic]
@@ -315,6 +312,24 @@ module Padrino
       ensure
         loading_files.delete(file)
         give_up(file, required) unless settled # a throw (Timeout before Ruby 3.3) or Thread#kill, which nothing rescues
+      end
+    end
+
+    ##
+    # Loads a file as Kernel#require does, since requests run together: what they load is recorded as each one
+    # ends (see #track_required), and an edit is for the next reload. A file that failed starts over the next time.
+    #
+    def load_for_request(file, force: false)
+      give_up(file) if force
+      return if $LOADED_FEATURES.include?(file)
+      logger.devel(:loading, Time.now, file)
+      removed = {}
+      begin
+        with_silence { require(file) }
+      rescue StandardError, ScriptError => e
+        give_up(file) unless $LOADED_FEATURES.include?(file) # another request can have loaded it meanwhile
+        retry if remove_mismatched(e, removed)
+        raise
       end
     end
 
@@ -495,23 +510,13 @@ module Padrino
     # have been the request, which still requires them then: so the ones that can't load are left to it.
     #
     def load_borrowed(last)
-      waiting = borrowed_files.select { |file| File.file?(file) && !MTIMES.key?(file) }.sort_by { |file| last.places.fetch(file, -1) }
-      loop do
-        failed = waiting.reject { |file| load_if_possible(file) }
-        break if failed.empty?
-        next waiting = failed if failed.size < waiting.size
-        break failed.each { |file| update_modification_time(file) } # an edit can repair them
+      files = borrowed_files.select { |file| File.file?(file) && !MTIMES.key?(file) }
+      files.sort_by { |file| last.places.fetch(file, -1) }.each do |file|
+        track_required { load_for_request(file) }
+      rescue StandardError, ScriptError => e
+        logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
+        update_modification_time(file) # an edit can repair it
       end
-    end
-
-    def load_if_possible(file)
-      safe_load(file, cyclic: true, app: true)
-      loaders[file] = nil if loaders[file] == file
-      chains[file] = [] if chains[file] == [file]
-      true
-    rescue StandardError, ScriptError => e
-      logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
-      false
     end
 
     ##
