@@ -1805,6 +1805,76 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should run a new file once that a hook requires' do
+      initializer("Padrino.after_load { Dir['#{@dir}/services/*.rb'].sort.each { |file| require file } }\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      write('services/events.rb', "ReloaderRuns << 'service'\n")
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      edit_order('new', 'newer')
+      assert_equal %w[newer], bodies('/order')
+      assert_equal %w[service], ReloaderRuns
+    end
+
+    it 'should see each edit of a new file that a request requires, when a hook requires its folder' do
+      initializer("Padrino.after_load { Dir['#{@dir}/services/*.rb'].sort.each { |file| require file } }\n")
+      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; ReloaderBill.label }\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      write('services/bill.rb', "module ReloaderBill; def self.label; '1'; end; end\n")
+      assert_equal %w[1], bodies('/bill')
+      edit('services/bill.rb', '1', '2')
+      assert_equal %w[2], bodies('/bill')
+      edit('services/bill.rb', '2', '3')
+      assert_equal %w[3], bodies('/bill')
+    end
+
+    { 'a new initializer' => 'config/initializers/events.rb', 'a new file of lib' => 'lib/reloader_events.rb' }.each do |what, path|
+      it "should run a file of config once that #{what} requires while the server runs" do
+        @paths.unshift("#{@dir}/config/initializers/*.rb")
+        start
+        assert_equal %w[old], bodies('/order')
+        write('config/events.rb', "ReloaderRuns << 'config'\n")
+        write(path, "require '#{@dir}/config/events'\n")
+        edit_order
+        assert_equal %w[new], bodies('/order')
+        edit_order('new', 'newer')
+        assert_equal %w[newer], bodies('/order')
+        assert_equal %w[config], ReloaderRuns
+      end
+
+      it "should run a file outside config that #{what} requires while the server runs as often as it runs that one" do
+        @paths.unshift("#{@dir}/config/initializers/*.rb")
+        start
+        assert_equal %w[old], bodies('/order')
+        write('services/events.rb', "ReloaderRuns << 'service'\n")
+        write(path, "require '#{@dir}/services/events'\n")
+        edit_order
+        assert_equal %w[new], bodies('/order')
+        edit_order('new', 'newer')
+        assert_equal %w[newer], bodies('/order')
+        # As after a restart: the file of lib loads again, and what it requires.
+        assert_equal ['service'] * (what =~ /lib/ ? 2 : 1), ReloaderRuns
+      end
+
+      it "should run a file of config once that #{what} requires in a reload that fails" do
+        @paths.unshift("#{@dir}/config/initializers/*.rb")
+        start
+        assert_equal %w[old], bodies('/order')
+        write('config/events.rb', "ReloaderRuns << 'config'\n")
+        write(path, "require '#{@dir}/config/events'\n")
+        write('models/reloader_broken.rb', "class ReloaderBroken; oops; end\n")
+        edit_order
+        assert_raises(NameError) { visit('/order') }
+        edit('models/reloader_broken.rb', 'oops; ', '')
+        assert_equal %w[new], bodies('/order')
+        edit_order('new', 'newer')
+        assert_equal %w[newer], bodies('/order')
+        assert_equal %w[config], ReloaderRuns
+      end
+    end
+
     it 'should start over with a class that such a file left, and that inherits from one of the project' do
       write('services/document.rb', "class ReloaderDocument; end\n")
       write('config/invoice.rb', "class ReloaderInvoice < ReloaderDocument; oops; end\n")
@@ -1888,6 +1958,17 @@ describe 'Reloading models and other dependencies' do
       after do
         Padrino::Reloader.exclude.delete("#{@dir}/steady")
         Object.send(:remove_const, :ReloaderBilling)
+      end
+
+      it 'should see each edit of a file that one of them comes to require' do
+        write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\n")
+        edit('services/document.rb', 'class', "require '#{@dir}/services/number'\nclass")
+        edit('services/invoice.rb', "'invoice'", 'ReloaderNumber.label')
+        assert_equal %w[1old], bodies('/billing')
+        edit('services/number.rb', '1', '2')
+        assert_equal %w[2old], bodies('/billing')
+        edit('services/number.rb', '2', '3')
+        assert_equal %w[3old], bodies('/billing')
       end
 
       it 'should leave a file to the request that needs another one of that first' do
@@ -2091,6 +2172,37 @@ describe 'Reloading models and other dependencies' do
         assert_raises(NameError) { visit('/bill') }
         $reloader_meanwhile = nil
         assert_equal %w[new], bodies('/bill')
+      end
+
+      it 'should reload a file that a request requires while another one reloads the code' do
+        max_wait = Padrino::Reloader.max_wait
+        Padrino::Reloader.max_wait = 0
+        reloads = Queue.new
+        required = Queue.new
+        reloaded = Queue.new
+        write('app/controllers/waits.rb', "ReloaderShop::App.get(:waits) { $reloader_meanwhile.call }\n")
+        bodies('/order')
+        $reloader_meanwhile = lambda do
+          reloads.pop
+          require "#{@dir}/services/bill"
+          required << 1
+          reloaded.pop
+          'done'
+        end
+        in_project do
+          request = Thread.new { Rack::MockRequest.new(@front).get('/waits').body }
+          sleep 0.01 until request.stop?
+          Padrino.after_load { [reloads << 1, required.pop] if request.alive? }
+          edit_order
+          Padrino.reload!
+          reloaded << 1
+          assert_equal 'done', request.value
+        end
+        $reloader_meanwhile = nil
+        edit('services/bill.rb', 'one', 'two')
+        assert_equal %w[two], bodies('/bill')
+      ensure
+        Padrino::Reloader.max_wait = max_wait
       end
 
       it 'should reload a file again whose time is ahead of the clock, but only once' do
@@ -4196,7 +4308,6 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should run each file once when an application that does not reload had loaded a model ahead of the files that need it' do
-      Object.const_set(:ReloaderRuns, [])
       mount_with_texts('Gem', reload: false)
       write('models/rate.rb', "ReloaderRuns << :rate\nclass ReloaderRate; TAX = 2; end\n")
       edit('Gem/app.rb', 'class ReloaderGem', "Padrino.require_dependencies('#{@dir}/models/rate.rb')\nclass ReloaderGem")
@@ -4206,8 +4317,6 @@ describe 'Reloading models and other dependencies' do
       edit_order
       assert_equal %w[new], bodies('/order')
       assert_equal %i[rate total], ReloaderRuns.drop(2)
-    ensure
-      Object.send(:remove_const, :ReloaderRuns) if Object.const_defined?(:ReloaderRuns, false)
     end
 
     it 'should give a class a superclass on a later edit, whose part an application that does not reload brought in too' do

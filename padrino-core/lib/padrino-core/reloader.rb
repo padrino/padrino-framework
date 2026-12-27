@@ -414,6 +414,19 @@ module Padrino
     private_constant :CLOCK_LAG
 
     ##
+    # Has the files that a reload brought in, such as one that a new initializer requires, stay as if the server had
+    # started with them. While a request still runs, it may have loaded those outside +config+.
+    #
+    def record_steady
+      RECORDS.synchronize do
+        next if @steady_files.nil?
+        files = $LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys - requested_files.to_a
+        files.select! { |file| path_excluded?(file) } if @overlapping
+        @steady_files.merge(files)
+      end
+    end
+
+    ##
     # The modification time of a file that was loaded after +since+, unless it is gone or can have changed once it was
     # loaded: then one that has the next request load it again. Only once for each time, which can be ahead of the clock.
     #
@@ -516,7 +529,7 @@ module Padrino
     end
 
     def load_project(edited, app)
-      record_requested unless @last_load # by requests that still run
+      record_requested # by requests that still run
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
@@ -531,6 +544,8 @@ module Padrino
       @stayed = last.steady.reject(&:last)
       @adrift = last.adrift
       @last_load = @started_with = nil
+    ensure
+      record_steady
     end
 
     def load_files(last, constants)
@@ -574,11 +589,13 @@ module Padrino
     # have been the request, which still requires them then: so the ones that can't load are left to it.
     #
     def load_borrowed
+      record_steady
       RECORDS.synchronize { borrowed_files.to_a }.each do |file|
         load_for_request(file) if File.file?(file) && !MTIMES.key?(file)
       rescue StandardError, ScriptError => e
         logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
       end
+      record_requested # what these required
     end
 
     ##

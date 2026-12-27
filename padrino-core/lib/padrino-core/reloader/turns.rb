@@ -89,7 +89,8 @@ module Padrino
         reloaded = @unfinished = false # a reload that an after_load block calls finds nothing to do
         @error = nil
         begin
-          warn_about_requests_in_progress(in_progress) if in_progress.positive?
+          @overlapping = in_progress.positive?
+          warn_about_requests_in_progress(in_progress) if @overlapping
           Thread.handle_interrupt(Object => :immediate, &block)
           reloaded = true
         rescue StandardError, ScriptError => e
