@@ -1,0 +1,1 @@
+- FIX #2676 Saving a generated admin form keeps the value of a Sequel `enum` column. The form showed the name, which Sequel's setter doesn't take, so an unchanged save stored something else. In the `_form` of an existing admin page, give the column's field the stored value with `f.text_field :status, value: f.object[:status].to_s` (@nesquena)
