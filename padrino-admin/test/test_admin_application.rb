@@ -1074,6 +1074,9 @@ describe 'AdminApplication' do
     child.controllers(:notes) { admin_page 'Note' }
     assert_equal [%w[posts], %w[posts notes]], [after.admin_pages.keys, child.admin_pages.keys]
     assert child.private_method_defined?(:admin_password_mark)
+    below = Class.new(before) { register Padrino::Admin::Pages }
+    below.controllers(:posts) { admin_page 'Post' }
+    assert_equal [%w[posts], 20], [below.admin_pages.keys, before.admin_pages]
   end
 
   it 'should humanize project module names without ActiveSupport' do

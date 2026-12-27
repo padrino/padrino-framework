@@ -47,7 +47,7 @@ module Padrino
       # @api private
       def admin_pages
         @admin_pages ||= {}
-        superclass.respond_to?(:admin_pages) ? superclass.admin_pages.merge(@admin_pages) : @admin_pages
+        superclass.is_a?(Pages) ? superclass.admin_pages.merge(@admin_pages) : @admin_pages
       end
 
       # The pages of +model+, then those of the models it inherits from, the nearest first.
