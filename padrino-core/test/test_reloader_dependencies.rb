@@ -1993,6 +1993,120 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    describe 'with a file that a request loads itself' do
+      before do
+        write('services/bill.rb', "class ReloaderBill; def self.label; 'one'; end; end\n")
+        write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; $reloader_meanwhile&.call; ReloaderBill.label }\n")
+        start
+      end
+
+      after { $reloader_meanwhile = nil }
+
+      it 'should answer when the file goes meanwhile, and find it once it is back' do
+        source = File.read("#{@dir}/services/bill.rb")
+        $reloader_meanwhile = -> { File.delete("#{@dir}/services/bill.rb") }
+        assert_equal %w[one], bodies('/bill')
+        $reloader_meanwhile = nil
+        write('services/bill.rb', source.sub('one', 'two'))
+        assert_equal %w[two], bodies('/bill')
+        edit_order
+        assert_equal %w[two new], bodies('/bill', '/order')
+      end
+
+      it 'should see an edit of the file that comes meanwhile' do
+        edited = nil
+        $reloader_meanwhile = lambda do
+          edit('services/bill.rb', 'one', 'two')
+          File.utime(edited = Time.now + 1, edited, "#{@dir}/services/bill.rb")
+        end
+        assert_equal %w[one], bodies('/bill')
+        $reloader_meanwhile = nil
+        assert_equal %w[two], bodies('/bill')
+        loads = Padrino::Reloader.loads
+        assert_equal %w[two two], bodies('/bill', '/bill')
+        assert_equal loads, Padrino::Reloader.loads
+      end
+
+      it 'should see an edit of the file that comes before another request ends' do
+        $reloader_meanwhile = lambda do
+          edit('services/bill.rb', 'one', 'two')
+          File.utime(now = Time.now, now, "#{@dir}/services/bill.rb")
+          sleep 0.02
+          Thread.new { Rack::MockRequest.new(@front).get('/order') }.join
+        end
+        in_project { assert_equal 'one', Rack::MockRequest.new(@front).get('/bill').body }
+        $reloader_meanwhile = nil
+        assert_equal %w[two], bodies('/bill')
+      end
+
+      it 'should reload once for an edit' do
+        bodies('/bill')
+        edit('services/bill.rb', 'one', 'two')
+        File.utime(now = Time.now, now, "#{@dir}/services/bill.rb")
+        assert_equal %w[two], bodies('/bill')
+        loads = Padrino::Reloader.loads
+        assert_equal %w[two], bodies('/bill')
+        assert_equal loads, Padrino::Reloader.loads
+      end
+
+      it 'should reload a file that a request had required when another one reloads the code' do
+        write('services/bill.rb', "class ReloaderBill < ReloaderOrder; def self.label; new.label; end; end\n")
+        $reloader_meanwhile = lambda do
+          edit_order
+          Padrino.reload!
+        end
+        assert_raises(NameError) { visit('/bill') }
+        $reloader_meanwhile = nil
+        assert_equal %w[new], bodies('/bill')
+      end
+
+      it 'should reload a file again whose time is ahead of the clock, but only once' do
+        ahead = Time.now + (86_400 * 365)
+        File.utime(ahead, ahead, "#{@dir}/services/bill.rb")
+        bodies('/bill', '/bill')
+        loads = Padrino::Reloader.loads
+        assert_equal %w[one one], bodies('/bill', '/bill')
+        assert_equal loads, Padrino::Reloader.loads
+      end
+
+      it 'should reload a file that a request requires after the reload of another one' do
+        write('app/controllers/long.rb', "ReloaderShop::App.get(:long) { $reloader_meanwhile.call; Padrino.reload!; require '#{@dir}/services/bill'; ReloaderBill.label }\n")
+        start
+        assert_equal %w[one], bodies('/bill')
+        $reloader_meanwhile = -> { edit_order }
+        assert_equal %w[one], bodies('/long')
+        $reloader_meanwhile = nil
+        edit('services/bill.rb', 'one', 'two')
+        assert_equal %w[two new], bodies('/bill', '/order')
+      end
+
+      it 'should reload a file that a thread requires after the request that left it' do
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderOrder.new.label }\n")
+        bodies('/late')
+        Thread.new { require "#{@dir}/services/bill" }.join
+        bodies('/late')
+        edit('services/bill.rb', 'one', 'two')
+        assert_equal %w[two], bodies('/bill')
+      end
+    end
+
+    it 'should reload what a request requires ahead of a file that it loads with force' do
+      write('services/bill.rb', "class ReloaderBill < ReloaderDocument; end\n")
+      write('services/document.rb', "class ReloaderDocument; def self.label; 'one'; end; end\n")
+      loading = "require '#{@dir}/services/document'; Padrino.require_dependencies('#{@dir}/services/bill.rb', force: true)"
+      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { #{loading}; ReloaderBill.label }\n")
+      start
+      assert_equal %w[one one], bodies('/bill', '/bill')
+      edit_order
+      assert_equal %w[one one], bodies('/bill', '/bill')
+      edit('services/document.rb', 'one', 'two')
+      assert_equal %w[two two], bodies('/bill', '/bill')
+      edit('services/document.rb', 'two', 'three')
+      assert_equal %w[three], bodies('/bill')
+      edit('services/document.rb', 'three', 'four')
+      assert_equal %w[four], bodies('/bill')
+    end
+
     it 'should run a file again that a request loads with force' do
       write('services/bill.rb', "class ReloaderBill; @id = object_id; def self.id; @id.to_s; end; end\n")
       write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { Padrino.require_dependencies('#{@dir}/services/bill.rb', force: true); ReloaderBill.id }\n")

@@ -18,12 +18,16 @@ module Padrino
     # keeping it until the body closes would let one open stream hold off reloads.
     #
     # @private
-    def request(cooldown = COOLDOWN, &block)
+    def request(cooldown = COOLDOWN)
       serve do
         looked_at = @looked_at # another thread can clear it
         reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
         record_start unless @started_with
-        track_required(&block)
+        begin
+          yield
+        ensure
+          record_requested
+        end
       rescue StandardError, ScriptError => e # of a middleware or a Rack application, which don't record it
         check(e)
         raise

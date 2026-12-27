@@ -254,7 +254,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @steady_files = @recorded = @doubted_times = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -323,7 +323,7 @@ module Padrino
 
     ##
     # Loads a file as Kernel#require does, since requests run together: what they load is recorded as each one
-    # ends (see #track_required), and an edit is for the next reload. A file that failed starts over the next time.
+    # ends (see #record_requested), and an edit is for the next reload. A file that failed starts over the next time.
     #
     def load_for_request(file, force: false)
       RECORDS.synchronize { give_up(file) } if force
@@ -354,25 +354,15 @@ module Padrino
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
     # Tells which these are. A file that stays, such as one of +config+, may have required those that loaded ahead of it:
-    # it won't run again, so the reload loads them itself: as far as it can, if a request loaded that file (see
-    # #load_borrowed). All else that a request loads goes with the next reload.
+    # it won't run again, so the reload loads them itself.
     #
     def track_required(required = [])
       count = $LOADED_FEATURES.size
       yield
     ensure
-      files = $LOADED_FEATURES.drop(count)
-      RECORDS.synchronize { record_required(files, required) } if files.any?
-    end
-
-    def record_required(files, required)
-      gems = gem_folders
+      files = $LOADED_FEATURES.drop(count).grep(project_file_pattern)
       chain = loading_files.to_a
-      requested_files.merge(files.grep(project_file_pattern).reject { |file| left_alone?(file) }) if chain.empty?
-      last = files.rindex do |file|
-        next unless path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
-        chain.empty? ? left_alone?(file) : path_excluded?(file)
-      end
+      last = files.rindex { |file| path_excluded?(file) }
       files.each_with_index do |file, index|
         by_another = last && index <= last
         if MTIMES.key?(file) && !by_another # an application that it mounted as well
@@ -384,9 +374,50 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        (chain.empty? ? borrowed_files : own_files) << file if by_another
+        own_files << file if by_another
         parts << file unless by_another || loading_files.include?(file)
       end
+    end
+
+    ##
+    # Records the files of the project that something loaded since, so a request, or a thread that one left: they go
+    # with the next reload. One that stays may have required those that loaded ahead of it (see #load_borrowed).
+    # What Ruby has tells which these are, whatever a reload took from its list while a request ran.
+    #
+    def record_requested
+      RECORDS.synchronize do
+        features = [$LOADED_FEATURES.size, $LOADED_FEATURES.last]
+        next if features == @recorded || @steady_files.nil?
+        @recorded = features
+        files = $LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys - @steady_files.to_a
+        last = files.rindex { |file| left_alone?(file) }
+        files.each_with_index do |file, index|
+          next if left_alone?(file)
+          requested_files << file
+          next unless file.end_with?('.rb')
+          MTIMES[file] = time_as_loaded(file)
+          loaders[file] = nil
+          chains[file] = []
+          (last && index < last ? borrowed_files : parts) << file
+        end
+      end
+    end
+
+    ##
+    # The modification time of a file that a request loaded, unless the file is gone or can have changed since: then
+    # one that has the next request load it again. Only once for each time, which can be ahead of the clock here.
+    #
+    def time_as_loaded(file)
+      modified = File.mtime(file)
+      return modified if modified < @busy_since || doubted_times[file] == modified
+      doubted_times[file] = modified
+      Time.at(0)
+    rescue SystemCallError
+      Time.at(0)
+    end
+
+    def doubted_times
+      @doubted_times ||= {}
     end
 
     ##
@@ -475,6 +506,7 @@ module Padrino
     end
 
     def load_project(edited, app)
+      record_requested unless @last_load # by requests that still run
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
@@ -534,11 +566,12 @@ module Padrino
     def load_borrowed(last)
       files = borrowed_files.select { |file| File.file?(file) && !MTIMES.key?(file) }
       files.sort_by { |file| last.places.fetch(file, -1) }.each do |file|
-        track_required { load_for_request(file) }
+        load_for_request(file)
       rescue StandardError, ScriptError => e
         logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
         update_modification_time(file) # an edit can repair it
       end
+      record_requested
     end
 
     ##
@@ -596,7 +629,11 @@ module Padrino
     # defines something with meanwhile.
     #
     def record_start
-      RECORDS.synchronize { @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : [] }
+      RECORDS.synchronize do
+        # Those that Ruby has but that aren't recorded stay, as the ones of +config+ do.
+        @steady_files ||= Set.new($LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys)
+        @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : []
+      end
     end
 
     ##
@@ -988,6 +1025,7 @@ module Padrino
       renew_autoloads if modules
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
+        @recorded = nil # the list can come to look as before
       end
       files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
     end
