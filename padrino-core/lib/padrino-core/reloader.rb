@@ -106,7 +106,7 @@ module Padrino
       return if @loading # a hook asks for it
       begin
         @loading = true
-        in_first_language { without_app_texts { load_project(edited, app) } }
+        give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
       ensure
         @loading = nil
       end
@@ -1215,6 +1215,22 @@ module Padrino
     #
     def gem_folders
       Gem.path.select { |path| path_inside?(path, Padrino.root) }
+    end
+
+    ##
+    # Gives back the connections to the database that this thread takes in the block, as for +table_exists?+ in a model:
+    # Active Record leaves them to the thread, and a reload runs ahead of the middleware that would give them back.
+    #
+    def give_connections_back
+      held = connection_pools.select(&:active_connection?)
+      yield
+    ensure
+      (connection_pools - held.to_a).each(&:release_connection)
+    end
+
+    def connection_pools
+      return [] unless defined?(::ActiveRecord::Base)
+      ::ActiveRecord::Base.connection_handler.connection_pool_list(*(:all if ::ActiveRecord.version >= Gem::Version.new('7.1')))
     end
 
     ##

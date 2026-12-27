@@ -1991,6 +1991,7 @@ describe 'Reloading models and other dependencies' do
       it 'should leave the classes of a file that failed to another request that loads it now' do
         write('services/document.rb', "class ReloaderDocument; NAME = 'one'; end\n")
         write('services/bill.rb', <<-BILL)
+          require '#{@dir}/services/document'
           sleep 0.2
           raise NameError, 'waits' if ($reloader_tries += 1) == 1
           class ReloaderBill < ReloaderDocument; def self.label; NAME; end; end
@@ -2130,7 +2131,8 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[v0], bodies('/late')
         labels = Array.new(4) do |n|
           edit('services/document.rb', "v#{n}", "v#{n + 1}")
-          File.utime(edited = Time.now + (@minutes * 60) + 30, edited, "#{@dir}/services/document.rb")
+          tick = Padrino::Reloader.instance_variable_get(:@recorded_at) - 0.01 # the file system can lag the clock
+          File.utime(tick, tick, "#{@dir}/services/document.rb")
           visit('/late').body
         end
         assert_equal %w[v1 v2 v3 v4], labels
@@ -5041,6 +5043,27 @@ describe 'Reloading models and other dependencies' do
         Padrino.reload!
       RUBY
       assert_equal 1, out.count('waits')
+    end
+
+    it 'should give back the connections that a reload takes, but not the one that the thread had' do
+      skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+      write('models/reloader_note.rb', "class ReloaderNote < ActiveRecord::Base\n  connection.table_exists?('notes')\nend\n")
+      out = run_apart(<<-RUBY)
+        require 'active_record'
+        require 'padrino-core'
+        Padrino.logger = Logger.new(nil)
+        ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: 'test.db')
+        Padrino.load!
+        reload = lambda do |code|
+          File.write('models/reloader_note.rb', code, mode: 'a')
+          Padrino.reload! rescue puts 'failed'
+          puts ActiveRecord::Base.connection_pool.active_connection? ? 'held' : 'free'
+        end
+        reload.call('# edited')
+        Thread.new { reload.call('# again') }.join
+        Thread.new { reload.call("\nraise IOError") }.join
+      RUBY
+      assert_equal %w[held free failed free], out.last(4)
     end
 
     it 'should leave the prepared statements of a connection that another thread holds' do
