@@ -1176,6 +1176,18 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/describe "SampleProject::App::Helper"/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
     end
 
+    it 'should skip tiny test files when --test=none is passed explicitly' do
+      capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", '--test=none') }
+      assert_no_file_exists("#{@apptmp}/sample_project/test")
+      assert_no_file_exists("#{@apptmp}/sample_project/spec")
+    end
+
+    it 'should omit database tasks from Rakefile when --orm=none is passed explicitly' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--orm=none') }
+      assert_no_match_in_file(/PadrinoTasks\.use\(:database\)/, "#{@apptmp}/sample_project/Rakefile")
+      assert_no_match_in_file(/PadrinoTasks\.use\(:none\)/, "#{@apptmp}/sample_project/Rakefile")
+    end
+
     it 'should properly generate for testunit' do
       out, = capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=testunit', '--script=none', '--tiny') }
       assert_match(/applying.*?testunit.*?test/, out)
@@ -1216,6 +1228,14 @@ describe 'ProjectGenerator' do
       refute_match(/Bundling application dependencies/, combined)
       refute_match(/No such file or directory/, combined)
       refute Dir.exist?("#{@apptmp}/sample_blog"), 'target directory should not be created when project is refused'
+    end
+
+    it 'should finish a --tiny project from a template' do
+      template_path = "#{@apptmp}/tiny_template.rb"
+      File.write(template_path, "project test: :none, orm: :none\n")
+      _, err = capture_io { generate(:project, 'sample_tiny', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
+      assert_empty err
+      assert_file_exists("#{@apptmp}/sample_tiny/Rakefile")
     end
 
     it 'should run a valid local template to completion' do
