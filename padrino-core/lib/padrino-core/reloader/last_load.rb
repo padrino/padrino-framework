@@ -36,8 +36,9 @@ module Padrino
 
       ##
       # +parts+ has the files that a file which runs again requires again, whatever else loaded them, +own+ those
-      # that a reload loads itself, +loaders+ the file that required each, +loaded+ all files loaded by the end of Padrino.load!, and +app_files+ the files of the applications
-      # that no other file mounts again, or that loaded ahead of config/apps.rb, and their parts that did.
+      # that a reload loads itself, +loaders+ the file that required each, +loaded+ all files loaded by the end of
+      # Padrino.load!, and +app_files+ the files of the applications that no other file mounts again, or that loaded
+      # ahead of config/apps.rb, and their parts that did.
       #
       def initialize(places:, parts:, staying:, again:, own:, adrift:, loaders:, loaded:, set_up:, ahead:, app_files:, journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:, apps:)
         @places = places

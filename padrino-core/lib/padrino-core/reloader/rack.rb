@@ -22,6 +22,7 @@ module Padrino
       serve do
         looked_at = @looked_at # another thread can clear it
         reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
+        @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : []
         track_required(&block)
       end
     end

@@ -250,7 +250,7 @@ module Padrino
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads].each(&:clear)
       @unfinished = false
-      @journal = @last_load = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -441,7 +441,7 @@ module Padrino
       finish_apps(last)
       record_deleted(last)
       @stayed = last.steady.reject(&:last)
-      @last_load = nil
+      @last_load = @started_with = nil
     end
 
     def load_files(last, constants)
@@ -496,7 +496,8 @@ module Padrino
       # The file of a constant to keep runs again only when it's edited itself.
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
-      staying = Set.new(project_files(all) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
+      files = project_files(all)
+      staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
       # What a request required isn't among them: the next one requires it again.
@@ -514,21 +515,34 @@ module Padrino
       classes = constants.select(&:class?).map(&:value)
       early = deleted_files.select { |_, (early, _)| early }.keys
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
-      LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift_files(steady, apps),
+      LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift_files(staying, steady, apps),
                    loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
     end
 
     ##
-    # The files that may come with nothing that runs again: those that a file of an application which stays
-    # required or, as Ruby doesn't tell these apart, those of the file that loaded that one with +require+.
-    # Most come with a file that runs again, after all.
+    # Those of the files that a request defined something with, but that neither Ruby nor the reloader has: one
+    # raised an error halfway. The next request requires it again.
     #
-    def adrift_files(steady, apps)
-      loaded_by = chains.select { |file, _| steady_file?(file, steady) && !dependency?(file) }.values.map(&:last).compact
+    def left_by_requests(files)
+      return [] if @started_with.nil? || @started_with.empty?
+      files - @started_with - source_paths(MTIMES.keys).to_a - $LOADED_FEATURES
+    end
+
+    ##
+    # The files that may come with nothing that runs again: those that a file which stays required, such as one of
+    # an application that doesn't reload. Ruby doesn't tell these from the others that the file which loaded that
+    # one required, or the request, so it's all of them. Most come with a file that runs again, after all.
+    #
+    def adrift_files(staying, steady, apps)
+      stay = chains.select { |file, _| staying.include?(file) || (steady_file?(file, steady) && !dependency?(file)) }.values
+      loaded_by = stay.map(&:last).compact
+      requests = {}.compare_by_identity
+      stay.each { |chain| requests[chain] = true if chain.empty? }
       apps = apps.map { |app| app.app_file && File.expand_path(app.app_file) }
       chains.keys.select do |file|
+        next requests.key?(chains[file]) if chains[file].empty?
         *others, last = chains[file]
         mounted = last == file && apps.include?(file) # or no longer: then it doesn't load
         others << last unless last == file
@@ -926,7 +940,8 @@ module Padrino
     # Removes what these files leave to +autoload+, which they declare again if they still want it.
     def remove_autoloads(paths)
       autoloads.reject! do |_, declared|
-        next unless paths.include?(declared.file)
+        gone = declared.files.reject! { |file| paths.include?(file) }
+        next if gone.nil? || declared.files.any?
         module_call(declared.namespace, :remove_const, declared.name) if module_call(declared.namespace, :autoload?, declared.name, false)
         true
       end
@@ -959,8 +974,8 @@ module Padrino
     end
     private_constant :Constant
 
-    # What +autoload+ finds, and the file that said so.
-    Autoload = Struct.new(:namespace, :name, :feature, :file)
+    # What +autoload+ finds, and the files that said so.
+    Autoload = Struct.new(:namespace, :name, :feature, :files)
     private_constant :Autoload
 
     # What Ruby gives as the file of code in a string: before 3.3, it doesn't say which file evaluated it.
@@ -984,7 +999,8 @@ module Padrino
         file  = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
         file  = file[EVALUATED, :file] || file if file
         if feature
-          autoloads[path] = Autoload.new(namespace, name, feature, file) unless file == __FILE__ # see #remove_from
+          # Ruby only knows the last file that said so. (#remove_from isn't one.)
+          autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq) unless file == __FILE__
           next
         end
         value = get.bind_call(namespace, name, false)
@@ -1119,12 +1135,12 @@ module Padrino
     end
 
     ##
-    # Removes a constant, which +autoload+ finds again unless the file that said so is among those that go.
+    # Removes a constant, which +autoload+ finds again unless the files that said so are among those that go.
     #
     def remove_from(namespace, name, path, files = [])
       module_call(namespace, :remove_const, name)
       declared = autoloads[path]
-      module_call(namespace, :autoload, name, declared.feature) if declared && !files.include?(declared.file)
+      module_call(namespace, :autoload, name, declared.feature) if declared && !(declared.files - files.to_a).empty?
       logger.devel "Removed constant #{path} from #{constant_name(namespace)}"
     end
 

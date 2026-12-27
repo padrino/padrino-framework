@@ -2507,6 +2507,30 @@ describe 'Reloading models and other dependencies' do
       assert_equal 'rateold', visit('/rate').body
     end
 
+    it 'should define a class again that failed halfway as a request required it' do
+      write('services/invoice.rb', "class ReloaderInvoice < ReloaderOrder\n  include ReloaderTaxed\nend\n")
+      write('app/controllers/invoice.rb', "ReloaderShop::App.get(:invoice) { require '#{@dir}/services/invoice'; ReloaderInvoice.new.label }\n")
+      start
+      assert_raises(NameError) { visit('/invoice') }
+      write('lib/reloader_taxed.rb', "module ReloaderTaxed; end\n")
+      answers = bodies('/invoice')
+      edit_order
+      assert_equal %w[old new], answers + bodies('/invoice')
+    end
+
+    it 'should keep an autoload that boot.rb has as well as a file that a request requires' do
+      write('services/reloader_rate.rb', "class ReloaderRate; OF = 'rate'; end\n")
+      line = "Object.autoload(:ReloaderRate, '#{@dir}/services/reloader_rate')\n"
+      write('config/boot.rb', line)
+      write('services/pay.rb', line)
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:pay) { require '#{@dir}/services/pay'; 'pay' }\nReloaderShop::App.get(:rate) { ReloaderRate::OF }\n")
+      require "#{@dir}/config/boot.rb"
+      start
+      assert_equal %w[pay rate], bodies('/pay') + bodies('/rate')
+      edit_order
+      assert_equal %w[rate], bodies('/rate')
+    end
+
     it 'should forget an autoload that a file of lib no longer has' do
       write_service
       write('lib/reloader_word.rb', "autoload :ReloaderRate, '#{@dir}/services/reloader_rate'\n")
@@ -3326,6 +3350,21 @@ describe 'Reloading models and other dependencies' do
       I18n.locale = language || :en
     end
 
+    it 'should follow the language that lib sets once a controller that failed is repaired' do
+      language = I18n.locale
+      write('lib/zeta.rb', "I18n.locale = :de\n")
+      write('app/controllers/zeta.rb', "ReloaderZeta = 1\n")
+      start
+      edit('lib/zeta.rb', ':de', ':es')
+      edit('app/controllers/zeta.rb', '= 1', '= missing')
+      assert_raises(NameError) { visit('/order') }
+      edit('app/controllers/zeta.rb', '= missing', '= 2')
+      visit('/order')
+      assert_equal :es, I18n.locale
+    ensure
+      I18n.locale = language || :en
+    end
+
     it 'should follow the language that lib sets before an application has answered' do
       language = I18n.locale
       write('lib/zeta.rb', "I18n.locale = :de\n")
@@ -3557,6 +3596,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old], bodies('/Gem/lazy')
       edit_order
       assert_equal %w[new], bodies('/Gem/lazy')
+    end
+
+    it 'should load what a file of an application which does not reload requires as a request loads it' do
+      mount_with_texts('Gem', reload: false)
+      write('services/rate.rb', "class ReloaderRate; OF = 'old'; end\n")
+      write('Gem/part.rb', "require_relative '../services/rate'\nclass ReloaderPart; def self.rate; ReloaderRate::OF; end; end\n")
+      write('Gem/controllers/rate.rb', "ReloaderGem.get(:rate) { require_relative '../part'; ReloaderPart.rate }\n")
+      start
+      answers = bodies('/Gem/rate')
+      edit_order
+      answers += bodies('/Gem/rate')
+      edit('services/rate.rb', 'old', 'new')
+      assert_equal %w[old old new], answers + bodies('/Gem/rate')
     end
 
     it 'should load what a model needs that only an application which does not reload requires' do
