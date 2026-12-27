@@ -1,4 +1,5 @@
 require 'pathname'
+require 'padrino-core/reloader/const_missing'
 require 'padrino-core/reloader/journal'
 require 'padrino-core/reloader/last_load'
 require 'padrino-core/reloader/list'
@@ -156,6 +157,24 @@ module Padrino
     end
 
     ##
+    # Requires the file again that a request had required for this constant, for code that stays and required it only once
+    # (<tt>@report ||= require('report')</tt> in an initializer). Any other requires it itself, as after a start. Yields
+    # the constant if that finds it.
+    #
+    # @private
+    def require_again(mod, name)
+      return if left_to_require.empty?
+      looked_for(mod, name).each do |path|
+        feature = left_to_require[path]
+        next unless feature && File.file?(feature)
+        require feature
+        *names, inner = path.split('::')
+        namespace = names.reduce(::Object) { |outer, part| module_call(outer, :const_get, part, false) }
+        yield module_call(namespace, :const_get, inner, false) if module_call(namespace, :const_defined?, inner, false)
+      end
+    end
+
+    ##
     # Remembers the root that the application sets itself, if it does, ahead of the one that its mount sets.
     #
     # @private
@@ -244,7 +263,7 @@ module Padrino
     #
     def clear!
       @stayed = @adrift = nil # whose files are unloaded too
-      forget_left
+      left_to_require.clear
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads].each(&:clear)
@@ -304,7 +323,7 @@ module Padrino
         end
         # With what it required, which may have opened its class again. What it loaded with require_dependencies
         # has finished, and others may need it. What these added to Padrino stays, as in production.
-        give_up(file, required)
+        give_up(file, required, apps: !@last_load.nil? && !options[:cyclic])
         retry if remove_mismatched(e, removed)
         settled = true
         raise
@@ -337,7 +356,7 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        own_files << file if by_another && chain.any? # not of a request, see #leave_to_autoload
+        own_files << file if by_another && chain.any? # not of a request, see #require_again
         parts << file unless by_another || loading_files.include?(file)
       end
     end
@@ -446,7 +465,7 @@ module Padrino
 
     def load_files(last, constants)
       forget_columns(last.classes)
-      forget_left
+      left_to_require.clear
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       failed = (early_files.to_a & last.files).filter_map do |file|
         journal.catch_up(file)
@@ -475,54 +494,33 @@ module Padrino
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
       reload_texts
-      leave_to_autoload(last.left)
+      left_to_require.replace(last.left) # last, since a name can be in another file by now
+      ::Module.prepend(ConstMissing) if last.left.any?
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
     end
 
     ##
-    # Has +autoload+ find what the files that requests required had defined, for code that stays and may not require
-    # them again (<tt>@report ||= require('report')</tt> in an initializer). Any other requires them again, as after
-    # a start. It comes last, since a name can be in another file by now.
-    #
-    def leave_to_autoload(left)
-      left.each do |path, feature|
-        *names, name = path.split('::').map(&:to_sym)
-        namespace = names.reduce(::Object) do |mod, inner|
-          break unless ::Module === mod && module_call(mod, :const_defined?, inner, false) && !module_call(mod, :autoload?, inner, false)
-          module_call(mod, :const_get, inner, false)
-        end
-        next if !(::Module === namespace) || module_call(namespace, :const_defined?, name, false) || !File.file?(feature)
-        module_call(namespace, :autoload, name, feature)
-        left_to_autoload[path] = Autoload.new(namespace, name, feature)
-      end
-    end
-
-    ##
-    # What #leave_to_autoload is to find: what the requests' files defined, and what no request has needed since the last
-    # time, by the path of each constant.
+    # What the files that requests required had defined, by the path of each constant, with what no request has needed
+    # since the last time: that file can be gone for a moment, or have a typo in the name. See #require_again.
     #
     def left_by_requires(constants)
-      pending = left_to_autoload.select { |_, left| module_call(left.namespace, :autoload?, left.name, false) }.transform_values(&:feature)
       features = requested_files.flat_map { |file| source_paths([file]).map { |path| [path, file] } }.to_h
-      constants.select { |constant| features[constant.file] }.to_h { |constant| [constant.path, features[constant.file]] }.merge(pending)
+      left = constants.select { |constant| features[constant.file] }.to_h { |constant| [constant.path, features[constant.file]] }
+      left_to_require.merge(left.reject { |path, feature| left[path.rpartition('::').first] == feature }) # which comes with that
     end
 
-    # Takes back what #leave_to_autoload did and nothing has needed.
-    def forget_left
-      left_to_autoload.each_value do |left|
-        next if module_call(left.namespace, :const_defined?, left.name, false) && !module_call(left.namespace, :autoload?, left.name, false)
-        module_call(left.namespace, :remove_const, left.name)
-      rescue NameError # it's gone already
-        next
-      end
-      left_to_autoload.clear
+    def left_to_require
+      @left_to_require ||= {}
     end
 
-    # What #leave_to_autoload had +autoload+ find, by the path of each constant.
-    def left_to_autoload
-      @left_to_autoload ||= {}
+    # The names that Ruby may have looked for when it finds none in the module: there, in its ancestors, and around them.
+    def looked_for(mod, name)
+      module_call(mod, :ancestors).flat_map do |ancestor|
+        *names = constant_name(ancestor).to_s.split('::')
+        names.size.downto(1).map { |size| [*names.first(size), name].join('::') }
+      end.uniq << name.to_s
     end
 
     ##
@@ -550,7 +548,7 @@ module Padrino
       staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
-      # What a request required isn't among them (see #leave_to_autoload).
+      # What a request required isn't among them (see #require_again).
       own_files.merge(places.keys.select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
       app_files = apps.select do |loaded|
@@ -963,17 +961,18 @@ module Padrino
     ##
     # Removes what the files defined, so that they can run again: their classes and, with modules: true, their
     # modules and other constants. (One file that failed keeps those: other files may have
-    # added to them. At the boot it keeps the class of an application too, as in production, for config/apps.rb.)
+    # added to them. With apps: false, the class of an application stays too.)
     #
     # A module that a class or module of other files (of a gem, say) includes can't be replaced. It stays, and
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false, apps: true)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
-      remove_constants(constants, paths, modules)
+      remove_constants(constants, paths, modules, apps)
       remove_autoloads(paths)
+      renew_autoloads if modules
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
@@ -981,13 +980,14 @@ module Padrino
     end
 
     ##
-    # Unloads a file that failed, or runs again, with those it required.
+    # Unloads a file that failed, or runs again, with those it required. One of +lib+ that waits for another file keeps
+    # the class of an application, which config/apps.rb can mount by then.
     #
-    def give_up(file, required = [])
-      unload([file, *required])
+    def give_up(file, required = [], apps: !@last_load.nil?)
+      unload([file, *required], apps: apps)
     end
 
-    def remove_constants(constants, paths, modules)
+    def remove_constants(constants, paths, modules, apps)
       return if constants.none? { |constant| paths.include?(constant.file) }
 
       in_use = modules ? modules_in_use(constants, paths) : {}
@@ -998,7 +998,7 @@ module Padrino
         goes = paths.include?(constant.file) && !kept?(constant) && !(constant.named && in_use[constant.value]) &&
                (constant.class? || !holds[constant.value])
         holds[constant.namespace] = true unless goes
-        goes && (modules || (constant.class? && (@last_load || !application?(constant.value))))
+        goes && (modules || (constant.class? && (apps || !application?(constant.value))))
       end
       gone = {}.compare_by_identity # what is inside these goes with them
       going.reverse_each do |constant|
@@ -1016,6 +1016,19 @@ module Padrino
         next if gone.nil? || declared.files.any?
         module_call(declared.namespace, :remove_const, declared.name) if module_call(declared.namespace, :autoload?, declared.name, false)
         true
+      end
+    end
+
+    ##
+    # Has +autoload+ find these again. Ruby keeps what a file that failed had defined for the next try, and gives up on
+    # one that doesn't define the name.
+    #
+    def renew_autoloads
+      autoloads.each_value do |declared|
+        pending = module_call(declared.namespace, :autoload?, declared.name, false)
+        next if !pending && module_call(declared.namespace, :const_defined?, declared.name, false)
+        module_call(declared.namespace, :remove_const, declared.name) if pending
+        module_call(declared.namespace, :autoload, declared.name, declared.feature)
       end
     end
 
@@ -1071,12 +1084,12 @@ module Padrino
         feature = autoload.bind_call(namespace, name, false)
         file = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
         # Ruby 3.1 and older have none for what +autoload+ would find, once something required that file.
-        file ||= (autoloads[path] || left_to_autoload[path])&.feature&.sub(/(\.rb)?\z/, '.rb')
+        file ||= autoloads[path]&.feature&.sub(/(\.rb)?\z/, '.rb')
         file = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
         file = file[EVALUATED, :file] || file if file
         if feature
           # Ruby only knows the last file that said so. (#remove_from isn't one.)
-          autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq) unless file == __FILE__
+          autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq)
           next
         end
         value = get.bind_call(namespace, name, false)
@@ -1379,20 +1392,16 @@ module Padrino
     # Runs the block without Ruby's warnings. That is for the whole process, and threads can do it together: the last
     # one turns them on again.
     #
-    def with_silence
-      silent = false
+    def with_silence(&block)
       Thread.handle_interrupt(Object => :never) do
         SILENCE.synchronize do
           @verbose = $-v if @silencers.zero?
           @silencers += 1
           $-v = nil
         end
-        silent = true
-      end
-      yield
-    ensure
-      if silent
-        Thread.handle_interrupt(Object => :never) do
+        begin
+          Thread.handle_interrupt(Object => :immediate, &block)
+        ensure
           SILENCE.synchronize { $-v = @verbose if (@silencers -= 1).zero? }
         end
       end

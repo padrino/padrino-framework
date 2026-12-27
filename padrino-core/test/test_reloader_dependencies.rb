@@ -1768,9 +1768,83 @@ describe 'Reloading models and other dependencies' do
       refute_includes Object.constants, :ReloaderFont
       edit_order('next', 'other')
       assert_equal %w[other], bodies('/order')
-      assert Object.autoload?(:ReloaderPdf)
-      in_project { Padrino::Reloader.clear! }
       refute Object.const_defined?(:ReloaderPdf)
+      in_project { Padrino::Reloader.clear! }
+      error = assert_raises(NameError) { ReloaderPdf }
+      assert_includes error.backtrace.first, __FILE__
+    end
+
+    it 'should find classes of one module again that lines which run once had requests load from several files' do
+      initializer(<<-RUBY)
+        module ReloaderPrinter
+          def self.load(name); (@loaded ||= {})[name] ||= require("#{@dir}/services/\#{name}"); end
+          def self.pdf; load('pdf'); ReloaderPay::Pdf.label; end
+          def self.csv; load('csv'); ReloaderPay::Csv.label; end
+        end
+      RUBY
+      write('services/base.rb', "module ReloaderPay; class Base; def self.label; name[/\\w+$/] + ReloaderOrder.new.label; end; end; end\n")
+      write('services/pdf.rb', "require_relative 'base'\nmodule ReloaderPay; class Pdf < Base; end; end\n")
+      write('services/csv.rb', "module ReloaderPay; class Csv; def self.label; 'Csv' + ReloaderOrder.new.label; end; end; end\n")
+      write('app/controllers/pay.rb', "ReloaderShop::App.get(:pdf) { ReloaderPrinter.pdf }\nReloaderShop::App.get(:csv) { ReloaderPrinter.csv }\n")
+      start
+      assert_equal %w[Pdfold Csvold], bodies('/pdf', '/csv')
+      edit_order
+      assert_equal %w[Csvnew Pdfnew], bodies('/csv', '/pdf')
+      { 'class Pdf' => 'class Pfd', 'Pfd' => 'Pdf' }.each { |from, to| edit('services/pdf.rb', from, to) && (to == 'Pdf' ? visit('/pdf') : assert_raises(NameError) { visit('/pdf') }) }
+      source = File.read("#{@dir}/services/pdf.rb")
+      File.delete("#{@dir}/services/pdf.rb")
+      assert_raises(NameError) { visit('/pdf') }
+      write('services/pdf.rb', source)
+      edit_order('new', 'last')
+      assert_equal %w[Pdflast Csvlast], bodies('/pdf', '/csv')
+    end
+
+    it 'should answer two requests together after an edit, when one requires the file that the other had required once' do
+      initializer("module ReloaderPrinter; def self.pdf; @pdf ||= require('#{@dir}/services/pdf'); ReloaderPdf.label; end; end\n")
+      write('services/pdf.rb', "sleep 0.1\nclass ReloaderPdf; def self.label; ReloaderOrder.new.label; end; end\n")
+      write('app/controllers/pdf.rb', "ReloaderShop::App.get(:pdf) { ReloaderPrinter.pdf }\nReloaderShop::App.get(:own) { require '#{@dir}/services/pdf'; ReloaderPdf.label }\n")
+      start
+      assert_equal %w[old old], bodies('/pdf', '/own')
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      in_project do
+        requests = %w[/own /pdf].map { |path| Thread.new { Rack::MockRequest.new(@front).get(path).body }.tap { sleep 0.03 } }
+        assert_equal(%w[new new], requests.map { |request| request.join(10)&.value })
+      ensure
+        requests.each(&:kill)
+      end
+    end
+
+    it 'should not mix a class with the one of another file that a request required before' do
+      %w[one two].each { |name| write("services/#{name}.rb", "class ReloaderRate < Struct.new(:#{name}); def self.label; members.join; end; end\n") }
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/services/one'; ReloaderRate.label }\n")
+      start
+      assert_equal %w[one], bodies('/rate')
+      edit('app/controllers/rate.rb', 'services/one', 'services/two')
+      assert_equal %w[two], bodies('/rate')
+    end
+
+    { 'requires' => ->(file) { "require '#{file}'" }, 'finds with autoload' => ->(file) { Object.autoload(:ReloaderRate, file) && 'nil' } }.each do |how, line|
+      it "should start over with a file that a request #{how} and that raised an error halfway" do
+        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby' && how.include?('autoload')
+        write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  oops\n  def self.label; 'rate'; end\nend\n")
+        write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { #{line.call("#{@dir}/services/rate.rb")}; ReloaderRate.label }\n")
+        start
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/rate') }.name }
+        edit('services/rate.rb', "  oops\n", '')
+        assert_equal %w[rate old], bodies('/rate', '/order')
+      end
+    end
+
+    it 'should mount an application of lib by its name when its file waits for a model, and show the error in its own' do
+      write('lib/reloader_gem.rb', "class ReloaderGem < Padrino::Application\n  set :reload, true\n  set :order, ReloaderOrder\n  get(:label) { settings.order.new.label }\nend\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderGem').to('/gem')\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      assert_equal %w[old old], bodies('/order', '/gem/label')
+      edit_order
+      assert_equal %w[new new], bodies('/order', '/gem/label')
+      edit('app/app.rb', 'class App < Padrino::Application', "class App < Padrino::Application\n    oops")
+      2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
     end
 
     it 'should load a class from the file that it moves to, out of one that a request requires' do

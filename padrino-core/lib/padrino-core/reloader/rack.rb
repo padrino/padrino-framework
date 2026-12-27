@@ -35,6 +35,24 @@ module Padrino
       raise @error if @error
     end
 
+    # The label of a file's own code in a backtrace.
+    FILE_LINE = /\A(?<file>.+?):\d+:in [`'](?:<top \(required\)>|<main>)'/.freeze
+    private_constant :FILE_LINE
+
+    ##
+    # Has the next request load the code again, as a restart would, if the error of this one stopped a file of the project
+    # halfway: Ruby keeps what that had defined, and the next try would run on top of it.
+    #
+    # @private
+    def check(error)
+      return if error.nil? || failed? || !any_app_reloads?
+      lines = error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }
+      files = lines.map { |line| line[FILE_LINE, :file] }.grep(project_file_pattern) - $LOADED_FEATURES
+      return if files.all? { |file| feature_excluded?(file) }
+      @unfinished = true
+      @looked_at = nil
+    end
+
     ##
     # @private
     def failed?
@@ -66,6 +84,8 @@ module Padrino
         Reloader.request(@cooldown) do
           Reloader.raise_error
           @app.call(env)
+        ensure
+          Reloader.check(env['sinatra.error'])
         end
       end
     end
@@ -97,6 +117,8 @@ module Padrino
           rescue NameError, ScriptError
             raise unless Reloader.failed?
             env.fetch(ANSWER) { answer(env) } || raise
+          ensure
+            Reloader.check(env['sinatra.error'])
           end
         end
       end
