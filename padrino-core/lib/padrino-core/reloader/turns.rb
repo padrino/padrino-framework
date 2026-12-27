@@ -225,6 +225,11 @@ module Padrino
         !thread.thread_variable_get(RELOADING)
     end
 
+    # Whether this thread runs a reload now.
+    def reloading?
+      Thread.current.thread_variable_get(RELOADING)
+    end
+
     def warn_about_requests_in_progress(count)
       logger.warn "Reloading the code after waiting #{max_wait}s (Padrino::Reloader.max_wait) for the " \
                   "requests in progress to finish; #{count} still running"

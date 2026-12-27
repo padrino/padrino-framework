@@ -280,7 +280,7 @@ module Padrino
     def safe_load(file, options = {})
       began_at = Time.now
       file     = figure_path(file)
-      return load_for_request(file, force: options[:force]) if serving? && !options[:app]
+      return load_for_request(file, force: options[:force]) if @steady_files && !reloading? && !options[:app]
 
       own_files << file if loading_files.empty? && !options[:app] # also when another one required it already
       return unless options[:force] || file_changed?(file)
@@ -323,8 +323,9 @@ module Padrino
     end
 
     ##
-    # Loads a file as Kernel#require does, since requests run together: what they load is recorded as each one
-    # ends (see #record_requested), and an edit is for the next reload. A file that failed starts over the next time.
+    # Loads a file as Kernel#require does, since requests run together, with the threads they start: what they load
+    # is recorded as each one ends (see #record_requested), and an edit is for the next reload. A file that failed
+    # starts over the next time.
     #
     def load_for_request(file, force: false)
       RECORDS.synchronize { give_up(file) } if force
@@ -392,19 +393,24 @@ module Padrino
         features = [$LOADED_FEATURES.size, $LOADED_FEATURES.last]
         next if features == @recorded || @steady_files.nil?
         @recorded = features
-        files = $LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys - @steady_files.to_a
-        last = files.rindex { |file| left_alone?(file) }
-        files.each_with_index do |file, index|
+        files = $LOADED_FEATURES.grep(project_file_pattern) - @steady_files.to_a
+        (files - MTIMES.keys).each do |file|
           next if left_alone?(file)
           requested_files << file
           next unless file.end_with?('.rb')
           MTIMES[file] = time_as_loaded(file, since)
           loaders[file] = nil
           chains[file] = []
-          (last && index < last ? borrowed_files : parts) << file
+          parts << file
         end
+        last = files.rindex { |file| left_alone?(file) }
+        borrowed_files.merge(files.first(last) & requested_files.to_a) if last
       end
     end
+
+    # A file's time can be that of the last tick of the system's clock.
+    CLOCK_LAG = 0.02
+    private_constant :CLOCK_LAG
 
     ##
     # The modification time of a file that was loaded after +since+, unless it is gone or can have changed once it was
@@ -412,7 +418,7 @@ module Padrino
     #
     def time_as_loaded(file, since)
       modified = File.mtime(file)
-      return modified if modified < since || doubted_times[file] == modified
+      return modified if modified < since - CLOCK_LAG || doubted_times[file] == modified
       doubted_times[file] = modified
       Time.at(0)
     rescue SystemCallError
@@ -555,7 +561,7 @@ module Padrino
         mounted.setup_application!
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
-      load_borrowed(last)
+      load_borrowed
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
@@ -566,15 +572,13 @@ module Padrino
     # Loads what a file that stays may have required during a request, since that one doesn't run again. It may as well
     # have been the request, which still requires them then: so the ones that can't load are left to it.
     #
-    def load_borrowed(last)
-      files = borrowed_files.select { |file| File.file?(file) && !MTIMES.key?(file) }
-      files.sort_by { |file| last.places.fetch(file, -1) }.each do |file|
-        load_for_request(file)
+    def load_borrowed
+      RECORDS.synchronize { borrowed_files.to_a }.each do |file|
+        load_for_request(file) if File.file?(file) && !MTIMES.key?(file)
       rescue StandardError, ScriptError => e
         logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
         update_modification_time(file) # an edit can repair it
       end
-      record_requested
     end
 
     ##

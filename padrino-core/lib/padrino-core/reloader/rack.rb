@@ -57,7 +57,6 @@ module Padrino
       files = lines.map { |line| line[FILE_LINE, :file] }.grep(project_file_pattern) - $LOADED_FEATURES
       files.reject! { |file| left_alone?(file) }
       return if files.empty?
-      RECORDS.synchronize { requested_files.merge(files) }
       @unfinished = true
       @looked_at = nil
     end
@@ -93,8 +92,6 @@ module Padrino
         Reloader.request(@cooldown) do
           Reloader.raise_error
           @app.call(env)
-        ensure
-          Reloader.check(env['sinatra.error'])
         end
       end
     end
@@ -157,6 +154,7 @@ module Padrino
 
     # When it is interrupted, the next request looks again at once.
     def reload_changes
+      record_requested # what a streamed answer or a thread loaded after its request
       Padrino.reload!
       @looked_at = Time.now
     rescue StandardError, ScriptError => e

@@ -1898,6 +1898,23 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[new paidnew], bodies('/order', '/billing')
       end
 
+      it 'should load a file again that an earlier request required ahead of it' do
+        write('steady/late.rb', "require '#{@dir}/services/bill'\nmodule ReloaderLate; def self.label; ReloaderBill.label; end; end\n")
+        write('services/bill.rb', "class ReloaderBill; def self.label; 'bill'; end; end\n")
+        write('app/controllers/late.rb', <<-RUBY)
+          ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; ReloaderBill.label }
+          ReloaderShop::App.get(:late) { require '#{@dir}/steady/late'; ReloaderLate.label }
+        RUBY
+        start
+        assert_equal %w[bill bill], bodies('/bill', '/late')
+        edit_order
+        assert_equal %w[bill new], bodies('/late', '/order')
+        edit('services/bill.rb', "'bill'", "'paid'")
+        assert_equal %w[paid], bodies('/late')
+      ensure
+        Object.send(:remove_const, :ReloaderLate)
+      end
+
       it 'should leave them to another request that loads their folder, too' do
         write('app/controllers/all.rb', "ReloaderShop::App.get(:all) { Padrino.require_dependencies('#{@dir}/services/*.rb'); ReloaderInvoice.label }\n")
         assert_equal %w[invoiceold], bodies('/billing')
@@ -2089,6 +2106,19 @@ describe 'Reloading models and other dependencies' do
         File.utime(edited = Time.now + (@minutes * 60) + 30, edited, "#{@dir}/services/document.rb")
         bodies('/order')
         assert_equal %w[two], bodies('/late')
+      end
+
+      it 'should see each edit of a file that a streamed answer requires' do
+        write('services/document.rb', "class ReloaderDocument; def self.label; 'v0'; end; end\n")
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { stream { |out| require '#{@dir}/services/document'; out << ReloaderDocument.label } }\n")
+        start
+        assert_equal %w[v0], bodies('/late')
+        labels = Array.new(4) do |n|
+          edit('services/document.rb', "v#{n}", "v#{n + 1}")
+          File.utime(edited = Time.now + (@minutes * 60) + 30, edited, "#{@dir}/services/document.rb")
+          visit('/late').body
+        end
+        assert_equal %w[v1 v2 v3 v4], labels
       end
 
       it 'should reload a file that a thread requires after the request that left it' do
