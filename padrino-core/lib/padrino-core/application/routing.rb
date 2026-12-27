@@ -1312,11 +1312,11 @@ module Padrino
           params.delete(:captures)
         else
           # A value the path gave keeps its shape (a splat or a repeated name gives several). A capture
-          # the path left empty takes a query or body value only when it is a String, as a path segment
-          # is: a list there would give the block extra values, and a hash a value of another kind.
+          # the path left empty takes a single value of the query or the body, which is a number in a JSON
+          # one: a list there would give the block extra values, and a hash a value of another kind.
           route.matcher.names.map do |name|
             value = params[name]
-            value if @_path_params.key?(name) || value.is_a?(String)
+            value if @_path_params.key?(name) || !(value.is_a?(Array) || value.is_a?(Hash))
           end.flatten
         end
       end

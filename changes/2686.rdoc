@@ -1,1 +1,1 @@
-- FIX #2686 A route with an optional capture no longer answers 500 when the query sends a list under the capture's name and the path leaves it empty; the block gets nil for a query list or hash there (@achiurizo)
+- FIX #2686 A route with an optional capture no longer answers 500 when the query sends a list under the capture's name and the path leaves it empty. The block gets nil there for a list, also of one value, and for a hash; `params` still has it (@achiurizo)

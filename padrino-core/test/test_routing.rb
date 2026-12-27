@@ -343,7 +343,7 @@ describe 'Routing' do
 
   it 'should not pass a query list or hash as an optional capture the path left empty' do
     mock_app do
-      get('/posts(/:page)?') { |page| "page=#{page.inspect}:#{params[:page].inspect}" }
+      get(:posts, map: '/posts(/:page)?') { |page| "page=#{page.inspect}:#{params[:page].inspect}" }
       get('/items/?:id?') { |id| "id=#{id.inspect}" }
       get('/two(/:a)?(/:b)?') { |a, b| "a=#{a.inspect} b=#{b.inspect}" }
       get(%r{/rx(?:/(?<id>\d+))?}) { |id| "rx=#{id.inspect}" }
@@ -379,6 +379,26 @@ describe 'Routing' do
     assert_equal 'shop=nil', body
     get '/files/a/b?splat[]=x'
     assert_equal 'path="a/b"', body
+  end
+
+  it 'should pass a number of a JSON body as an optional capture the path left empty' do
+    reader = Struct.new(:app) do
+      def call(env)
+        env.update('rack.request.form_hash' => JSON.parse(env['rack.input'].read), 'rack.request.form_input' => env['rack.input'])
+        app.call(env)
+      end
+    end
+    mock_app do
+      use reader
+      post('/items(/:id)?') { |id| "id=#{id.inspect}" }
+    end
+
+    post '/items', '{"id":5}', 'CONTENT_TYPE' => 'application/json'
+    assert_equal 'id=5', body
+    post '/items', '{"id":[5,6]}', 'CONTENT_TYPE' => 'application/json'
+    assert_equal 'id=nil', body
+    post '/items/7', '{"id":5}', 'CONTENT_TYPE' => 'application/json'
+    assert_equal 'id="7"', body
   end
 
   it 'should accept regexp routes' do
