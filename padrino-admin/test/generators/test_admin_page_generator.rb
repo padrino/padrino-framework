@@ -513,7 +513,7 @@ describe 'AdminPageGenerator' do
         assert_equal %i[number_field text_field], fields
       end
 
-      it 'should keep a text field for a Sequel enum column, whose reader returns a name' do
+      it "should fill a Sequel enum column's field with the stored value, since its reader returns a name" do
         Object.const_set(:EnumGadget, Class.new(Sequel::Model(:friends)) do
           plugin :enum
           enum :age, { young: 1, old: 2 }
@@ -522,8 +522,9 @@ describe 'AdminPageGenerator' do
         Object.const_set(:EnumGadgetPart, Class.new(EnumGadget))
         columns = %i[age name email].map { |name| Padrino::Admin::Generators::Orm::Column.new(name, :integer) }
         %w[enum_gadget enum_gadget_part].each do |model|
-          fields = Padrino::Admin::Generators::Orm.new(model, :sequel, columns).column_fields.map { |column| column[:field_type] }
-          assert_equal %i[text_field number_field number_field], fields, model
+          cols = Padrino::Admin::Generators::Orm.new(model, :sequel, columns).column_fields
+          assert_equal %i[number_field number_field number_field], cols.map { |column| column[:field_type] }, model
+          assert_equal ['value: f.object[:age].to_s', nil, nil], cols.map { |column| column[:value] }, model
         end
       ensure
         Object.send(:remove_const, :EnumGadgetPart) if Object.const_defined?(:EnumGadgetPart, false)
@@ -606,6 +607,87 @@ describe 'AdminPageGenerator' do
       assert_equal({ 'title' => %w[text kept], 'status' => %w[text published], 'views' => %w[number 3] }, results['fields'])
       assert_equal 303, results['status']
       assert_equal ['kept', 'published', 3], results['saved']
+    end
+
+    %w[erb haml slim].each do |engine|
+      it "should keep Sequel enum values across an unchanged edit and save in #{engine} admin forms" do
+        skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        project = "sequel_enum_#{engine}"
+        capture_io { generate(:project, project, "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/#{project}", "-e=#{engine}") }
+        script = <<~'RUBY'
+          require 'json'
+          require 'nokogiri'
+          require 'sequel'
+          require 'thor/group'
+          require 'padrino-admin'
+          require 'padrino-gen'
+          engine = ARGV[0]
+          require engine unless engine == 'erb'
+          Padrino::Generators.load_components!
+          Sequel::Model.db = Sequel.sqlite
+          Sequel::Model.db.create_table(:accounts) { primary_key :id }
+          Sequel::Model.db.create_table(:articles) do
+            primary_key :id
+            String :title
+            Integer :status
+            Integer :priority
+            String :kind
+            TrueClass :featured
+          end
+          class Article < Sequel::Model
+            plugin :enum
+            enum :status, { draft: 0, published: 1, archived: 2 }
+            enum :priority, { low: 10, high: 20 }
+            enum :kind, { blog: 'b', news: 'n' }
+            enum :featured, { yes: true, no: false }
+          end
+          Padrino::Generators::AdminPage.start(%w[article -r=.])
+          app_mod = Object.const_set(ARGV[1], Module.new)
+          admin_app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            enable :sessions
+            helpers Padrino::Admin::Helpers::ViewHelpers
+            set :views, File.expand_path('admin/views')
+          end
+          app_mod.const_set(:Admin, admin_app)
+          layout_body = engine == 'erb' ? '<%= yield %>' : '= yield'
+          File.write("admin/views/layouts/application.#{engine}", "#{layout_body}\n")
+          load 'admin/controllers/articles.rb'
+          browser = Rack::MockRequest.new(admin_app)
+
+          art = Article.create(title: 'kept', status: 1, priority: 20, kind: 'n', featured: false)
+          form = Nokogiri::HTML(browser.get("/articles/edit/#{art.id}").body)
+          fields = form.css('form input[name^="article["]').to_h { |input| [input['name'][/\[(.*)\]/, 1], [input['type'], input['value']]] }
+          response = browser.request('PUT', "/articles/update/#{art.id}", params: { 'article' => fields.transform_values(&:last) }, lint: true)
+          art.refresh
+
+          nil_art = Article.create(title: 'unset', status: nil, priority: 10, kind: 'b')
+          nil_form = Nokogiri::HTML(browser.get("/articles/edit/#{nil_art.id}").body)
+          nil_fields = nil_form.css('form input[name^="article["]').to_h { |input| [input['name'][/\[(.*)\]/, 1], input['value'].to_s] }
+          nil_resp = browser.request('PUT', "/articles/update/#{nil_art.id}", params: { 'article' => nil_fields }, lint: true)
+          nil_art.refresh
+
+          puts "RESULTS #{JSON.generate(
+            fields: fields,
+            status: response.status,
+            raw: [art[:status], art[:priority], art[:kind], art[:featured]],
+            read: [art.status.to_s, art.priority.to_s, art.kind.to_s],
+            nil_case: [nil_resp.status, nil_art[:status], nil_art.status, nil_art[:featured]]
+          )}"
+        RUBY
+        env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
+        mod_name = "SequelEnum#{engine.capitalize}"
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, engine, mod_name, chdir: "#{@apptmp}/#{project}")
+        results = out[/^RESULTS (.*)$/, 1]
+        assert results, "#{status}\n#{out}\n#{err}"
+        results = JSON.parse(results)
+        assert_equal({ 'title' => %w[text kept], 'status' => %w[number 1], 'priority' => %w[number 20], 'kind' => %w[text n], 'featured' => %w[text false] }, results['fields'])
+        assert_equal 303, results['status']
+        assert_equal [1, 20, 'n', false], results['raw']
+        assert_equal %w[published high news], results['read']
+        assert_equal [303, nil, nil, nil], results['nil_case']
+      end
     end
 
     it 'should answer a missing record with 404, and still find and delete existing ones with activerecord' do
