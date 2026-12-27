@@ -53,7 +53,7 @@ module Padrino
       files = lines.map { |line| line[FILE_LINE, :file] }.grep(project_file_pattern) - $LOADED_FEATURES
       files.reject! { |file| left_alone?(file) }
       return if files.empty?
-      requested_files.merge(files)
+      RECORDS.synchronize { requested_files.merge(files) }
       @unfinished = true
       @looked_at = nil
     end

@@ -1956,6 +1956,22 @@ describe 'Reloading models and other dependencies' do
         assert_equal ['new', 'bill two'], bodies('/order', '/bill')
       end
 
+      it 'should leave the classes of a file that failed to another request that loads it now' do
+        write('services/document.rb', "class ReloaderDocument; NAME = 'one'; end\n")
+        write('services/bill.rb', <<-BILL)
+          sleep 0.2
+          raise NameError, 'waits' if ($reloader_tries += 1) == 1
+          class ReloaderBill < ReloaderDocument; def self.label; NAME; end; end
+          sleep 0.2
+        BILL
+        $reloader_tries = 0
+        requests = in_project { Array.new(2) { Thread.new { Rack::MockRequest.new(@front).get('/bill') }.tap { sleep 0.05 } }.each(&:join) }
+        assert_equal %w[one one], requests.map { |request| request.value.body }
+        assert_equal ['one'], bodies('/bill')
+      ensure
+        $reloader_tries = nil
+      end
+
       it 'should reload all of it after an edit that a request came too early for' do
         assert_equal ['bill one'], bodies('/bill')
         edit('services/document.rb', 'one', 'two')

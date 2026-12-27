@@ -1,3 +1,4 @@
+require 'monitor'
 require 'pathname'
 require 'padrino-core/reloader/journal'
 require 'padrino-core/reloader/last_load'
@@ -22,6 +23,11 @@ module Padrino
 
     # The modification times for every file in a project.
     MTIMES = {}
+
+    # Held by a request that writes down what it loaded: requests run together, truly in parallel on JRuby. Not while
+    # one loads a file, since that could wait for another request that is loading it, too.
+    RECORDS = Monitor.new
+    private_constant :RECORDS
 
     ##
     # Specified folders can be excluded from the code reload detection process.
@@ -320,17 +326,29 @@ module Padrino
     # ends (see #track_required), and an edit is for the next reload. A file that failed starts over the next time.
     #
     def load_for_request(file, force: false)
-      give_up(file) if force
+      RECORDS.synchronize { give_up(file) } if force
       return if $LOADED_FEATURES.include?(file)
       logger.devel(:loading, Time.now, file)
       removed = {}
+      RECORDS.synchronize { requiring << file }
       begin
         with_silence { require(file) }
       rescue StandardError, ScriptError => e
-        give_up(file) unless $LOADED_FEATURES.include?(file) # another request can have loaded it meanwhile
-        retry if remove_mismatched(e, removed)
+        again = RECORDS.synchronize do
+          # Unless another request loads it now, or has done so meanwhile: that one goes on with what is there.
+          give_up(file) if requiring.count(file) == 1 && !$LOADED_FEATURES.include?(file)
+          remove_mismatched(e, removed)
+        end
+        retry if again
         raise
+      ensure
+        RECORDS.synchronize { requiring.delete_at(requiring.index(file)) }
       end
+    end
+
+    # The files that requests are loading now, one entry for each request.
+    def requiring
+      @requiring ||= []
     end
 
     ##
@@ -344,9 +362,13 @@ module Padrino
       yield
     ensure
       files = $LOADED_FEATURES.drop(count)
+      RECORDS.synchronize { record_required(files, required) } if files.any?
+    end
+
+    def record_required(files, required)
       gems = gem_folders
       chain = loading_files.to_a
-      requested_files.merge(files.grep(project_file_pattern).reject { |file| left_alone?(file) }) if chain.empty? && files.any?
+      requested_files.merge(files.grep(project_file_pattern).reject { |file| left_alone?(file) }) if chain.empty?
       last = files.rindex do |file|
         next unless path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
         chain.empty? ? left_alone?(file) : path_excluded?(file)
@@ -569,16 +591,12 @@ module Padrino
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
     end
 
-    # Held by the request that records what the load left: requests can come together, and what another one defined
-    # meanwhile isn't part of that.
-    START = Mutex.new
-    private_constant :START
-
     ##
-    # Records the files that had run before the first request (see #left_by_requests).
+    # Records the files that had run before the first request (see #left_by_requests), and none that another one
+    # defines something with meanwhile.
     #
     def record_start
-      START.synchronize { @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : [] }
+      RECORDS.synchronize { @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : [] }
     end
 
     ##
