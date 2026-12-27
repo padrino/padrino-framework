@@ -1133,6 +1133,7 @@ describe 'AdminPageGenerator' do
                 t.text :notes
                 t.json :raw_json
                 t.json :conf
+                t.string :settings
                 t.string :title
               end
               create_table(:memos) { |t| t.json :data }
@@ -1140,6 +1141,7 @@ describe 'AdminPageGenerator' do
             class Gadget < ActiveRecord::Base
               attribute :notes, :json
               attribute :raw_json, :string
+              ActiveRecord.version >= Gem::Version.new('7.1') ? serialize(:settings, coder: JSON) : serialize(:settings, JSON)
               attribute :conf, Class.new(ActiveRecord::Type::Value) { def deserialize(value); value && JSON.parse(value); end }.new
             end
             class Memo < ActiveRecord::Base; end
@@ -1174,7 +1176,7 @@ describe 'AdminPageGenerator' do
             raw_bytes = "\\x89PNG\\r\\n\\x1a\\n\\x00\\xFF\\xFE".b
             out_cases = {}
             cases.each do |label, val|
-              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, payload: raw_bytes, raw_json: '{"a": 1}')
+              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, settings: { 'k' => 1 }, payload: raw_bytes, raw_json: '{"a": 1}')
               get_res = browser.request('GET', "/gadgets/edit/\#{g.id}", lint: true)
               html = get_res.body
               submitted = {}
@@ -1194,6 +1196,7 @@ describe 'AdminPageGenerator' do
                 put: put_res.status,
                 meta_kept: g.meta == val,
                 req_meta_kept: g.req_meta == { 'k' => 1 },
+                settings_kept: g.settings == { 'k' => 1 },
                 raw_json_kept: g.raw_json == '{"a": 1}',
                 payload_kept: g.payload == raw_bytes,
                 submitted_keys: submitted.keys.sort
@@ -1219,7 +1222,7 @@ describe 'AdminPageGenerator' do
 
           env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
           out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
-          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes, conf. New", "#{out}\n#{err}"
+          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes, conf, settings. New", "#{out}\n#{err}"
           results = out[/^RESULTS (.*)$/, 1]
           assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
           assert_includes out, 'LISTS ["raw", "txt"]', "#{out}\n#{err}"
@@ -1230,6 +1233,7 @@ describe 'AdminPageGenerator' do
             assert_equal 303, res['put'], "#{renderer}/#{label}"
             assert res['meta_kept'], "#{renderer}/#{label} meta was corrupted"
             assert res['req_meta_kept'], "#{renderer}/#{label} req_meta was corrupted"
+            assert res['settings_kept'], "#{renderer}/#{label} settings was corrupted"
             assert res['raw_json_kept'], "#{renderer}/#{label} raw_json was corrupted"
             assert res['payload_kept'], "#{renderer}/#{label} payload was corrupted"
             assert_equal %w[raw_json title], res['submitted_keys'], "#{renderer}/#{label}"

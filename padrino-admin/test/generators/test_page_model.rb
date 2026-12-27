@@ -163,6 +163,13 @@ describe 'PageModel' do
     assert_nil things.detail_column
   end
 
+  it 'should have no field for a text column that the model serializes' do
+    model = Object.const_set(:PagedThing, Class.new(Sequel::Model(Sequel.mock(columns: %i[id title settings])[:things])) { plugin :serialization, :json, :settings })
+    types = { id: %w[integer integer], title: %w[string varchar(50)], settings: %w[string varchar(100)] }
+    model.instance_variable_set(:@db_schema, types.transform_values { |type, db_type| { type: type.to_sym, db_type: db_type } })
+    assert_equal %w[title], names(Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel).form_columns)
+  end
+
   it "should leave what a text field can't hold out of the form and the list" do
     listed = Struct.new(:name, :type, :array)
     { activerecord: [[:binary], [:json], [:string, true]], sequel: [[:blob], [:jsonb]], mongoid: [[Hash], [Array]] }.each do |orm, types|

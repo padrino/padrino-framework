@@ -115,13 +115,19 @@ module Padrino
 
           uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
           # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
-          return !uneditable if orm != :activerecord || @given_columns
+          return !uneditable && !(orm == :sequel && serialized_by_sequel?(name)) if orm != :activerecord || @given_columns
 
           # The model can read a text column as a list, or a JSON column as a string.
           type = @klass.type_for_attribute(name.to_s)
-          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) # a PostgreSQL array
+          # A PostgreSQL array has a delimiter, a column with `serialize :settings, coder: JSON` a coder.
+          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) || type.respond_to?(:coder)
 
           !uneditable || %i[string text].include?(type.type)
+        end
+
+        # Whether Sequel's serialization plugin reads the text column +name+ as a list or a hash.
+        def serialized_by_sequel?(name)
+          klass.respond_to?(:deserialization_map) && klass.deserialization_map.key?(name.to_sym)
         end
 
         # The columns a generated form has fields for.
