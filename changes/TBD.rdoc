@@ -1,1 +1,0 @@
-- FIX #TBD `select_tag` and `datalist_tag` also drop a Hash given under the string key `'value'` in an option's attributes hash instead of writing `value="{...}"`. `color_field_tag` (and `f.color_field`) falls back to `#000000` for non-string values such as a Hash or Integer instead of raising `NoMethodError` (@nesquena)
