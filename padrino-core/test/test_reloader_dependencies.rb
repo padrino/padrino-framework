@@ -231,7 +231,7 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should run the edited hook of a nested module for a model that did not include it before' do
-      # JRuby's ObjectSpace.each_object(Module) calls each module's own hash, and fails on this one.
+      # JRuby 10's ObjectSpace.each_object(Module) calls each module's own hash, and fails on this one.
       write('models/reloader_a_space.rb', <<-RUBY)
         module ReloaderSpace
           SPACE = self
@@ -248,6 +248,8 @@ describe 'Reloading models and other dependencies' do
       reload
       assert_equal 'new', ReloaderOrder.new.tag
       assert_same ReloaderSpace, ReloaderSpace::SPACE
+    ensure
+      ReloaderSpace.singleton_class.send(:remove_method, :hash) # for the other tests, on JRuby 10
     end
 
     it 'should keep running the hook of a module with a class of its own in a model that starts including it' do

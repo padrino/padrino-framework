@@ -1099,6 +1099,8 @@ module Padrino
         prefix, colons, name = name_of.bind_call(mod).to_s.rpartition('::')
         names[prefix + colons] << name.to_sym if name.match?(/\A[[:upper:]][[:word:]]*\z/)
       end
+    rescue StandardError # JRuby 10 calls the +hash+ of each one, which a class can define with arguments
+      {}
     end
 
     ##
