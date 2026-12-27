@@ -34,16 +34,13 @@ module Padrino
       # The files that may come with nothing that runs again (see Reloader#adrift_files).
       attr_reader :adrift
 
-      # The constants of the files that requests required, by their path, with that file (see Reloader#require_again).
-      attr_reader :left
-
       ##
       # +parts+ has the files that a file which runs again requires again, whatever else loaded them, +own+ those
       # that a reload loads itself, +loaders+ the file that required each, +loaded+ all files loaded by the end of
       # Padrino.load!, and +app_files+ the files of the applications that no other file mounts again, or that loaded
       # ahead of config/apps.rb, and their parts that did.
       #
-      def initialize(places:, parts:, staying:, again:, own:, adrift:, left:, loaders:, loaded:, set_up:, ahead:, app_files:,
+      def initialize(places:, parts:, staying:, again:, own:, adrift:, loaders:, loaded:, set_up:, ahead:, app_files:,
                      journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:, apps:)
         @places = places
         @parts = parts - adrift
@@ -64,7 +61,6 @@ module Padrino
         @steady = steady
         @apps = apps
         @adrift = adrift
-        @left = left
       end
 
       ##

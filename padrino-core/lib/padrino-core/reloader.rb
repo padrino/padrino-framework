@@ -1,5 +1,4 @@
 require 'pathname'
-require 'padrino-core/reloader/const_missing'
 require 'padrino-core/reloader/journal'
 require 'padrino-core/reloader/last_load'
 require 'padrino-core/reloader/list'
@@ -157,24 +156,6 @@ module Padrino
     end
 
     ##
-    # Requires the file again that a request had required for this constant, for code that stays and required it only once
-    # (<tt>@report ||= require('report')</tt> in an initializer). Any other requires it itself, as after a start. Yields
-    # the constant if that finds it.
-    #
-    # @private
-    def require_again(mod, name)
-      return if left_to_require.empty?
-      looked_for(mod, name).each do |path|
-        feature = left_to_require[path]
-        next unless feature && File.file?(feature)
-        require feature
-        *names, inner = path.split('::')
-        namespace = names.reduce(::Object) { |outer, part| module_call(outer, :const_get, part, false) }
-        yield module_call(namespace, :const_get, inner, false) if module_call(namespace, :const_defined?, inner, false)
-      end
-    end
-
-    ##
     # Remembers the root that the application sets itself, if it does, ahead of the one that its mount sets.
     #
     # @private
@@ -263,10 +244,9 @@ module Padrino
     #
     def clear!
       @stayed = @adrift = nil # whose files are unloaded too
-      left_to_require.clear
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, requested_files, autoloads].each(&:clear)
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
@@ -335,7 +315,8 @@ module Padrino
 
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
-    # Tells which these are. A file of +config+ that loaded later may have required one: that won't run again.
+    # Tells which these are. A file of +config+ that loaded later may have required one: that won't run again, unless
+    # a request required it. All that a request loads goes with the next reload, as after a restart.
     #
     def track_required(required = [])
       count = $LOADED_FEATURES.size
@@ -344,7 +325,8 @@ module Padrino
       files = $LOADED_FEATURES.drop(count)
       gems = gem_folders
       chain = loading_files.to_a
-      last = files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
+      requested_files.merge(files.grep(project_file_pattern).reject { |file| left_alone?(file) }) if chain.empty? && files.any?
+      last = chain.any? && files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
       files.each_with_index do |file, index|
         by_another = last && index <= last
         if MTIMES.key?(file) && !by_another # an application that it mounted as well
@@ -356,7 +338,7 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        own_files << file if by_another && chain.any? # not of a request, see #require_again
+        own_files << file if by_another
         parts << file unless by_another || loading_files.include?(file)
       end
     end
@@ -465,7 +447,6 @@ module Padrino
 
     def load_files(last, constants)
       forget_columns(last.classes)
-      left_to_require.clear
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       failed = (early_files.to_a & last.files).filter_map do |file|
         journal.catch_up(file)
@@ -494,36 +475,9 @@ module Padrino
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
       reload_texts
-      left_to_require.replace(last.left) # last, since a name can be in another file by now
-      ::Module.prepend(ConstMissing) if last.left.any?
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
-    end
-
-    ##
-    # What the files that requests required had defined, by the path of each constant, with what no request has needed
-    # since the last time: that file can be gone for a moment, or have a typo in the name. See #require_again.
-    #
-    def left_by_requires(constants)
-      features = requested_files.flat_map { |file| source_paths([file]).map { |path| [path, file] } }.to_h
-      left = constants.select { |constant| features[constant.file] }.to_h { |constant| [constant.path, features[constant.file]] }
-      left_to_require.merge(left.reject { |path, feature| left[path.rpartition('::').first] == feature }) # which comes with that
-    end
-
-    def left_to_require
-      @left_to_require ||= {}
-    end
-
-    # The names that Ruby may have looked for when it finds none in the module: there, in its ancestors, and around them.
-    def looked_for(mod, name)
-      if mod.singleton_class? # inside <tt>class << self</tt>
-        mod = ::ObjectSpace.each_object(mod).find { |one| ::Module === one && module_call(one, :singleton_class).equal?(mod) } || mod
-      end
-      module_call(mod, :ancestors).flat_map do |ancestor|
-        *names = constant_name(ancestor).to_s.split('::')
-        names.size.downto(1).map { |size| [*names.first(size), name].join('::') }
-      end.uniq << name.to_s
     end
 
     ##
@@ -551,7 +505,7 @@ module Padrino
       staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
       places = last_places
-      # What a request required isn't among them (see #require_again).
+      # What a request required isn't among them: the next one requires it again.
       own_files.merge(places.keys.select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
       mounted_by = journal.steps.select { |step| step.list == :mounted_apps }.flat_map { |step| step.added.map { |mounted| [mounted.app_obj, step.owner] } }.to_h
       app_files = apps.select do |loaded|
@@ -571,7 +525,6 @@ module Padrino
       # The file that loaded these can name them, but no longer loads them itself: they go ahead of it.
       adrift.each { |file| places[file] -= 1 if places[file] && loaders[file] && loaders[file] != file }
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift,
-                   left: left_by_requires(constants),
                    loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
@@ -596,14 +549,6 @@ module Padrino
     def left_by_requests(files)
       return [] if @started_with.nil? || @started_with.empty?
       files.grep(/\.rb\z/) - @started_with - source_paths(MTIMES.keys).to_a - $LOADED_FEATURES
-    end
-
-    ##
-    # The files that requests required, but for those that a line of the project has +autoload+ find once they're needed.
-    #
-    def requested_files
-      found = autoloads.values.map { |autoload| autoload.feature.delete_suffix('.rb') }
-      chains.select { |_, chain| chain.empty? }.keys.reject { |file| found.include?(file.delete_suffix('.rb')) }
     end
 
     ##
@@ -862,6 +807,7 @@ module Padrino
       steady = steady_folders
       gems = steady_gems
       MTIMES.keys.reject do |file|
+        next if requested_files.include?(file)
         feature_excluded?(file) || untracked_files.include?(file) || locked_files.include?(file) ||
           (steady.any? && steady_file?(file, steady) && !dependency?(file)) ||
           (gems.any? { |folder| path_inside?(file, folder) } && !dependency?(file))
@@ -1024,10 +970,12 @@ module Padrino
 
     ##
     # Has +autoload+ find these again. Ruby keeps what a file that failed had defined for the next try, and gives up on
-    # one that doesn't define the name.
+    # one that doesn't define the name. Those that only gems declare stay: Zeitwerk loads a file once it's declared again.
     #
     def renew_autoloads
+      project_file = project_file_pattern
       autoloads.each_value do |declared|
+        next if declared.files.none? { |file| project_file.match?(file) }
         pending = module_call(declared.namespace, :autoload?, declared.name, false)
         next if !pending && module_call(declared.namespace, :const_defined?, declared.name, false)
         module_call(declared.namespace, :remove_const, declared.name) if pending
@@ -1038,6 +986,7 @@ module Padrino
     def forget(file)
       MTIMES.delete(file)
       parts.delete(file)
+      requested_files.delete(file)
     end
 
     def concern?(mod)
@@ -1321,7 +1270,20 @@ module Padrino
     # Tells if a feature should be excluded from Reloader tracking.
     #
     def feature_excluded?(file)
-      !path_inside?(file, Padrino.root) || path_excluded?(file)
+      !path_inside?(file, Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
+    end
+
+    ##
+    # The files that requests required since the last load, also those that don't run again otherwise: of +config+, or
+    # of an application that doesn't reload.
+    #
+    def requested_files
+      @requested_files ||= Set.new
+    end
+
+    # What a request can load, but stays: a file of a gem, or of a folder that the project excludes.
+    def left_alone?(file)
+      steady_gems.any? { |folder| path_inside?(file, folder) } || (exclude - [Padrino.root('config')]).any? { |path| path_inside?(file, path) }
     end
 
     ##

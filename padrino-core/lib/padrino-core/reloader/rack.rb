@@ -24,6 +24,9 @@ module Padrino
         reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
         record_start unless @started_with
         track_required(&block)
+      rescue StandardError, ScriptError => e # of a middleware or a Rack application, which don't record it
+        check(e)
+        raise
       end
     end
 
