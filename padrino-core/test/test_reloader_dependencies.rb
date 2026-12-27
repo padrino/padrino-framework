@@ -1965,8 +1965,12 @@ describe 'Reloading models and other dependencies' do
           sleep 0.2
         BILL
         $reloader_tries = 0
-        requests = in_project { Array.new(2) { Thread.new { Rack::MockRequest.new(@front).get('/bill') }.tap { sleep 0.05 } }.each(&:join) }
-        assert_equal %w[one one], requests.map { |request| request.value.body }
+        in_project do
+          requests = Array.new(2) { Thread.new { Rack::MockRequest.new(@front).get('/bill').body }.tap { sleep 0.05 } }
+          # The first one cleans up once the second one has the class.
+          Padrino::Reloader.const_get(:RECORDS).synchronize { 200.times { Object.const_defined?(:ReloaderBill) ? break : sleep(0.01) } }
+          assert_equal(%w[one one], requests.map(&:value))
+        end
         assert_equal ['one'], bodies('/bill')
       ensure
         $reloader_tries = nil
