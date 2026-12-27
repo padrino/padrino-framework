@@ -126,7 +126,7 @@ describe 'ActiveRecord tasks' do
       rake 'open', 'ar:drop', 'ar:migrate'
       # SQLite can still have the last writes in a file of their own.
       written = [database, "#{database}-wal"].select { |file| File.exist?(file) }.map { |file| File.binread(file) }.join
-      assert written.include?('CREATE TABLE "widgets"'), 'the new database has no table'
+      assert_includes written.scan(/CREATE TABLE "\w+"/n), 'CREATE TABLE "widgets"'
     end
   end
 
