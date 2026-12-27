@@ -1018,6 +1018,17 @@ describe 'ProjectGenerator' do
       assert_equal ['--strict', '--tags', 'not @wip', '--format', 'html', '--out=features_report.html', 'features'], profiles.call('11.1.1')['html_report']
       assert_match_in_file(/gem 'cucumber', '>= 3.0'/, "#{@apptmp}/sample_project/Gemfile")
     end
+
+    it 'should test the whole --lean project with cucumber until it has its app' do
+      capture_io { generate(:project, 'sample_project', '--lean', "--root=#{@apptmp}", '--test=cucumber', '--script=none') }
+      tested = File.read("#{@apptmp}/sample_project/features/support/env.rb")[/^Capybara\.app = (.*)$/, 1]
+      Padrino.stubs(:application).returns(:all_apps)
+      assert_equal :all_apps, Object.class_eval(tested)
+      Object.const_set(:SampleProject, Module.new).const_set(:App, :the_app)
+      assert_equal :the_app, Object.class_eval(tested)
+    ensure
+      Object.send(:remove_const, :SampleProject) if Object.const_defined?(:SampleProject, false)
+    end
   end
 
   describe 'the generator for stylesheet component' do

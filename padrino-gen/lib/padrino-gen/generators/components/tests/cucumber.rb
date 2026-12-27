@@ -77,7 +77,9 @@ def setup_test
   require_dependencies 'rack-test', require: 'rack/test', group: 'test'
   require_dependencies 'cucumber', version: '>= 3.0', group: 'test'
   require_dependencies 'capybara', group: 'test'
-  insert_test_suite_setup CUCUMBER_SETUP, path: 'features/support/env.rb'
+  # A --lean project has no app yet.
+  env = options[:lean] ? CUCUMBER_SETUP.sub('CLASS_NAME.tap { |app|  }', 'defined?(CLASS_NAME) ? CLASS_NAME : Padrino.application') : CUCUMBER_SETUP
+  insert_test_suite_setup env, path: 'features/support/env.rb'
   reapplying = reapplying_component?(:test)
   create_file destination_root('features/support/url.rb'), CUCUMBER_URL, skip: reapplying
   unless reapplying
