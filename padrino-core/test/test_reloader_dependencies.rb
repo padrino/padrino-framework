@@ -2174,35 +2174,55 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[new], bodies('/bill')
       end
 
-      it 'should reload a file that a request requires while another one reloads the code' do
-        max_wait = Padrino::Reloader.max_wait
-        Padrino::Reloader.max_wait = 0
-        reloads = Queue.new
-        required = Queue.new
-        reloaded = Queue.new
-        write('app/controllers/waits.rb', "ReloaderShop::App.get(:waits) { $reloader_meanwhile.call }\n")
-        bodies('/order')
-        $reloader_meanwhile = lambda do
-          reloads.pop
-          require "#{@dir}/services/bill"
-          required << 1
-          reloaded.pop
-          'done'
+      describe 'while another one reloads the code' do
+        before do
+          @max_wait = Padrino::Reloader.max_wait
+          Padrino::Reloader.max_wait = 0
         end
-        in_project do
-          request = Thread.new { Rack::MockRequest.new(@front).get('/waits').body }
-          sleep 0.01 until request.stop?
-          Padrino.after_load { [reloads << 1, required.pop] if request.alive? }
-          edit_order
-          Padrino.reload!
-          reloaded << 1
-          assert_equal 'done', request.value
+
+        after { Padrino::Reloader.max_wait = @max_wait }
+
+        # Runs the code of a request between the after_load hooks of a reload.
+        def meanwhile(&block)
+          started, reloads, required, reloaded = Array.new(4) { Queue.new }
+          write('app/controllers/waits.rb', "ReloaderShop::App.get(:waits) { $reloader_meanwhile.call }\n")
+          bodies('/order')
+          $reloader_meanwhile = lambda do
+            started << 1
+            reloads.pop
+            block.call
+            required << 1
+            reloaded.pop
+          end
+          in_project do
+            request = Thread.new { Rack::MockRequest.new(@front).get('/waits') }
+            started.pop
+            Padrino.after_load { [reloads << 1, required.pop] if request.alive? }
+            edit_order
+            Padrino.reload!
+            reloaded << 1
+            request.join
+          end
+          $reloader_meanwhile = nil
         end
-        $reloader_meanwhile = nil
-        edit('services/bill.rb', 'one', 'two')
-        assert_equal %w[two], bodies('/bill')
-      ensure
-        Padrino::Reloader.max_wait = max_wait
+
+        it 'should reload it on each edit' do
+          meanwhile { require "#{@dir}/services/bill" }
+          edit('services/bill.rb', 'one', 'two')
+          assert_equal %w[two], bodies('/bill')
+        end
+
+        it 'should reload it for a file of an excluded folder too' do
+          Padrino::Reloader.exclude << "#{@dir}/steady"
+          write('steady/report.rb', "module ReloaderReport; def self.label; ReloaderBill.label; end; end\n")
+          write('app/controllers/report.rb', "ReloaderShop::App.get(:report) { require '#{@dir}/steady/report'; ReloaderReport.label }\n")
+          meanwhile { %w[services/bill steady/report].each { |file| require "#{@dir}/#{file}" } }
+          edit('services/bill.rb', 'one', 'two')
+          assert_equal %w[two], bodies('/report')
+        ensure
+          Padrino::Reloader.exclude.delete("#{@dir}/steady")
+          Object.send(:remove_const, :ReloaderReport)
+        end
       end
 
       it 'should reload a file again whose time is ahead of the clock, but only once' do

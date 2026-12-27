@@ -415,14 +415,15 @@ module Padrino
 
     ##
     # Has the files that a reload brought in, such as one that a new initializer requires, stay as if the server had
-    # started with them. While a request still runs, it may have loaded those outside +config+.
+    # started with them. While a request still runs, it may have loaded those outside +config+. Those that are left alone
+    # aren't among them: which ones a request brought in doesn't show (see #record_requested).
     #
     def record_steady
       RECORDS.synchronize do
         next if @steady_files.nil?
         files = $LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys - requested_files.to_a
         files.select! { |file| path_excluded?(file) } if @overlapping
-        @steady_files.merge(files)
+        @steady_files.merge(files.reject { |file| left_alone?(file) })
       end
     end
 
