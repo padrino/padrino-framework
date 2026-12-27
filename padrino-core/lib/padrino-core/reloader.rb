@@ -521,6 +521,18 @@ module Padrino
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
     end
 
+    # Held by the request that records what the load left. Requests can come together, and #with_silence is for the
+    # whole process: two at a time could leave it without warnings.
+    START = Mutex.new
+    private_constant :START
+
+    ##
+    # Records the files that had run before the first request (see #left_by_requests).
+    #
+    def record_start
+      START.synchronize { @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : [] }
+    end
+
     ##
     # Those of the files that a request defined something with, but that neither Ruby nor the reloader has: one
     # raised an error halfway. The next request requires it again.

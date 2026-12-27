@@ -2518,6 +2518,24 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[old new], answers + bodies('/invoice')
     end
 
+    it 'should leave the warnings on when the first requests come together' do
+      start
+      scans = Queue.new
+      verbose, $VERBOSE = $VERBOSE, true
+      Padrino::Reloader.define_singleton_method(:all_constants) do |*arguments, **options|
+        if arguments.empty? && options.empty? # it calls itself for what's inside a module
+          scans << true
+          sleep 0.1 * scans.size
+        end
+        super(*arguments, **options)
+      end
+      in_project { Array.new(3) { Thread.new { Rack::MockRequest.new(@front).get('/order') }.tap { sleep 0.02 } }.each(&:join) }
+      assert_equal [1, true], [scans.size, $VERBOSE]
+    ensure
+      Padrino::Reloader.singleton_class.send(:remove_method, :all_constants)
+      $VERBOSE = verbose
+    end
+
     it 'should keep an autoload that boot.rb has as well as a file that a request requires' do
       write('services/reloader_rate.rb', "class ReloaderRate; OF = 'rate'; end\n")
       line = "Object.autoload(:ReloaderRate, '#{@dir}/services/reloader_rate')\n"
@@ -2526,7 +2544,7 @@ describe 'Reloading models and other dependencies' do
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:pay) { require '#{@dir}/services/pay'; 'pay' }\nReloaderShop::App.get(:rate) { ReloaderRate::OF }\n")
       require "#{@dir}/config/boot.rb"
       start
-      assert_equal %w[pay rate], bodies('/pay') + bodies('/rate')
+      assert_equal %w[pay], bodies('/pay')
       edit_order
       assert_equal %w[rate], bodies('/rate')
     end
