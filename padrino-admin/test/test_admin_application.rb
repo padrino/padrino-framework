@@ -1066,6 +1066,7 @@ describe 'AdminApplication' do
     end
     assert_equal ['mine', 20], [before.new!.admin_title('x'), before.admin_pages]
     refute_includes before.private_instance_methods, :admin_password_mark
+    refute_respond_to before, :admin_page
 
     after = Class.new(Padrino::Application) { register Padrino::Admin::Pages }
     after.controllers(:posts) { admin_page 'Post' }

@@ -293,7 +293,7 @@ module Padrino
       # app's mount point doesn't already start with it.
       #
       def store_location!
-        session[:return_to] = requested_path
+        session[:return_to] = path_to_return_to
       end
 
       ##
@@ -309,7 +309,7 @@ module Padrino
 
       private
 
-      def requested_path
+      def path_to_return_to
         path = request.fullpath
         base_uri = File.join('/', ENV['RACK_BASE_URI'].to_s).chomp('/')
         mount = settings.respond_to?(:uri_root) ? settings.uri_root.to_s.chomp('/') : ''

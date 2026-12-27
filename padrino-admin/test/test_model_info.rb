@@ -213,6 +213,19 @@ describe 'ModelInfo' do
     Sequel::Model.send(:remove_method, :nonce) if Sequel::Model.method_defined?(:nonce)
   end
 
+  it 'should read a column that only has the name of a private method, as Sequel does' do
+    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id format system setup])[:things])) do
+      plugin :enum
+      enum :format, hardcover: 1, paperback: 2
+      plugin :serialization, :json, :system
+      define_method(:setup) { 'own' }
+      private :setup
+    end
+    record = model.call(id: 1, format: 2, system: '{"os":"mac"}', setup: 'new')
+    assert_equal([:paperback, { 'os' => 'mac' }, 'new'], %w[format system setup].map { |name| info(model).value(record, name) })
+    assert_equal([true, 'paperback'], [info(model).enum?('format'), info(model).enum_name('format', 2)])
+  end
+
   it 'should count what points at a key that has the name of a method of every record' do
     db = Sequel.mock(fetch: { count: 1 }, columns: %i[hash])
     chunk = Class.new(Sequel::Model(db[:chunks]))

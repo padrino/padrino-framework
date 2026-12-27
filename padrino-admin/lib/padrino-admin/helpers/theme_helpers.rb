@@ -27,7 +27,7 @@ module Padrino
         # @return [String]
         #
         def admin_this_page
-          requested_path
+          path_to_return_to
         end
 
         ##

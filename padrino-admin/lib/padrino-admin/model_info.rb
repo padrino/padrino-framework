@@ -89,11 +89,11 @@ module Padrino
       end
 
       # Whether the record's method +name+ is what reads that column. Sequel defines none for a column with the name of a
-      # method that every model has: there, reading a column called method would call that one. Its own +id+ reads
-      # the column.
+      # public method that every model has: there, reading a column called method would call that one. Its own +id+
+      # reads the column.
       def reader?(name)
         @readers.fetch(name.to_s) do |column|
-          @readers[column] = orm != :sequel || column == 'id' || !columns.include?(column) || !model.method_defined?(column) || sequel_reader?(column)
+          @readers[column] = orm != :sequel || column == 'id' || !columns.include?(column) || sequel_reader?(column)
         end
       end
 
@@ -546,12 +546,17 @@ module Padrino
         number.round(scale.to_i).abs < 10**(precision - scale.to_i)
       end
 
-      # A method of the project counts, wherever it is. One that Sequel or a plugin such as enum makes for the column calls
-      # the one it replaces, and that one can be Sequel's or Ruby's own.
+      # A method of the project counts, wherever it is. One that a plugin such as enum makes for the column calls the one
+      # it replaces: the one that Sequel made for the column, also when Ruby or Sequel have a private one of that name
+      # (format), or else a public one of theirs (method).
       def sequel_reader?(column)
+        return false unless model.public_method_defined?(column)
+
         folder = "#{File.dirname(::Sequel.const_source_location(:Model).first)}/"
         method = model.instance_method(column)
         while method
+          return true if method.owner.private_method_defined?(column)
+
           file, = method.source_location # Sequel has names of its own for some of Ruby's, which have none or one in Ruby
           return false if method.owner >= ::Object
           return true if file && !file.start_with?(folder, '<internal:')
