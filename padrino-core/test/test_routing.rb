@@ -341,7 +341,7 @@ describe 'Routing' do
     assert_equal 'nr=5', body
   end
 
-  it 'should not pass a query list or hash as an optional capture the path left empty' do
+  it 'should not pass a query list as an optional capture the path left empty' do
     mock_app do
       get(:posts, map: '/posts(/:page)?') { |page| "page=#{page.inspect}:#{params[:page].inspect}" }
       get('/items/?:id?') { |id| "id=#{id.inspect}" }
@@ -356,10 +356,8 @@ describe 'Routing' do
     get '/posts?page[]=1&page[]=2'
     assert_equal 200, status
     assert_equal 'page=nil:["1", "2"]', body
-    get '/posts?page[]=1'
-    assert_equal 'page=nil:["1"]', body
-    get '/posts?page[a]=1'
-    assert_match(/\Apage=nil:\{"a" ?=> ?"1"\}\z/, body)
+    get '/posts?page[][]=1&page[][]=2'
+    assert_equal 'page=nil:[["1"], ["2"]]', body
     get '/posts?page=3'
     assert_equal 'page="3":"3"', body
     get '/posts/2?page[]=1&page[]=2'
@@ -381,7 +379,7 @@ describe 'Routing' do
     assert_equal 'path="a/b"', body
   end
 
-  it 'should pass a number of a JSON body as an optional capture the path left empty' do
+  it 'should pass a single value of the query or the body as an optional capture the path left empty' do
     reader = Struct.new(:app) do
       def call(env)
         env.update('rack.request.form_hash' => JSON.parse(env['rack.input'].read), 'rack.request.form_input' => env['rack.input'])
@@ -393,10 +391,10 @@ describe 'Routing' do
       post('/items(/:id)?') { |id| "id=#{id.inspect}" }
     end
 
-    post '/items', '{"id":5}', 'CONTENT_TYPE' => 'application/json'
-    assert_equal 'id=5', body
-    post '/items', '{"id":[5,6]}', 'CONTENT_TYPE' => 'application/json'
-    assert_equal 'id=nil', body
+    { '5' => '5', 'false' => 'false', '["a"]' => '"a"', '{"a":1}' => { 'a' => 1 }.inspect, '[5,6]' => 'nil', '[]' => 'nil', 'null' => 'nil' }.each do |sent, id|
+      post '/items', %({"id":#{sent}}), 'CONTENT_TYPE' => 'application/json'
+      assert_equal "id=#{id}", body
+    end
     post '/items/7', '{"id":5}', 'CONTENT_TYPE' => 'application/json'
     assert_equal 'id="7"', body
   end

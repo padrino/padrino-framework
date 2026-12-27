@@ -1311,13 +1311,12 @@ module Padrino
         if params.key?(:captures)
           params.delete(:captures)
         else
-          # A value the path gave keeps its shape (a splat or a repeated name gives several). A capture
-          # the path left empty takes a single value of the query or the body, which is a number in a JSON
-          # one: a list there would give the block extra values, and a hash a value of another kind.
-          route.matcher.names.map do |name|
-            value = params[name]
-            value if @_path_params.key?(name) || !(value.is_a?(Array) || value.is_a?(Hash))
-          end.flatten
+          # The path can give several values for a name (a splat, or a name used twice). A capture that it
+          # left empty is one value for the block, so a list of the query or the body can't fill it with more.
+          route.matcher.names.flat_map do |name|
+            values = [params[name]].flatten
+            values.size == 1 || @_path_params.key?(name) ? values : [nil]
+          end
         end
       end
     end
