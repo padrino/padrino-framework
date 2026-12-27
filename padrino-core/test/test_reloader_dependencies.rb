@@ -1862,6 +1862,61 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    describe 'with a file of an excluded folder that a request requires after others' do
+      before do
+        write('services/document.rb', "class ReloaderDocument; end\n")
+        write('services/invoice.rb', "class ReloaderInvoice < ReloaderDocument; def self.label; 'invoice'; end; end\n")
+        write('steady/billing.rb', "module ReloaderBilling; def self.label; ReloaderInvoice.label + ReloaderOrder.new.label; end; end\n")
+        write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
+        load "#{@dir}/config/boot.rb"
+        files = %w[services/document services/invoice steady/billing].map { |file| "require '#{@dir}/#{file}'; " }
+        write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { #{files.join}ReloaderBilling.label }\n")
+        start
+        assert_equal %w[invoiceold], bodies('/billing')
+      end
+
+      after do
+        Padrino::Reloader.exclude.delete("#{@dir}/steady")
+        Object.send(:remove_const, :ReloaderBilling)
+      end
+
+      it 'should leave a file to the request that needs another one of that first' do
+        File.rename("#{@dir}/services/document.rb", "#{@dir}/services/paper.rb")
+        edit('app/controllers/billing.rb', 'services/document', 'services/paper')
+        assert_equal %w[old invoiceold], bodies('/order', '/billing')
+        edit_order
+        assert_equal %w[new invoicenew], bodies('/order', '/billing')
+      end
+
+      it 'should show the error of such a file to that request only, until it is repaired' do
+        edit('services/invoice.rb', 'def self', 'oops; def self')
+        assert_equal %w[old], bodies('/order')
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/billing') }.name }
+        edit_order
+        assert_equal %w[new], bodies('/order')
+        edit('services/invoice.rb', "oops; def self.label; 'invoice'", "def self.label; 'paid'")
+        assert_equal %w[new paidnew], bodies('/order', '/billing')
+      end
+    end
+
+    it 'should load what a request loads with require_dependencies again with the next one that does' do
+      write('services/document.rb', "class ReloaderDocument; end\n")
+      write('services/invoice.rb', "class ReloaderInvoice < ReloaderDocument; def self.label; 'invoice'; end; end\n")
+      loading = "require '#{@dir}/services/document'; Padrino.require_dependencies('#{@dir}/services/invoice.rb')"
+      write('app/controllers/invoice.rb', "ReloaderShop::App.get(:invoice) { #{loading}; ReloaderInvoice.label }\n")
+      start
+      assert_equal %w[invoice], bodies('/invoice')
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      refute Object.const_defined?(:ReloaderInvoice)
+      assert_equal %w[invoice], bodies('/invoice')
+      edit('services/invoice.rb', "'invoice'", "'paid'")
+      assert_equal %w[paid new], bodies('/invoice', '/order')
+      edit('services/invoice.rb', 'def self', 'oops; def self')
+      assert_equal %w[new], bodies('/order')
+      assert_equal :oops, assert_raises(NameError) { visit('/invoice') }.name
+    end
+
     it 'should start over with a file that a Rack application requires and that raised an error halfway' do
       write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  oops\n  def self.label; 'rate'; end\nend\n")
       write('lib/rate_page.rb', "class ReloaderPage; def self.call(_env); require '#{@dir}/services/rate'; [200, {}, [ReloaderRate.label]]; end; end\n")

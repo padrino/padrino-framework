@@ -246,7 +246,7 @@ module Padrino
       @stayed = @adrift = nil # whose files are unloaded too
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, requested_files, autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, autoloads].each(&:clear)
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
@@ -273,7 +273,12 @@ module Padrino
     def safe_load(file, options = {})
       began_at = Time.now
       file     = figure_path(file)
-      own_files << file if loading_files.empty? && !options[:app] # also when another one required it already
+      if serving? && loading_files.empty? && !options[:app]
+        by_request = !$LOADED_FEATURES.include?(file)
+        requested_files << file unless !by_request || left_alone?(file)
+      elsif loading_files.empty? && !options[:app]
+        own_files << file # also when another one required it already
+      end
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
@@ -293,8 +298,8 @@ module Padrino
         modified = File.mtime(file)
         journal.record(file) { track_required(required) { with_silence { require(file) } } }
         MTIMES[file] = modified
-        loaders[file] = loading_files.first
-        chains[file] = loading_files.to_a
+        loaders[file] = by_request ? nil : loading_files.first
+        chains[file] = by_request ? [] : loading_files.to_a
         settled = true
       rescue Exception => e
         unless options[:cyclic]
@@ -316,7 +321,8 @@ module Padrino
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
     # Tells which these are. A file that stays, such as one of +config+, may have required those that loaded ahead of it:
-    # it won't run again, so the reload loads them itself. All else that a request loads goes with the next reload.
+    # it won't run again, so the reload loads them itself: as far as it can, if a request loaded that file (see
+    # #load_borrowed). All else that a request loads goes with the next reload.
     #
     def track_required(required = [])
       count = $LOADED_FEATURES.size
@@ -341,7 +347,7 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        own_files << file if by_another
+        (chain.empty? ? borrowed_files : own_files) << file if by_another
         parts << file unless by_another || loading_files.include?(file)
       end
     end
@@ -477,10 +483,35 @@ module Padrino
         mounted.setup_application!
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
+      load_borrowed(last)
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
+    end
+
+    ##
+    # Loads what a file that stays may have required during a request, since that one doesn't run again. It may as well
+    # have been the request, which still requires them then: so the ones that can't load are left to it.
+    #
+    def load_borrowed(last)
+      waiting = borrowed_files.select { |file| File.file?(file) && !MTIMES.key?(file) }.sort_by { |file| last.places.fetch(file, -1) }
+      loop do
+        failed = waiting.reject { |file| load_if_possible(file) }
+        break if failed.empty?
+        next waiting = failed if failed.size < waiting.size
+        break failed.each { |file| update_modification_time(file) } # an edit can repair them
+      end
+    end
+
+    def load_if_possible(file)
+      safe_load(file, cyclic: true, app: true)
+      loaders[file] = nil if loaders[file] == file
+      chains[file] = [] if chains[file] == [file]
+      true
+    rescue StandardError, ScriptError => e
+      logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
+      false
     end
 
     ##
@@ -740,12 +771,19 @@ module Padrino
     end
 
     ##
-    # The files that something else loaded once, a folder, a hook or a request, say. A reload loads these itself:
+    # The files that something else loaded once, a folder or a hook, say. A reload loads these itself:
     # a file that only another one requires comes with that one, or no longer does, and one that +autoload+
     # finds comes once it's needed.
     #
     def own_files
       @own_files ||= Set.new
+    end
+
+    ##
+    # The files that one which stays may have required during a request (see #load_borrowed).
+    #
+    def borrowed_files
+      @borrowed_files ||= Set.new
     end
 
     ##

@@ -194,7 +194,7 @@ module Padrino
         unless @gate_pid == Process.pid
           @gate_pid = Process.pid
           forker = Thread.main
-          @readers = counts_as_reader?(forker) ? 1 : 0
+          @readers = serving?(forker) ? 1 : 0
           @writers_waiting = forker.thread_variable_get(WAITING).to_i
           @writing = forker.thread_variable_get(RELOADING) || false
         end
@@ -214,12 +214,13 @@ module Padrino
     # Sets one of the thread's turn variables, keeping @readers in step. Called holding @gate.
     #
     def change_turn(thread, key, value)
-      counted = counts_as_reader?(thread)
+      counted = serving?(thread)
       thread.thread_variable_set(key, value)
-      @readers += (counts_as_reader?(thread) ? 1 : 0) - (counted ? 1 : 0)
+      @readers += (serving?(thread) ? 1 : 0) - (counted ? 1 : 0)
     end
 
-    def counts_as_reader?(thread)
+    # Whether the thread runs a request now, and not a reload that it started.
+    def serving?(thread = Thread.current)
       thread.thread_variable_get(SERVING) && !thread.thread_variable_get(WAITING) &&
         !thread.thread_variable_get(RELOADING)
     end
