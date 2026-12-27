@@ -20,12 +20,14 @@ module Padrino
     # @private
     def request(cooldown = COOLDOWN)
       serve do
-        looked_at = @looked_at # another thread can clear it
-        reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
         by_code = reloading? || (@steady_files.nil? && loading_code?)
         beside = !by_code && @steady_files.nil? && starting?
-        ahead = project_features if by_code || beside
-        record_start unless @started_with || ahead
+        visit = !by_code && !beside
+        record_start if visit && !@started_with
+        looked_at = @looked_at # another thread can clear it
+        reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
+        record_start if visit && !@started_with # a reload starts over
+        ahead = project_features unless visit
         begin
           yield
         ensure

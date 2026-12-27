@@ -1979,6 +1979,67 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[new invoicenew], bodies('/order', '/billing')
       end
 
+      describe 'where one requires a part inside its class' do
+        before do
+          write('services/invoice.rb', <<-RUBY)
+            class ReloaderInvoice < ReloaderDocument
+              require '#{@dir}/services/invoice/line'
+              def self.label
+                line + NOTE
+              end
+            end
+          RUBY
+          write('services/invoice/line.rb', "class ReloaderInvoice\n  NOTE = 'line'\n  def self.line; 'invoice '; end\nend\n")
+          start
+          assert_equal ['invoice lineold'], bodies('/billing')
+        end
+
+        it 'should load that one first' do
+          %w[old new newer].each_cons(2) do |from, to|
+            edit_order(from, to)
+            assert_equal [to, "invoice line#{to}"], bodies('/order', '/billing')
+          end
+          edit('services/invoice/line.rb', "'line'", "'row'")
+          assert_equal ['invoice rownewer'], bodies('/billing')
+        end
+
+        it 'should run both again when it waited for another file' do
+          write('services/customer.rb', "class ReloaderCustomer; TITLE = ' for you '; end\n")
+          edit('services/invoice.rb', 'def self', "TITLE = ReloaderCustomer::TITLE\ndef self")
+          edit('services/invoice.rb', '+ NOTE', '+ NOTE + TITLE')
+          edit('app/controllers/billing.rb', "require '#{@dir}/services/document'", "require '#{@dir}/services/customer'; require '#{@dir}/services/document'")
+          assert_equal ['invoice line for you old'], bodies('/billing')
+          edit_order
+          assert_equal ['new', 'invoice line for you new'], bodies('/order', '/billing')
+        end
+
+        it 'should leave nothing of them when the part fails, also when they did not have it before' do
+          write('app/controllers/invoice.rb', <<-RUBY)
+            autoload :ReloaderInvoice, '#{@dir}/services/invoice'
+            autoload :ReloaderTax, '#{@dir}/services/tax'
+            ReloaderShop::App.get(:invoice) { ReloaderInvoice.name }
+            ReloaderShop::App.get(:tax) { ReloaderTax.name }
+          RUBY
+          assert_equal %w[ReloaderInvoice], bodies('/invoice')
+          write('services/tax.rb', "class ReloaderTax < ReloaderDocument\n  RATE = oops\nend\n")
+          edit('services/invoice.rb', 'require', "require '#{@dir}/services/tax'\nrequire")
+          %w[/tax /invoice /tax].each { |path| assert_raises(NameError, path) { visit(path) } }
+          assert_equal %w[old], bodies('/order')
+          edit('services/tax.rb', 'oops', '1')
+          assert_equal ['ReloaderTax', 'ReloaderInvoice', 'invoice lineold'], bodies('/tax', '/invoice', '/billing')
+        end
+      end
+
+      it 'should load one that opens the class of another after that' do
+        write('services/patch.rb', "class ReloaderInvoice; def self.label; 'patched'; end; end\n")
+        edit('app/controllers/billing.rb', "require '#{@dir}/steady/billing'", "require '#{@dir}/services/patch'; require '#{@dir}/steady/again'")
+        write('steady/again.rb', "require '#{@dir}/steady/billing'\n")
+        start
+        assert_equal %w[patchedold], bodies('/billing')
+        edit_order
+        assert_equal %w[new patchednew], bodies('/order', '/billing')
+      end
+
       it 'should show the error of such a file to that request only, until it is repaired' do
         edit('services/invoice.rb', 'def self', 'oops; def self')
         assert_equal %w[old], bodies('/order')
@@ -2317,6 +2378,14 @@ describe 'Reloading models and other dependencies' do
         assert_equal ['start later', 'new'], bodies('/started', '/order')
         edit('services/bill.rb', 'one', 'two')
         assert_equal ['two', 'start later'], bodies('/bill', '/started')
+        assert_equal [:later], ReloaderRuns
+      end
+
+      it 'should see an edit of what the request required ahead of the first visit' do
+        start
+        edit('services/bill.rb', 'one', 'two')
+        File.utime(Time.now, Time.now, "#{@dir}/services/bill.rb")
+        assert_equal ['two', 'start later', 'two'], bodies('/bill', '/started', '/bill')
         assert_equal [:later], ReloaderRuns
       end
 

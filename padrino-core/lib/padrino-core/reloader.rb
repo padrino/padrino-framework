@@ -607,14 +607,28 @@ module Padrino
     # Loads what a file that stays may have required during a request, since that one doesn't run again. It may as well
     # have been the request, which still requires them then: so the ones that can't load are left to it.
     #
+    # Ruby lists a file once it has run, after those it required. So the last goes first, and brings its parts itself.
+    # One that waits for another has its turn again, as in a folder that Padrino loads.
+    #
     def load_borrowed
       record_steady
-      RECORDS.synchronize { borrowed_files.to_a }.each do |file|
-        load_for_request(file) if File.file?(file) && !MTIMES.key?(file)
-      rescue StandardError, ScriptError => e
-        logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
+      files = RECORDS.synchronize { borrowed_files.to_a }.select { |file| File.file?(file) && !MTIMES.key?(file) }.reverse
+      files.size.times do
+        left = files - $LOADED_FEATURES
+        left.each { |file| load_alone(file) }
+        break if [left, []].include?(files - $LOADED_FEATURES)
       end
       record_requested # what these required
+    end
+
+    # Loads the file or, if it fails, leaves nothing of it and of what it required.
+    def load_alone(file)
+      loaded = project_features
+      load_for_request(file)
+    rescue StandardError, ScriptError => e
+      stopped = project_files_in(e.backtrace.to_a)
+      unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
+      logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
     end
 
     ##
@@ -1340,7 +1354,8 @@ module Padrino
       gone = []
       modules = { ::Object => '' }.compare_by_identity
       constants = with_silence { all_constants }
-      parts = constants.select { |constant| constant.name.to_s == name && @last_load&.adrift&.include?(constant.file) }.map(&:file)
+      ahead = @last_load ? @last_load.adrift | borrowed_files.to_a : []
+      parts = constants.select { |constant| constant.name.to_s == name && ahead.include?(constant.file) }.map(&:file)
       return unload(parts) || true if parts.any?
 
       constants.each { |constant| modules[constant.value] ||= "#{constant.path}::" if constant.named }
