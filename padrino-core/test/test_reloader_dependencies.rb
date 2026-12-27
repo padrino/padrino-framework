@@ -3743,8 +3743,7 @@ describe 'Reloading models and other dependencies' do
       mount_with_texts('Gem', reload: false)
       write('models/rate.rb', "ReloaderRuns << :rate\nclass ReloaderRate; TAX = 2; end\n")
       edit('Gem/app.rb', 'class ReloaderGem', "Padrino.require_dependencies('#{@dir}/models/rate.rb')\nclass ReloaderGem")
-      write('lib/a_gem.rb', "require '#{@dir}/Gem/app.rb'\n")
-      write('lib/total.rb', "ReloaderRuns << :total\nclass ReloaderTotal; SUM = ReloaderRate::TAX; end\n")
+      write('lib/total.rb', "require '#{@dir}/Gem/app.rb'\nReloaderRuns << :total\nclass ReloaderTotal; SUM = ReloaderRate::TAX; end\n")
       start
       assert_equal %i[rate total], ReloaderRuns
       edit_order
