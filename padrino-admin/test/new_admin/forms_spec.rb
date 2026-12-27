@@ -536,7 +536,7 @@ describe 'A form' do
 
   it 'takes any parameters' do
     token = visit('/admin/buyers/new').at_css('[name=authenticity_token]')['value']
-    ['', 'buyer=x', 'buyer[]=x', 'buyer[name]=%FF', 'buyer[name][]=x', 'buyer[country_code][a]=b'].each do |body|
+    ['', 'buyer=x', 'buyer[]=x', 'buyer[name]=%FF', 'buyer[name]=%FF&buyer[%FF]=x', 'buyer[name][]=x', 'buyer[country_code][a]=b'].each do |body|
       assert_includes [200, 302], browser.post('/admin/buyers/create', "authenticity_token=#{CGI.escape(token)}&#{body}").status, body
     end
   end

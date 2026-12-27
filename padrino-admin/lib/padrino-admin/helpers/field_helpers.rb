@@ -54,7 +54,8 @@ module Padrino
           options = { value: text }.merge(options) unless text.equal?(value)
           options = { disabled: true }.merge(options) if admin_own_role?(form.object, column) || admin_fixed?(form.object, column)
           # After an error a field has what was typed: the record may not have it, or read it in a way of its own.
-          sent = @_admin_sent&.dig(form.object, column.to_s) unless admin_info(form.object.class).kind(column) == :boolean
+          info = admin_info(form.object.class)
+          sent = @_admin_sent&.dig(form.object, column.to_s) if info.columns.include?(column.to_s) && info.kind(column) != :boolean
           options = { value: admin_safe_text(sent) }.merge(options) if sent.is_a?(String)
           return options if admin_field_errors(form.object, column).empty?
 
@@ -141,7 +142,8 @@ module Padrino
           title = content_tag(:h2, pat(:not_saved, count: problems.size, model: admin_model_word(record.class)), class: 'alert-heading h6')
           items = problems.map { |message, id| content_tag(:li, id ? link_to(message, "##{id}", class: 'alert-link') : message, class: 'py-1') }
           list = items.empty? ? '' : content_tag(:ul, items.join.html_safe, class: 'mb-0')
-          content_tag(:div, title + list, class: 'alert alert-danger', role: 'alert', tabindex: '-1', autofocus: true)
+          sent = @_admin_sent&.fetch(record, nil).to_h.keys.map { |column| "#{form.model_name}[#{admin_safe_text(column)}]" }
+          content_tag(:div, title + list, class: 'alert alert-danger', role: 'alert', tabindex: '-1', autofocus: true, 'data-sent' => sent.to_json)
         end
 
         ##

@@ -16,7 +16,7 @@
 <% if column[:field_type] == :check_box -%>
     <div class="mb-3">
       <div class="form-check">
-        <%%= f.check_box <%= name %>, admin_field_options(f, <%= name %>, class: 'form-check-input'<%= autofocus %>) %>
+        <%%= f.check_box <%= name %>, admin_field_options(f, <%= name %>, value: '1', class: 'form-check-input'<%= autofocus %>) %>
         <%%= <%= label %>, class: 'form-check-label' %>
       </div>
       <%%= admin_field_error(f, <%= name %>) %>

@@ -81,14 +81,33 @@
       data.delete('current_password'); /* a password manager can fill it in */
       return new URLSearchParams(data).toString();
     };
-    var saved = null;
-    if (!editForm.querySelector('.alert-danger')) {
-      /* As it came: after Back, the browser has put what was typed in its fields, of which some can be outside of it. */
-      var fresh = document.createElement('form');
-      Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
-      fresh.reset();
-      saved = values(fresh);
-    }
+    /* As it came: after Back, the browser has put what was typed in its fields, of which some can be outside of it. */
+    var fresh = document.createElement('form');
+    Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
+    fresh.reset();
+    var came = new FormData(fresh);
+    var refused = editForm.querySelector('.alert-danger');
+    var saved = refused ? null : values(fresh);
+    /* Only the fields that somebody changed are sent for a saved record, so it keeps what a field can't show, and what somebody
+       else saved since. After an error that goes for the fields that were sent then, too. */
+    var again = JSON.parse((refused && refused.getAttribute('data-sent')) || '[]');
+    var parts = function (data) { /* by field: post[title], and post[tags] for all of post[tags][] */
+      var found = {};
+      data.forEach(function (value, name) {
+        var field = /^[^[]+\[[^\]]*\]/.exec(name);
+        if (field) (found[field[0]] = found[field[0]] || []).push([name, typeof value === 'string' ? value : value.name]);
+      });
+      return found;
+    };
+    editForm.addEventListener('formdata', function (event) {
+      if (sending !== editForm || !editForm.querySelector('[name="_method"]')) return;
+      var before = parts(came);
+      var now = parts(event.formData);
+      Object.keys(now).forEach(function (field) {
+        if (again.indexOf(field) !== -1 || JSON.stringify(now[field]) !== JSON.stringify(before[field])) return;
+        now[field].forEach(function (pair) { event.formData.delete(pair[0]); });
+      });
+    });
     window.addEventListener('beforeunload', function (event) {
       var form = sending;
       sending = null;

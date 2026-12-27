@@ -13,15 +13,11 @@ module Padrino
         # @api private
         MISSING_COLUMN = /NOT NULL constraint failed: \w+\.(\w+)|null value in column "(\w+)"|(?:Column|Field) '(\w+)' (?:cannot be null|doesn't have a default)/.freeze
 
-        # What a browser takes as the value of a number's box.
-        # @api private
-        NUMBER = /\A-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?\z/i.freeze
-
         ##
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
-        # were sent. A column isn't set when its field says what the record has now, so it keeps what a field can't show: a NULL,
-        # a fraction of a second, a line break. A form sends all its fields, so it also puts back what somebody else changed
-        # since the page opened. Returns whether it was saved; if not, the record's errors say why.
+        # were sent. The page of a saved record sends only the fields that somebody changed (see application.js), so what a
+        # field can't show stays as it is, and so does what somebody else saved since the page opened. Without JavaScript a
+        # browser sends them all. Returns whether it was saved; if not, the record's errors say why.
         # Besides what the model validates, those can be:
         #
         # - a link to a record that doesn't exist, as a foreign key would refuse it, unless the record already had that link;
@@ -108,44 +104,18 @@ module Padrino
           values.reject { |column, _| left.key?(column) }
         end
 
-        # Whether +typed+ is what a browser sends for a field that nobody touched, so what it shows for the value that the
-        # +record+ has.
+        # Whether +typed+ is the text or the choice that the +record+ has already, or an empty text where it has no value.
         def admin_save_unchanged?(record, column, typed)
           info = admin_info(record.class)
           return false unless typed.is_a?(String) && typed.valid_encoding? && info.columns.include?(column) && record.respond_to?(column)
 
-          # A new record needs a value where the database has none for it, also the one that its field shows already.
-          return false if Records.new?(record) && record[column.to_sym].nil? && !info.optional?(column)
-
           value = info.enum?(column) ? admin_enum_name(record, column) : info.value(record, column)
-          # A check box says no without a value too.
-          return typed.empty? || (typed == '0' && info.kind(column) == :boolean) if value.nil? || (value == '' && info.enum?(column))
+          # A new record gets what its form shows, but for an empty text where the database has a value of its own, or needs none.
+          return typed.empty? && value.nil? && info.optional?(column) if Records.new?(record)
+          return typed.empty? if value.nil?
 
-          time = info.box(column) == :time || value.respond_to?(:strftime)
-          admin_save_shown(info, column, value).map { |text| admin_save_plain(text, time) }.include?(admin_save_plain(typed, time))
-        end
-
-        # The texts that a browser can send for a field that shows this +value+. In a box of one line it drops line breaks. What
-        # the column's kind of box can't show, such as a price that the model reads as "$9.50", leaves that box empty.
-        def admin_save_shown(info, column, value)
-          text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(admin_text_of_bytes(value)))
-          check = %w[1 true].include?(text) ? '1' : '0'
-          box = info.box(column)
-          return [text, check] if box == :boolean
-          return [text] if box == :text
-
-          line = value.is_a?(Array) ? admin_safe_text(value.map { |item| Padrino::Helpers::TagHelpers.value_to_s(item) }.join(' ')) : text
-          time = datetime_value(value) if box == :time || value.respond_to?(:strftime)
-          times = time.respond_to?(:strftime) ? %w[%Y-%m-%d %Y-%m-%dT%T %T.%L].map { |format| time.strftime(format) } : []
-          return times.last(1) if times.any? && info.kind(column) == :clock
-          empty = box == :time ? times.empty? : box == :number && !line.match?(NUMBER)
-          [text, line.delete("\r\n"), *times, *('' if empty), *(check if [true, false].include?(value))]
-        end
-
-        # A browser sends a line break as two characters, and leaves out the zeros at the end of a time.
-        def admin_save_plain(text, time)
-          text = text.gsub(/\r\n?/, "\n")
-          time ? text.sub(/\.0*\z|(\.\d*[1-9])0+\z/, '\1').sub(/(:\d\d):00\z/, '\1') : text
+          # A browser sends a line break as two characters.
+          value.is_a?(String) && admin_safe_text(admin_text_of_bytes(value)).gsub(/\r\n?/, "\n") == typed.gsub(/\r\n?/, "\n")
         end
 
         # What to set for the +typed+ text of a field, or :keep for what the record has. What is wrong with the text goes

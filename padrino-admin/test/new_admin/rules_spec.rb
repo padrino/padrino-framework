@@ -92,15 +92,14 @@ describe 'What an account may see and set' do
     assert_equal [['V', 'viewer', 'hashed:password123']], stored("SELECT name, role, crypted_password FROM accounts WHERE id = #{account_id('viewer')}")
   end
 
-  # What a browser has in the box, by what the model reads for the column.
-  { 'title' => [%W[red\r blue], 'red blue'], 'units' => [true, ''], 'boxes' => ['$1.50', ''], 'sent_on' => ['01/15/2026', ''],
-    'sent_at' => ['15.01.2026', '2026-01-15T00:00'], 'opens_at' => ['half past nine', ''] }.each do |column, (value, box)|
+  { 'title' => %W[red\r blue], 'units' => true, 'boxes' => '$1.50', 'sent_on' => '01/15/2026', 'sent_at' => '15.01.2026',
+    'opens_at' => 'half past nine' }.each do |column, value|
     it "keeps the #{column} of a record that reads it as #{value.inspect}, unless it is changed" do
       add :parcels, title: "red\r\nblue", units: 1, boxes: 2, sent_on: '2026-01-15', sent_at: '2026-01-15 03:04:05', opens_at: '2000-01-01 09:30:00', code: 'A'
       before = stored("SELECT #{column} FROM parcels")
       Parcel.new # with which older versions of Active Record define the readers
       Parcel.define_method(column) { value }
-      assert_equal 302, save('/admin/parcels/edit/1', "parcel[#{column}]" => box, 'parcel[code]' => 'B').status
+      assert_equal 302, save('/admin/parcels/edit/1', 'parcel[code]' => 'B').status
       assert_equal [before, [%w[B]]], [stored("SELECT #{column} FROM parcels"), stored('SELECT code FROM parcels')]
       typed = { 'title' => 'red', 'units' => '7', 'boxes' => '7', 'sent_on' => '2026-02-01', 'sent_at' => '2026-02-01T01:00', 'opens_at' => '10:00' }[column]
       assert_equal 302, save('/admin/parcels/edit/1', "parcel[#{column}]" => typed).status
@@ -135,12 +134,32 @@ describe 'What an account may see and set' do
     %i[units active].each { |column| Booking.send(:remove_method, column) }
   end
 
-  it 'goes by the type of the column, not by one of the model, for what a field can show' do
-    skip unless defined?(ActiveRecord)
-    model = Class.new(ActiveRecord::Base) { self.table_name = 'parcels' }
-    model.attribute :boxes, :boolean
-    info = Padrino::Admin::ModelInfo.new(model)
-    assert_equal %i[number boolean], [info.box('boxes'), info.kind('boxes')]
+  it 'clears an enum that is kept as a number' do
+    add :sales, number: 'S', stage: 'packed', status: 1
+    assert_equal 302, save('/admin/sales/edit/1', 'sale[status]' => '').status
+    assert_equal [[nil]], stored('SELECT status FROM sales')
+  end
+
+  it 'shows a check box as it was left, after an error in another field' do
+    add :teams, title: 'T'
+    add :bookings, units: 1, price: 1, starts_on: '2026-01-15', team_id: 1, active: true, filled: 1
+    [%w[0], %w[0 1]].each do |sent|
+      assert_equal 200, save('/admin/bookings/edit/1', 'booking[active]' => sent, 'booking[units]' => 'x').status
+      box = shown.at_css('[type=checkbox][name="booking[active]"]')
+      assert_equal ['1', sent.last == '1'], [box['value'], !box['checked'].nil?]
+    end
+    assert_equal 200, save('/admin/bookings/edit/1', 'booking[active]' => %w[0], 'booking[units]' => 'x').status
+    assert_equal 302, submit(shown.at_css('form.admin-form'), 'booking[units]' => '2').status
+    assert_equal [[2, 0]], stored('SELECT units, active FROM bookings')
+  end
+
+  it 'saves a new record with a box that is left unticked where the database would tick it' do
+    add :teams, title: 'T'
+    sent = { 'units' => '1', 'price' => '1', 'starts_on' => '2026-01-15', 'team_id' => '1', 'filled' => '1' }.transform_keys { |column| "booking[#{column}]" }
+    form = visit('/admin/bookings/new').at_css('form.admin-form')
+    boxes = form.css('input[type=checkbox]').map { |box| box['name'] } - sent.keys
+    assert_equal 302, submit(form, sent.merge(boxes.to_h { |name| [name, '0'] })).status
+    assert_equal [[0]], stored('SELECT active FROM bookings')
   end
 
   it 'keeps what the model hides of a column that takes no blank' do
