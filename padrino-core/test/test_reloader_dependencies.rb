@@ -1914,12 +1914,17 @@ describe 'Reloading models and other dependencies' do
         write('app/controllers/late.rb', <<-RUBY)
           ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; ReloaderBill.label }
           ReloaderShop::App.get(:late) { require '#{@dir}/steady/late'; ReloaderLate.label }
+          ReloaderShop::App.get(:folder) { Padrino.require_dependencies('#{@dir}/services/bill.rb'); ReloaderBill.label }
         RUBY
         start
         assert_equal %w[bill bill], bodies('/bill', '/late')
         edit_order
         assert_equal %w[bill new], bodies('/late', '/order')
         edit('services/bill.rb', "'bill'", "'paid'")
+        assert_equal %w[paid], bodies('/late')
+        edit('services/bill.rb', 'def self', 'def (; def self')
+        2.times { assert_raises(SyntaxError) { visit('/folder') } }
+        edit('services/bill.rb', 'def (; def self', 'def self')
         assert_equal %w[paid], bodies('/late')
       ensure
         Object.send(:remove_const, :ReloaderLate)

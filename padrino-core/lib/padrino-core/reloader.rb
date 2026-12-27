@@ -342,6 +342,7 @@ module Padrino
           remove_mismatched(e, removed)
         end
         retry if again
+        update_modification_time(file) if borrowed_files.include?(file) && File.file?(file) # its repair needs a reload
         raise
       ensure
         RECORDS.synchronize { requiring.delete_at(requiring.index(file)) }
@@ -577,7 +578,6 @@ module Padrino
         load_for_request(file) if File.file?(file) && !MTIMES.key?(file)
       rescue StandardError, ScriptError => e
         logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
-        update_modification_time(file) # an edit can repair it
       end
     end
 
