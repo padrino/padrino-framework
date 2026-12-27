@@ -10,7 +10,7 @@ module Padrino
         # Loads the page of a list that the address asks for, with `page`, `sort`, `q` and `filter[column]`.
         #
         # @param [Object] scope
-        #   An Active Record relation or class, a Sequel dataset or class, or a Mongoid criteria or class: the records
+        #   An Active Record relation or class, a Sequel class or its dataset, or a Mongoid criteria or class: the records
         #   of one table, filtered or ordered, without joins, groups, a limit or their own selected columns.
         # @param [Array<String, Symbol>, nil] sort
         #   The columns the list may be sorted by.

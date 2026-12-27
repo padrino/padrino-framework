@@ -6,8 +6,10 @@
     render 'sessions/new', layout: :error
   end
 
-  # Refuses more than ten failed attempts a minute from one address. Behind a proxy, have it send X-Forwarded-For, or
-  # everyone has the proxy's address. Processes count together with a Padrino.cache that they share, such as Redis.
+  # Refuses more than ten failed attempts a minute from one address. Behind a proxy, have it set X-Forwarded-For to the
+  # visitor's address: without that everyone has the proxy's, and when it only adds the address to what the visitor sent,
+  # someone in a private network can name any other. Processes count together with a Padrino.cache that they share, such
+  # as Redis; it has to be one that can count, so not :Null.
   post :create do
     email, password = %i[email password].map { |name| params[name].to_s.scrub.delete("\0") }
     email.strip!

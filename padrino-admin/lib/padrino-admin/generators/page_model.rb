@@ -151,7 +151,7 @@ module Padrino
         def fields_of(column)
           name = column.name.to_s
           if name_singular == @admin_model
-            digest = (Helpers::AuthenticationHelpers::PASSWORD_DIGESTS & columns.map { |other| other.name.to_s }).first
+            digest = (Helpers::AccountHelpers::PASSWORD_DIGESTS & columns.map { |other| other.name.to_s }).first
             return %i[password password_confirmation].map { |field| { name: field, field_type: :password_field } } if name == digest
             return [{ name: column.name, field_type: :select }] if name == 'role'
           end

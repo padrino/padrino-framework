@@ -6,6 +6,7 @@ module <%= @app_name %>
     register Padrino::Mailer
     register Padrino::Helpers
     register Padrino::Admin::AccessControl
+    register Padrino::Admin::Pages
     use Padrino::Admin::EnglishFallback # for texts without a translation, such as Active Record's own messages
 
     ##

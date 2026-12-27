@@ -39,7 +39,7 @@ module Padrino
         def count(owners)
           return Records.total(owners.map { |owner| Records.of(query.call(owner)).count }) if query
 
-          keys = owners.map { |owner| owner.public_send(owner_key) }.compact
+          keys = owners.map { |owner| ModelInfo.new(owner.class).value(owner, owner_key) }.compact
           Records.of(model).where({ column => keys }.merge(type || {})).count
         end
       end
@@ -61,6 +61,7 @@ module Padrino
         @model = model
         @orm = ModelInfo.orm(model)
         @kinds = {}
+        @readers = {}
         @links = {}
       end
 
@@ -91,10 +92,9 @@ module Padrino
       # method that every model has: there, reading a column called method would call that one. Its own +id+ reads
       # the column.
       def reader?(name)
-        return true unless orm == :sequel && name.to_s != 'id' && columns.include?(name.to_s) && model.method_defined?(name)
-
-        owner = model.instance_method(name).owner
-        !(owner >= ::Sequel::Model || owner.name.to_s.start_with?('Sequel::Plugins::'))
+        @readers.fetch(name.to_s) do |column|
+          @readers[column] = orm != :sequel || column == 'id' || !columns.include?(column) || !model.method_defined?(column) || sequel_reader?(column)
+        end
       end
 
       # What the values of +column+ are when they don't say it themselves: an :enum, a :boolean, a :link to a record,
@@ -546,9 +546,28 @@ module Padrino
         number.round(scale.to_i).abs < 10**(precision - scale.to_i)
       end
 
+      # A method of the project counts, wherever it is. One that Sequel or a plugin such as enum makes for the column calls
+      # the one it replaces, and that one can be Sequel's or Ruby's own.
+      def sequel_reader?(column)
+        folder = "#{File.dirname(::Sequel.const_source_location(:Model).first)}/"
+        method = model.instance_method(column)
+        while method
+          file, = method.source_location # Sequel has names of its own for some of Ruby's, which have none or one in Ruby
+          return false if method.owner >= ::Object
+          return true if file && !file.start_with?(folder, '<internal:')
+          return false if method.owner.name.to_s.match?(/\ASequel::(?:Plugins::|Model(?:::|\z))/)
+
+          method = method.super_method
+        end
+        true
+      end
+
       # ceiling: Sequel's plugin keeps no public list of its columns, so this reads the module it
       # defines the readers in; if that changes, enum columns get number inputs again.
+      # None for a column without a reader: the one of the plugin would call another method.
       def sequel_enum_methods(column)
+        return unless reader?(column)
+
         model.ancestors.each do |ancestor|
           methods = ancestor.instance_variable_get(:@enum_methods) if ancestor.is_a?(Class)
           return methods if methods&.method_defined?(column)

@@ -8,7 +8,7 @@ describe 'The helpers of the new admin' do
   let(:view) do
     Object.new.extend(Padrino::Helpers::OutputHelpers, Padrino::Helpers::TagHelpers, Padrino::Helpers::AssetTagHelpers, Padrino::Helpers::FormatHelpers,
                       Padrino::Helpers::NumberHelpers, Padrino::Helpers::TranslationHelpers,
-                      *%i[View Record Value Field Link Save Delete List].map { |name| Padrino::Admin::Helpers.const_get("#{name}Helpers") }).tap do |object|
+                      *%i[View Text Record Value Field Link Save Delete List].map { |name| Padrino::Admin::Helpers.const_get("#{name}Helpers") }).tap do |object|
       page = { controller: :notes, title: :title, fields: %i[title author_id] }
       object.stubs(current_account: nil, request: stub(controller: 'notes'), settings: stub(admin_pages: { 'notes' => page }, admin_pages_for: [page]))
     end
@@ -532,5 +532,17 @@ describe 'The helpers of the new admin' do
         assert_equal 'Mot de passe', view.admin_column_name(:account, :password)
       end
     end
+  end
+
+  it 'should show the values of a form as the form builder of the project does' do
+    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id name method])[:people]))
+    builder = Class.new(Padrino::Helpers::FormBuilder::AbstractFormBuilder) do
+      protected
+
+      def field_value(field); super.to_s.upcase; end
+    end
+    page = Object.new.extend(Padrino::Admin::Helpers::FieldHelpers, Padrino::Helpers::FormHelpers)
+    form = page.send(:builder_instance, model.call(id: 1, name: 'ann', method: 'cash'), builder: builder)
+    assert_equal(%w[ANN cash], %i[name method].map { |field| form.send(:field_value, field) })
   end
 end

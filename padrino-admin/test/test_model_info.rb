@@ -182,15 +182,47 @@ describe 'ModelInfo' do
   end
 
   it "should read a column that Sequel has no reader for, and the model's own reader of another" do
-    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id method tap price])[:things])) do
+    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id method tap get_column_value model price])[:things])) do
       plugin :dirty
       def price; "#{super} EUR"; end
       def label; 'thing'; end
     end
     model.columns << :initial_value # of a plugin
-    record = model.call(id: 1, method: 'cash', tap: nil, price: 5, initial_value: 3)
-    read = %i[id method tap price label initial_value].to_h { |name| [name, info(model).value(record, name)] }
-    assert_equal({ id: 1, method: 'cash', tap: nil, price: '5 EUR', label: 'thing', initial_value: 3 }, read)
+    record = model.call(id: 1, method: 'cash', tap: nil, get_column_value: 'c', model: 'T', price: 5, initial_value: 3)
+    read = %i[id method tap get_column_value model price label initial_value].to_h { |name| [name, info(model).value(record, name)] }
+    assert_equal({ id: 1, method: 'cash', tap: nil, get_column_value: 'c', model: 'T', price: '5 EUR', label: 'thing', initial_value: 3 }, read)
+  end
+
+  it "should use the project's own reader of a column wherever it is, but not one of a plugin over a method of every record" do
+    masked = Module.new { def card; "**** #{super[-4..]}"; end }
+    own_plugin = Module.new { const_set(:InstanceMethods, Module.new { def tap; self[:tap].upcase; end }) }
+    model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id card tap state delete])[:things])) do
+      plugin :enum
+      enum :state, fresh: 1, used: 2
+      enum :delete, own: 1, any: 2
+      include masked
+      plugin own_plugin
+    end
+    record = model.call(id: 1, card: '41111234', tap: 'out', state: 2, delete: 1)
+    assert_equal(['**** 1234', 'OUT', :used, 1], %w[card tap state delete].map { |name| info(model).value(record, name) })
+    assert_equal([true, false], %w[state delete].map { |name| info(model).enum?(name) })
+    Sequel::Model.class_eval { def nonce; 'hidden'; end }
+    model.columns << :nonce
+    assert_equal 'hidden', info(model).value(record, 'nonce')
+  ensure
+    Sequel::Model.send(:remove_method, :nonce) if Sequel::Model.method_defined?(:nonce)
+  end
+
+  it 'should count what points at a key that has the name of a method of every record' do
+    db = Sequel.mock(fetch: { count: 1 }, columns: %i[hash])
+    chunk = Class.new(Sequel::Model(db[:chunks]))
+    blob = Class.new(Sequel::Model(db[:blobs])) do
+      set_primary_key :hash
+      one_to_many :chunks, class: chunk, key: :blob_hash
+    end
+    db.sqls
+    info(blob).dependents.first.count([blob.call(hash: 'ab12')])
+    assert_match(/blob_hash IN \('ab12'\)/, db.sqls.join)
   end
 
   it 'should know the column that says which class a record is of' do

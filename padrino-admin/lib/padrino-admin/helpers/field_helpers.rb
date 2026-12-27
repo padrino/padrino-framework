@@ -10,7 +10,8 @@ module Padrino
           protected
 
           def field_value(field)
-            @object.respond_to?(field) ? ModelInfo.new(@object.class).value(@object, field) : ''
+            @admin_info ||= ModelInfo.new(@object.class)
+            @admin_info.reader?(field) ? super : @admin_info.value(@object, field)
           end
         end
         private_constant :FieldValues

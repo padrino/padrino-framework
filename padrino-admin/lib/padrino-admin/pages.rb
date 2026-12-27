@@ -1,10 +1,21 @@
 module Padrino
   module Admin
     ##
-    # Lets a page of the admin say which model it shows, so that other pages can link to its records. Several pages can have
-    # the same model, each for other accounts or with other fields.
+    # What the pages of a new admin need: their helpers, and {#admin_page}, with which a page says which model it shows, so
+    # that other pages can link to its records. Several pages can have the same model, each for other accounts or with
+    # other fields.
+    #
+    # @example
+    #   register Padrino::Admin::Pages
     #
     module Pages
+      # Registers {AccessControl} too, as some of these helpers replace those of it.
+      # @api private
+      def self.registered(app)
+        app.register Padrino::Admin::AccessControl
+        app.helpers(*%i[Text Account Record Value Link List Filter Field Save Delete Change Dashboard Theme].map { |name| Helpers.const_get("#{name}Helpers") })
+      end
+
       ##
       # Declares, inside a controller, that it holds the pages of +model+. What is declared holds for this controller, and
       # for the records of a model that inherits from +model+ when it is this controller that shows or saves them.
@@ -29,13 +40,14 @@ module Padrino
       #   end
       #
       def admin_page(model, title: nil, detail: nil, change: [], fields: [])
-        admin_pages[@_controller.join('/')] = { controller: @_controller.join('_').to_sym, model: model, title: title, detail: detail, change: change, fields: fields }
+        (@admin_pages ||= {})[@_controller.join('/')] = { controller: @_controller.join('_').to_sym, model: model, title: title, detail: detail, change: change, fields: fields }
       end
 
-      # The pages declared, by the name that the request has for their controller.
+      # The pages declared, by the name that the request has for their controller, those of the app it inherits from too.
       # @api private
       def admin_pages
         @admin_pages ||= {}
+        superclass.respond_to?(:admin_pages) ? superclass.admin_pages.merge(@admin_pages) : @admin_pages
       end
 
       # The pages of +model+, then those of the models it inherits from, the nearest first.

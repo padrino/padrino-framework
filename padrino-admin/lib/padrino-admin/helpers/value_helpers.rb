@@ -78,7 +78,7 @@ module Padrino
           name = admin_column_name(admin_model_key(record.class), column) if value == true || (kind.nil? && value.is_a?(Numeric))
           return (content_tag(:bdi, name) if value) if kind == :boolean
 
-          shown = admin_value(record, column, limit: ViewHelpers::LABEL_LIMIT)
+          shown = admin_value(record, column, limit: TextHelpers::LABEL_LIMIT)
           return if shown == (@_admin_no_value ||= admin_no_value)
 
           words = strip_tags(shown).html_safe

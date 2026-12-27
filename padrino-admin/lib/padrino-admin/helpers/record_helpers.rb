@@ -41,7 +41,7 @@ module Padrino
         # @param [Integer] limit
         # @return [String]
         #
-        def admin_record_label(record, attribute = nil, limit: ViewHelpers::LABEL_LIMIT)
+        def admin_record_label(record, attribute = nil, limit: TextHelpers::LABEL_LIMIT)
           named = attribute && !%w[id _id].include?(attribute.to_s) && record.respond_to?(attribute)
           text = admin_short_text(admin_info(record.class).value(record, attribute), limit: limit) if named
           text.to_s.empty? ? "##{admin_short_text(admin_record_key(record), limit: limit)}" : text

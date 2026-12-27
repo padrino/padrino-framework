@@ -6,7 +6,7 @@ module Padrino
     ##
     # Middleware that shows the English text for what isn't translated to the current language, such as
     # Active Record's validation messages without the rails-i18n gem. It holds for the requests of the app
-    # that uses it: the rest of the project keeps its I18n settings.
+    # that uses it, and for a thread that one starts: the rest of the project keeps its I18n settings.
     #
     # @example
     #   use Padrino::Admin::EnglishFallback

@@ -446,11 +446,6 @@ describe 'What an account may see and set' do
       end
       other = Struct.new(:secret_word, :password_digest).new('x', 'y')
       assert_equal [digest, nil], [mark(other, :secret_word), mark(other, nil)]
-      pages = SampleProject::Admin.admin_pages.dup
-      SampleProject::Admin.admin_pages.clear
-      assert_nil mark(other), 'an admin of an older version'
-    ensure
-      SampleProject::Admin.admin_pages.replace(pages) if pages
     end
 
     it 'keeps an account without such a column signed in, and says so once in the log' do

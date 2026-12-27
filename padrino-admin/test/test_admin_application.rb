@@ -1057,6 +1057,24 @@ describe 'AdminApplication' do
     end
   end
 
+  it 'should add the helpers of a new admin only to an app that registers its pages, and to those that inherit from it' do
+    own = Module.new { def admin_title(*) 'mine'; end }
+    before = Class.new(Padrino::Application) do
+      helpers own
+      set :admin_pages, 20
+      register Padrino::Admin::AccessControl
+    end
+    assert_equal ['mine', 20], [before.new!.admin_title('x'), before.admin_pages]
+    refute_includes before.private_instance_methods, :admin_password_mark
+
+    after = Class.new(Padrino::Application) { register Padrino::Admin::Pages }
+    after.controllers(:posts) { admin_page 'Post' }
+    child = Class.new(after)
+    child.controllers(:notes) { admin_page 'Note' }
+    assert_equal [%w[posts], %w[posts notes]], [after.admin_pages.keys, child.admin_pages.keys]
+    assert child.private_method_defined?(:admin_password_mark)
+  end
+
   it 'should humanize project module names without ActiveSupport' do
     assert_equal 'Blog posts', Padrino::Admin::AccessControl::ProjectModule.new(:blog_posts, '/blog_posts').human_name
   end
