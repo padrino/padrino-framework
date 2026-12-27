@@ -159,7 +159,7 @@ describe 'What an account may see and set' do
     form = visit('/admin/bookings/new').at_css('form.admin-form')
     boxes = form.css('input[type=checkbox]').map { |box| box['name'] } - sent.keys
     assert_equal 302, submit(form, sent.merge(boxes.to_h { |name| [name, '0'] })).status
-    assert_equal [[0]], stored('SELECT active FROM bookings')
+    assert_equal [[0, 0]], stored('SELECT active, listed FROM bookings')
   end
 
   it 'keeps what the model hides of a column that takes no blank' do
