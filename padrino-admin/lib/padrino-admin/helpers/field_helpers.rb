@@ -53,11 +53,11 @@ module Padrino
           text = admin_text_of_bytes(value)
           options = { value: text }.merge(options) unless text.equal?(value)
           options = { disabled: true }.merge(options) if admin_own_role?(form.object, column) || admin_fixed?(form.object, column)
+          # After an error a field has what was typed: the record may not have it, or read it in a way of its own.
+          sent = @_admin_sent&.dig(form.object, column.to_s) unless admin_info(form.object.class).kind(column) == :boolean
+          options = { value: admin_safe_text(sent) }.merge(options) if sent.is_a?(String)
           return options if admin_field_errors(form.object, column).empty?
 
-          # The record doesn't have what its column couldn't hold.
-          typed = @_admin_typed&.dig(form.object, column.to_s)
-          options = { value: typed }.merge(options) if typed
           described_by = [options['aria-describedby'], admin_field_id(form, column, 'error')].compact.join(' ')
           options.merge(class: "#{options[:class]} is-invalid", 'aria-invalid' => 'true', 'aria-describedby' => described_by)
         end

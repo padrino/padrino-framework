@@ -254,9 +254,15 @@ module Padrino
         Padrino::Inflections.demodulize(type).downcase
       end
 
-      # Whether the column has a box of several lines in a form (see {Generators::Orm#columns}), and not of one.
-      def long_text?(column)
-        orm == :sequel ? db_type(column).start_with?('text') : type_name(column) == 'text'
+      # What box a form has for the column (see {Generators::Orm#columns}), by what the database holds: a type of the
+      # model's own isn't asked. One of several lines is :text, and one of a single line has no name.
+      def box(column)
+        type = orm == :activerecord && model.columns_hash[column.to_s] ? model.columns_hash[column.to_s].type.to_s : type_name(column)
+        return :text if orm == :sequel ? db_type(column).start_with?('text') : type == 'text'
+        return :time if TIMES.include?(type)
+        return :number if NUMBERS.include?(type)
+
+        :boolean if type == 'boolean'
       end
 
       # Whether the column takes any text, so that a blank is a value of its own there. So does an attribute without a

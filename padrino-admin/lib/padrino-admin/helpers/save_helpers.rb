@@ -54,6 +54,7 @@ module Padrino
           linked = links.to_h { |column| [column, info.value(record, column).to_s] }
           problems = {}
           values = values.is_a?(Hash) ? values : {}
+          (@_admin_sent ||= {}.compare_by_identity)[record] = values
           values = admin_save_listed(record, values, fields, problems).reject { |column, typed| admin_save_unchanged?(record, column, typed) }
           values = values.to_h { |column, typed| [column, admin_save_read(record, column, typed, problems)] }.reject { |_, value| value == :keep }
           held = values.keys.to_h { |column| [column, record[column.to_sym]] }
@@ -113,15 +114,14 @@ module Padrino
           info = admin_info(record.class)
           return false unless typed.is_a?(String) && typed.valid_encoding? && info.columns.include?(column) && record.respond_to?(column)
 
+          # A new record needs a value where the database has none for it, also the one that its field shows already.
+          return false if Records.new?(record) && record[column.to_sym].nil? && !info.optional?(column)
+
           value = info.enum?(column) ? admin_enum_name(record, column) : info.value(record, column)
-          if value.nil? || (value == '' && info.enum?(column))
-            # A check box says no without a value too. Where the column takes no blank, this is the time to set one.
-            return info.optional?(column) if typed.empty?
+          # A check box says no without a value too.
+          return typed.empty? || (typed == '0' && info.kind(column) == :boolean) if value.nil? || (value == '' && info.enum?(column))
 
-            return typed == '0' && info.kind(column) == :boolean && info.nullable?(column)
-          end
-
-          time = info.time?(column) || value.respond_to?(:strftime)
+          time = info.box(column) == :time || value.respond_to?(:strftime)
           admin_save_shown(info, column, value).map { |text| admin_save_plain(text, time) }.include?(admin_save_plain(typed, time))
         end
 
@@ -130,14 +130,15 @@ module Padrino
         def admin_save_shown(info, column, value)
           text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(admin_text_of_bytes(value)))
           check = %w[1 true].include?(text) ? '1' : '0'
-          return [text, check] if info.kind(column) == :boolean
-          return [text] if info.long_text?(column)
+          box = info.box(column)
+          return [text, check] if box == :boolean
+          return [text] if box == :text
 
           line = value.is_a?(Array) ? admin_safe_text(value.map { |item| Padrino::Helpers::TagHelpers.value_to_s(item) }.join(' ')) : text
-          time = datetime_value(value) if info.time?(column) || value.respond_to?(:strftime)
+          time = datetime_value(value) if box == :time || value.respond_to?(:strftime)
           times = time.respond_to?(:strftime) ? %w[%Y-%m-%d %Y-%m-%dT%T %T.%L].map { |format| time.strftime(format) } : []
           return times.last(1) if times.any? && info.kind(column) == :clock
-          empty = info.time?(column) ? times.empty? : info.measure?(column) && !line.match?(NUMBER)
+          empty = box == :time ? times.empty? : box == :number && !line.match?(NUMBER)
           [text, line.delete("\r\n"), *times, *('' if empty), *(check if [true, false].include?(value))]
         end
 
@@ -187,7 +188,7 @@ module Padrino
 
         def admin_save_invalid(record, column, typed, problems)
           problems[column] = pat(:not_valid)
-          ((@_admin_typed ||= {}.compare_by_identity)[record] ||= {})[column] = (admin_safe_text(typed) if typed.is_a?(String))
+          ((@_admin_invalid ||= {}.compare_by_identity)[record] ||= []) << column
           :keep
         end
 
@@ -233,7 +234,7 @@ module Padrino
         def admin_save_refuse(record, problems)
           admin_save_validate(record)
           # What the model says of the value it still has isn't about the one that was typed.
-          @_admin_typed&.fetch(record, {})&.each_key { |column| record.errors.delete(column.to_sym) }
+          @_admin_invalid&.fetch(record, [])&.each { |column| record.errors.delete(column.to_sym) }
           problems.each { |column, message| record.errors.add(column.to_sym, message) if admin_field_errors(record, column).empty? }
           false
         end

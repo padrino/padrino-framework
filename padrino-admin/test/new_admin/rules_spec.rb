@@ -110,6 +110,50 @@ describe 'What an account may see and set' do
     end
   end
 
+  it 'keeps what was typed beside a field with an error, whatever the model reads for it' do
+    add :parcels, sent_on: '2026-01-15', opens_at: '2000-01-01 09:30:00', price: 1
+    Parcel.new
+    Parcel.define_method(:sent_on) { super()&.strftime('%m/%d/%Y') }
+    Parcel.define_method(:opens_at) { super()&.strftime('at %H:%M') }
+    assert_match(/at 09:30/, visit('/admin/parcels/show/1').text)
+    assert_equal 200, save('/admin/parcels/edit/1', 'parcel[price]' => '-1', 'parcel[sent_on]' => '2026-03-04').status
+    assert_equal 302, submit(shown.at_css('form.admin-form'), 'parcel[price]' => '2').status
+    assert_equal [['2026-03-04', 2]], stored('SELECT CAST(sent_on AS text), CAST(price AS integer) FROM parcels')
+  ensure
+    %i[sent_on opens_at].each { |column| Parcel.send(:remove_method, column) }
+  end
+
+  it 'saves a new record with what its fields show where the database has no value of its own' do
+    Booking.new
+    Booking.define_method(:units) { super() || 5 }
+    Booking.define_method(:active) { super() || false }
+    add :teams, title: 'T'
+    sent = { 'price' => '1', 'starts_on' => '2026-01-15', 'team_id' => '1', 'filled' => '1' }.transform_keys { |column| "booking[#{column}]" }
+    assert_equal 302, save('/admin/bookings/new', sent).status
+    assert_equal [[5, 0]], stored('SELECT units, active FROM bookings')
+  ensure
+    %i[units active].each { |column| Booking.send(:remove_method, column) }
+  end
+
+  it 'goes by the type of the column, not by one of the model, for what a field can show' do
+    skip unless defined?(ActiveRecord)
+    model = Class.new(ActiveRecord::Base) { self.table_name = 'parcels' }
+    model.attribute :boxes, :boolean
+    info = Padrino::Admin::ModelInfo.new(model)
+    assert_equal %i[number boolean], [info.box('boxes'), info.kind('boxes')]
+  end
+
+  it 'keeps what the model hides of a column that takes no blank' do
+    add :teams, title: 'T'
+    add :bookings, units: 0, price: 1, starts_on: '9999-12-31', team_id: 1, active: true, filled: 1, nick: 'A'
+    Booking.new
+    %i[units starts_on active].each { |column| Booking.define_method(column) { nil } }
+    assert_equal 302, save('/admin/bookings/edit/1', 'booking[nick]' => 'B').status
+    assert_equal [[0, '9999-12-31', 1, 'B']], stored('SELECT units, CAST(starts_on AS text), active, nick FROM bookings')
+  ensure
+    %i[units starts_on active].each { |column| Booking.send(:remove_method, column) }
+  end
+
   it 'saves a text of several lines that says the same as the list the record reads' do
     add :sales, number: 'S', stage: 'packed', remarks: 'red,blue'
     Sale.define_method(:remarks) { super().to_s.split(',') }

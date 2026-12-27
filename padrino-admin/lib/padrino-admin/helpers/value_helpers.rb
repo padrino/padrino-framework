@@ -49,7 +49,7 @@ module Padrino
           case kind
           when :enum then return admin_badge(value, admin_enum_word(record.class, column, value), admin_badge_colors(record.class, column))
           when :link then return admin_link_to_record(record, column, info.link(column))
-          when :clock then return admin_time(value, clock: true)
+          when :clock then return admin_time(value, clock: true) if value.respond_to?(:sec)
           end
 
           case value
