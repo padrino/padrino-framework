@@ -2,7 +2,7 @@
   model = ":#{@orm.name_singular}"
   form_fields = @orm.form_columns
 -%>
-<%%# The fields people can change: take out those they shouldn't, here and in `fields`. One that you add here is saved once `fields` in controllers/<%= @orm.name_plural %>.rb has it. %>
+<%%# The fields people can change: take out those they shouldn't, here and in `fields`. One that you add here is saved once `fields` in controllers/<%= @orm.name_plural %>.rb has it. The page of a saved record sends the ones that somebody changed, and hidden ones. %>
 <%%= admin_field_error_summary(f, <%= model %>) %>
 <div class="card">
   <div class="card-body">

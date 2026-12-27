@@ -89,25 +89,33 @@
     Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
     fresh.reset();
     var came = new FormData(fresh);
-    var refused = editForm.querySelector('.alert-danger');
+    var refused = editForm.querySelector('[data-sent]') || editForm.querySelector('.alert-danger');
     var saved = refused ? null : values(fresh);
-    /* Only the fields that somebody changed are sent for a saved record, so it keeps what a field can't show, and what somebody
-       else saved since. After an error that goes for the fields that were sent then, too. */
-    var again = JSON.parse((refused && refused.getAttribute('data-sent')) || '[]');
-    var parts = function (data) { /* by field: post[title], and post[tags] for all of post[tags][] */
+    /* For a saved record only the fields that somebody changed are sent, so it keeps what a field can't show, and what somebody
+       else saved since. One that was changed and put back is sent too: after Back, the record can have the change already. So is
+       one with hidden inputs alone, whose value is the page's own. After an error, those that were sent then go again, or all
+       of them if the page doesn't say which. */
+    var again = refused ? JSON.parse(refused.getAttribute('data-sent')) : [];
+    var touched = {};
+    var fieldOf = function (name) { return (/^[^[]+\[[^\]]*\]/.exec(name) || [])[0]; }; /* post[tags] for each post[tags][] */
+    ['input', 'change'].forEach(function (type) {
+      document.addEventListener(type, function (event) { if (event.target.form === editForm) touched[fieldOf(event.target.name)] = true; }, true);
+    });
+    var parts = function (data) {
       var found = {};
       data.forEach(function (value, name) {
-        var field = /^[^[]+\[[^\]]*\]/.exec(name);
-        if (field) (found[field[0]] = found[field[0]] || []).push([name, typeof value === 'string' ? value : value.name]);
+        var field = fieldOf(name);
+        if (field) (found[field] = found[field] || []).push([name, typeof value === 'string' ? value : value.name]);
       });
       return found;
     };
     editForm.addEventListener('formdata', function (event) {
-      if (sending !== editForm || !editForm.querySelector('[name="_method"]')) return;
+      if (sending !== editForm || !again || !editForm.querySelector('[name="_method"]')) return;
+      var shown = Array.prototype.filter.call(editForm.elements, function (field) { return field.type !== 'hidden'; }).map(function (field) { return fieldOf(field.name); });
       var before = parts(came);
       var now = parts(event.formData);
       Object.keys(now).forEach(function (field) {
-        if (again.indexOf(field) !== -1 || JSON.stringify(now[field]) !== JSON.stringify(before[field])) return;
+        if (touched[field] || again.indexOf(field) !== -1 || shown.indexOf(field) === -1 || JSON.stringify(now[field]) !== JSON.stringify(before[field])) return;
         now[field].forEach(function (pair) { event.formData.delete(pair[0]); });
       });
     });

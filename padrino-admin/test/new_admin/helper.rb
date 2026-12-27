@@ -196,9 +196,12 @@ module ShopHelpers
   # Sends +form+ with what was +typed+, by name. Returns the response.
   def submit(form, typed = {}, role = 'admin', env = {})
     pairs = fields(form).reject { |name, _| typed.key?(name) }
-    if form.key?('data-unsaved') && form.at_css('[name=_method]') # the page leaves out what nobody changed, see application.js
-      again = JSON.parse(form.at_css('.alert-danger')&.[]('data-sent') || '[]')
-      pairs.select! { |name, _| !name.include?('[') || again.include?(name) }
+    refused = form.at_css('.alert-danger')
+    if form.key?('data-unsaved') && form.at_css('[name=_method]') && (refused.nil? || refused['data-sent'])
+      # What application.js does: it leaves out what nobody changed.
+      sent = refused ? JSON.parse(refused['data-sent']) : []
+      shown = form.css('[name]:not([type=hidden])').map { |field| field['name'] }
+      pairs.select! { |name, _| !shown.include?(name) || sent.include?(name) }
     end
     pairs += typed.flat_map { |name, value| [value].flatten.map { |one| [name, one] } }
     browser(role).post(form['action'], URI.encode_www_form(pairs), env)

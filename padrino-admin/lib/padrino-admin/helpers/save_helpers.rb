@@ -111,8 +111,9 @@ module Padrino
 
           value = info.enum?(column) ? admin_enum_name(record, column) : info.value(record, column)
           # A new record gets what its form shows, but for an empty text where the database has a value of its own, or needs none.
-          return typed.empty? && value.nil? && info.optional?(column) if Records.new?(record)
-          return typed.empty? if value.nil?
+          blank = value.nil? || (info.enum?(column) && value.empty?)
+          return typed.empty? && blank && info.optional?(column) if Records.new?(record)
+          return typed.empty? if blank
 
           # A browser sends a line break as two characters.
           value.is_a?(String) && admin_safe_text(admin_text_of_bytes(value)).gsub(/\r\n?/, "\n") == typed.gsub(/\r\n?/, "\n")

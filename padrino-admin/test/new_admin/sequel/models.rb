@@ -183,6 +183,8 @@ class Log < Sequel::Model; end
 class Event < Sequel::Model; end
 
 class Booking < Sequel::Model
+  plugin :enum
+  enum :phase, asked: 0, agreed: 1
   many_to_one :team
   many_to_one :country, key: :country_code
 

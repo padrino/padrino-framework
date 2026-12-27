@@ -375,6 +375,32 @@ describe 'A form' do
     end
   end
 
+  it 'keeps the empty values of a record without the script of the page too' do
+    { buyers: { name: 'B' }, parcels: { title: 'P' }, jobs: { title: 'J' } }.each { |table, row| add table, row }
+    %w[buyers parcels jobs].each do |table|
+      before = row(table, 1).reject { |name, _| name == 'lock_version' }
+      form = visit("/admin/#{table}/edit/1").at_css('form.admin-form')
+      assert_equal 302, browser.post(form['action'], URI.encode_www_form(fields(form))).status, problems.inspect
+      assert_equal before, row(table, 1).reject { |name, _| name == 'lock_version' }
+    end
+  end
+
+  it 'sends all of a form again after an error when the page does not say what was sent' do
+    add :teams, title: 'T'
+    add :pages, title: 'P', slug: 'p', body: 'old', team_id: 1
+    # A controller of the project that saves in its own way.
+    SampleProject::Admin.define_method(:admin_save) do |record, values, *|
+      values.each { |column, value| record.public_send("#{column}=", value) if %w[slug body].include?(column) }
+      record.valid? && record.save
+    end
+    assert_equal 200, save('/admin/pages/edit/1', 'page[slug]' => '', 'page[body]' => 'new').status
+    assert_nil shown.at_css('.alert-danger')['data-sent']
+    assert_equal 302, submit(shown.at_css('form.admin-form'), 'page[slug]' => 'q').status
+    assert_equal %w[q new], row('pages', 1).values_at('slug', 'body')
+  ensure
+    SampleProject::Admin.send(:remove_method, :admin_save)
+  end
+
   if ON_SEQUEL
     it 'keeps a time in the hour that comes twice in autumn' do
       zone = ENV['TZ']
@@ -409,7 +435,7 @@ describe 'A form' do
   it 'leaves what nobody filled in to the database, and says so where that takes no blank' do
     add :teams, title: 'Core'
     2.times { assert_equal 302, save('/admin/bookings/new', BOOKING).status, problems.inspect }
-    assert_equal [[3, 7, nil, nil]] * 2, stored('SELECT level, filled, nick, country_code FROM bookings')
+    assert_equal [[3, 0, 7, nil, nil]] * 2, stored('SELECT level, phase, filled, nick, country_code FROM bookings')
     assert_equal([true] * 2, stored('SELECT open FROM bookings').map { |(open)| ['t', 1].include?(open) })
     assert_equal 302, save('/admin/bookings/new', BOOKING.merge('booking[active]' => '0')).status, 'a box that was left alone is a No'
     before = row('bookings', 1)

@@ -149,6 +149,7 @@ class Event < ActiveRecord::Base; end
 class Booking < ActiveRecord::Base
   belongs_to :team, optional: true
   belongs_to :country, foreign_key: :country_code, optional: true
+  enum :phase, { asked: 0, agreed: 1 }
   before_save { self.filled ||= 7 }
 end
 
