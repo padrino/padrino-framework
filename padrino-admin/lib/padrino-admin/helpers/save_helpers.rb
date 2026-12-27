@@ -109,16 +109,31 @@ module Padrino
         # The names of the fields that the page says somebody changed, or nil if it doesn't say, as without JavaScript.
         def admin_changed_fields
           names = JSON.parse(request.POST['changed_fields'].to_s)
-          names if names.is_a?(Array) && names.all?(String)
+          names if names.is_a?(Array) && names.all? { |name| name.is_a?(String) && name.valid_encoding? }
         rescue JSON::ParserError, EncodingError
           nil
         end
 
-        # The +values+ without the columns that nobody changed. What isn't a column goes to the model as it was sent: that
-        # can compare it with another field, as it does with a password that is typed twice.
+        # The +values+ without the columns that nobody changed: neither the person, nor the action, with a value of its own.
+        # What isn't a column goes to the model as it was sent: that can compare it with another field, as it does with a
+        # password that is typed twice.
         def admin_save_changed(info, values)
           changed = admin_changed_fields&.map { |name| name[/\[([^\]]*)/, 1] }
-          changed ? values.reject { |name, _| info.columns.include?(name) && !changed.include?(name) } : values
+          return values unless changed
+
+          forms = request.POST.values.grep(Hash)
+          values.reject do |name, value|
+            info.columns.include?(name) && !changed.include?(name) && forms.any? { |form| form.key?(name) && admin_sent?(value, form[name]) }
+          end
+        end
+
+        # Whether the +value+ is the one that was +sent+, not one that says the same: that can be the action's.
+        def admin_sent?(value, sent)
+          case sent
+          when Array then value.is_a?(Array) && value.size == sent.size && value.zip(sent).all? { |one, came| admin_sent?(one, came) }
+          when Hash then value.is_a?(Hash) && value.size == sent.size && sent.all? { |key, came| admin_sent?(value[key], came) }
+          else value.equal?(sent)
+          end
         end
 
         # Whether +typed+ is the text or the choice that the +record+ has already, or an empty text where it has no value.

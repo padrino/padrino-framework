@@ -119,15 +119,28 @@
     editForm.addEventListener('formdata', function (event) {
       if (sending === editForm && again) event.formData.append('changed_fields', JSON.stringify(changed(event.formData)));
     });
-    /* After Back a browser restores a menu or a box as it was, also one that nobody changed: over what was saved since. */
-    window.addEventListener('pagehide', function () {
-      if (!again) return;
-      var kept = changed(new FormData(editForm));
-      editForm.querySelectorAll('select, [type="checkbox"], [type="radio"]').forEach(function (field) {
-        if (kept.indexOf(fieldOf(field.name)) === -1) field.setAttribute('autocomplete', 'off');
-        else field.removeAttribute('autocomplete');
+    /* After Back or a reload a browser restores fields as they were, each one others, and also those that nobody changed:
+       over what was saved since. So the page notes which were changed as it is left, and puts the others back. The answer to
+       a save has no note: a new state would make its reload a request without the form. */
+    if (again && !again.length) {
+      var visit = (history.state && history.state.adminForm) || 'admin-form-' + Date.now() + Math.random();
+      history.replaceState(Object.assign({}, history.state, { adminForm: visit }), '');
+      window.addEventListener('pagehide', function () {
+        try { sessionStorage.setItem(visit, JSON.stringify(changed(new FormData(editForm)))); } catch (error) { /* full, or not allowed */ }
       });
-    });
+      window.addEventListener('pageshow', function () {
+        var kept = null;
+        try { kept = JSON.parse(sessionStorage.getItem(visit)); } catch (error) { /* not allowed */ }
+        if (!kept) return;
+        kept.forEach(function (name) { touched[name] = true; });
+        Array.prototype.forEach.call(editForm.elements, function (field) {
+          if (touched[fieldOf(field.name || '')]) return;
+          if (field.matches('[type="checkbox"], [type="radio"]')) field.checked = field.defaultChecked;
+          else if (field.matches('select')) Array.prototype.forEach.call(field.options, function (option) { option.selected = option.defaultSelected; });
+          else if (field.matches('input:not([type="file"]), textarea')) field.value = field.defaultValue;
+        });
+      });
+    }
     window.addEventListener('beforeunload', function (event) {
       var form = sending;
       sending = null;

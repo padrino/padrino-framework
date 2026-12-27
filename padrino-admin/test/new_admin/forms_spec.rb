@@ -436,10 +436,26 @@ describe 'A form' do
     assert_equal ['q', 'by somebody else'], row('pages', 1).values_at('slug', 'body')
   end
 
+  it 'sets what the action gives a column, also the text that came with the form' do
+    given = {}
+    save = Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save)
+    own = ->(record, values, *) { save.bind_call(self, record, values.merge(given)) }
+    form = refused_page(->(*) { false }, {})
+    token = form.at_css('[name=authenticity_token]')['value']
+    SampleProject::Admin.define_method(:admin_save, &own)
+    [[{}, 'old'], [{ 'body' => 'merged' }, 'merged'], [{ 'body' => 'sent' }, 'sent'], [{ 'body' => nil }, nil]].each do |change, stored|
+      given.replace(change)
+      browser.put('/admin/pages/update/1', { page: { slug: 'q', body: 'sent' }, changed_fields: '["page[slug]"]', authenticity_token: token })
+      assert_equal ['q', stored], row('pages', 1).values_at('slug', 'body'), change.inspect
+    end
+  ensure
+    SampleProject::Admin.send(:remove_method, :admin_save)
+  end
+
   it 'takes every field when the list of the changed ones is missing or odd' do
     add :teams, title: 'T'
     add :pages, title: 'P', slug: 'p', body: 'old', team_id: 1
-    [nil, '', '{', '5', '[1]', "\xFF", '["\\ud800'].each_with_index do |list, index|
+    [nil, '', '{', '5', '[1]', "\xFF", '["\\ud800', "[\"page[\xFF]\"]"].each_with_index do |list, index|
       token = visit('/admin/pages/edit/1').at_css('[name=authenticity_token]')['value']
       browser.put('/admin/pages/update/1', { page: { body: "new #{index}" }, changed_fields: list, authenticity_token: token }.compact)
       assert_equal "new #{index}", row('pages', 1)['body'], list.inspect
