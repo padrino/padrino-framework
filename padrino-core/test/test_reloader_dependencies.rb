@@ -1805,6 +1805,16 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should start over with a class that such a file left, and that inherits from one of the project' do
+      write('services/document.rb', "class ReloaderDocument; end\n")
+      write('config/invoice.rb', "class ReloaderInvoice < ReloaderDocument; oops; end\n")
+      write('app/controllers/invoice.rb', "ReloaderShop::App.get(:invoice) { require '#{@dir}/services/document'; require '#{@dir}/config/invoice'; ReloaderInvoice.name }\n")
+      start
+      3.times { assert_equal :oops, assert_raises(NameError) { visit('/invoice') }.name }
+      edit('config/invoice.rb', 'oops; ', '')
+      assert_equal %w[ReloaderInvoice], bodies('/invoice')
+    end
+
     it 'should start over with a file of config that a request requires and that raised an error halfway' do
       write('config/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  LABEL = 'rate'\nend\n")
       write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/config/rate'; ReloaderRate::LABEL }\n")
