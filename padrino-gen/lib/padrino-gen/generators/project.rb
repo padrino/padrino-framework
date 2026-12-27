@@ -118,7 +118,7 @@ module Padrino
       # Generates test files for tiny app skeleton.
       #
       def setup_test_files
-        return unless options[:tiny] && @_components && @_components[:test].to_s != 'none'
+        return unless options[:tiny] && !options[:lean] && @_components && @_components[:test].to_s != 'none'
 
         test_component = @_components[:test].to_s
         test_component = 'rspec' if test_component == 'cucumber'

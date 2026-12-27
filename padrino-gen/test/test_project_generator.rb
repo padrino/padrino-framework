@@ -1254,16 +1254,22 @@ describe 'ProjectGenerator' do
       assert_match_in_file(/describe "SampleProject::App::Helper"/, "#{@apptmp}/sample_project/test/app/helpers/helpers_test.rb")
     end
 
+    it 'should skip tiny test files when the project has no application' do
+      capture_io { generate(:project, 'sample_project', '--tiny', '--lean', "--root=#{@apptmp}", '--test=rspec') }
+      assert_no_file_exists("#{@apptmp}/sample_project/spec/app")
+    end
+
     it 'should skip tiny test files when --test=none is passed explicitly' do
       capture_io { generate(:project, 'sample_project', '--tiny', "--root=#{@apptmp}", '--test=none') }
       assert_no_file_exists("#{@apptmp}/sample_project/test")
       assert_no_file_exists("#{@apptmp}/sample_project/spec")
     end
 
-    it 'should skip tiny test files when the test component defines no template constants' do
+    it 'should skip tiny test files when the test component lacks one of the templates' do
       generator = Padrino::Generators::Project.new(['sample_project'], ['--tiny', "--root=#{@apptmp}"])
       generator.destination_root = "#{@apptmp}/sample_project"
       generator.instance_variable_set(:@_components, { test: 'custom' })
+      generator.singleton_class.const_set(:CUSTOM_CONTROLLER_TEST, 'test')
       assert_nil generator.setup_test_files
       assert_no_file_exists("#{@apptmp}/sample_project/test")
       assert_no_file_exists("#{@apptmp}/sample_project/spec")
