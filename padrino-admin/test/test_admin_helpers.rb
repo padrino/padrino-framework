@@ -236,7 +236,7 @@ describe 'The helpers of the new admin' do
         def self.where(key)
           raise ArgumentError, 'no answer' if %w[7 zz].include?(key[:_id])
 
-          found = { 'known' => 'known', '8a' => 8, '8' => 8 }[key[:_id]]
+          found = { 'known' => 'known', '8a' => 8, '8' => 8, true => 1 }[key[:_id]]
           Class.new { define_singleton_method(:limit) { |_| self }; define_singleton_method(:pluck) { |_| [found].compact } }
         end
       end
@@ -290,8 +290,14 @@ describe 'The helpers of the new admin' do
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '')
       note.define_singleton_method(:author_id=) { |key| super(key&.downcase) }
       assert view.admin_save(note, 'title' => 'Hello', 'author_id' => 'Known'), 'as the model writes it'
-      note.define_singleton_method(:author_id=) { |key| super(key&.chomp('a')) }
+      note.define_singleton_method(:author_id=) { |key| super(key == '9' ? '8' : key&.chomp('a')) }
       refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'knowna'), 'read as another key'
+      assert view.admin_save(note, 'title' => 'Hello', 'author_id' => '9'), 'another text for the same key'
+      note.define_singleton_method(:author_id=) { |_| super(true) }
+      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => '9'), 'read as yes'
+      note.define_singleton_method(:author_id=) { |_| super(nil) }
+      refute view.admin_save(note, 'title' => 'Hello', 'author_id' => 'known'), 'not read at all'
+      note.singleton_class.remove_method(:author_id=)
 
       note.author_id = 'gone'
       assert view.admin_save(note, 'title' => 'Renamed', 'author_id' => 'gone')

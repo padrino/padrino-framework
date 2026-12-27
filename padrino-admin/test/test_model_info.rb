@@ -57,11 +57,16 @@ describe 'ModelInfo' do
     it 'should refuse the keys of links that no document has' do
       author = model(:MongoAuthor)
       author.define_singleton_method(:unscoped) do
-        Class.new { def where(key); self.class.new.tap { |rows| rows.instance_variable_set(:@found, [key.fetch(:_id) { raise }] & [1]) }; end; def limit(_); self; end; def pluck(_); @found; end }.new
+        Class.new do
+          def where(key); self.class.new.tap { |rows| rows.instance_variable_set(:@found, { 1 => 1.0, '1' => 1, 'resume' => 'résumé' }[key.fetch(:_id) { raise }]) }; end
+          def limit(_); self; end
+          def pluck(_); [@found].compact; end
+        end.new
       end
       relations = { 'author' => ['BelongsTo', author, 'author_id'], 'subject' => ['BelongsTo', nil, 'subject_id', {}, true], 'editors' => ['HasMany', author, 'editor_id'] }
       ticket = info(model(:MongoTicket, relations: relations.transform_values { |values| relation.new(*values) }))
-      assert_equal([[1, false], [2, true]], [1, 2].map { |key| [key, ticket.broken_key?('author_id', key)] })
+      assert_equal([false, false, true], [1, '1', 2].map { |key| ticket.broken_key?('author_id', key) })
+      assert_nil ticket.broken_key?('author_id', 'resume'), 'the database found another key'
       refute ticket.broken_key?('subject_id', 2)
       refute ticket.broken_key?('editor_id', 2)
     end
