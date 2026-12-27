@@ -1805,6 +1805,63 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should start over with a file of config that a request requires and that raised an error halfway' do
+      write('config/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  LABEL = 'rate'\nend\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { require '#{@dir}/config/rate'; ReloaderRate::LABEL }\n")
+      start
+      assert_equal %w[rate], bodies('/rate')
+      edit('config/rate.rb', 'LABEL', "oops\n  LABEL")
+      2.times { assert_equal :oops, assert_raises(NameError) { visit('/rate') }.name }
+      edit('config/rate.rb', "oops\n  LABEL = 'rate'", "LABEL = 'new'")
+      assert_equal %w[new old], bodies('/rate', '/order')
+    end
+
+    it 'should start over with a file that raised an error halfway, also when a mounted Sinatra application shows its own page' do
+      write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  oops\n  def self.label; 'rate'; end\nend\n")
+      write('lib/reloader_gem.rb', "class ReloaderGem < Sinatra::Base\n  set :show_exceptions, false\n  set :raise_errors, false\n  set :host_authorization, {}\n" \
+                                   "  error { 'sorry' }\n  get('/rate') { require '#{@dir}/services/rate'; ReloaderRate.label }\nend\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderGem').to('/gem')\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      assert_equal 'sorry', visit('/gem/rate').body
+      edit('services/rate.rb', "  oops\n", '')
+      assert_equal 'rate', visit('/gem/rate').body
+    end
+
+    it 'should not load the code again after an ordinary error of a request, whichever file started the server' do
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { oops }\n")
+      write('server.rb', "RELOADER_VISIT.call\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      loads = Padrino::Reloader.loads
+      Object.const_set(:RELOADER_VISIT, -> { assert_raises(NameError) { visit('/rate') } })
+      2.times { load "#{@dir}/server.rb" }
+      assert_equal %w[old], bodies('/order')
+      assert_equal loads, Padrino::Reloader.loads
+    ensure
+      Object.send(:remove_const, :RELOADER_VISIT)
+    end
+
+    %w[services config].each do |folder|
+      it "should load the file of #{folder} again that one of an excluded folder required during a request" do
+        write("#{folder}/pdf.rb", "class ReloaderPdf; def self.label; 'pdf'; end; end\n")
+        write('steady/billing.rb', "require '#{@dir}/#{folder}/pdf'\nmodule ReloaderBilling; def self.label; ReloaderPdf.label + ReloaderOrder.new.label; end; end\n")
+        write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
+        load "#{@dir}/config/boot.rb"
+        write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
+        start
+        assert_equal %w[pdfold], bodies('/billing')
+        edit_order
+        assert_equal %w[pdfnew], bodies('/billing')
+        edit("#{folder}/pdf.rb", "'pdf'", "'PDF'")
+        assert_equal %w[PDFnew], bodies('/billing')
+        edit('models/reloader_order.rb', 'new', 'newer')
+        assert_equal %w[PDFnewer], bodies('/billing')
+      ensure
+        Padrino::Reloader.exclude.delete("#{@dir}/steady")
+        Object.send(:remove_const, :ReloaderBilling)
+      end
+    end
+
     it 'should start over with a file that a Rack application requires and that raised an error halfway' do
       write('services/rate.rb', "class ReloaderRate < Struct.new(:amount)\n  oops\n  def self.label; 'rate'; end\nend\n")
       write('lib/rate_page.rb', "class ReloaderPage; def self.call(_env); require '#{@dir}/services/rate'; [200, {}, [ReloaderRate.label]]; end; end\n")

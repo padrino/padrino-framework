@@ -51,7 +51,9 @@ module Padrino
       return if error.nil? || failed? || !any_app_reloads?
       lines = error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }
       files = lines.map { |line| line[FILE_LINE, :file] }.grep(project_file_pattern) - $LOADED_FEATURES
-      return if files.all? { |file| feature_excluded?(file) }
+      files.reject! { |file| left_alone?(file) }
+      return if files.empty?
+      requested_files.merge(files)
       @unfinished = true
       @looked_at = nil
     end

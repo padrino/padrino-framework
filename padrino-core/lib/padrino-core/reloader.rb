@@ -315,8 +315,8 @@ module Padrino
 
     ##
     # Runs the block, and records the files of the project that it requires, so that a reload runs them again.
-    # Tells which these are. A file of +config+ that loaded later may have required one: that won't run again, unless
-    # a request required it. All that a request loads goes with the next reload, as after a restart.
+    # Tells which these are. A file that stays, such as one of +config+, may have required those that loaded ahead of it:
+    # it won't run again, so the reload loads them itself. All else that a request loads goes with the next reload.
     #
     def track_required(required = [])
       count = $LOADED_FEATURES.size
@@ -326,7 +326,10 @@ module Padrino
       gems = gem_folders
       chain = loading_files.to_a
       requested_files.merge(files.grep(project_file_pattern).reject { |file| left_alone?(file) }) if chain.empty? && files.any?
-      last = chain.any? && files.rindex { |file| path_excluded?(file) && path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) } }
+      last = files.rindex do |file|
+        next unless path_inside?(file, Padrino.root) && gems.none? { |folder| path_inside?(file, folder) }
+        chain.empty? ? left_alone?(file) : path_excluded?(file)
+      end
       files.each_with_index do |file, index|
         by_another = last && index <= last
         if MTIMES.key?(file) && !by_another # an application that it mounted as well
@@ -986,7 +989,6 @@ module Padrino
     def forget(file)
       MTIMES.delete(file)
       parts.delete(file)
-      requested_files.delete(file)
     end
 
     def concern?(mod)
@@ -1274,8 +1276,8 @@ module Padrino
     end
 
     ##
-    # The files that requests required since the last load, also those that don't run again otherwise: of +config+, or
-    # of an application that doesn't reload.
+    # The files that requests required, also those that don't run again otherwise: of +config+, or of an application
+    # that doesn't reload.
     #
     def requested_files
       @requested_files ||= Set.new
