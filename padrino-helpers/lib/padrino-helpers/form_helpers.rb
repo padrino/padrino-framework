@@ -522,7 +522,7 @@ module Padrino
       #   #    </datalist>
       #
       def datalist_tag(id, values, options = {})
-        content_tag(:datalist, options_for_select(Array(values).compact), { id: id }.update(options))
+        content_tag(:datalist, options_for_select(TagHelpers.wrap_values(values).compact), { id: id }.update(options))
       end
 
       ##

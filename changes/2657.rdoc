@@ -1,0 +1,2 @@
+- FIX #2657 A Norwegian admin shows its error message when an edited record isn't valid, instead of raising `I18n::MissingInterpolationArgument` (@nesquena)
+- FIX #2657 Admin messages in Danish, Dutch, Romanian and Turkish name the record's model where they showed text such as `Ny% {model}`, and a French one no longer ends in a stray `}` (@nesquena)
