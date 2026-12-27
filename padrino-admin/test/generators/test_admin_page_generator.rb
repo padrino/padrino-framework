@@ -667,6 +667,7 @@ describe 'AdminPageGenerator' do
             Integer :priority
             String :kind
             TrueClass :featured
+            Integer :keys
           end
           class Article < Sequel::Model
             plugin :enum
@@ -674,6 +675,7 @@ describe 'AdminPageGenerator' do
             enum :priority, { low: 10, high: 20 }
             enum :kind, { blog: 'b', news: 'n' }
             enum :featured, { yes: true, no: false }
+            enum :keys, { flat: 1, raised: 2 } # also a method of every record
           end
           Padrino::Generators::AdminPage.start(%w[article -r=.])
           app_mod = Object.const_set(ARGV[1], Module.new)
@@ -689,7 +691,7 @@ describe 'AdminPageGenerator' do
           load 'admin/controllers/articles.rb'
           browser = Rack::MockRequest.new(admin_app)
 
-          art = Article.create(title: 'kept', status: 1, priority: 20, kind: 'n', featured: false)
+          art = Article.create(title: 'kept', status: 1, priority: 20, kind: 'n', featured: false, keys: 2)
           form = Nokogiri::HTML(browser.get("/articles/edit/#{art.id}").body)
           fields = form.css('form input[name^="article["]').to_h { |input| [input['name'][/\[(.*)\]/, 1], [input['type'], input['value']]] }
           response = browser.request('PUT', "/articles/update/#{art.id}", params: { 'article' => fields.transform_values(&:last) }, lint: true)
@@ -704,7 +706,7 @@ describe 'AdminPageGenerator' do
           puts "RESULTS #{JSON.generate(
             fields: fields,
             status: response.status,
-            raw: [art[:status], art[:priority], art[:kind], art[:featured]],
+            raw: [art[:status], art[:priority], art[:kind], art[:featured], art[:keys]],
             read: [art.status.to_s, art.priority.to_s, art.kind.to_s],
             nil_case: [nil_resp.status, nil_art[:status], nil_art.status, nil_art[:featured]]
           )}"
@@ -715,9 +717,9 @@ describe 'AdminPageGenerator' do
         results = out[/^RESULTS (.*)$/, 1]
         assert results, "#{status}\n#{out}\n#{err}"
         results = JSON.parse(results)
-        assert_equal({ 'title' => %w[text kept], 'status' => %w[number 1], 'priority' => %w[number 20], 'kind' => %w[text n], 'featured' => %w[text false] }, results['fields'])
+        assert_equal({ 'title' => %w[text kept], 'status' => %w[number 1], 'priority' => %w[number 20], 'kind' => %w[text n], 'featured' => %w[text false], 'keys' => %w[number 2] }, results['fields'])
         assert_equal 303, results['status']
-        assert_equal [1, 20, 'n', false], results['raw']
+        assert_equal [1, 20, 'n', false, 2], results['raw']
         assert_equal %w[published high news], results['read']
         assert_equal [303, nil, nil, nil], results['nil_case']
       end

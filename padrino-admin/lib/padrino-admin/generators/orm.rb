@@ -248,8 +248,23 @@ module Padrino
           UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)
         end
 
+        # Whether the model maps the column's values to names: an Active Record enum, or a Sequel
+        # enum plugin column whose reader returns the name.
+        # ceiling: Sequel's plugin keeps no public list of its columns, so this reads the module it
+        # defines the readers in; if that changes, enum columns get number inputs again.
         def enum?(column_name)
-          !info.nil? && info.enum?(column_name)
+          return false unless @klass
+
+          case orm
+          when :activerecord
+            @klass.respond_to?(:defined_enums) && @klass.defined_enums.key?(column_name.to_s)
+          when :sequel
+            @klass.ancestors.any? do |ancestor|
+              readers = ancestor.instance_variable_get(:@enum_methods) if ancestor.is_a?(Class)
+              readers&.method_defined?(column_name)
+            end
+          else false
+          end
         end
 
         # A column's type as a lowercase symbol: Active Record and Sequel give a symbol, Mongoid a

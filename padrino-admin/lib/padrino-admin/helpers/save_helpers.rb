@@ -129,6 +129,7 @@ module Padrino
           text = admin_safe_text(Padrino::Helpers::TagHelpers.value_to_s(value))
           texts = [text, *(text.delete("\r\n") unless info.long_text?(column))]
           texts += %w[%Y-%m-%d %Y-%m-%dT%T].map { |format| value.strftime(format) } if value.respond_to?(:strftime)
+          texts << admin_safe_text(value.map { |item| Padrino::Helpers::TagHelpers.value_to_s(item) }.join(' ')) if value.is_a?(Array) # as a box of one line has it
           texts << '' if value.respond_to?(:finite?) && !value.finite? # a box for a number or a date is empty then
           texts
         end

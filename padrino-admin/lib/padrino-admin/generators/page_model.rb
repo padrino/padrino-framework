@@ -148,6 +148,11 @@ module Padrino
           super unless @given_columns
         end
 
+        # Only one that the pages can show by its names.
+        def enum?(column_name)
+          !info.nil? && info.enum?(column_name)
+        end
+
         def fields_of(column)
           name = column.name.to_s
           if name_singular == @admin_model

@@ -92,6 +92,18 @@ describe 'What an account may see and set' do
     assert_equal [['V', 'viewer', 'hashed:password123']], stored("SELECT name, role, crypted_password FROM accounts WHERE id = #{account_id('viewer')}")
   end
 
+  it 'keeps a text that the record reads as a list, unless it is changed' do
+    add :buyers, name: 'A', surname: 'red,blue'
+    Buyer.class_eval { def surname; super.to_s.split(','); end }
+    assert_equal 'red blue', visit('/admin/buyers/edit/1').at_css('[name="buyer[surname]"]')['value']
+    assert_equal 302, submit(shown.at_css('form.admin-form'), 'buyer[name]' => 'New').status
+    assert_equal [%w[New red,blue]], stored('SELECT name, surname FROM buyers')
+    save('/admin/buyers/edit/1', 'buyer[surname]' => 'green')
+    assert_equal [%w[green]], stored('SELECT surname FROM buyers')
+  ensure
+    Buyer.send(:remove_method, :surname)
+  end
+
   it 'keeps the key of a saved record, also when the page has a field for the key of a new one' do
     add :countries, code: 'no', name: 'Norge'
     with_pages({ 'countries' => SampleProject::Admin.admin_pages['countries'].merge(fields: %i[code name]) }) do
