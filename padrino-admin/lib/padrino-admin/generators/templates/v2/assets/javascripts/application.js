@@ -132,9 +132,11 @@
         var kept = null;
         try { kept = JSON.parse(sessionStorage.getItem(visit)); } catch (error) { /* not allowed */ }
         if (!kept) return;
-        kept.forEach(function (name) { touched[name] = true; });
+        /* A reload throws away what was typed, but in Firefox: there it still differs from what the server sent. */
+        if (performance.getEntriesByType('navigation')[0].type === 'back_forward') kept.forEach(function (name) { touched[name] = true; });
         Array.prototype.forEach.call(editForm.elements, function (field) {
-          if (touched[fieldOf(field.name || '')]) return;
+          var name = fieldOf(field.name || '');
+          if (touched[name] || kept.indexOf(name) !== -1) return;
           if (field.matches('[type="checkbox"], [type="radio"]')) field.checked = field.defaultChecked;
           else if (field.matches('select')) Array.prototype.forEach.call(field.options, function (option) { option.selected = option.defaultSelected; });
           else if (field.matches('input:not([type="file"]), textarea')) field.value = field.defaultValue;
