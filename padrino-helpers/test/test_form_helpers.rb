@@ -333,7 +333,7 @@ describe 'FormHelpers' do
       I18n.backend.store_translations(
         :en,
         models: {
-          user: { attributes: { name: 'Full Name' } },
+          user: { attributes: { name: 'Full Name', base: 'Your account' } },
           profile: { attributes: { name: 'Display Name' } },
           post: { attributes: { title: 'Headline', body: 'Content' } }
         }
@@ -349,6 +349,9 @@ describe 'FormHelpers' do
       override_html = error_messages_for(user, profile, object_name: 'user')
       assert_includes override_html, '<ul><li>Full Name can&#39;t be blank</li><li>Full Name is taken</li></ul>'
 
+      locked = mock_model('User', errors: { base: ['is locked'] })
+      assert_includes error_messages_for(locked), '<ul><li>Your account is locked</li></ul>'
+
       combo_html = error_messages_for(post)
       assert_includes combo_html, '<ul><li>Headline and Content must be unique</li></ul>'
     ensure
@@ -363,6 +366,12 @@ describe 'FormHelpers' do
 
       empty_user = mock_model('User', errors: { a: [] })
       assert_empty error_messages_for(empty_user)
+    end
+
+    it 'should list nothing for an object without errors, whatever holds them' do
+      own_errors = Class.new { def count; 0; end }
+      assert_empty error_messages_for(mock_model('User', errors: own_errors.new))
+      assert_empty error_messages_for(mock_model('User', errors: []))
     end
   end
 

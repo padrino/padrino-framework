@@ -110,7 +110,8 @@ module Padrino
           error_messages = objects.each_with_object(SafeBuffer.new) do |object, all|
             scope_name = object_name || error_object_name(object)
             error_pairs(object).each do |field, message|
-              all << content_tag(:li, [error_field_name(field, scope_name), message].compact.join(' '))
+              name = error_field_name(field, scope_name)
+              all << content_tag(:li, [*(name unless name.empty?), message].join(' '))
             end
           end
           content_tag(:ul, error_messages)
@@ -124,14 +125,17 @@ module Padrino
         # Returns the errors of a model as pairs of a field and one message.
         #
         def error_pairs(object)
+          return [] if object.errors.count.zero? # also for errors that don't convert to a Hash
+
           object.errors.to_hash.flat_map { |field, messages| Array(messages).map { |message| [field, message] } }
         end
 
+        ##
+        # Returns the name to list a message under. One on :base is about the whole model: it has a name only in a translation.
+        #
         def error_field_name(field, object_name)
-          return if field.to_s == 'base'
-
           Array(field).map do |name|
-            I18n.t(name, default: Inflections.humanize(name), scope: [:models, object_name, :attributes])
+            I18n.t(name, default: field.to_s == 'base' ? '' : Inflections.humanize(name), scope: [:models, object_name, :attributes])
           end.join(' and ')
         end
 
