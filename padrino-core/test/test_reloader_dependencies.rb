@@ -2014,6 +2014,7 @@ describe 'Reloading models and other dependencies' do
         end
 
         it 'should leave nothing of them when the part fails, also when they did not have it before' do
+          skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
           write('app/controllers/invoice.rb', <<-RUBY)
             autoload :ReloaderInvoice, '#{@dir}/services/invoice'
             autoload :ReloaderTax, '#{@dir}/services/tax'
