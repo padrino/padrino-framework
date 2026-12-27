@@ -189,7 +189,7 @@ module Padrino
           tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
           loaded = true
-        rescue NameError, LoadError, Mounter::MounterException => error
+        rescue NameError, LoadError => error
           errors[file] = error
           raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
@@ -198,7 +198,7 @@ module Padrino
         end
 
         next unless fatal || !loaded
-        return if options[:partly] && !fatal # the files left wait for something that comes later
+        return original_error(errors) if options[:partly] && !fatal # the files left wait for something that comes later
         exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception
@@ -223,14 +223,11 @@ module Padrino
 
     ##
     # The error to raise when none of the files loads: the last one, but for those that only say that the
-    # class of another of the files is missing, or an application to mount, as it is because of that file's
-    # own error.
+    # class of another of the files is missing, as it is because of that file's own error.
     #
     def original_error(errors)
-      classes = errors.keys.map { |file| Inflections.camelize(File.basename(file, '.rb')) }
-      original = errors.values.reject do |error|
-        error.is_a?(NameError) ? classes.include?(error.name.to_s) : error.is_a?(Mounter::MounterException)
-      end
+      names = errors.keys.map { |file| File.basename(file, '.rb') }
+      original = errors.values.reject { |error| error.is_a?(NameError) && names.include?(Inflections.underscore(error.name.to_s)) }
       original.last || errors.values.last
     end
 

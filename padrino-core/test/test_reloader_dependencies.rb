@@ -718,6 +718,15 @@ describe 'Reloading models and other dependencies' do
       assert_recovers
     end
 
+    it 'should raise the error of a broken file whose class has an acronym in its name' do
+      write('models/reloader_html_page.rb', "class ReloaderHTMLPage\n  ReloaderTypo\nend\n")
+      write('models/reloader_order.rb', "class ReloaderOrder < ReloaderHTMLPage\nend\n")
+      write('models/reloader_z_special.rb', "class ReloaderZSpecial < ReloaderHTMLPage\nend\n")
+      capture_io { assert_equal :ReloaderTypo, assert_raises(NameError) { reload }.name }
+      File.delete("#{@dir}/models/reloader_html_page.rb", "#{@dir}/models/reloader_z_special.rb")
+      assert_recovers
+    end
+
     it 'should raise the error of the first file of a chain that wait for each other' do
       write('models/reloader_order.rb', "class ReloaderOrder < ReloaderBase\nend\n")
       write('models/reloader_y_special.rb', "ReloaderYSpecial = Class.new(ReloaderOrder)\n")
@@ -777,6 +786,38 @@ describe 'Reloading models and other dependencies' do
       edit('lib/reloader_marks.rb', '1', '2')
       reload
       assert_equal 'new2', get('/mark').body
+    end
+
+    it 'should define a private class anew in a module that stays, for macros that run once' do
+      require write('config/reloader_shop.rb', "module ReloaderMarks; def self.mark; Row.new.paid; end; end\n")
+      Padrino::Reloader.lock!
+      row = "module ReloaderMarks\n  class Row; extend ReloaderMacro; macro :paid, 1; end\n  private_constant :Row\nend\n"
+      write('lib/reloader_row.rb', row)
+      boot
+      write('models/reloader_order.rb', "class ReloaderOrder; end\n")
+      reload
+      assert_equal 1, ReloaderMarks.mark
+      write('lib/reloader_row.rb', row.sub('1', '2'))
+      reload
+      assert_equal 2, ReloaderMarks.mark
+      write('lib/reloader_row.rb', '')
+      reload
+      assert_raises(NameError) { ReloaderMarks.mark }
+    end
+
+    it 'should drop what a file that failed leaves to autoload' do
+      child = write('parts/reloader_child.rb', "class ReloaderChild < ReloaderOrder; end\n")
+      write('models/reloader_order.rb', "class ReloaderOrder; end\n")
+      boot
+      write('lib/reloader_a.rb', "autoload :ReloaderChild, '#{child}'\nraise IOError\n")
+      capture_io { assert_raises(IOError) { reload } }
+      assert_nil Object.autoload?(:ReloaderChild)
+      write('lib/reloader_a.rb', "class ReloaderChild < Struct.new(:x); end\n")
+      2.times do
+        reload
+        assert_equal [:x], ReloaderChild.members
+        write('models/reloader_order.rb', "class ReloaderOrder; end\n")
+      end
     end
 
     it 'should raise the mismatch of a file that is wrong until it is fixed' do
@@ -1604,6 +1645,29 @@ describe 'Reloading models and other dependencies' do
       assert_equal ['one', 'api new new'], bodies('/api/new', '/api/order')
       edit('api/routes.rb', 'one', 'two')
       assert_equal ['two', 'api new new'], bodies('/api/new', '/api/order')
+    end
+
+    it 'should take an application in a module without a name for the one that answers' do
+      app = Module.new.const_set(:App, Class.new(Padrino::Application))
+      assert_same app, Padrino::Reloader.current(app)
+    end
+
+    it 'should show the error of an edit for a mounted class with a call of its own' do
+      write('api/api.rb', "class ReloaderApi\n  def self.reload; end\n  def self.call(_env) [200, {}, ['api']]; end\nend\n")
+      write('config/apps.rb', "Padrino.mount('ReloaderApi', app_file: '#{@dir}/api/api.rb').to('/api')\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      2.times do
+        assert_equal %w[api], bodies('/api/')
+        write('lib/reloader_word.rb', "raise IOError\n")
+        capture_io { assert_raises(IOError) { visit('/api/') } }
+        write('lib/reloader_word.rb', '')
+      end
+    end
+
+    it 'should stop the start when the file that mounts an application comes ahead of the one that defines it' do
+      write('lib/reloader_a.rb', "Padrino.mount('ReloaderApi').to('/api')\n")
+      write('lib/reloader_api.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\nend\n")
+      capture_io { assert_match(/'ReloaderApi'/, assert_raises(Padrino::Mounter::MounterException) { boot }.message) }
     end
 
     it 'should answer with the new classes when a server holds the class of the application' do
@@ -4220,6 +4284,19 @@ describe 'Reloading models and other dependencies' do
       assert_includes heading(visit('/order')), 'another edit'
       write('lib/reloader_word.rb', '')
       assert_equal %w[old], bodies('/order')
+    end
+
+    it 'should not go around middleware of Padrino.use that refuses a request while the code is broken' do
+      write('api/api.rb', "class ReloaderApi < Padrino::Application\n  set :reload, false\n  get('/') { 'api' }\nend\n")
+      write('lib/reloader_gate.rb', "ReloaderGate = Struct.new(:app) do\n  def call(env) env['QUERY_STRING'] == 'in' ? app.call(env) : raise(IOError, 'refused'); end\nend\n")
+      write('config/apps.rb', "Padrino.use ReloaderGate\nPadrino.mount('ReloaderApi', app_file: '#{@dir}/api/api.rb').to('/api')\n#{File.read("#{@dir}/config/apps.rb")}")
+      start
+      2.times do
+        assert_equal 'api', visit('/api/?in').body
+        assert_equal('refused', assert_raises(IOError) { visit('/api/') }.message)
+        write('lib/reloader_word.rb', "raise ArgumentError\n")
+        capture_io { assert_raises(ArgumentError) { visit('/order?in') } }
+      end
     end
 
     it 'should give middleware of Padrino.use the error of an edit, and only once' do

@@ -187,7 +187,7 @@ module Padrino
       file, = constant_location(constant_name(app)) if ::Module === app
       file &&= File.expand_path(file)
       return false unless file && project_file_pattern.match?(file)
-      app.respond_to?(:reload) ? app.reload? : enabled?
+      app.respond_to?(:reload?) ? app.reload? : enabled?
     end
 
     ##
@@ -447,12 +447,16 @@ module Padrino
       forget_columns(last.classes)
       leave_to_autoload(last.adrift + last.requested + last.unfinished, constants)
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
-      (early_files.to_a & last.files).each do |file|
+      failed = (early_files.to_a & last.files).filter_map do |file|
         journal.catch_up(file)
         Padrino.require_dependencies(file, track: true, partly: true)
       end
       run_hooks(:before_load)
-      Padrino.require_dependencies(last.boot_files(dependency_files), track: true)
+      begin
+        Padrino.require_dependencies(last.boot_files(dependency_files), track: true)
+      rescue Mounter::MounterException => e
+        raise failed.last || e # the file of the application says why it isn't there
+      end
       Padrino.mounted_apps.each(&:remount)
       loaded!
       run_hooks(:after_load)
@@ -950,7 +954,7 @@ module Padrino
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
       remove_constants(constants, paths, modules)
-      remove_autoloads(paths) if modules
+      remove_autoloads(paths)
       if $LOADED_FEATURES.any? { |feature| paths.include?(feature) } # Ruby indexes a list again that was touched
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
       end
@@ -1036,12 +1040,14 @@ module Padrino
     # module come ahead of it.
     #
     # ceiling: +within+, a pattern, looks only into the modules that matching files define, which takes a
-    # fraction of the time but misses what a file that failed left in a module of a gem. Its next try opens
-    # that again, or replaces it if its superclass changed (see #remove_mismatched).
+    # fraction of the time but misses the private ones and what a file that failed left in a module of a gem. Its
+    # next try opens these again, or replaces them if their superclass changed (see #remove_mismatched).
     #
-    def all_constants(namespace = ::Object, prefix = '', found = [], within: nil)
+    def all_constants(namespace = ::Object, prefix = '', found = [], within: nil, names: within ? {} : module_names)
       constants, autoload, get, location, name_of = MODULE_METHODS.values_at(:constants, :autoload?, :const_get, :const_source_location, :name)
-      constants.bind_call(namespace, false).each do |name|
+      listed = constants.bind_call(namespace, false)
+      hidden = (names.fetch(prefix, []) - listed).select { |name| module_call(namespace, :const_defined?, name, false) }
+      (listed | hidden).each do |name|
         path = "#{prefix}#{name}"
         feature = autoload.bind_call(namespace, name, false)
         file = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
@@ -1056,7 +1062,7 @@ module Padrino
         end
         value = get.bind_call(namespace, name, false)
         named = ::Module === value && name_of.bind_call(value) == path
-        all_constants(value, "#{path}::", found, within: within) if named && !::Object.equal?(value) && (within.nil? || within.match?(file))
+        all_constants(value, "#{path}::", found, within: within, names: names) if named && !::Object.equal?(value) && (within.nil? || within.match?(file))
         found << Constant.new(namespace, name, path, file, value, named)
       rescue NameError # JRuby lists Java constants that it can't get
         next
@@ -1065,13 +1071,23 @@ module Padrino
     end
 
     ##
+    # The names of all classes and modules by what is ahead of them, such as 'Shop::Orders::'. Ruby doesn't list
+    # the private ones with the constants of their module.
+    #
+    def module_names
+      name_of = MODULE_METHODS[:name]
+      ::ObjectSpace.each_object(::Module).each_with_object(Hash.new { |names, prefix| names[prefix] = [] }) do |mod, names|
+        prefix, colons, name = name_of.bind_call(mod).to_s.rpartition('::')
+        names[prefix + colons] << name.to_sym if name.match?(/\A[[:upper:]][[:word:]]*\z/)
+      end
+    end
+
+    ##
     # The modules that a class or module which none of the files defines (of a gem, say) includes, extends or
     # prepends. Ruby can't swap these for new ones.
     #
     # ceiling: only classes and modules count as users, not an object extended with a module of the project
-    # (Sequel's +DB.extend+), which keeps the old one. Ruby doesn't list private constants, so a private
-    # class in a module that stays is opened again, or replaced if its superclass changed (see
-    # #remove_mismatched). Upgrade path: none known in plain Ruby.
+    # (Sequel's +DB.extend+), which keeps the old one. Upgrade path: none known in plain Ruby.
     #
     def modules_in_use(constants, paths)
       in_use = {}.compare_by_identity

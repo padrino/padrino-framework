@@ -48,7 +48,7 @@ module Padrino
     # @private
     def current(app)
       name = constant_name(app) if app.is_a?(::Module)
-      return app if name.nil?
+      return app if name.nil? || name.start_with?('#<') # as in a module without a name
       ::Object.const_get(name) if ::Object.const_defined?(name)
     end
 
@@ -74,7 +74,7 @@ module Padrino
     # What a server holds while reloading is enabled, from Padrino.application or an application's +new+: it
     # calls what the block builds, and builds that again after each reload, with the new classes. What +wrap+ puts
     # around it, the middleware of Padrino.use, can need a class that is gone while the code is broken: then the
-    # application answers without it, and shows the error.
+    # application answers without it, and shows the error. Other errors of the middleware stay its own.
     #
     # @private
     class Front
@@ -94,7 +94,7 @@ module Padrino
           @lock.synchronize { rebuild } unless @loads == Reloader.loads || Reloader.failed?
           begin
             @wrapped.call(env)
-          rescue StandardError, ScriptError
+          rescue NameError, ScriptError
             raise unless Reloader.failed?
             env.fetch(ANSWER) { answer(env) } || raise
           end
