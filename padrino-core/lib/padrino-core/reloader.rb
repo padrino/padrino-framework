@@ -128,13 +128,15 @@ module Padrino
     end
 
     ##
-    # Runs the block, which sets the applications up, and records the language if they set one (see #in_first_language).
+    # Runs the block, which sets the applications up. Records the language if they set one (see #in_first_language),
+    # and what they load with +autoload+.
     #
     # @private
-    def follow_language
+    def set_up
       language = I18n.locale if defined?(I18n)
       yield
       @last_language = I18n.locale if defined?(I18n) && I18n.locale != language
+      record_autoloads(within: project_file_pattern) if any_app_reloads?
     end
 
     ##

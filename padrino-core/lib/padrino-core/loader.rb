@@ -109,11 +109,11 @@ module Padrino
       @_load_lock.synchronize do
         clear_middleware!
         mounted_apps.clear
-        @_dependency_paths = nil
         before_load.clear
         after_load.clear
         global_configurations.clear
-        Reloader.clear!
+        Reloader.clear! # which looks at the paths
+        @_dependency_paths = nil
         @_loaded = false
         @_session_secret_warned = @_warned = nil
       end

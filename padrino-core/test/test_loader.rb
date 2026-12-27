@@ -62,6 +62,29 @@ describe 'Padrino loaded state' do
     end
   end
 
+  it 'looks for the folders of modules again once cleared, also after a gem of the project loaded a file late' do
+    Dir.mktmpdir do |dir|
+      dir = File.realpath(dir)
+      file = File.join(dir, 'engine', 'line.rb')
+      FileUtils.mkdir_p(File.dirname(file))
+      [file, "#{dir}/engine/engine.rb"].each { |path| File.write(path, '') }
+      late = Module.new { define_singleton_method(:dependency_paths) { ["#{dir}/late/*.rb"] } }
+      specs = { 'engine' => Struct.new(:full_gem_path).new(File.dirname(file)) }
+      Gem.stub(:loaded_specs, specs) do
+        Padrino.stub(:root, ->(*args) { File.join(dir, *args) }) do
+          require "#{dir}/engine/engine"
+          Padrino.load!
+          Padrino.require_dependencies(file)
+          Padrino.clear!
+        end
+      end
+      Padrino.modules << late
+      assert_includes Padrino.dependency_paths, "#{dir}/late/*.rb"
+    ensure
+      Padrino.modules.delete(late)
+    end
+  end
+
   it 'loads the files of a module that a before_load block registers' do
     Dir.mktmpdir do |dir|
       dir = File.realpath(dir)

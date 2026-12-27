@@ -3549,6 +3549,16 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should find a class again that a controller of an application which does not reload loads with autoload' do
+      mount_with_texts('Gem', reload: false)
+      write('services/lazy.rb', "class ReloaderLazy < ReloaderOrder; end\n")
+      write('Gem/controllers/lazy.rb', "autoload :ReloaderLazy, '#{@dir}/services/lazy'\nReloaderGem.get('/lazy') { ReloaderLazy.new.label }\n")
+      start
+      assert_equal %w[old], bodies('/Gem/lazy')
+      edit_order
+      assert_equal %w[new], bodies('/Gem/lazy')
+    end
+
     it 'should load what a model needs that only an application which does not reload requires' do
       mount_with_texts('Gem', reload: false)
       write('services/rate.rb', "class ReloaderRate; OF = 'old'; end\n")
