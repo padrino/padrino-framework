@@ -385,20 +385,47 @@ describe 'A form' do
     end
   end
 
-  it 'sends all of a form again after an error when the page does not say what was sent' do
+  # The edit form of a page after an action of the project's own refused a save.
+  def refused_page(own, typed)
     add :teams, title: 'T'
     add :pages, title: 'P', slug: 'p', body: 'old', team_id: 1
-    # A controller of the project that saves in its own way.
-    SampleProject::Admin.define_method(:admin_save) do |record, values, *|
-      values.each { |column, value| record.public_send("#{column}=", value) if %w[slug body].include?(column) }
-      record.valid? && record.save
-    end
-    assert_equal 200, save('/admin/pages/edit/1', 'page[slug]' => '', 'page[body]' => 'new').status
-    assert_nil shown.at_css('.alert-danger')['data-sent']
-    assert_equal 302, submit(shown.at_css('form.admin-form'), 'page[slug]' => 'q').status
-    assert_equal %w[q new], row('pages', 1).values_at('slug', 'body')
+    SampleProject::Admin.define_method(:admin_save, &own)
+    assert_equal 200, save('/admin/pages/edit/1', typed).status
+    shown.at_css('form.admin-form')
   ensure
     SampleProject::Admin.send(:remove_method, :admin_save)
+  end
+
+  it 'sends what was typed again after an action that refuses a save without an error on the record' do
+    own = lambda do |record, values, *|
+      record.body = values['body']
+      flash.now[:error] = 'Closed today'
+      false
+    end
+    form = refused_page(own, 'page[body]' => 'new')
+    assert_nil form.at_css('.alert-danger')
+    assert_equal '["page[body]"]', form['data-sent']
+    assert_equal 302, submit(form).status
+    assert_equal %w[p new], row('pages', 1).values_at('slug', 'body')
+  end
+
+  it 'sends a field again that an action takes out of the values before it saves' do
+    own = lambda do |record, values, *|
+      body = values.delete('body')
+      Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save).bind_call(self, record, values).tap { record.body = body }
+    end
+    form = refused_page(own, 'page[slug]' => '', 'page[body]' => 'new')
+    assert_equal ['page[body]', 'page[slug]'], JSON.parse(form['data-sent']).sort
+    assert_equal 302, submit(form, 'page[slug]' => 'q').status
+    assert_equal %w[q new], row('pages', 1).values_at('slug', 'body')
+  end
+
+  it 'names what the request sent, also outside the model and in odd bytes' do
+    form = visit('/admin/pages/new').at_css('form.admin-form')
+    assert_equal '[]', form['data-sent']
+    token = CGI.escape(form.at_css('[name=authenticity_token]')['value'])
+    browser.post('/admin/pages/create', "page[slug]=&page[a%22%3Cb%3E]=1&page[tags][]=1&tag_ids[]=2&page[%FF]=3&other=4&authenticity_token=#{token}")
+    assert_equal ['page[slug]', 'page[a"<b>]', 'page[tags]', "page[\uFFFD]", 'tag_ids[]'], JSON.parse(shown.at_css('form.admin-form')['data-sent'])
   end
 
   if ON_SEQUEL

@@ -144,9 +144,26 @@ module Padrino
           title = content_tag(:h2, pat(:not_saved, count: problems.size, model: admin_model_word(record.class)), class: 'alert-heading h6')
           items = problems.map { |message, id| content_tag(:li, id ? link_to(message, "##{id}", class: 'alert-link') : message, class: 'py-1') }
           list = items.empty? ? '' : content_tag(:ul, items.join.html_safe, class: 'mb-0')
+          content_tag(:div, title + list, class: 'alert alert-danger', role: 'alert', tabindex: '-1', autofocus: true)
+        end
+
+        ##
+        # Returns the names of the fields that the request sent, for the +data-sent+ of a form: the script of the page sends
+        # them again with the next save, whether the page says what was wrong or not.
+        #
+        # @return [String]
+        #   A list in JSON, such as <tt>["post[title]","tag_ids[]"]</tt>, empty for a page that was opened.
+        #
+        def admin_sent_fields
+          names = request.POST.flat_map do |name, value|
+            case value
+            when Hash then value.keys.map { |field| "#{name}[#{field}]" }
+            when Array then ["#{name}[]"]
+            else []
+            end
+          end
           # Not to_json: Active Support's fails with some versions of the json gem.
-          sent = @_admin_sent&.fetch(record, nil)&.keys&.map { |column| "#{form.model_name}[#{admin_safe_text(column)}]" }
-          content_tag(:div, title + list, class: 'alert alert-danger', role: 'alert', tabindex: '-1', autofocus: true, 'data-sent' => (JSON.generate(sent) if sent))
+          JSON.generate(names.map { |name| admin_safe_text(name) })
         end
 
         ##

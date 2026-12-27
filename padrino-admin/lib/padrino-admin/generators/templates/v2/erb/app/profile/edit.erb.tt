@@ -4,7 +4,7 @@
 </div>
 
 <%% messages = { password_confirmation: pat(:passwords_differ), 'current_password' => @current_password_error }.compact %>
-<%% form_for @record, url(:profile, :update), as: :<%= @model_singular %>, method: :put, class: 'admin-form', 'data-unsaved' => '' do |f| %>
+<%% form_for @record, url(:profile, :update), as: :<%= @model_singular %>, method: :put, class: 'admin-form', 'data-unsaved' => '', 'data-sent' => admin_sent_fields do |f| %>
   <%%= admin_field_error_summary(f, :<%= @model_singular %>, fields + %i[password password_confirmation], messages) %>
   <div class="card">
     <div class="card-body">

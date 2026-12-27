@@ -89,13 +89,12 @@
     Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
     fresh.reset();
     var came = new FormData(fresh);
-    var refused = editForm.querySelector('[data-sent]') || editForm.querySelector('.alert-danger');
-    var saved = refused ? null : values(fresh);
+    var again = JSON.parse(editForm.getAttribute('data-sent')); /* the fields that this page answers, none when it was opened */
+    var saved = again && !again.length ? values(fresh) : null;
     /* For a saved record only the fields that somebody changed are sent, so it keeps what a field can't show, and what somebody
        else saved since. One that was changed and put back is sent too: after Back, the record can have the change already. So is
-       one with hidden inputs alone, whose value is the page's own. After an error, those that were sent then go again, or all
-       of them if the page doesn't say which. */
-    var again = refused ? JSON.parse(refused.getAttribute('data-sent')) : [];
+       one with hidden inputs alone, whose value is the page's own. On the answer to a save, such as one with an error, those
+       that were sent go again. A form that doesn't say which sends them all. */
     var touched = {};
     var fieldOf = function (name) { return (/^[^[]+\[[^\]]*\]/.exec(name) || [])[0]; }; /* post[tags] for each post[tags][] */
     ['input', 'change'].forEach(function (type) {
