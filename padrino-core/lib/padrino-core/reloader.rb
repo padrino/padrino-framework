@@ -394,7 +394,7 @@ module Padrino
         features = [$LOADED_FEATURES.size, $LOADED_FEATURES.last]
         next if features == @recorded || @steady_files.nil?
         @recorded = features
-        files = $LOADED_FEATURES.grep(project_file_pattern) - @steady_files.to_a
+        files = project_features - @steady_files.to_a
         (files - MTIMES.keys).each do |file|
           next if left_alone?(file)
           requested_files << file
@@ -409,6 +409,19 @@ module Padrino
       end
     end
 
+    ##
+    # Records the files that loaded during a request which the project's code made as it loads, at the start or in a
+    # reload. Those that load around it are the ones of the start, or the reload's own (see #record_steady).
+    #
+    def record_requested_by_code(ahead)
+      RECORDS.synchronize { requested_files.merge((project_features - ahead - MTIMES.keys).reject { |file| left_alone?(file) }) }
+    end
+
+    # The files of the project that Ruby has loaded.
+    def project_features
+      $LOADED_FEATURES.grep(project_file_pattern)
+    end
+
     # A file's time can be that of the last tick of the system's clock.
     CLOCK_LAG = 0.02
     private_constant :CLOCK_LAG
@@ -421,7 +434,7 @@ module Padrino
     def record_steady
       RECORDS.synchronize do
         next if @steady_files.nil?
-        files = $LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys - requested_files.to_a
+        files = project_features - MTIMES.keys - requested_files.to_a
         files.select! { |file| path_excluded?(file) } if @overlapping
         @steady_files.merge(files.reject { |file| left_alone?(file) })
       end
@@ -657,7 +670,7 @@ module Padrino
       RECORDS.synchronize do
         # Those that Ruby has but that aren't recorded stay, as the ones of +config+ do.
         @recorded_at ||= Time.now
-        @steady_files ||= Set.new($LOADED_FEATURES.grep(project_file_pattern) - MTIMES.keys)
+        @steady_files ||= Set.new(project_features - MTIMES.keys - requested_files.to_a)
         @started_with ||= any_app_reloads? ? project_files(with_silence { all_constants }) : []
       end
     end
@@ -1215,7 +1228,7 @@ module Padrino
           module_call(user, :ancestors).each { |mod| in_use[mod] = true unless ::Class === mod }
         end
         # Sequel includes these, a plugin's DatasetMethods say, in a class without a name.
-        constant.value.dataset_method_modules&.each { |mod| in_use[mod] = true } if defined?(::Sequel::Model) && constant.value <= ::Sequel::Model
+        constant.value.dataset_method_modules&.each { |mod| in_use[mod] = true } if defined?(::Sequel::Model) && module_call(constant.value, :<=, ::Sequel::Model)
       end
       in_use
     end
@@ -1522,7 +1535,7 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name constants autoload autoload? const_defined? const_get const_source_location remove_const ancestors singleton_class]
+    MODULE_METHODS = %i[name constants autoload autoload? const_defined? const_get const_source_location remove_const ancestors singleton_class <=]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS
 

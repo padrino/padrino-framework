@@ -22,11 +22,12 @@ module Padrino
       serve do
         looked_at = @looked_at # another thread can clear it
         reload_changes unless cooldown.nil? || nested_turn? || (looked_at && Time.now < looked_at + cooldown)
-        record_start unless @started_with
+        ahead = project_features if reloading? || starting?
+        record_start unless @started_with || ahead
         begin
           yield
         ensure
-          record_requested
+          ahead ? record_requested_by_code(ahead) : record_requested
         end
       rescue StandardError, ScriptError => e # of a middleware or a Rack application, which don't record it
         check(e)
@@ -52,9 +53,9 @@ module Padrino
     #
     # @private
     def check(error)
-      return if error.nil? || failed? || !any_app_reloads?
+      return if error.nil? || failed? || !enabled?
       lines = error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }
-      files = lines.map { |line| line[FILE_LINE, :file] }.grep(project_file_pattern) - $LOADED_FEATURES
+      files = project_files_in(lines) - $LOADED_FEATURES
       files.reject! { |file| left_alone?(file) }
       return if files.empty?
       RECORDS.synchronize { requested_files.merge(files) }
@@ -152,6 +153,20 @@ module Padrino
     end
 
     private
+
+    ##
+    # Tells if a file that the server starts with makes this request, as config/boot.rb does in a hook or below
+    # Padrino.load! to warm up: it isn't among those that Ruby has loaded until it ends. The script that runs the
+    # server is no such file.
+    #
+    def starting?
+      @steady_files.nil? && (project_files_in(caller) - source_paths([$PROGRAM_NAME]).to_a).any?
+    end
+
+    # The files of the project whose own code the lines of a backtrace name.
+    def project_files_in(lines)
+      lines.filter_map { |line| line[FILE_LINE, :file] }.map { |file| File.expand_path(file) }.grep(project_file_pattern)
+    end
 
     # When it is interrupted, the next request looks again at once.
     def reload_changes

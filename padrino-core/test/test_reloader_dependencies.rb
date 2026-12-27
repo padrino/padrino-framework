@@ -2280,6 +2280,74 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    describe 'when the code sends the application a request as it loads' do
+      before do
+        write('services/bill.rb', "class ReloaderBill; def self.label; 'one'; end; end\n")
+        write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; ReloaderBill.label }\n")
+        write('app/controllers/started.rb', "ReloaderShop::App.get(:started) { [ReloaderStart, ReloaderLater].map(&:label).join(' ') }\n")
+        write('config/later.rb', "ReloaderRuns << :later\nclass ReloaderLater; def self.label; 'later'; end; end\n")
+        write('config/start.rb', <<-RUBY)
+          class ReloaderStart; def self.label; 'start'; end; end
+          Padrino.load! || Padrino.require_dependencies(Padrino.dependency_paths)
+          $reloader_meanwhile.call
+          require '#{@dir}/config/later'
+        RUBY
+        $reloader_meanwhile = -> { @answer = Rack::MockRequest.new(ReloaderShop::App).get('/bill').body }
+      end
+
+      after do
+        $reloader_meanwhile = nil
+        %i[ReloaderStart ReloaderLater ReloaderMark].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      def start
+        in_project do
+          require "#{@dir}/config/start"
+          @front = Padrino.application
+        end
+      end
+
+      it 'should keep what config/boot.rb defines around it, and reload what the request required' do
+        start
+        assert_equal 'one', @answer
+        assert_equal ['start later', 'one'], bodies('/started', '/bill')
+        edit_order
+        assert_equal ['start later', 'new'], bodies('/started', '/order')
+        edit('services/bill.rb', 'one', 'two')
+        assert_equal ['two', 'start later'], bodies('/bill', '/started')
+        assert_equal [:later], ReloaderRuns
+      end
+
+      it 'should keep what a new initializer requires around it' do
+        write('config/mark.rb', "ReloaderRuns << :mark\nclass ReloaderMark; def self.label; 'mark'; end; end\n")
+        write('app/controllers/mark.rb', "ReloaderShop::App.get(:mark) { ReloaderMark.label }\n")
+        @paths.unshift("#{@dir}/config/initializers/*.rb")
+        start
+        bodies('/order')
+        write('config/initializers/late.rb', "require '#{@dir}/config/mark'\nPadrino.after_load { $reloader_meanwhile.call }\n")
+        %w[old new newer].each_cons(2) do |from, to|
+          edit_order(from, to)
+          assert_equal [to, 'one', 'mark'], bodies('/order', '/bill', '/mark')
+        end
+        edit('services/bill.rb', 'one', 'two')
+        assert_equal ['two', 'start later'], bodies('/bill', '/started')
+        assert_equal %i[later mark], ReloaderRuns
+      end
+
+      it 'should take the requests of a script that is a server itself for those of visitors' do
+        write('server.rb', "$reloader_meanwhile.call\n")
+        boot
+        in_project { @front = Padrino.application }
+        program = $PROGRAM_NAME
+        $PROGRAM_NAME = "#{@dir}/server.rb"
+        $reloader_meanwhile = -> { @answer = bodies('/bill').tap { edit('services/bill.rb', 'one', 'two') } + bodies('/bill') }
+        require "#{@dir}/server"
+        assert_equal %w[one two], @answer
+      ensure
+        $PROGRAM_NAME = program
+      end
+    end
+
     it 'should reload what a request requires ahead of a file that it loads with force' do
       write('services/bill.rb', "class ReloaderBill < ReloaderDocument; end\n")
       write('services/document.rb', "class ReloaderDocument; def self.label; 'one'; end; end\n")
@@ -2337,6 +2405,18 @@ describe 'Reloading models and other dependencies' do
       edit('services/invoice.rb', 'def self', 'oops; def self')
       assert_equal %w[new], bodies('/order')
       assert_equal :oops, assert_raises(NameError) { visit('/invoice') }.name
+    end
+
+    it 'should not reload after such an error when reloading is switched off' do
+      enabled = Padrino::Reloader.instance_variable_get(:@enabled)
+      Padrino::Reloader.enabled = false
+      write('services/bill.rb', "raise 'halfway'\n")
+      write('app/controllers/bill.rb', "ReloaderRuns << 1\nReloaderShop::App.get(:bill) { require '#{@dir}/services/bill' }\n")
+      start
+      2.times { assert_raises(RuntimeError) { visit('/bill') } }
+      assert_equal [1], ReloaderRuns
+    ensure
+      Padrino::Reloader.enabled = enabled
     end
 
     it 'should start over with a file that a Rack application requires and that raised an error halfway' do
