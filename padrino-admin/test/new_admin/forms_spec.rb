@@ -20,8 +20,8 @@ describe 'A form' do
       inputs = visit(path).css('.admin-form .card-body [name]').reject { |input| input['type'] == 'hidden' }
       inputs.to_h { |input| [input['name'][/\[(.*)\]/, 1], [input.name == 'input' ? input['type'] : input.name, input['step'], input['dir']].compact] }
     end
-    assert_equal({ 'title' => %w[text auto], 'units' => %w[number], 'price' => %w[number any], 'weight' => %w[number any], 'sent_on' => %w[date], 'sent_at' => %w[datetime-local],
-                   'opens_at' => %w[time], 'boxes' => %w[number], 'code' => %w[text auto], 'ref' => %w[text auto], 'parent_id' => %w[number] }, kinds.call('/admin/parcels/new'))
+    assert_equal({ 'title' => %w[text auto], 'units' => %w[number], 'price' => %w[number any], 'weight' => %w[number any], 'sent_on' => %w[date], 'sent_at' => %w[datetime-local any],
+                   'opens_at' => %w[time any], 'boxes' => %w[number], 'code' => %w[text auto], 'ref' => %w[text auto], 'parent_id' => %w[number] }, kinds.call('/admin/parcels/new'))
     pages = kinds.call('/admin/pages/new')
     { 'body' => %w[textarea auto], 'state' => %w[select], 'rank' => %w[number], 'author_id' => %w[select], 'country_code' => %w[text auto],
       'author_name' => %w[text auto], 'ghost_id' => %w[number] }.each { |name, kind| assert_equal kind, pages[name], name }

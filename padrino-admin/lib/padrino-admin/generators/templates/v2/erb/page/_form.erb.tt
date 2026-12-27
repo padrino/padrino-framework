@@ -40,9 +40,10 @@
     </div>
 <% else -%>
 <% time_zone = column[:field_type] == :datetime_local_field -%>
+<% step = column[:step] || ('any' if time_zone || column[:field_type] == :time_field) # else only the seconds that the time has are valid -%>
     <div class="mb-3<%= " #{width}" if width %>">
       <%%= <%= label %>, class: 'form-label' %>
-      <%%= f.<%= column[:field_type] %> <%= name %>, admin_field_options(f, <%= name %>, class: 'form-control'<%- if %i[text_field text_area].include?(column[:field_type]) -%>, dir: 'auto'<%- end -%><%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if column[:step] -%>, step: '<%= column[:step] %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if time_zone -%>, 'aria-describedby' => '<%= @orm.name_param %>_<%= column[:name] %>_hint'<%- end -%><%= autofocus %>) %>
+      <%%= f.<%= column[:field_type] %> <%= name %>, admin_field_options(f, <%= name %>, class: 'form-control'<%- if %i[text_field text_area].include?(column[:field_type]) -%>, dir: 'auto'<%- end -%><%- if column[:field_type] == :text_area -%>, rows: 4<%- end -%><%- if step -%>, step: '<%= step %>'<%- end -%><%- if column[:inputmode] -%>, inputmode: '<%= column[:inputmode] %>'<%- end -%><%- if time_zone -%>, 'aria-describedby' => '<%= @orm.name_param %>_<%= column[:name] %>_hint'<%- end -%><%= autofocus %>) %>
       <%%= admin_field_error(f, <%= name %>) %>
 <% if time_zone -%>
       <%%= admin_field_time_zone(f, <%= name %>) %>

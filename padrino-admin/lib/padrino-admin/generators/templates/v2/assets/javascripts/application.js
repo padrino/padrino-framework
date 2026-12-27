@@ -81,6 +81,9 @@
       data.delete('current_password'); /* a password manager can fill it in */
       return new URLSearchParams(data).toString();
     };
+    editForm.querySelectorAll('input[type="time"]').forEach(function (field) { /* as Chrome writes it when it restores the field */
+      field.setAttribute('value', field.defaultValue.replace(/(:00)?\.000$/, ''));
+    });
     /* As it came: after Back, the browser has put what was typed in its fields, of which some can be outside of it. */
     var fresh = document.createElement('form');
     Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
