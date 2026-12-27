@@ -3762,6 +3762,8 @@ describe 'Reloading models and other dependencies' do
       edit('services/rate.rb', 'end; end', 'end; oops; end')
       assert_equal %w[old], bodies('/order')
       assert_raises(NameError) { visit('/rate') }
+      return if RUBY_ENGINE == 'jruby' # it can't declare an autoload again once its file failed
+
       edit('services/rate.rb', 'oops; ', '')
       edit_order
       assert_equal %w[new new], bodies('/order', '/rate')
