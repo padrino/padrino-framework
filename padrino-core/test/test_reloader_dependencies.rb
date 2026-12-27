@@ -3738,6 +3738,22 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[two two], answers + bodies('/two/')
     end
 
+    it 'should run each file once when an application that does not reload had loaded a model ahead of the files that need it' do
+      Object.const_set(:ReloaderRuns, [])
+      mount_with_texts('Gem', reload: false)
+      write('models/rate.rb', "ReloaderRuns << :rate\nclass ReloaderRate; TAX = 2; end\n")
+      edit('Gem/app.rb', 'class ReloaderGem', "Padrino.require_dependencies('#{@dir}/models/rate.rb')\nclass ReloaderGem")
+      write('lib/a_gem.rb', "require '#{@dir}/Gem/app.rb'\n")
+      write('lib/total.rb', "ReloaderRuns << :total\nclass ReloaderTotal; SUM = ReloaderRate::TAX; end\n")
+      start
+      assert_equal %i[rate total], ReloaderRuns
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal %i[rate total], ReloaderRuns.drop(2)
+    ensure
+      Object.send(:remove_const, :ReloaderRuns) if Object.const_defined?(:ReloaderRuns, false)
+    end
+
     it 'should give a class a superclass on a later edit, whose part an application that does not reload brought in too' do
       mount_with_texts('Gem', reload: false)
       write('services/rate.rb', "class ReloaderRate; require_relative 'rate_tax'; end\n")

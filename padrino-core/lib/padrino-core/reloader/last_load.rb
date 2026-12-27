@@ -84,6 +84,7 @@ module Padrino
       def boot_files(dependencies)
         ahead = @ahead & (dependencies | @app_files)
         dependencies -= ahead
+        dependencies -= adrift & loaded_files.to_a # that came with another file, ahead of the others in their folder
         behind = (loaded_files - ahead - dependencies - @parts.to_a).group_by do |file|
           dependencies.rindex { |other| places.fetch(other, Float::INFINITY) < places.fetch(file, -1) }
         end
