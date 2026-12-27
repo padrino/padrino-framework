@@ -98,7 +98,7 @@ describe 'What an account may see and set' do
     it "keeps the #{column} of a record that reads it as #{value.inspect}, unless it is changed" do
       add :parcels, title: "red\r\nblue", units: 1, boxes: 2, sent_on: '2026-01-15', sent_at: '2026-01-15 03:04:05', opens_at: '2000-01-01 09:30:00', code: 'A'
       before = stored("SELECT #{column} FROM parcels")
-      reader = Parcel.instance_method(column)
+      Parcel.new # with which older versions of Active Record define the readers
       Parcel.define_method(column) { value }
       assert_equal 302, save('/admin/parcels/edit/1', "parcel[#{column}]" => box, 'parcel[code]' => 'B').status
       assert_equal [before, [%w[B]]], [stored("SELECT #{column} FROM parcels"), stored('SELECT code FROM parcels')]
@@ -106,7 +106,7 @@ describe 'What an account may see and set' do
       assert_equal 302, save('/admin/parcels/edit/1', "parcel[#{column}]" => typed).status
       refute_equal before, stored("SELECT #{column} FROM parcels")
     ensure
-      reader.owner == Parcel ? Parcel.define_method(column, reader) : Parcel.send(:remove_method, column)
+      Parcel.send(:remove_method, column)
     end
   end
 
