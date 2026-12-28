@@ -64,6 +64,13 @@ module Padrino
       end
 
       ##
+      # The files that a reload loads itself, although another one required them first.
+      #
+      def brought
+        @adrift | @own.reject { |file| [nil, file].include?(@loaders[file]) }
+      end
+
+      ##
       # What boot.rb or a file of config had loaded by the end of Padrino.load!, and the files of
       # Padrino.dependency_paths.
       #

@@ -79,7 +79,11 @@ module Padrino
     def application
       warn 'WARNING! No apps are mounted. Please, mount apps in `config/apps.rb`' if Padrino.mounted_apps.empty?
       return add_middleware(build_router) unless Reloader.enabled?
-      Reloader::Front.new(reloads: Reloader.any_app_reloads?, wrap: method(:add_middleware)) { build_router }
+      # A server can build it again while the code is broken, when there may be no application to show the error.
+      Reloader::Front.new(reloads: Reloader.any_app_reloads? || Reloader.failed?, wrap: method(:add_middleware)) do
+        Reloader.raise_error if Reloader.failed? && Padrino.mounted_apps.empty?
+        build_router
+      end
     end
 
     ##
