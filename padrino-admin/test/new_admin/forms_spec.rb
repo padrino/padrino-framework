@@ -490,6 +490,15 @@ describe 'A form' do
     SampleProject::Admin.send(:remove_method, :admin_save)
   end
 
+  it 'takes a changed field of another record in the form for that one' do
+    add :teams, title: 'T'
+    add :pages, title: 'P', slug: 'p', body: 'by somebody else', team_id: 1
+    form = visit('/admin/pages/edit/1').at_css('form.admin-form')
+    form.at_css('#page_body').content = 'as it was'
+    assert_equal 302, submit(form, 'team[body]' => 'new', 'page[slug]' => 'q').status
+    assert_equal ['q', 'by somebody else'], row('pages', 1).values_at('slug', 'body')
+  end
+
   it 'takes every field when the list of the changed ones is missing or odd' do
     add :teams, title: 'T'
     add :pages, title: 'P', slug: 'p', body: 'old', team_id: 1

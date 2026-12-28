@@ -534,6 +534,14 @@ describe 'The helpers of the new admin' do
     end
   end
 
+  it "should take an empty list or a value that isn't a text for the action's own" do
+    page = Object.new.extend(Padrino::Admin::Helpers::SaveHelpers)
+    text = 'x'
+    [[text, text], [[text], [text]], [{ 'a' => text }, { 'a' => text }]].each { |value, sent| assert page.send(:admin_sent?, value, sent), sent.inspect }
+    [nil, true, 5, [], {}, [nil], [[]], { 'a' => nil }].each { |sent| refute page.send(:admin_sent?, sent, sent), sent.inspect }
+    refute page.send(:admin_sent?, text.dup, text)
+  end
+
   it 'should show the values of a form as the form builder of the project does' do
     model = Class.new(Sequel::Model(Sequel.mock(columns: %i[id name method])[:people]))
     builder = Class.new(Padrino::Helpers::FormBuilder::AbstractFormBuilder) do
