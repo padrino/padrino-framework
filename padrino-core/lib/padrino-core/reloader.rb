@@ -168,6 +168,7 @@ module Padrino
     #
     # @private
     def require_borrowed(mod, name)
+      return if borrowed_files.empty?
       looked_for(mod, name).each do |path|
         next unless borrowed_files.include?(borrowed_constants[path])
         borrowed_files.to_a.each do |file|
@@ -673,6 +674,11 @@ module Padrino
       end.uniq << name.to_s
     end
 
+    # Tells an error of the code from what interrupts a thread.
+    def failure?(error)
+      FAILURES.any? { |kind| error.is_a?(kind) }
+    end
+
     # The files that #load_borrowed left out, with their errors.
     def left_out
       @left_out ||= {}
@@ -801,11 +807,11 @@ module Padrino
 
     ##
     # Remembers the files that are gone, to load them in their old place if they come back, as when you switch
-    # branches.
+    # branches. One that was left out (see #load_borrowed) comes back with its repair.
     #
     def record_deleted(last)
       before = nil
-      deleted = Set.new(last.files.reject { |file| File.file?(file) })
+      deleted = Set.new(last.files.select { |file| left_out.key?(file) || !File.file?(file) })
       @deleted_files = {}
       last.places.keys.sort_by.with_index { |file, index| [last.places[file], index] }.each do |file|
         next before = file unless deleted.include?(file)
@@ -942,7 +948,7 @@ module Padrino
     # behind that one instead: a class can require its parts, which open it again.
     #
     def last_places
-      places = MTIMES.keys.each_with_index.to_h
+      places = (MTIMES.keys - left_out.keys).each_with_index.to_h
       places = places.to_h do |file, place|
         loader = loaders[file]
         [file, loader.nil? || loader == file ? place : places.fetch(loader, place) + 0.5]

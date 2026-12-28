@@ -192,7 +192,8 @@ module Padrino
           raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => error
-          next files.delete(file) if options[:spare]&.include?(file) # the others don't need it, or say so themselves
+          # The others don't need this one, or say so themselves.
+          next files.delete(file) if options[:spare]&.include?(file) && Reloader.send(:failure?, error)
           fatal = error
           break
         end

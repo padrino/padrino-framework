@@ -2374,6 +2374,35 @@ describe 'Reloading models and other dependencies' do
         assert_equal 'invoice', ReloaderEarly::LABEL
       end
 
+      it 'should load one again in its place once it is repaired' do
+        write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
+        write('services/late.rb', "class ReloaderLate < Struct.new(:id); def self.label; 'late'; end; end\n")
+        write('lib/early.rb', "require '#{@dir}/steady/late'\nclass ReloaderLate; def self.early; end; end\n")
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
+        assert_equal %w[late old], bodies('/late', '/order')
+        edit('services/late.rb', 'class', "raise 'broken'\nclass")
+        assert_equal %w[old], bodies('/order')
+        edit('services/late.rb', "raise 'broken'\n", '')
+        assert_equal %w[late old], bodies('/late', '/order')
+      ensure
+        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
+      end
+
+      it 'should stop for an interrupt while one of them loads' do
+        write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
+        write('services/late.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
+        write('lib/early.rb', "require '#{@dir}/steady/late'\n")
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
+        assert_equal %w[late], bodies('/late')
+        $reloader_stop = [Interrupt]
+        edit('services/late.rb', 'class', "raise $reloader_stop.pop if $reloader_stop&.any?\nclass")
+        assert_raises(Interrupt) { visit('/order') }
+        assert_equal %w[late old], bodies('/late', '/order')
+      ensure
+        $reloader_stop = nil
+        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
+      end
+
       it 'should find one that a singleton class names, and show the line that names one that is nowhere' do
         write('services/invoice.rb', "class ReloaderInvoice; class Line; def self.label; 'line'; end; end; def self.label; Line.label; end; end\n")
         assert_equal %w[lineold], bodies('/billing')
