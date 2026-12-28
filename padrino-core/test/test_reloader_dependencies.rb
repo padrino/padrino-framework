@@ -1953,7 +1953,7 @@ describe 'Reloading models and other dependencies' do
     end
 
     ['', ' < Struct.new(:total)'].each do |superclass|
-      it "should load what an excluded file brought to a file of lib ahead of that one, once: class ReloaderInvoice#{superclass}" do
+      it "should keep what an excluded file brought to a file of lib: class ReloaderInvoice#{superclass}" do
         write('config/initializers/exclude.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
         write('services/invoice.rb', "class ReloaderInvoice#{superclass}; def self.label; 'invoice'; end; end\n")
         write('steady/billing.rb', "require '#{@dir}/services/invoice'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
@@ -1974,6 +1974,50 @@ describe 'Reloading models and other dependencies' do
         Padrino::Reloader.exclude.delete("#{@dir}/steady")
         Object.send(:remove_const, :ReloaderBilling) if Object.const_defined?(:ReloaderBilling)
       end
+    end
+
+    {
+      'requires, with a part inside its class' => "require 'services/invoice'",
+      'autoloads' => "autoload :ReloaderInvoice, 'services/invoice'"
+    }.each do |how, line|
+      it "should keep what a file of an excluded folder #{how} as the application loads" do
+        Padrino::Reloader.exclude << "#{@dir}/steady"
+        write('services/invoice.rb', "class ReloaderInvoice < Struct.new(:total)\n  require '#{@dir}/services/line'\n  def self.label; Line.label; end\nend\n")
+        write('services/line.rb', "class ReloaderInvoice; class Line; def self.label; 'line'; end; end; end\n")
+        write('steady/billing.rb', "#{line.sub('services', "#{@dir}/services")}\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+        write('app/controllers/billing.rb', "require '#{@dir}/steady/billing'\nReloaderShop::App.set :billing, ReloaderBilling.label\nReloaderShop::App.get(:billing) { ReloaderBilling.label }\n")
+        start
+        assert_equal %w[line], bodies('/billing')
+        %w[old new newer].each_cons(2) do |from, to|
+          edit_order(from, to)
+          assert_equal ['line', to], bodies('/billing', '/order')
+        end
+      ensure
+        Padrino::Reloader.exclude.delete("#{@dir}/steady")
+        Object.send(:remove_const, :ReloaderBilling) if Object.const_defined?(:ReloaderBilling)
+      end
+    end
+
+    it 'should reload what a file of an excluded folder brings, when the application or a folder of the project loads it too' do
+      Padrino::Reloader.exclude << "#{@dir}/steady"
+      write('services/tax.rb', "module ReloaderTax; def self.label; 'tax'; end; end\n")
+      write('app/helpers/words.rb', "module ReloaderWords; def self.label; 'word'; end; end\n")
+      write('steady/billing.rb', "%w[services/tax app/helpers/words models/reloader_order].each { |file| require \"#{@dir}/\#{file}\" }\n")
+      write('lib/early.rb', "require '#{@dir}/steady/billing'\n")
+      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { [ReloaderTax, ReloaderWords].map(&:label).join(' ') }\n")
+      @paths << "#{@dir}/services/*.rb"
+      start
+      assert_equal ['tax word', 'old'], bodies('/billing', '/order')
+      edit_order
+      edit('services/tax.rb', "'tax'", "'vat'")
+      edit('app/helpers/words.rb', "'word'", "'term'")
+      Padrino.logger = Logger.new(log = StringIO.new)
+      assert_equal ['vat term', 'new'], bodies('/billing', '/order')
+      refute_includes log.string, 'Skipping reload'
+    ensure
+      Padrino.logger = nil
+      Padrino::Reloader.exclude.delete("#{@dir}/steady")
+      %i[ReloaderTax ReloaderWords].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
     end
 
     it 'should let a server build the application again while the code is broken, and answer once it is repaired' do
@@ -2125,21 +2169,6 @@ describe 'Reloading models and other dependencies' do
         assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message
       ensure
         Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
-      end
-
-      it 'should stop for an interrupt while one of them loads' do
-        write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
-        write('services/late.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
-        write('lib/early.rb', "require '#{@dir}/steady/late'\n")
-        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
-        assert_equal %w[late], bodies('/late')
-        $reloader_stop = [Interrupt]
-        edit('services/late.rb', 'class', "raise $reloader_stop.pop if $reloader_stop&.any?\nclass")
-        assert_raises(Interrupt) { visit('/order') }
-        assert_equal %w[late old], bodies('/late', '/order')
-      ensure
-        $reloader_stop = nil
-        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
       end
     end
 
@@ -3761,7 +3790,7 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should bring back a file that one which stays required' do
+    it 'should keep a file that one which stays required' do
       write('config/rates.rb', "require_relative '../services/reloader_rate'\n")
       write_service
       write('lib/reloader_word.rb', "require_relative '../config/rates'\n")
@@ -3770,9 +3799,12 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[rateold], bodies('/rate')
       edit_order
       assert_equal %w[ratenew], bodies('/rate')
+      Padrino.logger = Logger.new(log = StringIO.new)
       edit('services/reloader_rate.rb', "'rate'", "'rate' ' '")
-      assert_equal ['rate new'], bodies('/rate')
+      2.times { assert_equal %w[ratenew], bodies('/rate') }
+      assert_equal 1, log.string.scan("Skipping reload of #{@dir}/services/reloader_rate.rb").size
     ensure
+      Padrino.logger = nil
       Padrino::Reloader.exclude.delete("#{@dir}/config")
     end
 
@@ -3791,7 +3823,7 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should load what a gem of the project brought to a file of lib again' do
+    it 'should keep what a gem of the project brought to a file of lib' do
       write('engines/shop/shop.rb', '')
       write('engines/shop/state.rb', "require '#{@dir}/services/bill'\nmodule ReloaderState; def self.label; ReloaderBill.label; end; end\n")
       write('services/bill.rb', "class ReloaderBill; def self.label; 'bill'; end; end\n")
@@ -3806,7 +3838,7 @@ describe 'Reloading models and other dependencies' do
         edit_order
         assert_equal %w[bill new], bodies('/bill', '/order')
         edit('services/bill.rb', "'bill'", "'paid'")
-        assert_equal %w[paid new], bodies('/bill', '/order')
+        assert_equal %w[bill new], bodies('/bill', '/order')
       end
     ensure
       Object.send(:remove_const, :ReloaderState) if Object.const_defined?(:ReloaderState)

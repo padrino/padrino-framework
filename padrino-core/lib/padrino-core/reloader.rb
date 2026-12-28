@@ -292,6 +292,7 @@ module Padrino
       return if loading_files.include?(file) # it loads its own folder, say
       if $LOADED_FEATURES.include?(file)
         # Another file required it.
+        kept_files.delete(file)
         return update_modification_time(file) if file_new?(file) && !options[:force]
         give_up(file)
       end
@@ -366,7 +367,7 @@ module Padrino
     ensure
       files = $LOADED_FEATURES.drop(count).grep(project_file_pattern)
       chain = loading_files.to_a
-      last = files.rindex { |file| path_excluded?(file) }
+      last = files.any? { |file| left_alone?(file) } ? files.size : files.rindex { |file| path_excluded?(file) }
       files.each_with_index do |file, index|
         by_another = last && index <= last
         if MTIMES.key?(file) && !by_another # an application that it mounted as well
@@ -374,11 +375,11 @@ module Padrino
           chains[file] ||= chain
         end
         next unless file.end_with?('.rb') && file_new?(file) && !feature_excluded?(file)
+        next kept_files[file] = kept_time(file) if by_another && !dependency?(file) # see #keep_requested
         required << file
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        own_files << file if by_another
         parts << file unless by_another || loading_files.include?(file)
       end
     end
@@ -662,7 +663,7 @@ module Padrino
       # Those that a reload loaded itself for that reason are so until a restart.
       adrift = adrift_files(staying, steady, apps) | @adrift.to_a.select { |file| loaders[file] == file }
       # The file that loaded these can name them, but no longer loads them itself: they go ahead of it.
-      (adrift | own_files.to_a).each { |file| places[file] -= 1 if places[file] && loaders[file] && loaders[file] != file }
+      adrift.each { |file| places[file] -= 1 if places[file] && loaders[file] && loaders[file] != file }
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift,
                    loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
