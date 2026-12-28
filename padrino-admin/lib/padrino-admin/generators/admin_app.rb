@@ -86,11 +86,12 @@ module Padrino
 
           store_component_choice(:admin_renderer, tmp_ext)
 
-          # Removing an admin leaves what another one needs: the gem, and the accounts if it has the same.
-          others = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root) - ["#{@admin_path}/app.rb"] : []
-          others.select! { |file| line_in_file?(destination_root(file), /Padrino::Admin::AccessControl/) }
-          shared_accounts = others.any? { |file| line_in_file?(destination_root(file), /\b#{@model_name}\b/) }
-          say "Another admin uses #{@model_name}: its model, migration and seeds stay.", :yellow if shared_accounts
+          # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
+          other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
+          other_apps.delete(destination_root(@admin_path, 'app.rb'))
+          needed_models = other_apps.select { |file| line_in_file?(file, /Padrino::Admin::AccessControl/) }.map { |file| admin_model_in(file) }
+          shared_model = needed_models.include?(@model_name)
+          say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
 
           self.behavior = :revoke if options[:destroy]
 
@@ -118,7 +119,7 @@ module Padrino
           params << '-s' if options[:skip_migration]
           params << '-d' if options[:destroy]
 
-          Padrino::Generators::Model.start(params) if (options[:destroy] && !shared_accounts) || !model_exists
+          Padrino::Generators::Model.start(params) if options[:destroy] ? !shared_model : !model_exists
           column = Struct.new(:name, :type)
           columns = %i[id name surname email].map { |col| column.new(col) }
           column_fields = [
@@ -140,7 +141,7 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_accounts
+          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')
@@ -148,8 +149,9 @@ module Padrino
           if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
             run "mv #{seed_destination} #{seed_backup}"
           end
-          # Another admin's seeds stay, too.
-          template 'templates/account/seeds.rb.tt', seed_destination unless shared_accounts || (others.any? && !line_in_file?(seed_destination, /\b#{@model_name}\b/))
+          # Beside other admins, only seeds for no other model than the removed one's go.
+          own_seeds = needed_models.empty? || (line_in_file?(seed_destination, /\b#{@model_name}\b/) && needed_models.none? { |model| line_in_file?(seed_destination, /\b#{model}\b/) })
+          template 'templates/account/seeds.rb.tt', seed_destination if own_seeds
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -173,7 +175,7 @@ module Padrino
             require_dependencies('bcrypt') unless line_in_file?(gemfile, /^\s*gem[\s(]+['"]bcrypt['"]/)
           end
 
-          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && others.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
+          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
 
           # A nicer select box.
           # TODO FIXME This doesn't make much sense in here. Review.
