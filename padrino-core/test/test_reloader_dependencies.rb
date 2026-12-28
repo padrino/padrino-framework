@@ -1927,54 +1927,6 @@ describe 'Reloading models and other dependencies' do
       Object.send(:remove_const, :RELOADER_VISIT)
     end
 
-    %w[services config].each do |folder|
-      it "should load the file of #{folder} again that one of an excluded folder required during a request" do
-        write("#{folder}/pdf.rb", "class ReloaderPdf; def self.label; 'pdf'; end; end\n")
-        write('steady/billing.rb', "require '#{@dir}/#{folder}/pdf'\nmodule ReloaderBilling; def self.label; ReloaderPdf.label + ReloaderOrder.new.label; end; end\n")
-        write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
-        load "#{@dir}/config/boot.rb"
-        write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
-        start
-        assert_equal %w[pdfold], bodies('/billing')
-        edit_order
-        assert_equal %w[pdfnew], bodies('/billing')
-        edit("#{folder}/pdf.rb", "'pdf'", "'PDF'")
-        assert_equal %w[PDFnew], bodies('/billing')
-        edit('models/reloader_order.rb', 'new', 'newer')
-        assert_equal %w[PDFnewer], bodies('/billing')
-      ensure
-        Padrino::Reloader.exclude.delete("#{@dir}/steady")
-        Object.send(:remove_const, :ReloaderBilling)
-      end
-    end
-
-    it 'should load what a request required again when a deleted part of that comes back as it was' do
-      Padrino::Reloader.exclude << "#{@dir}/steady"
-      write('steady/billing.rb', "module ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
-      write('services/line.rb', "module ReloaderLine; LINE = 'line'; end\n")
-      write('services/invoice/note.rb', "class ReloaderInvoice\n  NOTE = 'note'\nend\n")
-      write('services/invoice.rb', <<-RUBY)
-        require '#{@dir}/services/line'
-        class ReloaderInvoice < ReloaderOrder
-          include ReloaderLine
-          require '#{@dir}/services/invoice/note'
-          def self.label; LINE + NOTE; end
-        end
-      RUBY
-      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/services/invoice'; require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
-      start
-      assert_equal %w[linenote], bodies('/billing')
-      line = "#{@dir}/services/line.rb"
-      File.rename(line, "#{line}.away")
-      assert_raises(LoadError) { bodies('/billing') }
-      assert_equal %w[old], bodies('/order')
-      File.rename("#{line}.away", line)
-      assert_equal %w[linenote old], bodies('/billing', '/order')
-    ensure
-      Padrino::Reloader.exclude.delete("#{@dir}/steady")
-      Object.send(:remove_const, :ReloaderBilling)
-    end
-
     it 'should load what a page required as a request finds the application, once it needed an excluded file' do
       write('app/locale/en.yml', "en:\n  reloader_word: hello\n")
       write('config/initializers/key.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\nPadrino.after_load { $reloader_key = 'key' }\n")
@@ -2037,97 +1989,7 @@ describe 'Reloading models and other dependencies' do
       assert_equal 'new', visit('/order', front).body
     end
 
-    describe 'when a step of the reload fails without a file that only a request had required' do
-      before do
-        $reloader_rates = nil
-        write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\n")
-        write('services/rate.rb', "class ReloaderRate; VALUE = $reloader_rates.fetch(:low); end\n")
-        write('steady/billing.rb', "require '#{@dir}/services/invoice'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
-        write('steady/rates.rb', "require '#{@dir}/services/rate'\nmodule ReloaderRates; def self.label; ReloaderRate::VALUE; end; end\n")
-        write('app/controllers/billing.rb', <<-RUBY)
-          ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }
-          ReloaderShop::App.get(:rate) { require '#{@dir}/steady/rates'; ReloaderRates.label }
-        RUBY
-      end
-
-      after do
-        Padrino::Reloader.exclude.delete("#{@dir}/steady")
-        %i[ReloaderBilling ReloaderRates].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
-      end
-
-      def start_with(hooks)
-        require write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n#{hooks}\n")
-        start
-        assert_equal %w[invoice low], bodies('/billing', '/rate')
-      end
-
-      def assert_as_at_a_restart
-        Padrino.logger = Logger.new(log = StringIO.new)
-        %w[old new newer].each_cons(2) do |from, to|
-          yield if block_given?
-          edit_order(from, to)
-          assert_equal [to, 'invoice', 'low'], bodies('/order', '/billing', '/rate')
-        end
-        refute_match(/ERROR|WARN/, log.string)
-      ensure
-        Padrino.logger = nil
-      end
-
-      rates = "$reloader_rates = { low: 'low' }"
-      { 'before_load' => "Padrino.before_load { ReloaderBilling.label if defined?(ReloaderBilling); #{rates} }",
-        'after_load' => "Padrino.after_load { #{rates}; ReloaderBilling.label if defined?(ReloaderBilling) }" }.each do |name, hook|
-        it "should load it ahead of the hooks of #{name}" do
-          start_with(hook)
-          assert_as_at_a_restart
-        end
-      end
-
-      it 'should load each as soon as it can be, for a step that comes later' do
-        start_with(<<-RUBY)
-          Padrino.before_load { $reloader_rates = {} }
-          Padrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling); $reloader_rates = { low: 'low' } }
-        RUBY
-        write('app/controllers/early.rb', "require '#{@dir}/steady/rates'\nReloaderShop::App.set :early, ReloaderRates.label\n")
-        assert_as_at_a_restart
-      end
-
-      it 'should load it ahead of a file that fails with an error of its own' do
-        start_with("$reloader_rates = { low: 'low' }")
-        write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\n$reloader_rates[:high] = 'high'\n")
-        assert_equal %w[invoice], bodies('/billing')
-        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; HIGH = $reloader_rates.fetch(:high); end\n")
-        assert_as_at_a_restart { $reloader_rates.delete(:high) }
-      end
-
-      it 'should keep a part that loads with its class, for a file that would find that of the superclass' do
-        write('lib/document.rb', "class ReloaderDocument; class Line; def self.label; 'any'; end; end; end\n")
-        write('services/invoice.rb', <<-RUBY)
-          class ReloaderInvoice < ReloaderDocument
-            require '#{@dir}/services/invoice/line'
-            def self.label; self::Line.label; end
-          end
-        RUBY
-        write('services/invoice/line.rb', "class ReloaderInvoice::Line; def self.label; 'invoice'; end; end\n")
-        start_with("$reloader_rates = { low: 'low' }")
-        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
-        assert_as_at_a_restart
-        assert_equal 'invoice', ReloaderEarly::LABEL
-      end
-
-      it 'should load it last again once nothing fails without it' do
-        $reloader_low = 'low'
-        start_with('Padrino.after_load { $reloader_rates = { low: $reloader_low } }')
-        write('lib/early.rb', "require '#{@dir}/steady/rates'\nReloaderRate::VALUE\n")
-        assert_equal %w[old low], bodies('/order', '/rate')
-        write('lib/early.rb', '')
-        assert_equal %w[old low], bodies('/order', '/rate')
-        $reloader_low = 'lower'
-        edit_order
-        assert_equal %w[new lower], bodies('/order', '/rate')
-      end
-    end
-
-    describe 'with a file of an excluded folder that a request requires after others' do
+    describe 'with a file of an excluded folder that a request requires' do
       before do
         write('services/document.rb', "class ReloaderDocument; end\n")
         write('services/invoice.rb', "class ReloaderInvoice < ReloaderDocument; def self.label; 'invoice'; end; end\n")
@@ -2145,57 +2007,51 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderBilling)
       end
 
-      it 'should see each edit of a file that one of them comes to require' do
-        write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\n")
-        edit('services/document.rb', 'class', "require '#{@dir}/services/number'\nclass")
-        edit('services/invoice.rb', "'invoice'", 'ReloaderNumber.label')
-        assert_equal %w[1old], bodies('/billing')
-        edit('services/number.rb', '1', '2')
-        assert_equal %w[2old], bodies('/billing')
-        edit('services/number.rb', '2', '3')
-        assert_equal %w[3old], bodies('/billing')
-      end
-
-      it 'should miss what a new file that one of them comes to require defines, until it is repaired' do
-        write('steady/later.rb', "require '#{@dir}/services/later'\nmodule ReloaderLater; def self.label; ReloaderLate.label; end; end\n")
-        write('services/later.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
-        write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
-        assert_equal %w[late], bodies('/later')
-        write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\noops\n")
-        edit('services/later.rb', "class ReloaderLate; def self.label; 'late'", "require '#{@dir}/services/number'\nclass ReloaderLate; def self.label; ReloaderNumber.label")
-        2.times { assert_equal :ReloaderLate, assert_raises(NameError) { visit('/later') }.name }
-        edit('services/number.rb', "\noops", '')
-        assert_equal %w[1], bodies('/later')
-        edit('services/number.rb', '1', '2')
-        assert_equal %w[2], bodies('/later')
+      def warnings
+        Padrino.logger = Logger.new(log = StringIO.new)
+        yield
+        log.string.scan(/WARN -- : Skipping reload of (.*?),/).flatten.map { |file| file.sub("#{@dir}/", '') }
       ensure
-        Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
+        Padrino.logger = nil
       end
 
-      it 'should find what the excluded file names while the project loads, too' do
-        write('steady/paid.rb', "require '#{@dir}/services/document'\nrequire '#{@dir}/services/invoice'\nmodule ReloaderPaid; def self.label; ReloaderInvoice.label; end; end\n")
-        write('app/controllers/early.rb', "require '#{@dir}/steady/paid'\nReloaderShop::App.set :early, ReloaderPaid.label\nReloaderShop::App.get(:early) { settings.early }\n")
-        assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
-        write('lib/early.rb', "require '#{@dir}/steady/paid'\nclass ReloaderEarly; LABEL = ReloaderPaid.label; end\n")
-        edit_order
-        assert_equal %w[invoice new invoicenew], bodies('/early', '/order', '/billing')
+      it 'should keep the files that requests load, and say that an edit of one needs a restart' do
+        write('config/tax.rb', "class ReloaderTax; def self.label; 'tax'; end; end\n")
+        write('services/note.rb', "class ReloaderNote; def self.label; 'note'; end; end\n")
+        write('app/controllers/note.rb', <<-RUBY)
+          ReloaderShop::App.get(:note) { require '#{@dir}/services/note'; ReloaderNote.label }
+          ReloaderShop::App.get(:tax) { require '#{@dir}/config/tax'; ReloaderTax.label }
+        RUBY
+        assert_equal %w[note tax], bodies('/note', '/tax')
+        kept = [ReloaderInvoice, ReloaderNote, ReloaderTax]
+        assert_empty(warnings { edit_order })
+        assert_equal %w[invoicenew note tax], bodies('/billing', '/note', '/tax')
+        assert_equal kept, [ReloaderInvoice, ReloaderNote, ReloaderTax]
+        loads = Padrino::Reloader.loads
+        skipped = warnings do
+          edit('services/invoice.rb', "'invoice'", "'paid'")
+          write('services/note.rb', "oops(\n")
+          File.delete("#{@dir}/config/tax.rb")
+          2.times { assert_equal %w[invoicenew note tax], bodies('/billing', '/note', '/tax') }
+        end
+        assert_equal %w[config/tax.rb services/invoice.rb services/note.rb], skipped.sort
+        assert_equal loads, Padrino::Reloader.loads
+      end
+
+      it 'should reload those that requests loaded until then' do
+        Padrino::Reloader.clear!
+        %i[ReloaderBilling ReloaderInvoice ReloaderDocument].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+        $LOADED_FEATURES.reject! { |file| file.start_with?(@dir) }
+        write('app/controllers/invoice.rb', "ReloaderShop::App.get(:invoice) { require '#{@dir}/services/document'; require '#{@dir}/services/invoice'; ReloaderInvoice.label }\n")
+        start
+        assert_equal %w[invoice], bodies('/invoice')
         edit('services/invoice.rb', "'invoice'", "'paid'")
-        assert_equal %w[paid new paidnew], bodies('/early', '/order', '/billing')
-        assert_equal 'paid', ReloaderEarly::LABEL
-      ensure
-        Object.send(:remove_const, :ReloaderPaid) if Object.const_defined?(:ReloaderPaid)
+        assert_equal %w[paid paidold], bodies('/invoice', '/billing')
+        edit('services/invoice.rb', "'paid'", "'late'")
+        assert_equal %w[paid paidold], bodies('/invoice', '/billing')
       end
 
-      it 'should leave nothing of one that fails while the project loads' do
-        write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
-        edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; def self.total; end; end; oops")
-        2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
-        edit('services/invoice.rb', 'def self.total; end; end; oops', 'end')
-        assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
-        refute_respond_to ReloaderInvoice, :total
-      end
-
-      it 'should find what the excluded file leaves to autoload' do
+      it 'should keep what the excluded file leaves to autoload' do
         write('steady/later.rb', "module ReloaderLater; autoload :Line, '#{@dir}/services/later'; def self.label; Line.label; end; end\n")
         write('services/later.rb', "module ReloaderLater; class Line; def self.label; 'late'; end; end; end\n")
         write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
@@ -2204,90 +2060,7 @@ describe 'Reloading models and other dependencies' do
           edit_order(from, to)
           assert_equal ['late', to], bodies('/later', '/order')
         end
-        edit('services/later.rb', 'late', 'later')
-        assert_equal %w[later], bodies('/later')
       ensure
-        Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
-      end
-
-      it 'should not stop a server with fibers when one needs what another one loads' do
-        skip 'needs a fiber scheduler that CRuby runs a Queue through' unless RUBY_ENGINE == 'ruby' && Fiber.respond_to?(:set_scheduler)
-        $reloader_waits = nil
-        edit('services/document.rb', 'class', "$reloader_waits&.pop\nclass")
-        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { ReloaderDocument.name rescue 'missing' }\n")
-        assert_equal %w[invoiceold ReloaderDocument], bodies('/billing', '/names')
-        edit_order
-        $reloader_waits = Thread::Queue.new
-        scheduler = ServingFiberScheduler.new
-        answers = []
-        server = nil
-        finished = a_minute_later do
-          server = Thread.new do
-            Fiber.set_scheduler(scheduler)
-            reload, other = %w[/billing /names].map do |path|
-              Fiber.schedule { answers << Rack::MockRequest.new(@front).get(path).body }
-            end
-            assert reload.alive? # it waits in the middle of that file
-            assert_equal %w[missing], answers
-            $reloader_waits << 1
-            scheduler.run_until { !reload.alive? && !other.alive? }
-          ensure
-            Fiber.set_scheduler(nil)
-          end
-          server.join(20)
-        end
-        assert finished, 'the thread waits for a file that one of its own fibers loads'
-        assert_equal %w[missing invoicenew], answers
-      ensure
-        server&.kill
-        $reloader_waits = nil
-      end
-
-      it 'should not stop a server with threads when one names what another one loads' do
-        $reloader_waits = nil
-        edit('services/document.rb', 'class', "$reloader_waits&.pop\nclass")
-        assert_equal %w[invoiceold], bodies('/billing')
-        edit_order
-        $reloader_waits = Thread::Queue.new
-        answer = nil
-        finished = a_minute_later do
-          reload = Thread.new { answer = Rack::MockRequest.new(@front).get('/billing').body }
-          Thread.pass until $reloader_waits.num_waiting == 1 || !reload.alive?
-          names = Thread.new { ReloaderDocument.name rescue 'missing' }
-          names.join(0.2)
-          $reloader_waits.close
-          [reload, names].all? { |thread| thread.join(10) }
-        ensure
-          [reload, names].compact.each(&:kill)
-        end
-        assert finished, 'each thread waits for the other one'
-        assert_equal 'invoicenew', answer
-      ensure
-        $reloader_waits = nil
-      end
-
-      it 'should leave what the project itself leaves to autoload to whoever names it, so that two threads never wait for each other' do
-        $reloader_waits = nil
-        write('lib/late.rb', "autoload :ReloaderLate, '#{@dir}/services/late'\n")
-        write('services/late.rb', "$reloader_waits&.pop\nclass ReloaderLate; end\n")
-        write('steady/later.rb', "module ReloaderLater; def self.label; ReloaderLate.name; end; end\n")
-        write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
-        assert_equal %w[ReloaderLate], bodies('/later')
-        edit_order
-        $reloader_waits = Thread::Queue.new
-        finished = a_minute_later do
-          reload = Thread.new { Rack::MockRequest.new(@front).get('/order').body }
-          Thread.pass until $reloader_waits.num_waiting == 1 || !reload.alive?
-          names = Thread.new { ReloaderLate.name }
-          names.join(0.2)
-          $reloader_waits.close
-          [reload, names].map { |thread| thread.join(10) && thread.value }
-        ensure
-          [reload, names].compact.each(&:kill)
-        end
-        assert_equal %w[new ReloaderLate], finished
-      ensure
-        $reloader_waits = nil
         Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
       end
 
@@ -2303,124 +2076,6 @@ describe 'Reloading models and other dependencies' do
           edit_order(from, to)
           assert_equal ['1', "invoice#{to}"], bodies('/total', '/billing')
         end
-      end
-
-      it 'should find a class that moves from one of them to the models' do
-        write('models/document.rb', "class ReloaderDocument; TITLE = 'moved '; end\n")
-        write('services/document.rb', "class ReloaderPaper < ReloaderOrder; end\n")
-        edit('services/invoice.rb', "'invoice'", 'TITLE')
-        assert_equal ['old', 'moved old'], bodies('/order', '/billing')
-        edit_order
-        assert_equal ['new', 'moved new'], bodies('/order', '/billing')
-      end
-
-      it 'should miss the class of a broken one that only the excluded file requires, and log its error, until it is repaired' do
-        write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
-        write('steady/amounts.rb', "require '#{@dir}/services/amount'\nmodule ReloaderAmounts; def self.label; ReloaderAmount.label; end; end\n")
-        write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
-        assert_equal %w[1], bodies('/amount')
-        edit('services/amount.rb', "'1'", "'1")
-        logger = Padrino.logger
-        Padrino.logger = Logger.new(log = StringIO.new)
-        2.times { assert_equal :ReloaderAmount, assert_raises(NameError) { visit('/amount') }.name }
-        assert_match(%r{Couldn't load .*/services/amount\.rb: .*\(SyntaxError\)}m, log.string)
-        assert_equal %w[old], bodies('/order')
-        write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; def self.total; end; end\noops\n")
-        2.times { assert_equal :ReloaderAmount, assert_raises(NameError) { visit('/amount') }.name }
-        write('services/amount.rb', "class ReloaderAmount; def self.label; '2'; end; end\n")
-        assert_equal %w[2], bodies('/amount')
-        refute_respond_to ReloaderAmount, :total
-      ensure
-        Padrino.logger = logger if logger
-        Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
-      end
-
-      it 'should see the repair of one that another one requires at once' do
-        write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
-        write('services/total.rb', "require '#{@dir}/services/amount'\nclass ReloaderTotal; LABEL = ReloaderAmount.label; end\n")
-        write('steady/amounts.rb', "require '#{@dir}/services/total'\nmodule ReloaderAmounts; def self.label; ReloaderTotal::LABEL; end; end\n")
-        write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
-        assert_equal %w[1], bodies('/amount')
-        ['oops', 'oops('].each do |fault|
-          edit('services/amount.rb', 'class', "#{fault}\nclass")
-          assert_equal %w[old], bodies('/order')
-          edit('services/amount.rb', "#{fault}\n", '')
-          assert_equal %w[1], bodies('/amount')
-        end
-      ensure
-        Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
-      end
-
-      it 'should have the part that one requires inside its class, which only loads with that one, when a file of lib needs both' do
-        write('services/total.rb', "class ReloaderTotal; require '#{@dir}/services/total/sum'; def self.label; Sum.name; end; end\n")
-        write('services/total/sum.rb', "class ReloaderTotal::Sum; end\n")
-        write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
-        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
-        assert_equal %w[ReloaderTotal::Sum], bodies('/total')
-        write('lib/early.rb', "require '#{@dir}/steady/totals'\nclass ReloaderEarly; LABEL = ReloaderTotals.label; end\n")
-        %w[old new newer].each_cons(2) do |from, to|
-          edit_order(from, to)
-          assert_equal [to, 'ReloaderTotal::Sum'], bodies('/order', '/total')
-        end
-      ensure
-        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
-      end
-
-      it 'should answer the other pages while one is broken whose part loads without it' do
-        write('services/total/sum.rb', "class ReloaderTotal; class Sum; end; end\n")
-        write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
-        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
-        { 'require' => "class ReloaderTotal < ReloaderOrder; require '#{@dir}/services/total/sum'; def self.label; Sum.name; end; end\n",
-          'def' => "class ReloaderTotal; LIST = [].freeze; def self.label; Sum.name; end; end\nrequire '#{@dir}/services/total/sum'\n" }.each do |line, total|
-          write('services/total.rb', total)
-          assert_equal %w[ReloaderTotal::Sum], bodies('/total')
-          edit('services/total.rb', line, "oops; #{line}")
-          assert_equal %w[old], bodies('/order')
-          edit('services/total.rb', 'oops; ', '')
-          assert_equal %w[ReloaderTotal::Sum], bodies('/total')
-        end
-      ensure
-        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
-      end
-
-      it 'should see the repair of one that the project leaves to autoload at once, and answer the other pages until then' do
-        skip 'JRuby 9.4 finds the half-loaded class the second time' if RUBY_ENGINE == 'jruby' && JRUBY_VERSION.start_with?('9.')
-
-        write('services/total.rb', "class ReloaderTotal < ReloaderBase; end\n")
-        write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
-        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
-        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = defined?(ReloaderBase) ? ReloaderInvoice.label : ''; end\n")
-        write('lib/base.rb', "autoload :ReloaderBase, '#{@dir}/services/base'\n")
-        write('services/base.rb', "class ReloaderBase; def self.label; 'base'; end; end\n")
-        start
-        assert_equal %w[base], bodies('/total')
-        edit('services/base.rb', "'base'; end", "'base'; end; raise 'broken'")
-        2.times do
-          assert_equal %w[old], bodies('/order')
-          assert_raises(NameError) { visit('/total') }
-        end
-        assert_equal %w[old], bodies('/order')
-        edit('services/base.rb', "; raise 'broken'", '')
-        assert_equal %w[base], bodies('/total')
-      ensure
-        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
-      end
-
-      it 'should answer the other pages while one of them is broken, also when a file of lib needs another one' do
-        write('services/extra.rb', "class ReloaderExtra; end\n")
-        write('app/controllers/extra.rb', "ReloaderShop::App.get(:extra) { require '#{@dir}/services/extra'; ReloaderExtra.name }\n")
-        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = defined?(ReloaderOrder) ? ReloaderInvoice.label : ''; end\n")
-        write('models/early.rb', "class ReloaderEarly; MODEL = ReloaderInvoice.label; end\n")
-        assert_equal %w[ReloaderExtra invoiceold], bodies('/extra', '/billing')
-        edit_order
-        assert_equal %w[new invoicenew], bodies('/order', '/billing')
-        write('services/extra.rb', "class ReloaderExtra; end\noops(\n")
-        2.times do
-          assert_equal %w[new invoicenew], bodies('/order', '/billing')
-          assert_raises(SyntaxError) { visit('/extra') }
-        end
-        write('services/extra.rb', "class ReloaderExtra; end\n")
-        assert_equal %w[ReloaderExtra new], bodies('/extra', '/order')
       end
 
       it 'should not find the application ahead of its turn when that requires an excluded file' do
@@ -2440,94 +2095,6 @@ describe 'Reloading models and other dependencies' do
         end
       end
 
-      it 'should see the repair of a file that a part comes to require, though no page fails meanwhile' do
-        write('services/note.rb', "class ReloaderInvoice; def self.label; 'noted'; end; end\n")
-        edit('app/controllers/billing.rb', 'ReloaderBilling.label', "require '#{@dir}/services/note'; ReloaderBilling.label")
-        assert_equal %w[notedold], bodies('/billing')
-        write('services/number.rb', "ReloaderInvoice::NUMBER = 1\nraise 'broken'\n")
-        edit('app/controllers/billing.rb', "require '#{@dir}/services/note'; ", '')
-        assert_equal %w[notedold], bodies('/billing')
-        edit('services/note.rb', 'class', "require '#{@dir}/services/number'\nclass")
-        2.times { assert_equal %w[invoiceold], bodies('/billing') }
-        edit('services/number.rb', "raise 'broken'\n", '')
-        assert_equal %w[notedold], bodies('/billing')
-      end
-
-      it 'should forget a broken file that none requires any more' do
-        write('services/number.rb', "raise 'broken'\n")
-        edit('services/invoice.rb', 'class', "require '#{@dir}/services/number'\nclass")
-        Padrino.logger = Logger.new(log = StringIO.new)
-        assert_equal %w[old], bodies('/order')
-        assert_includes log.string, "Couldn't load #{@dir}/services/number.rb: broken (RuntimeError)"
-        edit('services/invoice.rb', "require '#{@dir}/services/number'\n", '')
-        log.truncate(0)
-        assert_equal %w[invoiceold], bodies('/billing')
-        refute_includes log.string, "Couldn't load"
-      ensure
-        Padrino.logger = nil
-      end
-
-      describe 'where one adds a method to a model' do
-        before do
-          write('services/total.rb', "class ReloaderOrder; def self.total; 'total'; end; end\n")
-          write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderOrder.total; end; end\n")
-          write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
-          assert_equal %w[total], bodies('/total')
-        end
-
-        after do
-          Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
-        end
-
-        { 'lib' => 'lib/early.rb', 'a model' => 'models/early.rb', 'a controller' => 'app/controllers/early.rb', 'config/apps.rb' => 'config/apps.rb' }.each do |name, early|
-          it "should have it when #{name} comes to call it" do
-            before = File.exist?("#{@dir}/#{early}") ? File.read("#{@dir}/#{early}") : ''
-            write(early, "require '#{@dir}/steady/totals'\nclass ReloaderEarly; LABEL = ReloaderOrder.total; end\n#{before}")
-            %w[old new newer].each_cons(2) do |from, to|
-              edit_order(from, to)
-              assert_equal [to, 'total', "invoice#{to}"], bodies('/order', '/total', '/billing')
-              assert_equal 'total', ReloaderEarly::LABEL
-            end
-          end
-        end
-
-        it 'should load the model first, which waits for another one of them' do
-          write('models/reloader_order.rb', "class ReloaderOrder < ReloaderInvoice; def label; 'old'; end; end\n")
-          %w[old new newer].each_cons(2) do |from, to|
-            assert_equal [from, 'total', "invoice#{from}"], bodies('/order', '/total', '/billing')
-            write('models/total.rb', "require '#{@dir}/steady/totals'\nclass ReloaderEarly; LABEL = ReloaderOrder.total; end\n")
-            edit_order(from, to)
-          end
-          assert_equal %w[newer total], bodies('/order', '/total')
-        end
-
-        it 'should load the model first when a hook of the boot names another one of them' do
-          Padrino.before_load { ReloaderBilling.name && ReloaderInvoice.label if defined?(ReloaderBilling) }
-          %w[old new newer].each_cons(2) do |from, to|
-            edit_order(from, to)
-            assert_equal [to, 'total', "invoice#{to}"], bodies('/order', '/total', '/billing')
-          end
-        end
-      end
-
-      it 'should have them when a file opens their class again and wraps a method' do
-        write('lib/early.rb', "class ReloaderInvoice < ReloaderDocument; class << self; alias plain label; def label; plain.upcase; end; end; end\n")
-        %w[old new newer].each_cons(2) do |from, to|
-          assert_equal [from, "INVOICE#{from}"], bodies('/order', '/billing')
-          edit_order(from, to)
-        end
-      end
-
-      { 'a thread' => -> { Thread.new { ReloaderBilling.label }.value }, 'a fiber' => -> { Enumerator.new { |list| list << ReloaderBilling.label }.next } }.each do |name, code|
-        it "should have them when a hook names one in #{name} of its own" do
-          Padrino.after_load { code.call if defined?(ReloaderBilling) }
-          %w[old new newer].each_cons(2) do |from, to|
-            edit_order(from, to)
-            assert_equal [to, "invoice#{to}"], bodies('/order', '/billing')
-          end
-        end
-      end
-
       it 'should show the error of a file of lib, also when a request was the first to require it' do
         write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { $reloader_edit.call; require '#{@dir}/steady/later'; ReloaderLater.label }\n")
         $reloader_edit = lambda do
@@ -2541,71 +2108,6 @@ describe 'Reloading models and other dependencies' do
         assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message
       ensure
         Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
-      end
-
-      it 'should not give one to a file of lib that goes on without it as at a restart' do
-        write('lib/early.rb', <<-RUBY)
-          class ReloaderEarly
-            LABEL = (ReloaderInvoice.label rescue 'none')
-            SCOPED = (Object.const_get("\#{name}::ReloaderInvoice") rescue 'none')
-          end
-        RUBY
-        assert_equal %w[old invoiceold], bodies('/order', '/billing')
-        assert_equal %w[none none], [ReloaderEarly::LABEL, ReloaderEarly::SCOPED]
-      end
-
-      it 'should load one again in its place once it is repaired' do
-        write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
-        write('services/late.rb', "class ReloaderLate < Struct.new(:id); def self.label; 'late'; end; end\n")
-        write('lib/early.rb', "require '#{@dir}/steady/late'\nclass ReloaderLate; def self.early; end; end\n")
-        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
-        assert_equal %w[late old], bodies('/late', '/order')
-        edit('services/late.rb', 'class', "raise 'broken'\nclass")
-        assert_equal %w[old], bodies('/order')
-        edit('services/late.rb', "raise 'broken'\n", '')
-        assert_equal %w[late old], bodies('/late', '/order')
-        write('services/late/part.rb', "class ReloaderLate; class Part; def self.label; 'part'; end; end; end\n")
-        edit('services/late.rb', "def self.label; 'late'", "require '#{@dir}/services/late/part'; def self.label; Part.label")
-        assert_equal %w[part old], bodies('/late', '/order')
-        edit('services/late.rb', 'class', "raise 'broken'\nclass")
-        assert_equal %w[old], bodies('/order')
-        edit('services/late.rb', "raise 'broken'\n", '')
-        assert_equal %w[part old], bodies('/late', '/order')
-      ensure
-        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
-      end
-
-      it 'should load one again in its place though its part came without it while it was broken' do
-        write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
-        write('services/late/part.rb', "class ReloaderLate; class Part; def self.label; 'part'; end; end; end\n")
-        write('services/late.rb', "class ReloaderLate < Struct.new(:id); require '#{@dir}/services/late/part'; def self.label; Part.label; end; end\n")
-        write('lib/early.rb', "require '#{@dir}/steady/late'\nclass ReloaderLate; def self.early; end; end\n")
-        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
-        assert_equal %w[part old], bodies('/late', '/order')
-        edit('services/late/part.rb', "'part'", "'piece'")
-        assert_equal %w[piece old], bodies('/late', '/order')
-        2.times do
-          edit('services/late.rb', 'class', '(class')
-          assert_equal %w[old], bodies('/order')
-          edit('services/late.rb', '(class', 'class')
-          assert_equal %w[piece old], bodies('/late', '/order')
-        end
-      ensure
-        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
-      end
-
-      it 'should load one whose part had come before it failed' do
-        write('steady/note.rb', "module ReloaderSteady; end\n")
-        write('services/late/part.rb', "class ReloaderLate; class Part; def self.label; 'part'; end; end; end\n")
-        write('services/late.rb', "class ReloaderLate < Struct.new(:id); require '#{@dir}/services/late/part'; SIZE = ReloaderSize::OLD; def self.label; Part.label; end; end\n")
-        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { require '#{@dir}/steady/note'; require '#{@dir}/services/late'; ReloaderLate.label }\n")
-        assert_equal :ReloaderSize, assert_raises(NameError) { visit('/late') }.name
-        write('lib/size.rb', "module ReloaderSize; OLD = 1; end\n")
-        assert_equal %w[part old], bodies('/late', '/order')
-        write('lib/size.rb', "module ReloaderSize; OLD = 2; end\n")
-        assert_equal %w[part old], bodies('/late', '/order')
-      ensure
-        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
       end
 
       it 'should stop for an interrupt while one of them loads' do
@@ -2622,223 +2124,6 @@ describe 'Reloading models and other dependencies' do
         $reloader_stop = nil
         Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
       end
-
-      it 'should find one that a singleton class names, and show the line that names one that is nowhere' do
-        write('services/invoice.rb', "class ReloaderInvoice; class Line; def self.label; 'line'; end; end; def self.label; Line.label; end; end\n")
-        assert_equal %w[lineold], bodies('/billing')
-        write('lib/early.rb', "class ReloaderInvoice; class << self; def early; Line.label; end; end; EARLY = early; end\n")
-        assert_equal %w[old lineold], bodies('/order', '/billing')
-        assert_equal 'line', ReloaderInvoice::EARLY
-        assert_equal ::Module, ::Module.instance_method(:const_missing).owner
-        write('lib/early.rb', "\nReloaderNowhere\n")
-        error = assert_raises(NameError) { visit('/order') }
-        assert_equal :ReloaderNowhere, error.name
-        assert_match(%r{\A#{@dir}/lib/early.rb:2:}, error.backtrace.first)
-      end
-
-      %w[app/controllers/early.rb lib/early.rb].each do |early|
-        it "should answer the other pages when one breaks that #{early} no longer needs" do
-          write('services/late.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
-          write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
-          write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
-          assert_equal %w[old], bodies('/order')
-          write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
-          assert_equal %w[late old], bodies('/late', '/order')
-          edit(early, "\nReloaderSteady.label", '')
-          assert_equal %w[late old], bodies('/late', '/order')
-          edit('services/late.rb', "'late'; end; end", "'late'; end; end; raise 'broken'")
-          assert_equal %w[old invoiceold], bodies('/order', '/billing')
-          assert_equal :ReloaderLate, assert_raises(NameError) { visit('/late') }.name
-          edit('services/late.rb', "; raise 'broken'", '')
-          assert_equal %w[late old], bodies('/late', '/order')
-          write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
-          assert_equal %w[late old], bodies('/late', '/order')
-          edit('services/late.rb', "'late'; end; end", "'late'; end; end; raise 'broken'")
-          assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message
-          edit(early, "\nReloaderSteady.label", '')
-          assert_equal %w[old invoiceold], bodies('/order', '/billing')
-        ensure
-          Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
-        end
-      end
-
-      it 'should not load the project again for a page that is not there while one of them is broken' do
-        write('services/invoice.rb', "class ReloaderInvoice; end\noops\n")
-        assert_equal %w[old], bodies('/order')
-        loads = Padrino::Reloader.loads
-        2.times do
-          assert_equal 404, visit('/nothing').status
-          assert_equal %w[old], bodies('/order')
-        end
-        assert_equal loads, Padrino::Reloader.loads
-      end
-
-      it 'should leave nothing to autoload when the reloader starts over' do
-        edit_order
-        assert_equal %w[new], bodies('/order')
-        in_project { Padrino.clear! }
-        refute Object.const_defined?(:ReloaderInvoice)
-        refute Object.const_defined?(:ReloaderDocument)
-      end
-
-      it 'should leave a file to the request that needs another one of that first' do
-        File.rename("#{@dir}/services/document.rb", "#{@dir}/services/paper.rb")
-        edit('app/controllers/billing.rb', 'services/document', 'services/paper')
-        assert_equal %w[old invoiceold], bodies('/order', '/billing')
-        edit_order
-        assert_equal %w[new invoicenew], bodies('/order', '/billing')
-      end
-
-      describe 'where one requires a part inside its class' do
-        before do
-          write('services/invoice.rb', <<-RUBY)
-            class ReloaderInvoice < ReloaderDocument
-              require '#{@dir}/services/invoice/line'
-              def self.label
-                line + NOTE
-              end
-            end
-          RUBY
-          write('services/invoice/line.rb', "class ReloaderInvoice\n  NOTE = 'line'\n  def self.line; 'invoice '; end\nend\n")
-          start
-          assert_equal ['invoice lineold'], bodies('/billing')
-        end
-
-        it 'should load that one first' do
-          %w[old new newer].each_cons(2) do |from, to|
-            edit_order(from, to)
-            assert_equal [to, "invoice line#{to}"], bodies('/order', '/billing')
-          end
-          edit('services/invoice/line.rb', "'line'", "'row'")
-          assert_equal ['invoice rownewer'], bodies('/billing')
-        end
-
-        it 'should find the whole class while the project loads, whichever file opens it first' do
-          write('services/invoice.rb', "require '#{@dir}/services/invoice/line'\nclass ReloaderInvoice; def self.label; line + NOTE; end; end\n")
-          write('app/controllers/early.rb', "ReloaderShop::App.get(:early) { settings.early }\n")
-          start
-          assert_equal ['invoice lineold'], bodies('/billing')
-          edit('app/controllers/early.rb', 'ReloaderShop', "ReloaderShop::App.set :early, ReloaderBilling.label\nReloaderShop")
-          assert_equal ['invoice lineold', 'invoice lineold'], bodies('/early', '/billing')
-          edit_order
-          assert_equal ['invoice linenew', 'invoice linenew'], bodies('/early', '/billing')
-          start
-          edit_order('new', 'newer')
-          assert_equal ['invoice linenewer', 'invoice linenewer'], bodies('/early', '/billing')
-        end
-
-        it 'should have both again after each edit when a file of lib needs them' do
-          write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderInvoice.label; end\n")
-          %w[old new newer].each_cons(2) do |from, to|
-            edit_order(from, to)
-            assert_equal [to, "invoice line#{to}"], bodies('/order', '/billing')
-          end
-        end
-
-        it 'should have both again when it is deleted and comes back' do
-          File.rename("#{@dir}/services/invoice.rb", "#{@dir}/invoice.txt")
-          edit_order
-          assert_raises(LoadError, NoMethodError) { visit('/billing') }
-          File.rename("#{@dir}/invoice.txt", "#{@dir}/services/invoice.rb")
-          assert_equal ['invoice linenew'], bodies('/billing')
-        end
-
-        it 'should run both again when it waited for another file' do
-          write('services/customer.rb', "class ReloaderCustomer; TITLE = ' for you '; end\n")
-          edit('services/invoice.rb', 'def self', "TITLE = ReloaderCustomer::TITLE\ndef self")
-          edit('services/invoice.rb', '+ NOTE', '+ NOTE + TITLE')
-          edit('app/controllers/billing.rb', "require '#{@dir}/services/document'", "require '#{@dir}/services/customer'; require '#{@dir}/services/document'")
-          assert_equal ['invoice line for you old'], bodies('/billing')
-          edit_order
-          assert_equal ['new', 'invoice line for you new'], bodies('/order', '/billing')
-        end
-
-        it 'should leave nothing of them when the part fails, also when they did not have it before' do
-          skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
-          write('app/controllers/invoice.rb', <<-RUBY)
-            autoload :ReloaderInvoice, '#{@dir}/services/invoice'
-            autoload :ReloaderTax, '#{@dir}/services/tax'
-            ReloaderShop::App.get(:invoice) { ReloaderInvoice.name }
-            ReloaderShop::App.get(:tax) { ReloaderTax.name }
-          RUBY
-          assert_equal %w[ReloaderInvoice], bodies('/invoice')
-          write('services/tax.rb', "class ReloaderTax < ReloaderDocument\n  RATE = oops\nend\n")
-          edit('services/invoice.rb', 'require', "require '#{@dir}/services/tax'\nrequire")
-          %w[/tax /invoice /tax].each { |path| assert_raises(NameError, path) { visit(path) } }
-          assert_equal %w[old], bodies('/order')
-          edit('services/tax.rb', 'oops', '1')
-          assert_equal ['ReloaderTax', 'ReloaderInvoice', 'invoice lineold'], bodies('/tax', '/invoice', '/billing')
-        end
-      end
-
-      it 'should load one that opens the class of another after that' do
-        write('services/patch.rb', "class ReloaderInvoice; def self.label; 'patched'; end; end\n")
-        edit('app/controllers/billing.rb', "require '#{@dir}/steady/billing'", "require '#{@dir}/services/patch'; require '#{@dir}/steady/again'")
-        write('steady/again.rb', "require '#{@dir}/steady/billing'\n")
-        start
-        assert_equal %w[patchedold], bodies('/billing')
-        edit_order
-        assert_equal %w[new patchednew], bodies('/order', '/billing')
-      end
-
-      it 'should show the error of such a file to that request only, until it is repaired' do
-        edit('services/invoice.rb', 'def self', 'oops; def self')
-        assert_equal %w[old], bodies('/order')
-        2.times { assert_equal :oops, assert_raises(NameError) { visit('/billing') }.name }
-        edit_order
-        assert_equal %w[new], bodies('/order')
-        edit('services/invoice.rb', "oops; def self.label; 'invoice'", "def self.label; 'paid'")
-        assert_equal %w[new paidnew], bodies('/order', '/billing')
-      end
-
-      it 'should load a file again that an earlier request required ahead of it' do
-        write('steady/late.rb', "require '#{@dir}/services/bill'\nmodule ReloaderLate; def self.label; ReloaderBill.label; end; end\n")
-        write('services/bill.rb', "class ReloaderBill; def self.label; 'bill'; end; end\n")
-        write('app/controllers/late.rb', <<-RUBY)
-          ReloaderShop::App.get(:bill) { require '#{@dir}/services/bill'; ReloaderBill.label }
-          ReloaderShop::App.get(:late) { require '#{@dir}/steady/late'; ReloaderLate.label }
-          ReloaderShop::App.get(:folder) { Padrino.require_dependencies('#{@dir}/services/bill.rb'); ReloaderBill.label }
-        RUBY
-        start
-        assert_equal %w[bill bill], bodies('/bill', '/late')
-        edit_order
-        assert_equal %w[bill new], bodies('/late', '/order')
-        edit('services/bill.rb', "'bill'", "'paid'")
-        assert_equal %w[paid], bodies('/late')
-        edit('services/bill.rb', 'def self', 'def (; def self')
-        2.times { assert_raises(SyntaxError) { visit('/folder') } }
-        edit('services/bill.rb', 'def (; def self', 'def self')
-        assert_equal %w[paid], bodies('/late')
-      ensure
-        Object.send(:remove_const, :ReloaderLate)
-      end
-
-      it 'should leave them to another request that loads their folder, too' do
-        write('app/controllers/all.rb', "ReloaderShop::App.get(:all) { Padrino.require_dependencies('#{@dir}/services/*.rb'); ReloaderInvoice.label }\n")
-        assert_equal %w[invoiceold], bodies('/billing')
-        File.rename("#{@dir}/services/document.rb", "#{@dir}/services/paper.rb")
-        assert_equal %w[old invoice], bodies('/order', '/all')
-        edit_order
-        assert_equal %w[invoice new], bodies('/all', '/order')
-      end
-    end
-
-    it 'should load what a file of an excluded folder required during a request again once it is repaired' do
-      write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\n")
-      write('steady/billing.rb', "require '#{@dir}/services/invoice'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
-      write('config/boot.rb', "Padrino::Reloader.exclude << '#{@dir}/steady'\n")
-      load "#{@dir}/config/boot.rb"
-      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
-      start
-      assert_equal %w[invoice], bodies('/billing')
-      edit('services/invoice.rb', 'def self', 'oops; def self')
-      assert_equal %w[old], bodies('/order')
-      assert_raises(NameError) { visit('/billing') }
-      edit('services/invoice.rb', "oops; def self.label; 'invoice'", "def self.label; 'paid'")
-      assert_equal %w[paid], bodies('/billing')
-    ensure
-      Padrino::Reloader.exclude.delete("#{@dir}/steady")
-      Object.send(:remove_const, :ReloaderBilling) if Object.const_defined?(:ReloaderBilling)
     end
 
     it 'should not load what a request required ahead of a file of config by itself' do
@@ -3034,13 +2319,13 @@ describe 'Reloading models and other dependencies' do
           assert_equal %w[two], bodies('/bill')
         end
 
-        it 'should reload it for a file of an excluded folder too' do
+        it 'should keep it for a file of an excluded folder' do
           Padrino::Reloader.exclude << "#{@dir}/steady"
           write('steady/report.rb', "module ReloaderReport; def self.label; ReloaderBill.label; end; end\n")
           write('app/controllers/report.rb', "ReloaderShop::App.get(:report) { require '#{@dir}/steady/report'; ReloaderReport.label }\n")
           meanwhile { %w[services/bill steady/report].each { |file| require "#{@dir}/#{file}" } }
-          edit('services/bill.rb', 'one', 'two')
-          assert_equal %w[two], bodies('/report')
+          edit_order('new', 'newer')
+          assert_equal %w[one newer], bodies('/report', '/order')
         ensure
           Padrino::Reloader.exclude.delete("#{@dir}/steady")
           Object.send(:remove_const, :ReloaderReport)
@@ -3143,7 +2428,7 @@ describe 'Reloading models and other dependencies' do
       end
 
       { 'itself' => :call.to_proc, 'in a thread' => ->(visit) { Thread.new(&visit).join } }.each do |how, by|
-        it "should load what a file of an excluded folder required for it again, when it sends that #{how}" do
+        it "should keep what a file of an excluded folder required for it, when it sends that #{how}" do
           Padrino::Reloader.exclude << "#{@dir}/steady"
           write('steady/billing.rb', "require '#{@dir}/services/bill'\nmodule ReloaderBilling; def self.label; ReloaderBill.label; end; end\n")
           write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
@@ -3152,10 +2437,8 @@ describe 'Reloading models and other dependencies' do
           assert_equal 'one', @answer
           edit_order
           assert_equal %w[one new], bodies('/billing', '/order')
-          edit('services/bill.rb', 'one', 'two')
-          assert_equal %w[two], bodies('/billing')
           edit_order('new', 'newer')
-          assert_equal %w[two newer], bodies('/billing', '/order')
+          assert_equal %w[one newer], bodies('/billing', '/order')
         ensure
           Padrino::Reloader.exclude.delete("#{@dir}/steady")
           Object.send(:remove_const, :ReloaderBilling)
@@ -4491,32 +3774,22 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
-    it 'should leave a gem of the project as it is when a file that a page needs with it fails' do
+    it 'should keep what a page needs together with a gem of the project' do
       write('engines/shop/shop.rb', '')
-      write('engines/shop/state.rb', "require '#{@dir}/services/bill'\nmodule ReloaderState; def self.check(ready); ready || raise('not ready'); end; end\n")
-      write('engines/shop/table.rb', "module ReloaderTable; end\n")
+      write('engines/shop/state.rb', "require '#{@dir}/services/bill'\nmodule ReloaderState; def self.label; ReloaderBill.label; end; end\n")
       write('services/bill.rb', "class ReloaderBill; def self.label; 'bill'; end; end\n")
-      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/engines/shop/state'; ReloaderState.check(true); ReloaderBill.label }\n")
+      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/engines/shop/state'; ReloaderState.label }\n")
       specs = { 'root' => @dir, 'shop' => "#{@dir}/engines/shop" }
       Gem.stub(:loaded_specs, specs.transform_values { |folder| Struct.new(:full_gem_path).new(folder) }) do
         require "#{@dir}/engines/shop/shop.rb"
         Padrino::Reloader.lock!
         start
         assert_equal %w[bill], bodies('/bill')
-        state = ReloaderState
-        Padrino.logger = Logger.new(log = StringIO.new)
-        edit('services/bill.rb', 'class', "require '#{@dir}/engines/shop/table'\nReloaderState.check(false)\nclass")
-        assert_equal %w[old], bodies('/order')
-        assert_same state, ReloaderState
-        table = ReloaderTable
-        assert_equal ["#{@dir}/services/bill.rb"], log.string.scan(/Couldn't load (.*?):/).flatten
-        edit('services/bill.rb', 'check(false)', 'check(true)')
-        assert_equal %w[bill], bodies('/bill')
-        assert_same table, ReloaderTable
+        edit_order
+        assert_equal %w[bill new], bodies('/bill', '/order')
       end
     ensure
-      Padrino.logger = nil
-      %i[ReloaderState ReloaderTable].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      Object.send(:remove_const, :ReloaderState) if Object.const_defined?(:ReloaderState)
     end
 
     { 'an initializer loaded' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") },
