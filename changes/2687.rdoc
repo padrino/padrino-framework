@@ -1,1 +1,1 @@
-- FIX #2687 `partial` with `collection:` passes `nil` and `false` items to their own row instead of repeating the previous item, so a template that calls a method on its row now sees the `nil` (@nesquena)
+- FIX #2687 `partial` with `collection:` passes `nil` and `false` items to their own row. There the row's variable was the previous item, or a local or helper method of the same name, or undefined; now it is the `nil` or `false`, so a template that calls a method on its row needs a check such as `if row` where a list can hold one (@nesquena)
