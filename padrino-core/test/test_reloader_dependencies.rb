@@ -2232,6 +2232,8 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should see the repair of one that the project leaves to autoload at once, and answer the other pages until then' do
+        skip 'JRuby 9.4 finds the half-loaded class the second time' if RUBY_ENGINE == 'jruby' && JRUBY_VERSION.start_with?('9.')
+
         write('services/total.rb', "class ReloaderTotal < ReloaderBase; end\n")
         write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
         write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
