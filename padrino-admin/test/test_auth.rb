@@ -206,7 +206,7 @@ describe 'Padrino::Auth current_account_from' do
       register Padrino::Auth
       current_account_from { Account.first }
     end
-    # Its code runs again in the same class, now without the hook.
+    # As an application of its own class, which its code sets up again, now without the hook.
     @app.reset!
     @app.reset_router!
     @app.instance_eval do

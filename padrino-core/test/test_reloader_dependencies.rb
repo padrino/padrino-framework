@@ -5153,6 +5153,34 @@ describe 'Reloading models and other dependencies' do
       FileUtils.rm_rf(common)
     end
 
+    it 'should replace a class that another file requires in a folder that is a symlink' do
+      common = "#{@dir}-common"
+      write("../#{File.basename(common)}/reloader_a.rb", "require_relative 'reloader_b'\n")
+      write("../#{File.basename(common)}/reloader_b.rb", "class ReloaderB < ReloaderOrder; end\n")
+      write('app/controllers/b.rb', "ReloaderShop::App.get(:b) { ReloaderB.new.label }\n")
+      @paths.push("#{@dir}/linked/**/*.rb")
+      File.symlink(common, "#{@dir}/linked")
+      start
+      assert_equal %w[old], bodies('/b')
+      edit_order
+      assert_equal %w[new], bodies('/b')
+      write("../#{File.basename(common)}/reloader_b.rb", "class ReloaderB < ReloaderOrder; def label; 'own'; end; end\n")
+      assert_equal %w[own], bodies('/b')
+    ensure
+      FileUtils.rm_rf(common)
+    end
+
+    it 'should boot in production with a file that defines a private class and waits for another file' do
+      Padrino::Reloader.enabled = false
+      write('app/app.rb', "module ReloaderShop\n  class App < Padrino::Application\n  end\nend\n")
+      write('app/controllers/a.rb', "module ReloaderShop\n  class Row < Struct.new(:id); end\n  private_constant :Row\n  LATER\n  App.get(:row) { Row.new('row').id }\nend\n")
+      write('app/controllers/b.rb', "ReloaderShop::LATER = 1\n")
+      start
+      assert_equal %w[row old], bodies('/row', '/order')
+    ensure
+      Padrino::Reloader.enabled = true
+    end
+
     it 'should keep ahead of an application what a file of config requires for one that waits for another one' do
       write('lib/reloader_a.rb', "require '#{write('config/reloader_extra.rb', "require '#{@dir}/parts/names'\n")}'\nReloaderB\n")
       write('lib/reloader_b.rb', "class ReloaderB; end\n")
@@ -5426,6 +5454,61 @@ describe 'Reloading models and other dependencies' do
         write('lib/reloader_word.rb', "raise ArgumentError\n")
         capture_io { assert_raises(ArgumentError) { visit('/order?in') } }
       end
+    end
+
+    { 'endless recursion' => ['def self.again; again; end; again', SystemStackError], "a call of 'abort'" => ["$stderr = StringIO.new; abort 'no KEY'", SystemExit],
+      'a SecurityError' => ["raise SecurityError, 'no'", SecurityError] }.each do |name, (code, error)|
+      it "should show #{name} in an edited file" do
+        show_exceptions
+        write('lib/reloader_word.rb', "class ReloaderWord; end\n")
+        start
+        stderr = $stderr
+        write('lib/reloader_word.rb', "class ReloaderWord; #{code}; end\n")
+        2.times { assert_match(/#{error}|StackOverflowError/, heading(visit('/order'))) } # which JRuby calls it
+        $stderr = stderr
+        write('lib/reloader_word.rb', "class ReloaderWord; end\n")
+        assert_equal %w[old], bodies('/order')
+      ensure
+        $stderr = stderr if stderr
+      end
+    end
+
+    it 'should show the error of middleware that an edit has raise as it is built' do
+      show_exceptions
+      write('lib/reloader_gate.rb', "ReloaderGate = Struct.new(:app) do\n  def call(env) app.call(env); end\nend\n")
+      write('lib/reloader_door.rb', "ReloaderDoor = Struct.new(:app) do\n  def call(env) app.call(env); end\nend\n")
+      write('config/apps.rb', "Padrino.use ReloaderGate\n#{File.read("#{@dir}/config/apps.rb")}")
+      edit('app/app.rb', "true\n", "true\n    use ReloaderDoor\n")
+      start
+      %w[door gate].each do |name|
+        assert_equal %w[old], bodies('/order')
+        edit("lib/reloader_#{name}.rb", 'def call', "def initialize(app) raise IOError, 'the #{name}'; end\n  def call")
+        2.times { assert_includes heading(visit('/order')), "the #{name}" }
+        edit("lib/reloader_#{name}.rb", "raise IOError, 'the #{name}'", 'super')
+      end
+      assert_equal %w[old], bodies('/order')
+      edit('lib/reloader_gate.rb', 'super', "super; raise IOError, 'not yet' if ReloaderRuns.empty?")
+      assert_includes heading(visit('/order')), 'not yet'
+      ReloaderRuns << 1
+      assert_equal %w[old], bodies('/order'), 'without another edit'
+    end
+
+    it 'should answer when the folder of an application that is no longer mounted comes back' do
+      write('side/app.rb', "class ReloaderSide < Padrino::Application\n  set :reload, true\nend\n")
+      write('side/controllers/side.rb', "ReloaderSide.get('/') { 'side' }\n")
+      apps = File.read("#{@dir}/config/apps.rb")
+      write('config/apps.rb', "#{apps}Padrino.mount('ReloaderSide', app_file: '#{@dir}/side/app.rb').to('/side')\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      FileUtils.mv("#{@dir}/side", "#{@dir}/away")
+      write('config/apps.rb', apps)
+      assert_equal %w[old], bodies('/order')
+      FileUtils.mv("#{@dir}/away", "#{@dir}/side")
+      assert_equal %w[old], bodies('/order')
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      write('config/apps.rb', "Padrino.mount('ReloaderSide', app_file: '#{@dir}/side/app.rb').to('/side')\n#{apps}")
+      assert_equal %w[side new], bodies('/side/', '/order')
     end
 
     it 'should give middleware of Padrino.use the error of an edit, and only once' do

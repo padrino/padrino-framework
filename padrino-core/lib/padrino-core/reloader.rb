@@ -253,7 +253,7 @@ module Padrino
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       take_back
-      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, lent, autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files, lent, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
@@ -284,6 +284,7 @@ module Padrino
       return load_for_request(file, force: options[:force]) if @steady_files && !reloading? && !options[:app]
 
       own_files << file if loading_files.empty? && !options[:app] # also when another one required it already
+      app_listed << file if options[:app]
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
@@ -336,7 +337,7 @@ module Padrino
       RECORDS.synchronize { requiring << file }
       begin
         with_silence { require(file) }
-      rescue StandardError, ScriptError => e
+      rescue *FAILURES => e
         again = RECORDS.synchronize do
           # Unless another request loads it now, or has done so meanwhile: that one goes on with what is there.
           give_up(file) if requiring.count(file) == 1 && !$LOADED_FEATURES.include?(file)
@@ -609,6 +610,7 @@ module Padrino
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       reload_texts
+      reloadable_apps.each { |app| app.prototype if app.respond_to?(:prototype) } # with its middleware, or this shows the error of one
     end
 
     ##
@@ -628,7 +630,7 @@ module Padrino
     def load_alone(file)
       loaded = project_features
       load_for_request(file)
-    rescue StandardError, ScriptError => e
+    rescue *FAILURES => e
       stopped = project_files_in(e.backtrace.to_a)
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
     end
@@ -646,7 +648,7 @@ module Padrino
 
     def last_load(all, app)
       apps = [*reloadable_apps, *app]
-      set_up = listed_files(apps)
+      set_up = listed_files(apps) | app_listed.reject { |file| File.file?(file) }.to_a # those that are gone, maybe with their application
       early_files.merge($LOADED_FEATURES.select { |file| locked_files.include?(file) && set_up.include?(file) })
       locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
       borrowed_files.subtract(set_up) # and loads those itself
@@ -1080,7 +1082,7 @@ module Padrino
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false, apps: true, lend: true)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern, names: module_names) }, modules: false, apps: true, lend: true)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
       remove_constants(constants, paths, modules, apps)
@@ -1161,7 +1163,7 @@ module Padrino
 
       in_use = modules ? modules_in_use(constants, paths) : {}
       project_file = project_file_pattern
-      constants = constants.select { |constant| project_file.match?(constant.file) }
+      constants = constants.select { |constant| paths.include?(constant.file) || project_file.match?(constant.file) }
       holds = {}.compare_by_identity # the modules that something stays in
       going, staying = constants.partition do |constant|
         goes = paths.include?(constant.file) && !kept?(constant) && !(constant.named && in_use[constant.value]) &&
@@ -1511,6 +1513,13 @@ module Padrino
     #
     def feature_excluded?(file)
       !path_inside?(file, Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
+    end
+
+    ##
+    # The controllers, helpers and mailers that an application loaded itself.
+    #
+    def app_listed
+      @app_listed ||= Set.new
     end
 
     ##

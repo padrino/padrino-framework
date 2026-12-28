@@ -33,7 +33,7 @@ module Padrino
         ensure
           ahead ? record_requested_by_code(ahead, beside: beside) : record_requested
         end
-      rescue StandardError, ScriptError => e # of a middleware or a Rack application, which don't record it
+      rescue *FAILURES => e # of a middleware or a Rack application, which don't record it
         check(e)
         raise
       end
@@ -72,6 +72,15 @@ module Padrino
     # @private
     def failed?
       !@error.nil?
+    end
+
+    ##
+    # Has the applications show this error, of what a reload left to the request, until the next one tries again.
+    #
+    # @private
+    def failed_with(error)
+      @unfinished = true
+      @error = error
     end
 
     ##
@@ -149,6 +158,9 @@ module Padrino
         @app = @build.call
         @wrapped = @wrap.call(method(:answer))
         @loads = loads
+      rescue *FAILURES => e # of a middleware, say
+        raise if @wrapped.nil? # as the server starts
+        Reloader.failed_with(e)
       end
 
       def answer(env)
@@ -189,7 +201,7 @@ module Padrino
       record_requested # what a streamed answer or a thread loaded after its request
       Padrino.reload!
       @looked_at = Time.now
-    rescue StandardError, ScriptError => e
+    rescue *FAILURES => e
       raise unless e.equal?(@error) # such as a timeout while another request's reload ran
       @looked_at = Time.now
     end

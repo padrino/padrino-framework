@@ -24,6 +24,11 @@ module Padrino
     # The number of these that one fiber serves, each inside the one before, in a variable of the fiber.
     DEPTH = :padrino_reloader_depth
     private_constant :SERVING, :WAITING, :RELOADING, :DEPTH
+    # What code can raise that doesn't load, +abort+ and endless recursion too: not what interrupts a thread.
+    # JRuby 10 raises Java's own error for the recursion.
+    FAILURES = [StandardError, ScriptError, SecurityError, SystemStackError, SystemExit,
+                *(Java::JavaLang::StackOverflowError if RUBY_ENGINE == 'jruby')].freeze
+    private_constant :FAILURES
 
     ##
     # How long, in seconds, a reload waits for the requests in progress to finish (3 by default).
@@ -93,7 +98,7 @@ module Padrino
           warn_about_requests_in_progress(in_progress) if @overlapping
           Thread.handle_interrupt(Object => :immediate, &block)
           reloaded = true
-        rescue StandardError, ScriptError => e
+        rescue *FAILURES => e
           @error = e
           raise
         ensure
