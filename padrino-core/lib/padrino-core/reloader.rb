@@ -427,6 +427,7 @@ module Padrino
     ##
     # A file that a request loads but that stays, of a gem or an excluded folder, may need any other that requests
     # load, and won't require it again. So those stay as well from then on, but for the ones that a reload loads itself.
+    # What comes in with such a file as the code loads stays, too (see #track_required).
     #
     def keep_requested
       kept = (requested_files - listed_files(reloadable_apps)).reject { |file| dependency?(file) }
@@ -587,9 +588,8 @@ module Padrino
         Padrino.require_dependencies(file, track: true, partly: true)
       end
       run_hooks(:before_load)
-      files = last.boot_files(dependency_files)
       begin
-        Padrino.require_dependencies(files - MTIMES.keys, track: true)
+        Padrino.require_dependencies(last.boot_files(dependency_files), track: true)
       rescue Mounter::MounterException => e
         raise failed.last || e # the file of the application says why it isn't there
       end
@@ -887,7 +887,7 @@ module Padrino
     end
 
     ##
-    # The files that a request loaded and that stay (see #keep_requested), with their modification times.
+    # The files that stay since one that isn't reloaded may use them (see #keep_requested), with their modification times.
     #
     def kept_files
       @kept_files ||= {}
