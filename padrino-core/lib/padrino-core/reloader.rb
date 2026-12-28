@@ -378,9 +378,8 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        lent_too = left_alone && !dependency?(file)
-        borrowed_files << file if lent_too
-        own_files << file if by_another && !lent_too
+        own_files << file if by_another
+        borrowed_files << file if left_alone && !dependency?(file) # it may name that one, too
         parts << file unless by_another || loading_files.include?(file)
       end
     end
