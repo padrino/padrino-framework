@@ -2004,15 +2004,14 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[3old], bodies('/billing')
       end
 
-      it 'should show the error of a new file that one of them comes to require, until it is repaired' do
-        skip "JRuby 9 can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby' && RUBY_VERSION < '4'
+      it 'should miss what a new file that one of them comes to require defines, until it is repaired' do
         write('steady/later.rb', "require '#{@dir}/services/later'\nmodule ReloaderLater; def self.label; ReloaderLate.label; end; end\n")
         write('services/later.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
         write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
         assert_equal %w[late], bodies('/later')
         write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\noops\n")
         edit('services/later.rb', "class ReloaderLate; def self.label; 'late'", "require '#{@dir}/services/number'\nclass ReloaderLate; def self.label; ReloaderNumber.label")
-        2.times { assert_equal :oops, assert_raises(NameError) { visit('/later') }.name }
+        2.times { assert_equal :ReloaderLate, assert_raises(NameError) { visit('/later') }.name }
         edit('services/number.rb', "\noops", '')
         assert_equal %w[1], bodies('/later')
         edit('services/number.rb', '1', '2')
@@ -2022,21 +2021,23 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should find what the excluded file names while the project loads, too' do
-        write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
+        write('steady/paid.rb', "require '#{@dir}/services/document'\nrequire '#{@dir}/services/invoice'\nmodule ReloaderPaid; def self.label; ReloaderInvoice.label; end; end\n")
+        write('app/controllers/early.rb', "require '#{@dir}/steady/paid'\nReloaderShop::App.set :early, ReloaderPaid.label\nReloaderShop::App.get(:early) { settings.early }\n")
         assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
-        write('lib/early.rb', "class ReloaderEarly; LABEL = ReloaderInvoice.label; end\n")
+        write('lib/early.rb', "require '#{@dir}/steady/paid'\nclass ReloaderEarly; LABEL = ReloaderPaid.label; end\n")
         edit_order
         assert_equal %w[invoice new invoicenew], bodies('/early', '/order', '/billing')
         edit('services/invoice.rb', "'invoice'", "'paid'")
         assert_equal %w[paid new paidnew], bodies('/early', '/order', '/billing')
         assert_equal 'paid', ReloaderEarly::LABEL
+      ensure
+        Object.send(:remove_const, :ReloaderPaid) if Object.const_defined?(:ReloaderPaid)
       end
 
       it 'should leave nothing of one that fails while the project loads' do
-        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
         write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
         edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; def self.total; end; end; oops")
-        2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
+        2.times { assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name }
         edit('services/invoice.rb', 'def self.total; end; end; oops', 'end')
         assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
         refute_respond_to ReloaderInvoice, :total
@@ -2090,6 +2091,43 @@ describe 'Reloading models and other dependencies' do
         $reloader_waits = nil
       end
 
+      it 'should not stop a server with threads when one names what another one loads' do
+        $reloader_waits = nil
+        edit('services/document.rb', 'class', "$reloader_waits&.pop\nclass")
+        assert_equal %w[invoiceold], bodies('/billing')
+        edit_order
+        $reloader_waits = Thread::Queue.new
+        answer = nil
+        finished = a_minute_later do
+          reload = Thread.new { answer = Rack::MockRequest.new(@front).get('/billing').body }
+          Thread.pass until $reloader_waits.num_waiting == 1 || !reload.alive?
+          names = Thread.new { ReloaderDocument.name rescue 'missing' }
+          names.join(0.2)
+          $reloader_waits.close
+          [reload, names].all? { |thread| thread.join(10) }
+        ensure
+          [reload, names].compact.each(&:kill)
+        end
+        assert finished, 'each thread waits for the other one'
+        assert_equal 'invoicenew', answer
+      ensure
+        $reloader_waits = nil
+      end
+
+      it 'should load the class ahead of a file that requires it and opens it again' do
+        write('services/invoice/total.rb', "require '#{@dir}/services/invoice'\nclass ReloaderInvoice; def self.total; '1'; end; end\n")
+        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/services/invoice/total'; ReloaderInvoice.total }\n")
+        write('steady/note.rb', "module ReloaderBilling; end\n")
+        edit('services/invoice.rb', 'class', "require '#{@dir}/steady/note'\nrequire '#{@dir}/services/document'\nclass")
+        write('models/account.rb', "require '#{@dir}/services/invoice'\nclass ReloaderAccount; end\n")
+        start
+        assert_equal %w[1 invoiceold], bodies('/total', '/billing')
+        %w[old new newer].each_cons(2) do |from, to|
+          edit_order(from, to)
+          assert_equal ['1', "invoice#{to}"], bodies('/total', '/billing')
+        end
+      end
+
       it 'should find a class that moves from one of them to the models' do
         write('models/document.rb', "class ReloaderDocument; TITLE = 'moved '; end\n")
         write('services/document.rb', "class ReloaderPaper < ReloaderOrder; end\n")
@@ -2099,21 +2137,24 @@ describe 'Reloading models and other dependencies' do
         assert_equal ['new', 'moved new'], bodies('/order', '/billing')
       end
 
-      it 'should show the error of a broken one that only the excluded file requires, until it is repaired' do
-        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
+      it 'should miss the class of a broken one that only the excluded file requires, and log its error, until it is repaired' do
         write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
         write('steady/amounts.rb', "require '#{@dir}/services/amount'\nmodule ReloaderAmounts; def self.label; ReloaderAmount.label; end; end\n")
         write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
         assert_equal %w[1], bodies('/amount')
         edit('services/amount.rb', "'1'", "'1")
-        2.times { assert_raises(SyntaxError) { visit('/amount') } }
+        logger = Padrino.logger
+        Padrino.logger = Logger.new(log = StringIO.new)
+        2.times { assert_equal :ReloaderAmount, assert_raises(NameError) { visit('/amount') }.name }
+        assert_match(%r{Couldn't load .*/services/amount\.rb: .*\(SyntaxError\)}m, log.string)
         assert_equal %w[old], bodies('/order')
         write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; def self.total; end; end\noops\n")
-        2.times { assert_equal :oops, assert_raises(NameError) { visit('/amount') }.name }
+        2.times { assert_equal :ReloaderAmount, assert_raises(NameError) { visit('/amount') }.name }
         write('services/amount.rb', "class ReloaderAmount; def self.label; '2'; end; end\n")
         assert_equal %w[2], bodies('/amount')
         refute_respond_to ReloaderAmount, :total
       ensure
+        Padrino.logger = logger if logger
         Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
       end
 
@@ -2197,7 +2238,6 @@ describe 'Reloading models and other dependencies' do
         end
 
         it 'should run both again when it waited for another file' do
-          skip "JRuby 9 can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby' && RUBY_VERSION < '4'
           write('services/customer.rb', "class ReloaderCustomer; TITLE = ' for you '; end\n")
           edit('services/invoice.rb', 'def self', "TITLE = ReloaderCustomer::TITLE\ndef self")
           edit('services/invoice.rb', '+ NOTE', '+ NOTE + TITLE')

@@ -54,7 +54,8 @@ module Padrino
 
     ##
     # Has the next request load the code again, as a restart would, if the error of this one stopped a file of the project
-    # halfway: Ruby keeps what that had defined, and the next try would run on top of it.
+    # halfway: Ruby keeps what that had defined, and the next try would run on top of it. Or if the last reload left out
+    # a file that one which stays may need.
     #
     # @private
     def check(error)
@@ -62,7 +63,7 @@ module Padrino
       lines = error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }
       files = project_files_in(lines) - $LOADED_FEATURES
       files.reject! { |file| left_alone?(file) }
-      return if files.empty?
+      return if files.empty? && !@incomplete # or it may need one that didn't load (see #load_borrowed)
       RECORDS.synchronize { requested_files.merge(files) }
       @unfinished = true
       @looked_at = nil
