@@ -64,7 +64,10 @@ module Padrino
       files = project_files_in(lines) - $LOADED_FEATURES
       files.reject! { |file| left_alone?(file) }
       return if files.empty? && (left_out.empty? || !error.is_a?(NameError)) # or it needs one that didn't load (see #load_borrowed)
-      RECORDS.synchronize { requested_files.merge(files) }
+      RECORDS.synchronize do
+        requested_files.merge(files)
+        borrow(files) if borrowed_files.any? # maybe with a part of it, which had loaded
+      end
       @unfinished = true
       @looked_at = nil
     end

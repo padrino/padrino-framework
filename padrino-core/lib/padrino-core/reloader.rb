@@ -446,10 +446,13 @@ module Padrino
       end
     end
 
-    # A file that stays, if one of the +files+ does, may need any of those that requests loaded (see #load_borrowed), but
-    # for those that load with the project anyway.
+    # A file that stays, if one of the +files+ does, may need any of those that requests loaded (see #load_borrowed).
     def record_borrowed(files)
-      return if files.none? { |file| left_alone?(file) }
+      borrow(files) if files.any? { |file| left_alone?(file) }
+    end
+
+    # Those of +models+ and +lib+ load with the project anyway.
+    def borrow(files)
       borrowed_files.merge((files & requested_files.to_a).reject { |file| dependency?(file) })
     end
 

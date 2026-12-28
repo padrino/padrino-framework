@@ -2414,6 +2414,20 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
       end
 
+      it 'should load one whose part had come before it failed' do
+        write('steady/note.rb', "module ReloaderSteady; end\n")
+        write('services/late/part.rb', "class ReloaderLate; class Part; def self.label; 'part'; end; end; end\n")
+        write('services/late.rb', "class ReloaderLate < Struct.new(:id); require '#{@dir}/services/late/part'; SIZE = ReloaderSize::OLD; def self.label; Part.label; end; end\n")
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { require '#{@dir}/steady/note'; require '#{@dir}/services/late'; ReloaderLate.label }\n")
+        assert_equal :ReloaderSize, assert_raises(NameError) { visit('/late') }.name
+        write('lib/size.rb', "module ReloaderSize; OLD = 1; end\n")
+        assert_equal %w[part old], bodies('/late', '/order')
+        write('lib/size.rb', "module ReloaderSize; OLD = 2; end\n")
+        assert_equal %w[part old], bodies('/late', '/order')
+      ensure
+        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
+      end
+
       it 'should stop for an interrupt while one of them loads' do
         write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
         write('services/late.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
