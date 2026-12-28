@@ -768,7 +768,7 @@ module Padrino
       #
       def week_field_tag(name, options = {})
         options = { name: name }.update(options)
-        options = convert_attributes_into_datetime('%Y-W%W', options)
+        options = convert_attributes_into_datetime('%G-W%V', options)
         input_tag(:week, options)
       end
 
