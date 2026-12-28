@@ -157,14 +157,13 @@ module Padrino
       ##
       # Whether +pattern+ matches a request value. Servers give headers as binary strings, which a
       # Regexp with non-ASCII characters can't be compared with, so their bytes are read in the
-      # encoding of the Regexp; bytes that aren't valid in it don't match.
+      # encoding of the Regexp; those that aren't valid in it are replaced, as in a path.
       #
       # @api private
       def header_match?(pattern, value)
         return pattern === value unless pattern.is_a?(Regexp) && pattern.fixed_encoding? && value.is_a?(String)
 
-        text = value.dup.force_encoding(pattern.encoding)
-        text.valid_encoding? && pattern.match?(text)
+        pattern.match?(value.dup.force_encoding(pattern.encoding).scrub)
       end
 
       ##

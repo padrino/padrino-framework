@@ -2431,5 +2431,15 @@ describe 'Filters' do
       assert_equal [200, 'ok'], [status, body]
       assert_equal %i[agent referer], hits
     end
+
+    it 'should match the rest of a header that has invalid bytes, and leave the header as it is' do
+      mock_app do
+        before(agent: /café|Bot/) { halt 403, request.user_agent.encoding.to_s }
+        get('/ok') { 'ok' }
+      end
+
+      get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b.freeze
+      assert_equal [403, 'ASCII-8BIT'], [status, body]
+    end
   end
 end
