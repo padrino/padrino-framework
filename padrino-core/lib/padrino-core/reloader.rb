@@ -251,7 +251,7 @@ module Padrino
     def clear!
       @stayed = @adrift = nil # whose files are unloaded too
       constants = with_silence { all_constants }
-      unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true, lend: false)
+      unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       take_back
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, lent, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
@@ -649,6 +649,8 @@ module Padrino
       set_up = listed_files(apps)
       early_files.merge($LOADED_FEATURES.select { |file| locked_files.include?(file) && set_up.include?(file) })
       locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
+      borrowed_files.subtract(set_up) # and loads those itself
+      lent.reject! { |_, file| set_up.include?(file) }
       all.each { |constant| lent[constant.path] = main_file(constant) if borrowed_files.include?(constant.file) }
       paths = source_paths(MTIMES.keys)
       constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems

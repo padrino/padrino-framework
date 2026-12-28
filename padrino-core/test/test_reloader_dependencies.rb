@@ -2078,9 +2078,27 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
       end
 
+      it 'should not find the application ahead of its turn when that requires an excluded file' do
+        write('steady/extra.rb', "ReloaderRuns << :extra\n")
+        edit('app/app.rb', 'module', "require '#{@dir}/steady/extra'\nmodule")
+        write('lib/reloader_probe.rb', "module ReloaderProbe; SEEN = defined?(ReloaderShop).inspect; end\n")
+        write('services/broken.rb', "oops\n")
+        write('app/controllers/probe.rb', <<-RUBY)
+          ReloaderShop::App.get(:probe) { ReloaderProbe::SEEN }
+          ReloaderShop::App.get(:broken) { Padrino.require_dependencies('#{@dir}/services/broken.rb') }
+        RUBY
+        start
+        assert_raises(NameError) { visit('/broken') }
+        %w[old one two].each_cons(2) do |from, to|
+          edit_order(from, to)
+          assert_equal ['nil', "invoice#{to}"], bodies('/probe', '/billing')
+        end
+      end
+
       it 'should leave nothing to autoload when the reloader starts over' do
         edit_order
-        Padrino::Reloader.clear!
+        assert_equal %w[new], bodies('/order')
+        in_project { Padrino.clear! }
         refute Object.const_defined?(:ReloaderInvoice)
         refute Object.const_defined?(:ReloaderDocument)
       end
