@@ -2231,16 +2231,22 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
       end
 
-      it 'should see the repair of one that the project leaves to autoload at once' do
-        write('lib/base.rb', "autoload :ReloaderBase, '#{@dir}/services/base'\n")
-        write('services/base.rb', "class ReloaderBase; def self.label; 'base'; end; end\n")
+      it 'should see the repair of one that the project leaves to autoload at once, and answer the other pages until then' do
         write('services/total.rb', "class ReloaderTotal < ReloaderBase; end\n")
         write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
         write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
+        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = defined?(ReloaderBase) ? ReloaderInvoice.label : ''; end\n")
+        write('lib/base.rb', "autoload :ReloaderBase, '#{@dir}/services/base'\n")
+        write('services/base.rb', "class ReloaderBase; def self.label; 'base'; end; end\n")
+        start
         assert_equal %w[base], bodies('/total')
-        edit('services/base.rb', "'base'; end", "'base'; end; oops")
+        edit('services/base.rb', "'base'; end", "'base'; end; raise 'broken'")
+        2.times do
+          assert_equal %w[old], bodies('/order')
+          assert_raises(NameError) { visit('/total') }
+        end
         assert_equal %w[old], bodies('/order')
-        edit('services/base.rb', '; oops', '')
+        edit('services/base.rb', "; raise 'broken'", '')
         assert_equal %w[base], bodies('/total')
       ensure
         Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)

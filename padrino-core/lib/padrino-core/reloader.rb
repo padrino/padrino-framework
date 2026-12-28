@@ -669,7 +669,7 @@ module Padrino
     rescue *FAILURES => e
       stopped = project_files_in(e.backtrace.to_a)
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
-      (stopped & borrowed_files.to_a).each { |other| update_modification_time(other) } # the repair needs a reload
+      (stopped & borrowed_files.to_a).each { |other| left_out[other] = e } # one that it requires, say
       e
     end
 
