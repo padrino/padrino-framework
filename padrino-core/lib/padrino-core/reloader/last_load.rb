@@ -31,8 +31,8 @@ module Padrino
       # The applications that were mounted, each with whether it reloads.
       attr_reader :apps
 
-      # The files that may come with nothing that runs again (see Reloader#adrift_files), and all that a reload loads itself.
-      attr_reader :adrift, :own
+      # The files that may come with nothing that runs again (see Reloader#adrift_files).
+      attr_reader :adrift
 
       ##
       # +parts+ has the files that a file which runs again requires again, whatever else loaded them, +own+ those
