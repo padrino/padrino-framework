@@ -45,7 +45,7 @@ module Padrino
             [[options.delete(:object)], nil]
           end
 
-        locals = options.delete(:locals) || {}
+        locals = (options.delete(:locals) || {}).dup
         # Look the template up once for the whole collection, on the first item (an empty collection
         # looks nothing up), with the content type and locale in effect then; when render is
         # Padrino::Rendering's own: a render that wraps it (a mailer's, which sets its views) gets

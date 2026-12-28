@@ -57,6 +57,15 @@ describe 'FormBuilder' do
       assert_html_has_tag(actual_html, 'form input[type=hidden]', name: '_method', count: 0) # no method action field
     end
 
+    it 'should leave the options it is given as they are' do
+      options = { builder: 'AbstractFormBuilder', id: 'register', class: 'wide' }.freeze
+      2.times do
+        actual_html = form_for(@user, '/register', options) { |f| f.class.name }
+        assert_html_has_tag(actual_html, 'form#register.wide', content: 'Padrino::Helpers::FormBuilder::AbstractFormBuilder')
+        refute_includes actual_html, 'builder='
+      end
+    end
+
     it 'should display correct form html with fake object' do
       actual_html = form_for(:markup_user, '/register', id: 'register', "accept-charset": 'UTF-8', method: 'post') { |f| f.text_field :username }
       assert_html_has_tag(actual_html, 'form', "accept-charset": 'UTF-8', action: '/register', id: 'register', method: 'post')
@@ -273,6 +282,15 @@ describe 'FormBuilder' do
     it 'should display correct fields html' do
       actual_html = fields_for(@user) { |f| f.text_field(:first_name) }
       assert_html_has_tag(actual_html, :input, type: 'text', name: 'user[first_name]', id: 'user_first_name')
+    end
+
+    it 'should leave the options it is given as they are' do
+      options = { builder: 'AbstractFormBuilder', as: :customer }.freeze
+      2.times do
+        actual_html = fields_for(@user, options) { |f| "#{f.class.name} #{f.text_field(:first_name)}" }
+        assert_includes actual_html, 'Padrino::Helpers::FormBuilder::AbstractFormBuilder'
+        assert_includes actual_html, 'name="customer[first_name]"'
+      end
     end
 
     it 'should display correct fields html with symbol object' do

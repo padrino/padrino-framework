@@ -1,0 +1,1 @@
+- FIX #TBD `form_for`, `fields_for` and `partial` leave the options and locals they're given as they are. With shared options (`OPTIONS = { builder: 'MyBuilder' }`), the second form was built with the default builder (@nesquena)

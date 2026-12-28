@@ -42,6 +42,7 @@ module Padrino
       #   form_for @user, '/register', as: :customer do |f| ... end
       #
       def form_for(object, url, options = {}, &block)
+        options = options.dup
         instance = builder_instance(object, options)
         # this can erect instance.multipart flag if the block calls instance.file_field
         html = capture_html(instance, &block)
@@ -67,7 +68,7 @@ module Padrino
       #   fields_for :assignment do |assigment| ... end
       #
       def fields_for(object, options = {}, &block)
-        instance = builder_instance(object, options)
+        instance = builder_instance(object, options.dup)
         fields_html = capture_html(instance, &block)
         fields_html << instance.hidden_field(:id) if instance.send(:nested_object_id)
         concat_content fields_html

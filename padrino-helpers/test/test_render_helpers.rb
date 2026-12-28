@@ -224,6 +224,15 @@ describe 'RenderHelpers' do
       assert_equal '<h1>User name is Joe</h1>', result.chomp
     end
 
+    it 'should leave the locals it is given as they are' do
+      view = Class.new { include Padrino::Helpers::RenderHelpers }.new
+      locals = { extra: 'bar' }.freeze
+      template = File.join(__dir__, 'fixtures/render_app/views/template/user')
+      users = %w[Joe Jane].map { |name| OpenStruct.new(name: name) }
+      assert_includes view.partial(template, engine: :haml, object: users.first, locals: locals), 'User name is Joe'
+      assert_includes view.partial(template, engine: :haml, collection: users, locals: locals), 'User name is Jane'
+    end
+
     it 'should pass class context to renderer' do
       class Standalone1
         include Padrino::Helpers::RenderHelpers
