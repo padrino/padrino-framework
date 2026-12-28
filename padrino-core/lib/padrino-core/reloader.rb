@@ -109,7 +109,7 @@ module Padrino
         @loading = true
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
       rescue *FAILURES => e
-        raise original_error(e) unless starts_over?(e)
+        raise original_error(e) unless starts_over?
         logger.devel "Loading the code again, now with #{borrowed_left.join(', ')} first: #{e.message} (#{e.class})"
         @borrowed_from = @step
         retry
@@ -133,7 +133,7 @@ module Padrino
     #
     # @private
     def loaded!
-      @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES) - loaded_last # one that a reload only had ahead this time
+      @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
       return unless any_app_reloads?
       with_silence { all_constants(within: project_file_pattern) }
       locale_files.each { |file| update_modification_time(file) if file_new?(file) && File.file?(file) }
@@ -671,16 +671,16 @@ module Padrino
       return if files.empty?
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
-      files.each { |file| left_out[file] = load_alone(file) unless $LOADED_FEATURES.include?(file) }
-      left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) }
+      files.each { |file| left_out[file] = load_alone(file) }
+      left_out.compact!
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required
     end
 
     # Tells if a reload that failed gets a second try.
-    def starts_over?(error)
-      @step && @borrowed_from.nil? && failure?(error) && borrowed_left.any?
+    def starts_over?
+      @step && @borrowed_from.nil? && borrowed_left.any?
     end
 
     # The error to raise: that of a file which was left out, if the given one only says that its class is missing.

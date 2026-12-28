@@ -203,7 +203,7 @@ module Padrino
         return original_error(errors) if options[:partly] && !fatal # the files left wait for something that comes later
         return if !fatal && (files - options[:spare].to_a).empty?
         exception = fatal || original_error(errors)
-        logger.exception exception, :short unless Reloader.send(:starts_over?, exception)
+        logger.exception exception, :short unless Reloader.send(:starts_over?)
         raise exception
       end
     end
