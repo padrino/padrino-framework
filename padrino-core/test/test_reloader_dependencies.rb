@@ -2109,6 +2109,20 @@ describe 'Reloading models and other dependencies' do
           assert_equal ['invoice rownewer'], bodies('/billing')
         end
 
+        it 'should find the whole class while the project loads, whichever file opens it first' do
+          write('services/invoice.rb', "require '#{@dir}/services/invoice/line'\nclass ReloaderInvoice; def self.label; line + NOTE; end; end\n")
+          write('app/controllers/early.rb', "ReloaderShop::App.get(:early) { settings.early }\n")
+          start
+          assert_equal ['invoice lineold'], bodies('/billing')
+          edit('app/controllers/early.rb', 'ReloaderShop', "ReloaderShop::App.set :early, ReloaderBilling.label\nReloaderShop")
+          assert_equal ['invoice lineold', 'invoice lineold'], bodies('/early', '/billing')
+          edit_order
+          assert_equal ['invoice linenew', 'invoice linenew'], bodies('/early', '/billing')
+          start
+          edit_order('new', 'newer')
+          assert_equal ['invoice linenewer', 'invoice linenewer'], bodies('/early', '/billing')
+        end
+
         it 'should have both again when it is deleted and comes back' do
           File.rename("#{@dir}/services/invoice.rb", "#{@dir}/invoice.txt")
           edit_order

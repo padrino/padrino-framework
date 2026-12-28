@@ -366,6 +366,7 @@ module Padrino
       files = $LOADED_FEATURES.drop(count).grep(project_file_pattern)
       chain = loading_files.to_a
       last = files.rindex { |file| path_excluded?(file) }
+      left_alone = files.any? { |file| left_alone?(file) }
       files.each_with_index do |file, index|
         by_another = last && index <= last
         if MTIMES.key?(file) && !by_another # an application that it mounted as well
@@ -377,7 +378,9 @@ module Padrino
         update_modification_time(file)
         loaders[file] = loading_files.first
         chains[file] = chain
-        own_files << file if by_another
+        lent_too = left_alone && !dependency?(file)
+        borrowed_files << file if lent_too
+        own_files << file if by_another && !lent_too
         parts << file unless by_another || loading_files.include?(file)
       end
     end
@@ -646,6 +649,7 @@ module Padrino
       set_up = listed_files(apps)
       early_files.merge($LOADED_FEATURES.select { |file| locked_files.include?(file) && set_up.include?(file) })
       locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
+      all.each { |constant| lent[constant.path] = main_file(constant) if borrowed_files.include?(constant.file) }
       paths = source_paths(MTIMES.keys)
       constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems
       # The file of a constant to keep runs again only when it's edited itself.
@@ -1094,7 +1098,7 @@ module Padrino
     #
     def lend(constants)
       files = RECORDS.synchronize { borrowed_files.to_a }
-      constants.each { |constant| lent[constant.path] = constant.file if files.include?(constant.file) }
+      constants.each { |constant| lent[constant.path] ||= constant.file if files.include?(constant.file) }
       lent.each do |path, file|
         *names, name = path.split('::').map(&:to_sym)
         namespace = names.reduce(::Object) do |outer, inner|
@@ -1107,6 +1111,22 @@ module Padrino
         module_call(namespace, :remove_const, name) if reloading? && module_call(namespace, :autoload?, name, false) == file
         module_call(namespace, :autoload, name, file) if File.file?(file) && !module_call(namespace, :const_defined?, name, false)
       end
+    end
+
+    ##
+    # The file to load for what this one defined: the one that requires it and opens the same class, of which it's a part.
+    #
+    # ceiling: reads the source, as Ruby doesn't tell what required a file. A part that the main file finds in another
+    # way, with +Dir+ say, counts as the main file, until the reload has loaded them all.
+    #
+    def main_file(constant)
+      part = /^\s*require.*\b#{Regexp.escape(File.basename(constant.file, '.rb').b)}\b/
+      opens = /^\s*(?:class|module)\s+(?:\w+::)*#{constant.name.to_s.b}\b/
+      borrowed_files.find do |file|
+        next if file == constant.file || !File.file?(file)
+        source = File.binread(file)
+        source.match?(part) && source.match?(opens)
+      end || constant.file
     end
 
     # The files of what #lend leaves to +autoload+, by its path.
