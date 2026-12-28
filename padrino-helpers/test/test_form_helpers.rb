@@ -735,6 +735,14 @@ describe 'FormHelpers' do
                    select_tag(:color, options).delete("\n")
     end
 
+    it 'should leave out a Hash given under the string key value in an option attributes hash' do
+      options = { options: [['Red', 'r', { 'value' => { a: 1 } }], ['Green', { a: 1 }, { 'value' => { b: 2 } }]] }
+      assert_equal '<select name="color"><option value="r">Red</option><option>Green</option></select>',
+                   select_tag(:color, options).delete("\n")
+      assert_equal '<datalist id="colors"><option value="r">Red</option><option>Green</option></datalist>',
+                   datalist_tag(:colors, options[:options]).delete("\n")
+    end
+
     it 'should display select tag with options in another encoding' do
       text = "\u8868\u793A".encode(Encoding::Shift_JIS)
       actual_html = select_tag(:color, options: [text])
@@ -1625,6 +1633,15 @@ describe 'FormHelpers' do
     it 'should create an input tag with short color code' do
       actual_html = color_field_tag('color', value: '#f00')
       assert_html_has_tag(actual_html, 'input[type="color"]', @expected)
+    end
+
+    it 'should fall back to #000000 for non-string values like Hash or Integer' do
+      [{ a: 1 }, 123, nil, '#foobar'].each do |invalid|
+        assert_equal '<input type="color" name="color" value="#000000" />',
+                     color_field_tag('color', value: invalid)
+      end
+      assert_equal '<input type="color" name="color" value="#ff0000" />',
+                   color_field_tag('color', value: :'#f00')
     end
 
     it 'should display correct color_field_tag in erb' do
