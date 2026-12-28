@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'cgi'
 
 describe 'FormBuilder' do
   include Padrino::Helpers::FormHelpers
@@ -460,6 +461,17 @@ describe 'FormBuilder' do
       get '/slim/form_for'
       assert_response_has_tag '#demo input.user-text[type=text]', id: 'markup_user_username', value: 'John'
       assert_response_has_tag '#demo2 input', type: 'text', class: 'input', name: 'markup_user[username]'
+    end
+
+    it 'should display a Hash field value as escaped text' do
+      meta = { a: 1, tag: '<b>' }
+      @user.stubs(meta: meta)
+      assert_equal %(<input type="text" name="user[meta]" value="#{CGI.escapeHTML(meta.to_s)}" id="user_meta" />),
+                   standard_builder.text_field(:meta)
+
+      @user.stubs(meta: {})
+      assert_equal '<input type="text" name="user[meta]" value="{}" id="user_meta" />',
+                   standard_builder.text_field(:meta)
     end
   end
 

@@ -40,6 +40,11 @@ class ServingFiberScheduler
     raise NotImplementedError
   end
 
+  # Ruby 4.1 won't take a scheduler without it.
+  def fiber_interrupt(*)
+    raise NotImplementedError
+  end
+
   def close; end
 
   def sleeping?(fiber)
