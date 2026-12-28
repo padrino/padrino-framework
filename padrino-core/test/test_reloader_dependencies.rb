@@ -2037,7 +2037,7 @@ describe 'Reloading models and other dependencies' do
       it 'should leave nothing of one that fails while the project loads' do
         write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
         edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; def self.total; end; end; oops")
-        2.times { assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name }
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
         edit('services/invoice.rb', 'def self.total; end; end; oops', 'end')
         assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
         refute_respond_to ReloaderInvoice, :total

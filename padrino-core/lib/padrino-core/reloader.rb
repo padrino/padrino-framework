@@ -1,5 +1,6 @@
 require 'monitor'
 require 'pathname'
+require 'padrino-core/reloader/const_missing'
 require 'padrino-core/reloader/journal'
 require 'padrino-core/reloader/last_load'
 require 'padrino-core/reloader/list'
@@ -159,6 +160,27 @@ module Padrino
     def record_loaded(file)
       file = File.expand_path(file)
       update_modification_time(file) if file_new?(file) && $LOADED_FEATURES.include?(file) && !feature_excluded?(file)
+    end
+
+    ##
+    # Loads the files of #load_borrowed that define this constant or open it again, for code of a reload that names it
+    # ahead of that. Yields the constant.
+    #
+    # @private
+    def require_borrowed(mod, name)
+      looked_for(mod, name).each do |path|
+        next unless borrowed_files.include?(borrowed_constants[path])
+        loaded = project_features
+        borrowed_files.to_a.each do |file|
+          next if loaded.include?(file) || !File.file?(file) || !(file == borrowed_constants[path] || opens?(file, name))
+          error = load_alone(file)
+          raise error if error
+        end
+        named_files.merge(project_features - loaded)
+        *names, inner = path.split('::')
+        namespace = names.reduce(::Object) { |outer, part| module_call(outer, :const_get, part, false) }
+        yield module_call(namespace, :const_get, inner, false) if module_call(namespace, :const_defined?, inner, false)
+      end
     end
 
     ##
@@ -565,8 +587,10 @@ module Padrino
       restore_lists(last.lists)
       @journal = Journal.new(last.journal) { |source| !run_again?(source, last.staying, last.again) }
       restore_lists(last.untold)
-      with_own_roots { load_files(last, constants) }
-      finish_apps(last)
+      ConstMissing.while_reloading do
+        with_own_roots { load_files(last, constants) }
+        finish_apps(last)
+      end
       record_deleted(last)
       @stayed = last.steady.reject(&:last)
       @adrift = last.adrift
@@ -577,6 +601,7 @@ module Padrino
 
     def load_files(last, constants)
       left_out.clear
+      named_files.clear
       forget_columns(last.classes)
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       failed = (early_files.to_a & last.files).filter_map do |file|
@@ -585,19 +610,13 @@ module Padrino
       end
       run_hooks(:before_load)
       begin
-        files = last.boot_files(dependency_files)
-        waiting = Padrino.require_dependencies(files, track: true, partly: true) if borrowed_files.any?
-        ahead = project_features
-        load_borrowed if waiting
-        borrowed = (project_features | left_out.keys) - ahead
-        Padrino.require_dependencies(files, track: true)
+        Padrino.require_dependencies(last.boot_files(dependency_files), track: true)
       rescue Mounter::MounterException => e
         raise failed.last || e # the file of the application says why it isn't there
       end
       Padrino.mounted_apps.each(&:remount)
       loaded!
-      @loaded_files.subtract(borrowed) # which a request had brought in
-      load_borrowed # for the hooks and the controllers
+      @loaded_files.subtract(named_files) # which a request had brought in
       run_hooks(:after_load)
 
       # With those of a folder that a file or a hook adds to the paths meanwhile.
@@ -612,24 +631,23 @@ module Padrino
         mounted.setup_application!
       end
       Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
-      load_borrowed
-      left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" }
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
+      load_borrowed
       reload_texts
       reloadable_apps.each { |app| app.prototype if app.respond_to?(:prototype) } # with its middleware, or this shows the error of one
     end
 
     ##
-    # Loads what a file that stays may have required during a request, since that one doesn't run again. It may as well
-    # have been the request, which still requires them then: so the ones that can't load are left out. Those
-    # that wait for something get another try with each call.
+    # Loads what a file that stays may have required during a request, since that one doesn't run again. As in a request,
+    # everything else is there by then, but for what names them earlier (see #require_borrowed). It may as well have been
+    # the request, which still requires them then: so the ones that can't load are left out.
     #
     def load_borrowed
       record_steady
       files, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
-      files = files.reject { |file| MTIMES.key?(file) && !waits?(file) }
+      files = files.reject { |file| MTIMES.key?(file) }
       return if files.empty?
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
@@ -637,16 +655,35 @@ module Padrino
       left_out.reject! { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # maybe with another one, which requires it
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
+      left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" }
       record_requested # what these required
+    end
+
+    # ceiling: reads the source, as Ruby only tells which file defined a class first. One that opens it with +class_eval+,
+    # say, loads with the others, later.
+    def opens?(file, name)
+      File.binread(file).match?(/^\s*(?:class|module)\s+(?:\w+::)*#{name.to_s.b}\b/n)
+    end
+
+    # The files that #require_borrowed loaded in this reload.
+    def named_files
+      @named_files ||= Set.new
+    end
+
+    # The names that Ruby may have looked for when it finds none in the module: there, in its ancestors, and around them.
+    def looked_for(mod, name)
+      if mod.singleton_class? # inside <tt>class << self</tt>
+        mod = ::ObjectSpace.each_object(mod).find { |one| ::Module === one && module_call(one, :singleton_class).equal?(mod) } || mod
+      end
+      module_call(mod, :ancestors).flat_map do |ancestor|
+        *names = constant_name(ancestor).to_s.split('::')
+        names.size.downto(1).map { |size| [*names.first(size), name].join('::') }
+      end.uniq << name.to_s
     end
 
     # The files that #load_borrowed left out, with their errors.
     def left_out
       @left_out ||= {}
-    end
-
-    def waits?(file)
-      [NameError, LoadError].any? { |error| left_out[file].is_a?(error) }
     end
 
     # Unloads what opened a class of a file that was left out: it's a part of that one, which may name a superclass.
@@ -667,7 +704,7 @@ module Padrino
       load_for_request(file)
       nil
     rescue *FAILURES => e
-      stopped = project_files_in(e.backtrace.to_a)
+      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
       (stopped & borrowed_files.to_a).each { |other| left_out[other] = e } # one that it requires, say
       e
@@ -724,7 +761,7 @@ module Padrino
       # Those that a reload loaded itself for that reason are so until a restart.
       adrift = adrift_files(staying, steady, apps) | @adrift.to_a.select { |file| loaders[file] == file }
       # The file that loaded these can name them, but no longer loads them itself: they go ahead of it.
-      adrift.each { |file| places[file] -= 1 if places[file] && loaders[file] && loaders[file] != file }
+      (adrift | borrowed_files.to_a).each { |file| places[file] -= 1 if places[file] && loaders[file] && loaders[file] != file }
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift,
                    loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
