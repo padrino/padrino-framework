@@ -170,13 +170,11 @@ module Padrino
     def require_borrowed(mod, name)
       looked_for(mod, name).each do |path|
         next unless borrowed_files.include?(borrowed_constants[path])
-        loaded = project_features
         borrowed_files.to_a.each do |file|
-          next if loaded.include?(file) || !File.file?(file) || !(file == borrowed_constants[path] || opens?(file, name))
+          next if $LOADED_FEATURES.include?(file) || !File.file?(file) || !(file == borrowed_constants[path] || opens?(file, name))
           error = load_alone(file)
           raise error if error
         end
-        named_files.merge(project_features - loaded)
         *names, inner = path.split('::')
         namespace = names.reduce(::Object) { |outer, part| module_call(outer, :const_get, part, false) }
         yield module_call(namespace, :const_get, inner, false) if module_call(namespace, :const_defined?, inner, false)
@@ -600,8 +598,6 @@ module Padrino
     end
 
     def load_files(last, constants)
-      left_out.clear
-      named_files.clear
       forget_columns(last.classes)
       unload((project_files(constants) | last.set_up) - last.staying.to_a - untracked_files.to_a, constants, modules: true)
       failed = (early_files.to_a & last.files).filter_map do |file|
@@ -610,18 +606,17 @@ module Padrino
       end
       run_hooks(:before_load)
       begin
-        Padrino.require_dependencies(last.boot_files(dependency_files), track: true, spare: spare_files)
+        Padrino.require_dependencies(last.boot_files(dependency_files), track: true, spare: borrowed_files)
       rescue Mounter::MounterException => e
         raise failed.last || e # the file of the application says why it isn't there
       end
       Padrino.mounted_apps.each(&:remount)
       loaded!
-      @loaded_files.subtract(named_files) # which a request had brought in
       run_hooks(:after_load)
 
       # With those of a folder that a file or a hook adds to the paths meanwhile.
       waiting = (last.files | dependency_files) - MTIMES.keys - listed_files(reloadable_apps)
-      Padrino.require_dependencies(waiting, track: true, partly: true, spare: spare_files) # some may need a controller
+      Padrino.require_dependencies(waiting, track: true, partly: true, spare: borrowed_files) # some may need a controller
       journal.finish
     end
 
@@ -630,7 +625,7 @@ module Padrino
         add_texts(mounted.app_obj) # one that stays isn't set up again
         mounted.setup_application!
       end
-      Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true, spare: spare_files)
+      Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true, spare: borrowed_files)
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
@@ -645,9 +640,9 @@ module Padrino
     # the request, which still requires them then: so the ones that can't load are left out.
     #
     def load_borrowed
+      left_out.clear
       record_steady
       files, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
-      files = files.reject { |file| MTIMES.key?(file) }
       return if files.empty?
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
@@ -665,11 +660,6 @@ module Padrino
       File.binread(file).match?(/^\s*(?:class|module)\s+(?:\w+::)*#{name.to_s.b}\b/n)
     end
 
-    # The files that #require_borrowed loaded in this reload.
-    def named_files
-      @named_files ||= Set.new
-    end
-
     # The names that Ruby may have looked for when it finds none in the module: there, in its ancestors, and around them.
     def looked_for(mod, name)
       if mod.singleton_class? # inside <tt>class << self</tt>
@@ -679,12 +669,6 @@ module Padrino
         *names = constant_name(ancestor).to_s.split('::')
         names.size.downto(1).map { |size| [*names.first(size), name].join('::') }
       end.uniq << name.to_s
-    end
-
-    # Those of the files for #load_borrowed that the start had loaded: in their place among the others, which don't fail
-    # with them, as what needed one can be gone.
-    def spare_files
-      borrowed_files.to_a - dependency_files
     end
 
     # The files that #load_borrowed left out, with their errors.
