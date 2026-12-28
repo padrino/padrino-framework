@@ -2375,9 +2375,11 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should find one that a singleton class names, and show the line that names one that is nowhere' do
-        write('lib/early.rb', "class ReloaderEarly; class << self; LABEL = ReloaderInvoice.label; def label; LABEL; end; end; end\n")
-        assert_equal %w[old invoiceold], bodies('/order', '/billing')
-        assert_equal 'invoice', ReloaderEarly.label
+        write('services/invoice.rb', "class ReloaderInvoice; class Line; def self.label; 'line'; end; end; def self.label; Line.label; end; end\n")
+        assert_equal %w[lineold], bodies('/billing')
+        write('lib/early.rb', "class ReloaderInvoice; class << self; def early; Line.label; end; end; EARLY = early; end\n")
+        assert_equal %w[old lineold], bodies('/order', '/billing')
+        assert_equal 'line', ReloaderInvoice::EARLY
         assert_equal ::Module, ::Module.instance_method(:const_missing).owner
         write('lib/early.rb', "\nReloaderNowhere\n")
         error = assert_raises(NameError) { visit('/order') }
@@ -2386,12 +2388,12 @@ describe 'Reloading models and other dependencies' do
       end
 
       %w[app/controllers/early.rb lib/early.rb].each do |early|
-        it "should answer the other pages when one breaks that #{early} needed only at the start" do
+        it "should answer the other pages when one breaks that #{early} no longer needs" do
           write('services/late.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
           write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
-          write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
           write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
-          start
+          assert_equal %w[old], bodies('/order')
+          write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
           assert_equal %w[late old], bodies('/late', '/order')
           edit(early, "\nReloaderSteady.label", '')
           assert_equal %w[late old], bodies('/late', '/order')
@@ -2400,6 +2402,12 @@ describe 'Reloading models and other dependencies' do
           assert_equal :ReloaderLate, assert_raises(NameError) { visit('/late') }.name
           edit('services/late.rb', "; raise 'broken'", '')
           assert_equal %w[late old], bodies('/late', '/order')
+          write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
+          assert_equal %w[late old], bodies('/late', '/order')
+          edit('services/late.rb', "'late'; end; end", "'late'; end; end; raise 'broken'")
+          assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message
+          edit(early, "\nReloaderSteady.label", '')
+          assert_equal %w[old invoiceold], bodies('/order', '/billing')
         ensure
           Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
         end

@@ -445,9 +445,11 @@ module Padrino
       end
     end
 
-    # A file that stays, if one of the +files+ does, may need any of those that requests loaded (see #load_borrowed).
+    # A file that stays, if one of the +files+ does, may need any of those that requests loaded (see #load_borrowed), but
+    # for those that load with the project anyway.
     def record_borrowed(files)
-      borrowed_files.merge(files & requested_files.to_a) if files.any? { |file| left_alone?(file) }
+      return if files.none? { |file| left_alone?(file) }
+      borrowed_files.merge((files & requested_files.to_a).reject { |file| dependency?(file) })
     end
 
     # The files of the project that Ruby has loaded.
@@ -647,7 +649,7 @@ module Padrino
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
       files.each { |file| left_out[file] = load_alone(file) }
-      left_out.reject! { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # maybe with another one, which requires it
+      left_out.compact!
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" }
