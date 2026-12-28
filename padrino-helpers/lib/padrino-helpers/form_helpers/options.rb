@@ -82,6 +82,7 @@ module Padrino
             html_attributes[:disabled] ||= option_is_selected?(html_attributes[:value], caption, state[:disabled])
             # A Hash is no value to send: without one, the browser sends the text of ['Red', { class: 'red' }].
             html_attributes.delete(:value) if html_attributes[:value].is_a?(Hash)
+            html_attributes.delete('value') if html_attributes['value'].is_a?(Hash)
             content_tag(:option, caption, html_attributes)
           end
         end
