@@ -194,6 +194,7 @@ module Padrino
         rescue Exception => error
           # The others don't need this one, or say so themselves.
           next files.delete(file) if options[:spare]&.include?(file) && Reloader.send(:failure?, error)
+          next errors[file] = error if options[:partly] == :anyhow && Reloader.send(:failure?, error)
           fatal = error
           break
         end
@@ -202,7 +203,7 @@ module Padrino
         return original_error(errors) if options[:partly] && !fatal # the files left wait for something that comes later
         return if !fatal && (files - options[:spare].to_a).empty?
         exception = fatal || original_error(errors)
-        logger.exception exception, :short
+        logger.exception exception, :short unless Reloader.send(:starts_over?, exception)
         raise exception
       end
     end

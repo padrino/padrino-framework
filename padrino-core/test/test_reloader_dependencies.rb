@@ -2364,14 +2364,76 @@ describe 'Reloading models and other dependencies' do
         Padrino.logger = nil
       end
 
-      it 'should go on with a file of lib that rescues the error of one that it names' do
-        write('lib/early.rb', "class ReloaderEarly; LABEL = (ReloaderInvoice.label rescue 'none'); end\n")
-        edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; end; raise 'broken'")
-        assert_equal %w[old], bodies('/order')
-        assert_equal 'none', ReloaderEarly::LABEL
-        edit('services/invoice.rb', "; raise 'broken'", '')
-        assert_equal %w[invoiceold], bodies('/billing')
-        assert_equal 'invoice', ReloaderEarly::LABEL
+      describe 'where one adds a method to a model' do
+        before do
+          write('services/total.rb', "class ReloaderOrder; def self.total; 'total'; end; end\n")
+          write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderOrder.total; end; end\n")
+          write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
+          assert_equal %w[total], bodies('/total')
+        end
+
+        after do
+          Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
+        end
+
+        { 'lib' => 'lib/early.rb', 'a model' => 'models/early.rb', 'a controller' => 'app/controllers/early.rb', 'config/apps.rb' => 'config/apps.rb' }.each do |name, early|
+          it "should have it when #{name} comes to call it" do
+            before = File.exist?("#{@dir}/#{early}") ? File.read("#{@dir}/#{early}") : ''
+            write(early, "require '#{@dir}/steady/totals'\nclass ReloaderEarly; LABEL = ReloaderOrder.total; end\n#{before}")
+            %w[old new newer].each_cons(2) do |from, to|
+              edit_order(from, to)
+              assert_equal [to, 'total', "invoice#{to}"], bodies('/order', '/total', '/billing')
+              assert_equal 'total', ReloaderEarly::LABEL
+            end
+          end
+        end
+
+        it 'should load the model first, which waits for another one of them' do
+          write('models/reloader_order.rb', "class ReloaderOrder < ReloaderInvoice; def label; 'old'; end; end\n")
+          %w[old new newer].each_cons(2) do |from, to|
+            assert_equal [from, 'total', "invoice#{from}"], bodies('/order', '/total', '/billing')
+            write('models/total.rb', "require '#{@dir}/steady/totals'\nclass ReloaderEarly; LABEL = ReloaderOrder.total; end\n")
+            edit_order(from, to)
+          end
+          assert_equal %w[newer total], bodies('/order', '/total')
+        end
+
+        it 'should load the model first when a hook of the boot names another one of them' do
+          Padrino.before_load { ReloaderBilling.name && ReloaderInvoice.label if defined?(ReloaderBilling) }
+          %w[old new newer].each_cons(2) do |from, to|
+            edit_order(from, to)
+            assert_equal [to, 'total', "invoice#{to}"], bodies('/order', '/total', '/billing')
+          end
+        end
+      end
+
+      it 'should have them when a file opens their class again and wraps a method' do
+        write('lib/early.rb', "class ReloaderInvoice < ReloaderDocument; class << self; alias plain label; def label; plain.upcase; end; end; end\n")
+        %w[old new newer].each_cons(2) do |from, to|
+          assert_equal [from, "INVOICE#{from}"], bodies('/order', '/billing')
+          edit_order(from, to)
+        end
+      end
+
+      { 'a thread' => -> { Thread.new { ReloaderBilling.label }.value }, 'a fiber' => -> { Enumerator.new { |list| list << ReloaderBilling.label }.next } }.each do |name, code|
+        it "should have them when a hook names one in #{name} of its own" do
+          Padrino.after_load { code.call if defined?(ReloaderBilling) }
+          %w[old new newer].each_cons(2) do |from, to|
+            edit_order(from, to)
+            assert_equal [to, "invoice#{to}"], bodies('/order', '/billing')
+          end
+        end
+      end
+
+      it 'should not give one to a file of lib that goes on without it as at a restart' do
+        write('lib/early.rb', <<-RUBY)
+          class ReloaderEarly
+            LABEL = (ReloaderInvoice.label rescue 'none')
+            SCOPED = (Object.const_get("\#{name}::ReloaderInvoice") rescue 'none')
+          end
+        RUBY
+        assert_equal %w[old invoiceold], bodies('/order', '/billing')
+        assert_equal %w[none none], [ReloaderEarly::LABEL, ReloaderEarly::SCOPED]
       end
 
       it 'should load one again in its place once it is repaired' do
