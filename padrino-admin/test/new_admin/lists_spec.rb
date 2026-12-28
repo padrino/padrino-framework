@@ -275,6 +275,14 @@ describe 'A list' do
     refute_includes page.to_html, 'hunter2'
   end
 
+  it 'says that there are no records when a list without a search gets one' do
+    empty = visit('/admin/metrics').at_css('.card-body.text-center').text.squeeze(" \n")
+    refute_nil visit('/admin/metrics?q=zz').at_css('.card-body.text-center')
+    assert_equal empty, visit('/admin/metrics?q=zz').at_css('.card-body.text-center').text.squeeze(" \n")
+    add :metrics, count: 1
+    assert_equal 1, rows(visit('/admin/metrics?q=zz')).size
+  end
+
   it 'shows each value by its type' do
     add :buyers, { name: 'עברית <i>', vip: true }, { name: ' ', vip: false }, { vip: nil }
     add :sales, { number: 'S1', status: 1, stage: 'in_transit', total: BigDecimal('1200.5'), placed_at: '2026-03-04 05:06:07' }, { number: 'S2', stage: 'packed' }

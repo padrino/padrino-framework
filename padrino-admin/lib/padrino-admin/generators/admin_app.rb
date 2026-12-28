@@ -73,6 +73,7 @@ module Padrino
           @model_singular = @model_name.underscore
           @model_plural   = @model_singular.pluralize
           model_path      = destination_root('models', "#{@model_singular}.rb")
+          stop_for_sessions_page(@model_name, @model_plural) unless options[:destroy]
           # An existing model is reused: the model generator would refuse it and exit 1.
           model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)
           # The model generator applies the project's test component.
@@ -100,9 +101,11 @@ module Padrino
 
           empty_directory destination_root(@admin_path)
 
+          # First, as the pages need what it registers, and it can be kept.
+          template 'app.rb.tt', destination_root("#{@admin_path}/app.rb")
+          stop_for_app_without_pages(first_install) if uses_new_ui && !options[:destroy]
           directory 'app',       destination_root(@admin_path)
           directory 'assets',    destination_root('public', @admin_path)
-          template  'app.rb.tt', destination_root("#{@admin_path}/app.rb")
           mounted = /^\s*Padrino\.mount\W+#{@app_name}::#{@admin_name}\b/
           if options[:destroy] || !line_in_file?(destination_root('config/apps.rb'), mounted)
             inject_into_file destination_root('config/apps.rb'), <<~RUBY, before: %r{^Padrino.mount.*\.to\('/'\)$}

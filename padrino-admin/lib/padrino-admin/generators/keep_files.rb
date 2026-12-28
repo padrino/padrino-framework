@@ -52,6 +52,26 @@ module Padrino
         end
 
         ##
+        # Stops when the app.rb that was kept is that of another app: the pages of an admin wouldn't load.
+        #
+        def stop_for_app_without_pages(first_install)
+          return if line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::Pages\b/)
+
+          remove_admin_ui(@admin_path) if first_install
+          raise Thor::Error, "#{@admin_path}/app.rb was kept, and it has no `register Padrino::Admin::Pages`, which an admin needs. Run the generator " \
+                             'in a terminal to choose whether to replace the file, or give the admin another name with -a.'
+        end
+
+        ##
+        # Stops for a model whose page would be where people sign in.
+        #
+        def stop_for_sessions_page(model, plural)
+          return unless plural == 'sessions'
+
+          raise Thor::Error, "An admin has its page for signing in at /sessions, so #{model} can't have one there. Write a controller for it by hand, under another name."
+        end
+
+        ##
         # Returns which of +wanted+ aren't columns of the account +model+, and says what that means: none of them when the
         # model or its table can't be read, as before the migration runs.
         #

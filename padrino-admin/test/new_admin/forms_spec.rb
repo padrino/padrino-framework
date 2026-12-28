@@ -490,6 +490,23 @@ describe 'A form' do
     SampleProject::Admin.send(:remove_method, :admin_save)
   end
 
+  it 'takes a name of an enum or a role from the action as a symbol, and what the database holds for it' do
+    save = Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save)
+    given = {}
+    add :sales, number: 'S1', stage: 'packed', status: 0
+    SampleProject::Admin.define_method(:admin_save) { |record, values, *| save.bind_call(self, record, values.merge(given)) }
+    [[:paid, 1], ['pending', 0], [1, 1], [nil, nil]].each do |status, stored|
+      given.replace('status' => status, 'stage' => :in_transit)
+      assert_equal 302, save('/admin/sales/edit/1', 'sale[number]' => 'S2').status, status.inspect
+      assert_equal ['S2', stored, 'in_transit'], row('sales', 1).values_at('number', 'status', 'stage')
+    end
+    given.replace('role' => :editor)
+    assert_equal 302, save('/admin/accounts/edit/2', 'account[name]' => 'Q').status
+    assert_equal %w[Q editor], row('accounts', 2).values_at('name', 'role')
+  ensure
+    SampleProject::Admin.send(:remove_method, :admin_save)
+  end
+
   it 'takes a changed field of another record in the form for that one' do
     add :teams, title: 'T'
     add :pages, title: 'P', slug: 'p', body: 'by somebody else', team_id: 1

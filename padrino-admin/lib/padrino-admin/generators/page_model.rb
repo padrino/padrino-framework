@@ -51,10 +51,10 @@ module Padrino
         end
 
         # First text/string column suitable as a display label and show link. A key, such as a
-        # UUID that points at another record, would name the wrong one, and the class of a record all of them.
+        # UUID that points at another record, would name the wrong one, a UUID says nothing, and the class of a record is that of all.
         def display_column
           shown_columns.find do |column|
-            !(%w[id _id] + TIMES + [info&.inheritance_column]).include?(column.name.to_s) && !enum?(column.name) && !linked?(column) && text_editable?(column.name) && text?(column)
+            !(%w[id _id] + TIMES + [info&.inheritance_column]).include?(column.name.to_s) && !enum?(column.name) && !linked?(column) && text_editable?(column.name) && text?(column) && !uuid?(column)
           end
         end
 
@@ -199,6 +199,12 @@ module Padrino
           %i[text_field text_area].include?(field_type(column.type))
         end
 
+        # Also by the database's name for the type: Sequel has none of its own, and Active Record only on PostgreSQL.
+        def uuid?(column)
+          declared = column.respond_to?(:sql_type) ? column.sql_type : (info.model.db_schema.dig(column.name, :db_type) if info && orm == :sequel)
+          type_name(column.type) == :uuid || declared.to_s.casecmp?('uuid')
+        end
+
         def linked?(column)
           !info.nil? && info.foreign_keys.include?(column.name.to_s)
         end
@@ -209,7 +215,7 @@ module Padrino
           return false if type == :enum || (type != :text && field_type(column.type) != :text_area)
 
           # On PostgreSQL, Sequel makes text columns for short strings too, so there a model without any other says nothing.
-          !(orm == :sequel && klass&.db&.database_type == :postgres && columns.none? { |other| type_name(other.type) == :string })
+          !(orm == :sequel && klass&.db&.database_type == :postgres && columns.none? { |other| other.type && type_name(other.type) == :string })
         end
 
         # The type a query can treat the column as, or nil for one it can't search or sort: a list, a type

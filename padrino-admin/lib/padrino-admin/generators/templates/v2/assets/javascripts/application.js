@@ -79,7 +79,9 @@
     var values = function (form) {
       var data = new FormData(form);
       data.delete('current_password'); /* a password manager can fill it in */
-      return new URLSearchParams(data).toString();
+      var list = [];
+      data.forEach(function (value, name) { list.push([name, typeof value === 'string' ? value : value.name]); }); /* of a file */
+      return JSON.stringify(list);
     };
     editForm.querySelectorAll('input[type="time"]').forEach(function (field) { /* as Chrome writes it when it restores the field */
       field.setAttribute('value', field.defaultValue.replace(/(:00)?\.000$/, ''));

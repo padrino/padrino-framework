@@ -53,9 +53,7 @@ module Padrino
           models.each do |model|
             @orm = default_orm ||
                    (uses_new_ui ? Padrino::Admin::Generators::PageModel.new(model, adapter, admin_model: @admin_model) : Padrino::Admin::Generators::Orm.new(model, adapter))
-            if @orm.name_plural == 'sessions'
-              raise Thor::Error, "An admin has its page for signing in at /sessions, so #{@orm.klass_name} can't have one there. Write a controller for it by hand, under another name."
-            end
+            stop_for_sessions_page(@orm.klass_name, @orm.name_plural)
 
             if options[:destroy]
               self.behavior = :revoke

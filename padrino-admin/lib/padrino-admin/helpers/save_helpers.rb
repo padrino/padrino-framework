@@ -166,13 +166,14 @@ module Padrino
           if info.enum?(column)
             # Sequel would store a name it is given as text, in a column of numbers too.
             names = info.enum_values(column)
-            return names[typed] if names.key?(typed)
+            return names[typed.to_s] if names.key?(typed.to_s)
+            return typed unless typed.nil? || typed.respond_to?(:to_sym) # what the database holds for a name, from the action
             return if typed.to_s.empty? && info.nullable?(column)
 
             problems[column] = pat(:choice_missing)
             return :keep
           end
-          if column == 'role' && record.is_a?(admin_model_obj) && access_control.roles.none? { |role| role.to_s == typed }
+          if column == 'role' && typed.is_a?(String) && record.is_a?(admin_model_obj) && access_control.roles.none? { |role| role.to_s == typed }
             problems[column] = pat(:choice_missing)
             return :keep
           end
@@ -180,8 +181,7 @@ module Padrino
           return typed unless typed.is_a?(String)
 
           if info.readable?(column, typed)
-            # A setter of the model's own can take other texts; those of the ORMs are in a module. A column can be called method.
-            return typed if info.text?(column) || ::Object.instance_method(:method).bind_call(record, "#{column}=").owner.is_a?(Class)
+            return typed if info.text?(column) || admin_own_setter?(record, column)
 
             text = typed.gsub(/\A[[:space:]]+|[[:space:]]+\z/, '')
             return if text.empty?
@@ -190,6 +190,13 @@ module Padrino
           end
 
           admin_save_invalid(record, column, typed, problems)
+        end
+
+        # Whether the project wrote the column's setter, which can take other texts: in the model or a concern. Those of the
+        # ORMs are in a module without a name, or with one that is no constant (Sequel) or this one. A column can be called method.
+        def admin_own_setter?(record, column)
+          owner = ::Object.instance_method(:method).bind_call(record, "#{column}=").owner
+          owner.is_a?(Class) || (/\A[A-Z][\w:]*\z/.match?(owner.name) && !owner.name.end_with?('::GeneratedAttributeMethods'))
         end
 
         def admin_save_invalid(record, column, typed, problems)

@@ -58,6 +58,7 @@ describe 'PageModel' do
     assert_equal 'id', named.call(count: :integer, id: :integer)
     assert_equal 'count', named.call(photo: :binary, active: :boolean, price: :decimal, count: :integer)
     assert_equal 'active', named.call(photo: :binary, active: :boolean)
+    assert_equal 'body', named.call(code: :uuid, body: :text)
   end
 
   it "should not name records by another one's key, also of a link that it can't describe" do
@@ -138,6 +139,20 @@ describe 'PageModel' do
     assert_equal %w[title essay], things.searchable_columns
     assert_equal %w[title format opens], things.sortable_columns
     assert_equal :time_field, things.field_type(things.columns.last.type)
+  end
+
+  it 'should list the short texts of a PostgreSQL table for Sequel, also beside a type that it does not know' do
+    model = Object.const_set(:PagedThing, Class.new(Sequel::Model(Sequel.mock(host: :postgres)[:things])))
+    texts = %i[name city phone].to_h { |name| [name, %w[string text]] }
+    [{}, { ref: [nil, 'uuid'] }].each do |other|
+      schema = { code: [nil, 'uuid'] }.merge(texts, other)
+      model.instance_variable_set(:@db_schema, schema.transform_values { |type, db_type| { type: type&.to_sym, db_type: db_type } })
+      things = Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel)
+      assert_equal 'name', things.display_column.name.to_s
+      assert_equal %w[name city phone], names(things.list_columns) & %w[name city phone]
+    end
+    model.instance_variable_set(:@db_schema, { name: { type: :string, db_type: 'varchar(20)' }, notes: { type: :string, db_type: 'text' } })
+    assert_equal %w[name], names(Padrino::Admin::Generators::PageModel.new('paged_thing', :sequel).list_columns)
   end
 
   # Active Record isn't loaded here.

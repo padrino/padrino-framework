@@ -90,9 +90,8 @@ class Parcel < Sequel::Model
     super
   end
 
-  def boxes=(value)
-    super(value == 'a dozen' ? 12 : value)
-  end
+  # As from a concern.
+  include(Object.const_set(:Boxed, Module.new { def boxes=(value) super(value == 'a dozen' ? 12 : value); end }))
 end
 
 # Its name is a parameter of a list too.

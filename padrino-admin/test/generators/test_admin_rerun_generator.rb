@@ -153,13 +153,35 @@ describe 'AdminRerun' do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
       end
 
-      it 'should add the missing lines at the end of input and keep a partial app.rb' do
-        FileUtils.mkdir_p("#{@project}/admin")
-        File.write("#{@project}/admin/app.rb", "# partial\n")
+      it 'should stop before writing anything when app.rb of another app is kept' do
+        capture_io { generate(:app, 'admin', "-r=#{@project}") }
+        ["# partial\n", File.read("#{@project}/admin/app.rb")].each do |app|
+          File.write("#{@project}/admin/app.rb", app)
+          before_run = snapshot
+          [[], ['n']].each do |answers|
+            _, err = capture_io { with_answers(*answers) { assert_raises(SystemExit) { generate(:admin_app, "--root=#{@project}") } } }
+            assert_match(%r{\Aadmin/app\.rb was kept, and it has no `register Padrino::Admin::Pages`}, err)
+            assert_equal before_run, snapshot
+          end
+        end
+      end
+
+      it 'should add the missing lines at the end of input to the app.rb of an admin' do
+        capture_io { generate(:admin_app, "--root=#{@project}") }
+        %w[config/apps.rb Gemfile].each { |file| File.write("#{@project}/#{file}", File.read("#{@project}/#{file}").gsub(/^.*(?:::Admin'|bcrypt).*\n/, '')) }
+        edit('admin/app.rb') { |content| content }
+        app = File.read("#{@project}/admin/app.rb")
         capture_io { with_answers { generate(:admin_app, "--root=#{@project}") } }
-        assert_equal "# partial\n", File.read("#{@project}/admin/app.rb")
+        assert_equal app, File.read("#{@project}/admin/app.rb")
         assert_match_in_file(%r{Padrino\.mount\('SampleProject::Admin'.*\.to\('/admin'\)}, "#{@project}/config/apps.rb")
         assert_match_in_file(/gem 'bcrypt'/, "#{@project}/Gemfile")
+      end
+
+      it 'should stop for a model named Session before writing anything' do
+        before_run = snapshot
+        _, err = capture_io { assert_raises(SystemExit) { generate(:admin_app, "--root=#{@project}", '-m=Session') } }
+        assert_match(%r{signing in at /sessions, so Session can't have one there}, err)
+        assert_equal before_run, snapshot
       end
 
       it 'should stop for a plain model after g app admin at the end of input' do

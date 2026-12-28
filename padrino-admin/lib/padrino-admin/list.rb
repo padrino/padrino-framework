@@ -63,7 +63,7 @@ module Padrino
       attr_reader :page
       # @return [Integer] How many records the search and the filters leave, or where counting stopped.
       attr_reader :total_count
-      # @return [String, nil] The text searched for.
+      # @return [String, nil] The text searched for, in a list with a search.
       attr_reader :query
       # @return [Array<Filter>] The columns the list can be narrowed by.
       attr_reader :filters
@@ -86,7 +86,7 @@ module Padrino
         @sortable_columns = allowed(sort)
         @searchable_columns = allowed(search)
         asked = List.clean(params)
-        @query = asked[:q]
+        @query = asked[:q] if searchable?
         @filters = @all.info ? allowed(filter).map { |column| build_filter(column, asked[:filter][column]) }.compact : []
         @state = @filters.find { |found| found.column == state.to_s && @all.info.state_names(state).any? }
         @default_sort = default_sort
@@ -132,7 +132,7 @@ module Padrino
 
       # @return [Boolean] Whether a search or a filter can leave records out of the list.
       def narrowed?
-        (searchable? && !@query.nil?) || applied_filters.any?
+        !@query.nil? || applied_filters.any?
       end
 
       # @param [String, Symbol] column
@@ -236,7 +236,7 @@ module Padrino
         return @state_counts = state_counts_of(Hash.new(0)) if others.any?(&:impossible?)
 
         filtered = others.reduce(@all) { |records, filter| records.where(filter.column => filter.value) }
-        return fetch(filtered, number) unless @query && searchable?
+        return fetch(filtered, number) unless @query
 
         begin
           fetch(filtered.search(@searchable_columns, @query), number)

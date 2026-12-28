@@ -40,7 +40,7 @@ module Padrino
         def admin_list_chips(model, list)
           filters = list.applied_filters
           applied = filters.to_h { |filter| [filter.column, filter.text] }
-          search = list.query if list.searchable?
+          search = list.query
           filters = [] if !search && filters == [list.state] && list.state_counts&.key?(list.state.text)
           chips = filters.map do |filter|
             { text: "#{admin_column_name(model, filter.column)}: #{admin_filter_value(filter)}", params: admin_list_params(page: nil, filter: applied.reject { |column, _| column == filter.column }) }

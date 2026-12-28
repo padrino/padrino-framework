@@ -65,7 +65,7 @@ module Shop
       %w[/broken /diaries /dispatch /reminders /desk /papers /raw].each { |path| role.allow path }
       RUBY
     end
-    edit 'admin/app.rb', '# set :admin_badges', "disable :show_exceptions\n    set :admin_badges, in_transit: 'primary' #"
+    edit 'admin/app.rb', '# set :admin_badges', "disable :show_exceptions\n    set :admin_badges, 'In Transit' => 'primary' #"
     # A public app that signs people in with the same model, and says its words with the helpers that it has had since before.
     edit 'app/app.rb', 'register Padrino::Helpers', "register Padrino::Helpers\n    register Padrino::Admin::AccessControl"
     File.write('app/controllers/join.rb', <<~'RUBY')
