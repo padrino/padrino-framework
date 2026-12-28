@@ -366,7 +366,7 @@ module Padrino
     ensure
       files = $LOADED_FEATURES.drop(count).grep(project_file_pattern)
       chain = loading_files.to_a
-      last = files.rindex { |file| path_excluded?(file) || left_alone?(file) }
+      last = files.rindex { |file| path_excluded?(file) }
       files.each_with_index do |file, index|
         by_another = last && index <= last
         if MTIMES.key?(file) && !by_another # an application that it mounted as well
@@ -428,10 +428,9 @@ module Padrino
     # load, and won't require it again. So those stay as well from then on, but for the ones that a reload loads itself.
     #
     def keep_requested
-      kept = requested_files.reject { |file| dependency?(file) || app_listed.include?(file) }
+      kept = (requested_files - listed_files(reloadable_apps)).reject { |file| dependency?(file) }
       kept.each { |file| kept_files[file] = MTIMES[file] || kept_time(file) }
       [MTIMES, loaders, chains, parts, requested_files].each { |list| kept.each { |file| list.delete(file) } }
-      @steady_files&.merge(kept)
     end
 
     # The files of the project that Ruby has loaded.

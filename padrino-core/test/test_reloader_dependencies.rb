@@ -2046,9 +2046,26 @@ describe 'Reloading models and other dependencies' do
         start
         assert_equal %w[invoice], bodies('/invoice')
         edit('services/invoice.rb', "'invoice'", "'paid'")
-        assert_equal %w[paid paidold], bodies('/invoice', '/billing')
+        assert_equal %w[paid], bodies('/invoice')
         edit('services/invoice.rb', "'paid'", "'late'")
-        assert_equal %w[paid paidold], bodies('/invoice', '/billing')
+        assert_equal('paidold', in_project { Rack::MockRequest.new(@front).get('/billing').body }) # ahead of the next look at the files
+        assert_equal(%w[services/invoice.rb], warnings { assert_equal %w[paid paidold], bodies('/invoice', '/billing') })
+      end
+
+      { 'lib' => 'lib/late.rb', 'the application' => 'app/helpers/late.rb' }.each do |place, file|
+        it "should reload a file of #{place}, also when a request was the first to require it" do
+          write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { $reloader_edit.call; ReloaderLate.label }\n")
+          $reloader_edit = -> { require write(file, "module ReloaderLate; def self.label; 'late'; end; end\n") }
+          write('app/controllers/note.rb', "ReloaderShop::App.get(:note) { require '#{@dir}/steady/note'; '' }\n")
+          write('steady/note.rb', '')
+          assert_equal ['late', ''], bodies('/late', '/note')
+          $reloader_edit = -> {}
+          skipped = warnings do
+            edit(file, "'late'", "'later'")
+            assert_equal %w[later invoiceold], bodies('/late', '/billing')
+          end
+          assert_empty skipped
+        end
       end
 
       it 'should keep what the excluded file leaves to autoload' do
@@ -3772,6 +3789,27 @@ describe 'Reloading models and other dependencies' do
         edit_order
         assert_equal %w[true new], bodies('/line', '/order')
       end
+    end
+
+    it 'should load what a gem of the project brought to a file of lib again' do
+      write('engines/shop/shop.rb', '')
+      write('engines/shop/state.rb', "require '#{@dir}/services/bill'\nmodule ReloaderState; def self.label; ReloaderBill.label; end; end\n")
+      write('services/bill.rb', "class ReloaderBill; def self.label; 'bill'; end; end\n")
+      write('lib/bills.rb', "require '#{@dir}/engines/shop/state'\nclass ReloaderBills; LABEL = ReloaderState.label; end\n")
+      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { ReloaderBills::LABEL }\n")
+      specs = { 'root' => @dir, 'shop' => "#{@dir}/engines/shop" }
+      Gem.stub(:loaded_specs, specs.transform_values { |folder| Struct.new(:full_gem_path).new(folder) }) do
+        require "#{@dir}/engines/shop/shop.rb"
+        Padrino::Reloader.lock!
+        start
+        assert_equal %w[bill], bodies('/bill')
+        edit_order
+        assert_equal %w[bill new], bodies('/bill', '/order')
+        edit('services/bill.rb', "'bill'", "'paid'")
+        assert_equal %w[paid new], bodies('/bill', '/order')
+      end
+    ensure
+      Object.send(:remove_const, :ReloaderState) if Object.const_defined?(:ReloaderState)
     end
 
     it 'should keep what a page needs together with a gem of the project' do
