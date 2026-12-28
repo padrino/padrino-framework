@@ -15,29 +15,30 @@ three output helpers worth mentioning: <tt>content_for</tt>, <tt>capture_html</t
 The content_for functionality supports capturing content and then rendering this into a different place
 such as within a layout. One such popular example is including assets onto the layout from a template:
 
-  # app/views/site/index.erb
-  ...
+  <%# app/views/site/index.erb %>
+  <%# ... %>
   <% content_for :assets do %>
     <%= stylesheet_link_tag 'index', 'custom' %>
   <% end %>
-  ...
+  <%# ... %>
 
 Added to a template, this will capture the includes from the block and allow them to be yielded into the layout:
 
-  # app/views/layout.erb
-  ...
+  <%# app/views/layouts/application.erb %>
   <head>
     <title>Example</title>
     <%= stylesheet_link_tag 'style' %>
     <%= yield_content :assets %>
   </head>
-  ...
+  <body>
+    <%= yield %>
+  </body>
 
 This will automatically insert the contents of the block (in this case a stylesheet include) into the
 location the content is yielded within the layout. You can also check if content exists for a block using
-<tt>content_for?(true)</tt> which returns true if content exists.
+<tt>content_for?(:assets)</tt> which returns true if content exists.
 
-The capture_html and the concat_content methods allow content to be manipulated and stored for use in building
+The capture_html and the concat_safe_content methods allow content to be manipulated and stored for use in building
 additional helpers accepting blocks or displaying information in a template. One example is the use of
 these in constructing a simplified 'form_tag' helper which accepts a block.
 
@@ -45,11 +46,11 @@ these in constructing a simplified 'form_tag' helper which accepts a block.
   def form_tag(url, options={}, &block)
     # ... truncated ...
     inner_form_html = capture_html(&block)
-    concat_content '<form>' + inner_form_html + '</form>'
+    concat_safe_content '<form>' + inner_form_html + '</form>'
   end
 
 This will capture the template body passed into the form_tag block and then append the content
-to the template through the use of <tt>concat_content</tt>. Note have been built to work for both haml and erb
+to the template through the use of <tt>concat_safe_content</tt>, which doesn't escape it: escape what your visitors wrote. Both have been built to work for both haml and erb
 templates using the same syntax.
 
 For more information on using output helpers, check out the guide for
@@ -87,15 +88,15 @@ Asset helpers are intended to help insert useful html onto a view template such 
 hyperlinks, mail_to links, images, stylesheets, javascript, import maps and preload links. An example
 of their uses would be on a simple view template:
 
-  # app/views/example.haml
-  ...
+  -# app/views/example.haml
+  -# ...
   %head
     = stylesheet_link_tag 'layout'
     = javascript_include_tag 'application'
     = preload_link_tag '/fonts/inter.woff2'
     = javascript_importmap_tag 'app', imports: { 'app' => 'app', 'chart' => 'https://cdn.example.com/chart.js' }
   %body
-    ...
+    -# ...
     = flash_tag :notice
     %p= link_to 'Blog', '/blog', class: 'example'
     %p Mail me at #{mail_to 'fake@faker.com', "Fake Email Link", cc: "test@demo.com"}
@@ -205,10 +206,10 @@ There is also an alias for escape_html called <tt>h</tt> for even easier usage w
 Format helpers also includes a number of useful text manipulation functions such as <tt>simple_format</tt>,
 <tt>pluralize</tt>, <tt>word_wrap</tt>, <tt>truncate</tt> and <tt>truncate_words</tt>.
 
-  simple_format("hello\nworld") # => "<p>hello<br/>world</p>"
+  simple_format("hello\nworld") # => "<p>hello\n<br />world</p>"
   pluralize(2, 'person') => '2 people'
-  word_wrap('Once upon a time', line_width: 8) => "Once upon\na time"
-  truncate("Once upon a time in a world far far away", length: 8) => "Once upon..."
+  word_wrap('Once upon a time', line_width: 8) => "Once\nupon a\ntime"
+  truncate("Once upon a time in a world far far away", length: 8) => "Once ..."
   truncate_words("Once upon a time in a world far far away", length: 4) => "Once upon a time..."
 
 These helpers can be invoked from any route or view within your application.
@@ -223,11 +224,11 @@ This plugin also has support for useful additions such as partials (with support
 
 Using render plugin helpers is extremely simple. If you want to render an erb template in your view path:
 
-  render :erb, 'path/to/erb/template'
+  render :erb, :'path/to/erb/template'
 
 or using haml templates works just as well:
 
-  render :haml, 'path/to/haml/template'
+  render :haml, :'path/to/haml/template'
 
 There is also a method which renders the first view matching the path and removes the need to define an engine:
 
@@ -235,8 +236,8 @@ There is also a method which renders the first view matching the path and remove
 
 Finally, we have the all-important partials support for rendering mini-templates onto a page:
 
-  partial 'photo/_item', object: @photo, locals: { foo: 'bar' }
-  partial 'photo/_item', collection: @photos
+  partial 'photo/item', object: @photo, locals: { foo: 'bar' }
+  partial 'photo/item', collection: @photos
 
 For more information on using the render and partial helpers, check out the guide for
 {Padrino Helpers}[http://padrinorb.com/guides/application-helpers/render-helpers/].
