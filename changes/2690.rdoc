@@ -1,1 +1,1 @@
-- FIX #2690 `padrino g admin -a second -d` leaves what another admin of the project still needs: its account model with the migration and test, its `db/seeds.rb` and the `activesupport` gem (@nesquena)
+- FIX #2690 `padrino g admin -a second -d` leaves what another admin of the project still needs: the model that signs in to it, with its migration and test, a `db/seeds.rb` that names that model, and the `activesupport` gem (@nesquena)
