@@ -2721,7 +2721,7 @@ describe 'Reloading models and other dependencies' do
         write('lib/early.rb', "\nReloaderNowhere\n")
         error = assert_raises(NameError) { visit('/order') }
         assert_equal :ReloaderNowhere, error.name
-        assert_match(%r{\A#{@dir}/lib/early.rb:2:}, error.backtrace.first)
+        assert_match(%r{\A#{@dir}/lib/early.rb:2:}, error.backtrace.grep_v(%r{\Aorg/jruby}).first)
       end
 
       %w[app/controllers/early.rb lib/early.rb].each do |early|
