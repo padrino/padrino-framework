@@ -73,9 +73,8 @@ class Parcel < ActiveRecord::Base
   before_destroy { throw(:abort, errors.add(:base, 'It is on its way')) if title == 'Sent' }
   after_save { self.class.connection.execute("INSERT INTO pages (title, slug) VALUES (#{code})") if title == 'Logged' }
 
-  def boxes=(value)
-    super(value == 'a dozen' ? 12 : value)
-  end
+  # As from a concern.
+  include(Object.const_set(:Boxed, Module.new { def boxes=(value) super(value == 'a dozen' ? 12 : value); end }))
 end
 
 # Its name is a parameter of a list too.

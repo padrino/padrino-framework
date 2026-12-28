@@ -155,7 +155,7 @@ describe 'AdminRerun' do
 
       it 'should stop before writing anything when app.rb of another app is kept' do
         capture_io { generate(:app, 'admin', "-r=#{@project}") }
-        ["# partial\n", File.read("#{@project}/admin/app.rb")].each do |app|
+        ["# partial\n", "# register Padrino::Admin::Pages\n", File.read("#{@project}/admin/app.rb")].each do |app|
           File.write("#{@project}/admin/app.rb", app)
           before_run = snapshot
           [[], ['n']].each do |answers|

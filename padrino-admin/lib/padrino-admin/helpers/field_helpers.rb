@@ -153,9 +153,11 @@ module Padrino
         # are all that it sent.
         #
         # @return [String]
-        #   A list in JSON, such as <tt>["post[title]"]</tt>, empty for a page that was opened.
+        #   A list in JSON, such as <tt>["post[title]"]</tt>, or +false+ for a page that was opened.
         #
         def admin_sent_fields
+          return 'false' if request.get?
+
           names = admin_changed_fields || request.POST.flat_map do |name, value|
             case value
             when Hash then value.keys.map { |field| "#{name}[#{field}]" }

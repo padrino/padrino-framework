@@ -196,10 +196,10 @@ module ShopHelpers
   # Sends +form+ with what was +typed+, by name. Returns the response.
   def submit(form, typed = {}, role = 'admin', env = {})
     pairs = fields(form).reject { |name, _| typed.key?(name) }
-    if form.key?('data-sent') && form.at_css('[name=_method]')
+    if form.key?('data-sent')
       # What application.js does: it says what somebody changed.
       shown = form.css('[name]:not([type=hidden])').map { |field| field['name'] }
-      changed = JSON.parse(form['data-sent']) | typed.keys.map(&:to_s) | (pairs.map(&:first).grep(/\[/) - shown)
+      changed = (JSON.parse(form['data-sent']) || []) | typed.keys.map(&:to_s) | (pairs.map(&:first).grep(/\[/) - shown)
       pairs << ['changed_fields', JSON.generate(changed)]
     end
     pairs += typed.flat_map { |name, value| [value].flatten.map { |one| [name, one] } }

@@ -55,7 +55,7 @@ module Padrino
         # Stops when the app.rb that was kept is that of another app: the pages of an admin wouldn't load.
         #
         def stop_for_app_without_pages(first_install)
-          return if line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::Pages\b/)
+          return if line_in_file?(destination_root(@admin_path, 'app.rb'), /^[^#\n]*\bPadrino::Admin::Pages\b/)
 
           remove_admin_ui(@admin_path) if first_install
           raise Thor::Error, "#{@admin_path}/app.rb was kept, and it has no `register Padrino::Admin::Pages`, which an admin needs. Run the generator " \

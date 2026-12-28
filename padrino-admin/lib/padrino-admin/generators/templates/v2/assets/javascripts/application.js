@@ -91,8 +91,9 @@
     Array.prototype.forEach.call(editForm.elements, function (field) { if (!field.matches('fieldset, :disabled')) fresh.appendChild(field.cloneNode(true)); });
     HTMLFormElement.prototype.reset.call(fresh); /* a button can be named reset */
     var came = new FormData(fresh);
-    var again = JSON.parse(editForm.getAttribute('data-sent')); /* the fields that this page answers, none when it was opened */
-    var saved = again && again.length ? null : values(fresh);
+    var sent = JSON.parse(editForm.getAttribute('data-sent')); /* on the answer to a save the fields that it called changed, false on a page that was opened */
+    var again = sent || [];
+    var saved = again.length ? null : values(fresh);
     /* The form says which fields somebody changed, for admin_save: a saved record keeps the rest, such as what a field can't
        show, and what somebody else saved since. One that was changed and put back counts: after Back, the record can have the
        change already. So does one with hidden inputs alone, whose value is the page's own, and on the answer to a save, such
@@ -119,12 +120,12 @@
       });
     };
     editForm.addEventListener('formdata', function (event) {
-      if (sending === editForm && again) event.formData.append('changed_fields', JSON.stringify(changed(event.formData)));
+      if (sending === editForm && sent !== null) event.formData.append('changed_fields', JSON.stringify(changed(event.formData)));
     });
     /* After Back or a reload a browser restores fields as they were, each one others, and also those that nobody changed:
        over what was saved since. So the page notes which were changed as it is left, and puts the others back. The answer to
        a save has no note: a new state would make its reload a request without the form. */
-    if (again && !again.length) {
+    if (sent === false) {
       var visit = (history.state && history.state.adminForm) || 'admin-form-' + Date.now() + Math.random();
       var mark = function () { history.replaceState(Object.assign({}, history.state, { adminForm: visit }), ''); };
       mark();

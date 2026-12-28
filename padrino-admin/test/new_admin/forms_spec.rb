@@ -526,9 +526,18 @@ describe 'A form' do
     end
   end
 
+  it 'tells the answer to a save that changed nothing from a page that was opened' do
+    add :pages, title: 'P', body: 'old' # without the slug that it needs
+    %w[new edit/1].each do |path|
+      form = visit("/admin/pages/#{path}").at_css('form.admin-form')
+      assert_equal 'false', form['data-sent']
+      assert_equal 200, submit(form).status
+      assert_equal '[]', shown.at_css('form.admin-form')['data-sent']
+    end
+  end
+
   it 'names what the request sent, also outside the model and in odd bytes' do
     form = visit('/admin/pages/new').at_css('form.admin-form')
-    assert_equal '[]', form['data-sent']
     token = CGI.escape(form.at_css('[name=authenticity_token]')['value'])
     browser.post('/admin/pages/create', "page[slug]=&page[a%22%3Cb%3E]=1&page[tags][]=1&tag_ids[]=2&page[%FF]=3&other=4&authenticity_token=#{token}")
     assert_equal ['page[slug]', 'page[a"<b>]', 'page[tags]', "page[\uFFFD]", 'tag_ids[]'], JSON.parse(shown.at_css('form.admin-form')['data-sent'])
