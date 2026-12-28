@@ -829,7 +829,9 @@ module Padrino
       #   builder_instance(@account, nested: { ... }) => <FormBuilder>
       #
       def builder_instance(object, options = {})
-        default_builder = respond_to?(:settings) && settings.default_builder || 'StandardFormBuilder'
+        # A plain Sinatra app with +helpers Padrino::Helpers+ doesn't have the setting.
+        default_builder = settings.default_builder if respond_to?(:settings) && settings.respond_to?(:default_builder)
+        default_builder ||= 'StandardFormBuilder'
         builder_class = options.delete(:builder) || default_builder
         builder_class = Padrino::Helpers::FormBuilder.const_get(builder_class) if builder_class.is_a?(String)
         builder_class.new(self, object, options)

@@ -66,6 +66,18 @@ describe 'FormBuilder' do
       end
     end
 
+    it 'should work in a Sinatra app that includes the helpers' do
+      user = @user
+      app = Class.new(Sinatra::Base) do
+        set :host_authorization, {}
+        helpers Padrino::Helpers
+        get('/') { form_for(user, '/register') { |f| f.text_field(:first_name) + fields_for(user) { 'Demo' } } }
+      end
+      response = Rack::MockRequest.new(app).get('/')
+      assert_equal 200, response.status, response.errors
+      assert_html_has_tag(response.body.html_safe, 'form input', type: 'text', name: 'user[first_name]')
+    end
+
     it 'should display correct form html with fake object' do
       actual_html = form_for(:markup_user, '/register', id: 'register', "accept-charset": 'UTF-8', method: 'post') { |f| f.text_field :username }
       assert_html_has_tag(actual_html, 'form', "accept-charset": 'UTF-8', action: '/register', id: 'register', method: 'post')
