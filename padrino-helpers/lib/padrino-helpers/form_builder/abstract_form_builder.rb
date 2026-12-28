@@ -35,36 +35,36 @@ module Padrino
         end
 
         def hidden_field(field, options = {})
-          @template.hidden_field_tag field_name(field), default_options(field, options)
+          @template.hidden_field_tag field_name(field), text_input_options(field, options)
         end
 
         def text_field(field, options = {})
-          @template.text_field_tag field_name(field), default_options(field, options)
+          @template.text_field_tag field_name(field), text_input_options(field, options)
         end
 
         def number_field(field, options = {})
-          @template.number_field_tag field_name(field), default_options(field, options)
+          @template.number_field_tag field_name(field), text_input_options(field, options)
         end
 
         def range_field(field, options = {})
-          @template.range_field_tag field_name(field), default_options(field, options)
+          @template.range_field_tag field_name(field), text_input_options(field, options)
         end
 
         def telephone_field(field, options = {})
-          @template.telephone_field_tag field_name(field), default_options(field, options)
+          @template.telephone_field_tag field_name(field), text_input_options(field, options)
         end
         alias phone_field telephone_field
 
         def email_field(field, options = {})
-          @template.email_field_tag field_name(field), default_options(field, options)
+          @template.email_field_tag field_name(field), text_input_options(field, options)
         end
 
         def search_field(field, options = {})
-          @template.search_field_tag field_name(field), default_options(field, options)
+          @template.search_field_tag field_name(field), text_input_options(field, options)
         end
 
         def url_field(field, options = {})
-          @template.url_field_tag field_name(field), default_options(field, options)
+          @template.url_field_tag field_name(field), text_input_options(field, options)
         end
 
         def text_area(field, options = {})
@@ -72,7 +72,7 @@ module Padrino
         end
 
         def password_field(field, options = {})
-          @template.password_field_tag field_name(field), default_options(field, options)
+          @template.password_field_tag field_name(field), text_input_options(field, options)
         end
 
         def select(field, options = {})
@@ -101,7 +101,9 @@ module Padrino
 
         def radio_button(field, options = {})
           options = default_options(field, options)
-          options[:checked] = true if is_checked?(field, options)
+          # An attribute that is false isn't written, and the browser would send "on".
+          options[:value] = 'false' if options[:value] == false
+          options[:checked] = true if radio_checked?(field, options)
           options[:id] = field_id(field, options[:value])
           @template.radio_button_tag field_name(field), options
         end
@@ -122,31 +124,31 @@ module Padrino
         end
 
         def datetime_field(field, options = {})
-          @template.datetime_field_tag field_name(field), default_options(field, options)
+          @template.datetime_field_tag field_name(field), text_input_options(field, options)
         end
 
         def datetime_local_field(field, options = {})
-          @template.datetime_local_field_tag field_name(field), default_options(field, options)
+          @template.datetime_local_field_tag field_name(field), text_input_options(field, options)
         end
 
         def date_field(field, options = {})
-          @template.date_field_tag field_name(field), default_options(field, options)
+          @template.date_field_tag field_name(field), text_input_options(field, options)
         end
 
         def month_field(field, options = {})
-          @template.month_field_tag field_name(field), default_options(field, options)
+          @template.month_field_tag field_name(field), text_input_options(field, options)
         end
 
         def week_field(field, options = {})
-          @template.week_field_tag field_name(field), default_options(field, options)
+          @template.week_field_tag field_name(field), text_input_options(field, options)
         end
 
         def time_field(field, options = {})
-          @template.time_field_tag field_name(field), default_options(field, options)
+          @template.time_field_tag field_name(field), text_input_options(field, options)
         end
 
         def color_field(field, options = {})
-          @template.color_field_tag field_name(field), default_options(field, options)
+          @template.color_field_tag field_name(field), text_input_options(field, options)
         end
 
         ##
@@ -246,14 +248,17 @@ module Padrino
         # Builds a group of labels for radios or checkboxes.
         #
         def labeled_group(field, options = {})
-          options = { id: field_id(field), selected: field_value(field) }.update(options)
+          field_choice = field_value(field)
+          boolean_choice = TagHelpers.boolean_digit(field_choice) if options[:selected].nil?
+          options = { id: field_id(field), selected: field_choice }.update(options)
           options.update(error_class(field)) { |_, *values| values.compact.join(' ') }
+          variants = variants_for_group(options)
           selected_values = resolve_checked_values(field, options)
-          variants_for_group(options).inject(SafeBuffer.new) do |html, (caption, value)|
+          selected_values += [boolean_choice] if boolean_choice && variants.none? { |_, value| checked_value?(value, selected_values) }
+          variants.inject(SafeBuffer.new) do |html, (caption, value)|
             text = TagHelpers.value_to_s(value)
             variant_id = "#{options[:id]}_#{text}"
-            checked = selected_values.any? { |selected| selected == text || TagHelpers.decimal_equal?(selected, value) }
-            attributes = { value: text, id: variant_id, checked: checked }
+            attributes = { value: text, id: variant_id, checked: checked_value?(value, selected_values) }
             caption = yield(attributes) << ' ' << caption
             html << @template.label_tag("#{field_name(field)}[]", for: variant_id, caption: caption)
           end
@@ -268,9 +273,26 @@ module Padrino
           [TagHelpers.value_to_s(options[:value]), 'true'].include?(TagHelpers.value_to_s(value)) || TagHelpers.decimal_equal?(value, options[:value])
         end
 
+        ##
+        # Whether the radio button stands for the value of the field.
+        # A browser keeps the last checked button, so only the one that matches may be checked.
+        #
+        def radio_checked?(field, options)
+          return false if options.key?(:checked)
+
+          value = field_value(field)
+          texts = [TagHelpers.value_to_s(value), TagHelpers.boolean_digit(value)]
+          texts.include?(TagHelpers.value_to_s(options[:value])) || TagHelpers.decimal_equal?(value, options[:value])
+        end
+
+        def checked_value?(value, selected_values)
+          text = TagHelpers.value_to_s(value)
+          selected_values.any? { |selected| TagHelpers.value_to_s(selected) == text || TagHelpers.decimal_equal?(selected, value) }
+        end
+
         def variants_for_group(options)
           if (variants = options[:options])
-            variants.map { |caption, value| [TagHelpers.value_to_s(caption), value || caption] }
+            variants.map { |caption, value| [TagHelpers.value_to_s(caption), value.nil? ? caption : value] }
           elsif (collection = options[:collection])
             collection.map { |variant| field_values(variant, options) }
           else
@@ -279,7 +301,8 @@ module Padrino
         end
 
         def resolve_checked_values(field, options)
-          selected_values = Array(options[:selected] || field_value(field))
+          selected = options[:selected]
+          selected_values = TagHelpers.wrap_values(selected.nil? ? field_value(field) : selected)
           if options[:collection]
             _, id_method = *field_methods(options)
             selected_values.map do |value|
@@ -324,6 +347,16 @@ module Padrino
         def error_class(field)
           error = @object.errors[field] if @object.respond_to?(:errors)
           error.nil? || error.empty? ? {} : { class: 'invalid' }
+        end
+
+        ##
+        # Returns the default options of an input that sends its value as text.
+        #
+        def text_input_options(field, options)
+          attributes = default_options(field, options)
+          # An attribute that is false isn't written, so the form would send an empty value back.
+          attributes[:value] = 'false' if attributes[:value] == false && !options.key?(:value)
+          attributes
         end
 
         def default_options(field, options, defaults = {})

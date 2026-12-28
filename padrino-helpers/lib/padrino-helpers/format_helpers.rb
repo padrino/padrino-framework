@@ -237,8 +237,8 @@ module Padrino
       #   1 min, 30 secs <-> 44 mins, 29 secs                                     # => [2..44] minutes
       #   44 mins, 30 secs <-> 89 mins, 29 secs                                   # => about 1 hour
       #   89 mins, 29 secs <-> 23 hrs, 59 mins, 29 secs                           # => about [2..24] hours
-      #   23 hrs, 59 mins, 29 secs <-> 47 hrs, 59 mins, 29 secs                   # => 1 day
-      #   47 hrs, 59 mins, 29 secs <-> 29 days, 23 hrs, 59 mins, 29 secs          # => [2..29] days
+      #   23 hrs, 59 mins, 29 secs <-> 41 hrs, 59 mins, 29 secs                   # => 1 day
+      #   41 hrs, 59 mins, 30 secs <-> 29 days, 23 hrs, 59 mins, 29 secs          # => [2..29] days
       #   29 days, 23 hrs, 59 mins, 30 secs <-> 59 days, 23 hrs, 59 mins, 29 secs # => about 1 month
       #   59 days, 23 hrs, 59 mins, 30 secs <-> 1 yr minus 1 sec                  # => [2..12] months
       #   1 yr <-> 1 yr, 3 months                                                 # => about 1 year
@@ -312,8 +312,8 @@ module Padrino
           when 2..44             then [:x_minutes,      { count: distance_in_minutes }]
           when 45..89            then [:about_x_hours,  { count: 1 }]
           when 90..1439          then [:about_x_hours,  { count: (distance_in_minutes.to_f / 60.0).round }]
-          when 1440..2529        then [:x_days,         { count: 1 }]
-          when 2530..43_199      then [:x_days,         { count: (distance_in_minutes.to_f / 1440.0).round }]
+          when 1440..2519        then [:x_days,         { count: 1 }]
+          when 2520..43_199      then [:x_days,         { count: (distance_in_minutes.to_f / 1440.0).round }]
           when 43_200..86_399    then [:about_x_months, { count: 1 }]
           when 86_400..525_599   then [:x_months,       { count: (distance_in_minutes.to_f / 43_200.0).round }]
           else
@@ -407,7 +407,7 @@ module Padrino
 
       JS_ESCAPE_MAP = {
         '\\' => '\\\\',
-        '</' => '<\/',
+        '<' => '<\\',
         "\r\n" => '\n',
         "\n" => '\n',
         "\r" => '\n',
@@ -416,7 +416,9 @@ module Padrino
         '`' => '\\`',
         '$' => '\\$'
       }.freeze
-      JS_ESCAPE_REGEXP = %r{(\\|</|\r\n|[\n\r"'`$])}.freeze
+      # The "<" itself stays, so that a template still escapes it. Browsers give "</", "<!--" and "<script" a meaning
+      # inside an inline script, so those get a backslash, which JavaScript drops.
+      JS_ESCAPE_REGEXP = %r{(\\|<(?=/|!--|(?i:script))|\r\n|[\n\r"'`$])}.freeze
 
       JS_UTF8_ESCAPE_MAP = {
         "\u2028" => '\u2028',
@@ -434,6 +436,7 @@ module Padrino
       #
       # @example
       #   js_escape_html("<h1>Hey</h1>")
+      #   # => '<h1>Hey<\/h1>'
       #
       def js_escape_html(html_content)
         return '' unless html_content
