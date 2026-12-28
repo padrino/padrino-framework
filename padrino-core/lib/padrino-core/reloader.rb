@@ -1103,6 +1103,8 @@ module Padrino
     def lend(constants)
       files = RECORDS.synchronize { borrowed_files.to_a }
       constants.each { |constant| lent[constant.path] ||= constant.file if files.include?(constant.file) }
+      # On a server with fibers (Falcon) one that needs such a file while another loads it would stop their thread for good.
+      return take_back if Fiber.respond_to?(:scheduler) && Fiber.scheduler
       take_back if reloading? # what a file that failed had defined is still in there; otherwise another request may load it
       each_lent do |namespace, name, file|
         module_call(namespace, :autoload, name, file) if File.file?(file) && !module_call(namespace, :const_defined?, name, false)
@@ -1265,6 +1267,7 @@ module Padrino
           autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq) unless file == __FILE__
           next
         end
+        next unless module_call(namespace, :const_defined?, name, false) # its file loads now, elsewhere: Ruby would wait for that
         value = get.bind_call(namespace, name, false)
         named = ::Module === value && name_of.bind_call(value) == path
         all_constants(value, "#{path}::", found, within: within, names: names) if named && !::Object.equal?(value) && (within.nil? || within.match?(file))

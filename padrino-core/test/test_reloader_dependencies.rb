@@ -1,4 +1,5 @@
 require_relative 'helper'
+require_relative 'fiber_scheduler'
 require 'open3'
 require 'tmpdir'
 
@@ -1400,8 +1401,13 @@ describe 'Reloading models and other dependencies' do
 
     # Sends a request, a minute after the last one.
     def visit(path, app = @front)
+      a_minute_later { Rack::MockRequest.new(app).get(path) }
+    end
+
+    # Runs the block, which can send several requests at once.
+    def a_minute_later(&block)
       @minutes = @minutes.to_i + 1
-      Time.stub(:now, Time.now + (@minutes * 60)) { in_project { Rack::MockRequest.new(app).get(path) } }
+      Time.stub(:now, Time.now + (@minutes * 60)) { in_project(&block) }
     end
 
     def bodies(*paths)
@@ -2051,6 +2057,39 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
       end
 
+      it 'should not stop a server with fibers when one needs what another one loads' do
+        skip 'needs a fiber scheduler that CRuby runs a Queue through' unless RUBY_ENGINE == 'ruby' && Fiber.respond_to?(:set_scheduler)
+        $reloader_waits = nil
+        edit('services/document.rb', 'class', "$reloader_waits&.pop\nclass")
+        write('app/controllers/names.rb', "ReloaderShop::App.get(:names) { ReloaderDocument.name rescue 'missing' }\n")
+        assert_equal %w[invoiceold ReloaderDocument], bodies('/billing', '/names')
+        edit_order
+        $reloader_waits = Thread::Queue.new
+        scheduler = ServingFiberScheduler.new
+        answers = []
+        server = nil
+        finished = a_minute_later do
+          server = Thread.new do
+            Fiber.set_scheduler(scheduler)
+            reload, other = %w[/billing /names].map do |path|
+              Fiber.schedule { answers << Rack::MockRequest.new(@front).get(path).body }
+            end
+            assert reload.alive? # it waits in the middle of that file
+            assert_equal %w[missing], answers
+            $reloader_waits << 1
+            scheduler.run_until { !reload.alive? && !other.alive? }
+          ensure
+            Fiber.set_scheduler(nil)
+          end
+          server.join(20)
+        end
+        assert finished, 'the thread waits for a file that one of its own fibers loads'
+        assert_equal %w[missing invoicenew], answers
+      ensure
+        server&.kill
+        $reloader_waits = nil
+      end
+
       it 'should find a class that moves from one of them to the models' do
         write('models/document.rb', "class ReloaderDocument; TITLE = 'moved '; end\n")
         write('services/document.rb', "class ReloaderPaper < ReloaderOrder; end\n")
@@ -2378,6 +2417,26 @@ describe 'Reloading models and other dependencies' do
         loads = Padrino::Reloader.loads
         assert_equal %w[two], bodies('/bill')
         assert_equal loads, Padrino::Reloader.loads
+      end
+
+      it 'should answer while a thread still loads what the project leaves to autoload' do
+        $reloader_started, $reloader_waits = Array.new(2) { Queue.new }
+        write('lib/report.rb', "autoload :ReloaderReport, '#{@dir}/reports/report'\n")
+        write('reports/report.rb', "$reloader_started << 1\n$reloader_waits.pop\nPadrino.require_dependencies('#{@dir}/reports/part.rb')\nclass ReloaderReport; end\n")
+        write('reports/part.rb', "class ReloaderPart; end\n")
+        start
+        report = Thread.new { require "#{@dir}/reports/report" }
+        $reloader_started.pop
+        first = nil
+        finished = a_minute_later { (first = Thread.new { Rack::MockRequest.new(@front).get('/order').body }).join(20) }
+        assert finished, 'the first request waits for the file that the thread loads'
+        assert_equal 'old', first.value
+        $reloader_waits << 1
+        assert report.join(20)
+        %i[ReloaderReport ReloaderPart].each { |name| assert Object.const_defined?(name), name }
+      ensure
+        [report, first].compact.each(&:kill)
+        $reloader_started = $reloader_waits = nil
       end
 
       it 'should reload a file that a request had required when another one reloads the code' do
