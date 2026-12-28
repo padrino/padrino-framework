@@ -86,6 +86,12 @@ module Padrino
 
           store_component_choice(:admin_renderer, tmp_ext)
 
+          # Removing an admin leaves what another one needs: the gem, and the accounts if it has the same.
+          others = options[:destroy] ? Dir[destination_root('*', 'app.rb')] - [destination_root(@admin_path, 'app.rb')] : []
+          others.select! { |file| line_in_file?(file, /Padrino::Admin::AccessControl/) }
+          shared_accounts = others.any? { |file| line_in_file?(file, /\b#{@model_name}\b/) }
+          say "Another admin uses #{@model_name}: its model, migration and seeds stay.", :yellow if shared_accounts
+
           self.behavior = :revoke if options[:destroy]
 
           empty_directory destination_root(@admin_path)
@@ -112,7 +118,7 @@ module Padrino
           params << '-s' if options[:skip_migration]
           params << '-d' if options[:destroy]
 
-          Padrino::Generators::Model.start(params) if options[:destroy] || !model_exists
+          Padrino::Generators::Model.start(params) if (options[:destroy] && !shared_accounts) || !model_exists
           column = Struct.new(:name, :type)
           columns = %i[id name surname email].map { |col| column.new(col) }
           column_fields = [
@@ -134,7 +140,7 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists
+          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_accounts
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')
@@ -142,7 +148,7 @@ module Padrino
           if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
             run "mv #{seed_destination} #{seed_backup}"
           end
-          template 'templates/account/seeds.rb.tt', seed_destination
+          template 'templates/account/seeds.rb.tt', seed_destination unless shared_accounts
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -166,7 +172,7 @@ module Padrino
             require_dependencies('bcrypt') unless line_in_file?(gemfile, /^\s*gem[\s(]+['"]bcrypt['"]/)
           end
 
-          require_dependencies 'activesupport', version: '>= 6.0' if options[:destroy] || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
+          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && others.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
 
           # A nicer select box.
           # TODO FIXME This doesn't make much sense in here. Review.

@@ -23,6 +23,35 @@ describe 'AdminAppGenerator' do
       refute_path_exists "#{@apptmp}/sample_project/admin"
     end
 
+    %w[activerecord sequel mongoid].each do |orm|
+      it "should leave what the first admin needs when it removes a second one with #{orm}" do
+        project = "#{@apptmp}/sample_project"
+        files = -> { Dir["#{project}/**/*"].select { |file| File.file?(file) }.to_h { |file| [file, File.binread(file)] } }
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        before = files.call
+        capture_io { generate(:admin_app, '-a=team_desk', "--root=#{project}") }
+        refute_equal before.keys, files.call.keys
+        out, = capture_io { generate(:admin_app, '-a=team_desk', '-d', "--root=#{project}") }
+        assert_equal before, files.call
+        assert_includes out, 'Another admin uses Account: its model, migration and seeds stay.'
+        out, = capture_io { generate(:admin_app, '-d', "--root=#{project}") }
+        assert_no_file_exists("#{project}/models/account.rb")
+        refute_includes out, 'Another admin'
+      end
+    end
+
+    it 'should remove the accounts of a second admin that has its own' do
+      project = "#{@apptmp}/sample_project"
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      capture_io { generate(:admin_app, "--root=#{project}") }
+      capture_io { generate(:admin_app, '-a=team_desk', '-m=Member', "--root=#{project}") }
+      capture_io { generate(:admin_app, '-a=team_desk', '-m=Member', '-d', "--root=#{project}") }
+      assert_no_file_exists("#{project}/models/member.rb")
+      assert_file_exists("#{project}/models/account.rb")
+      assert_match_in_file(/^gem 'activesupport'/, "#{project}/Gemfile")
+    end
+
     it 'should stop without writing anything in an api project' do
       capture_io { generate(:project, 'sample_project', '--api', '-d=sequel', "--root=#{@apptmp}") }
       apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
