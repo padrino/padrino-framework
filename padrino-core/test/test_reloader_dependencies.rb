@@ -2024,6 +2024,19 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should let a server build the application again while the code is broken, and answer once it is repaired' do
+      start
+      edit('app/controllers/order.rb', 'ReloaderShop', "end\nReloaderShop")
+      assert_raises(SyntaxError) { visit('/order') }
+      front = in_project { Padrino.application }
+      2.times { assert_raises(SyntaxError) { visit('/order', front) } }
+      edit('app/controllers/order.rb', "end\nReloaderShop", 'ReloaderShop')
+      assert_equal 'old', visit('/order', front).body
+      assert_equal %w[old], bodies('/order')
+      edit_order
+      assert_equal 'new', visit('/order', front).body
+    end
+
     describe 'when a step of the reload fails without a file that only a request had required' do
       before do
         $reloader_rates = nil
@@ -2498,6 +2511,21 @@ describe 'Reloading models and other dependencies' do
             assert_equal [to, "invoice#{to}"], bodies('/order', '/billing')
           end
         end
+      end
+
+      it 'should show the error of a file of lib, also when a request was the first to require it' do
+        write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { $reloader_edit.call; require '#{@dir}/steady/later'; ReloaderLater.label }\n")
+        $reloader_edit = lambda do
+          write('steady/later.rb', "require '#{@dir}/lib/late'\nmodule ReloaderLater; def self.label; ReloaderLate.label; end; end\n")
+          write('lib/late.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
+        end
+        assert_equal %w[late], bodies('/later')
+        $reloader_edit = -> {}
+        assert_equal %w[late old], bodies('/later', '/order')
+        edit('lib/late.rb', 'class', "raise 'broken'\nclass")
+        assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message
+      ensure
+        Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
       end
 
       it 'should not give one to a file of lib that goes on without it as at a restart' do
@@ -4446,6 +4474,34 @@ describe 'Reloading models and other dependencies' do
         edit_order
         assert_equal %w[true new], bodies('/line', '/order')
       end
+    end
+
+    it 'should leave a gem of the project as it is when a file that a page needs with it fails' do
+      write('engines/shop/shop.rb', '')
+      write('engines/shop/state.rb', "require '#{@dir}/services/bill'\nmodule ReloaderState; def self.check(ready); ready || raise('not ready'); end; end\n")
+      write('engines/shop/table.rb', "module ReloaderTable; end\n")
+      write('services/bill.rb', "class ReloaderBill; def self.label; 'bill'; end; end\n")
+      write('app/controllers/bill.rb', "ReloaderShop::App.get(:bill) { require '#{@dir}/engines/shop/state'; ReloaderState.check(true); ReloaderBill.label }\n")
+      specs = { 'root' => @dir, 'shop' => "#{@dir}/engines/shop" }
+      Gem.stub(:loaded_specs, specs.transform_values { |folder| Struct.new(:full_gem_path).new(folder) }) do
+        require "#{@dir}/engines/shop/shop.rb"
+        Padrino::Reloader.lock!
+        start
+        assert_equal %w[bill], bodies('/bill')
+        state = ReloaderState
+        Padrino.logger = Logger.new(log = StringIO.new)
+        edit('services/bill.rb', 'class', "require '#{@dir}/engines/shop/table'\nReloaderState.check(false)\nclass")
+        assert_equal %w[old], bodies('/order')
+        assert_same state, ReloaderState
+        table = ReloaderTable
+        assert_equal ["#{@dir}/services/bill.rb"], log.string.scan(/Couldn't load (.*?):/).flatten
+        edit('services/bill.rb', 'check(false)', 'check(true)')
+        assert_equal %w[bill], bodies('/bill')
+        assert_same table, ReloaderTable
+      end
+    ensure
+      Padrino.logger = nil
+      %i[ReloaderState ReloaderTable].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
     end
 
     { 'an initializer loaded' => ->(files) { initializer("Padrino.require_dependencies('#{files}')\n") },

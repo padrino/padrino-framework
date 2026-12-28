@@ -138,6 +138,7 @@ module Padrino
       def call(env)
         Reloader.request(@cooldown) do
           @lock.synchronize { rebuild } unless @loads == Reloader.loads || Reloader.failed?
+          Reloader.raise_error if @wrapped.nil?
           begin
             @wrapped.call(env)
           rescue NameError, ScriptError
@@ -163,7 +164,8 @@ module Padrino
         @wrapped = @wrap.call(method(:answer))
         @loads = loads
       rescue *FAILURES => e # of a middleware, say
-        raise if @wrapped.nil? # as the server starts
+        # As the server starts. But it can start a new thread for one that such an error ended: each request shows it then.
+        raise if @wrapped.nil? && !Reloader.failed?
         Reloader.failed_with(e)
       end
 

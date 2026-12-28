@@ -727,8 +727,8 @@ module Padrino
       load_for_request(file)
       nil
     rescue *FAILURES => e
-      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }).reject { |other| left_alone?(other) }
-      unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
+      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
+      unload(((project_features - loaded) | stopped) - [file]) # but for those that stay
       stopped.each { |other| left_out[other] = e } # one that it requires, say
       e
     end
