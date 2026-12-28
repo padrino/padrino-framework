@@ -25,7 +25,10 @@ describe 'AdminAppGenerator' do
     end
 
     describe 'when it removes one of several admins' do
-      before { @project = "#{@apptmp}/sample_project" }
+      before do
+        @project = "#{@apptmp}/sample_project"
+        Thor::LineEditor.stubs(:readline).returns(nil)
+      end
 
       def admin(*options)
         capture_io { generate(:admin_app, *options, "--root=#{@project}") }.first
