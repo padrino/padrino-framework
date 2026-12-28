@@ -76,6 +76,7 @@ describe 'AdminAppGenerator' do
             admin
             admin('-a=team_desk', "-m=#{model}", '-d')
             assert_no_file_exists("#{@project}/models/#{model.underscore}.rb")
+            assert_no_file_exists("#{@project}/db/seeds.rb")
             assert_file_exists("#{@project}/models/account.rb")
           end
         end
@@ -90,12 +91,20 @@ describe 'AdminAppGenerator' do
           assert_empty changed(before)
         end
 
-        it 'should leave seeds that another one needs, too' do
-          admin
-          admin('-a=team_desk', '-m=Member')
-          File.write("#{@project}/db/seeds.rb", "load 'db/seeds.old'\nAccount.first\nMember.first\n")
-          admin('-a=team_desk', '-m=Member', '-d')
-          assert_match_in_file(/Member\.first/, "#{@project}/db/seeds.rb")
+        { 'for both models' => 'Account.first; Member.first', 'that name none' => "load 'db/people.rb'" }.each do |kind, seeds|
+          it "should leave seeds #{kind}" do
+            admin
+            admin('-a=team_desk', '-m=Member')
+            File.write("#{@project}/db/seeds.rb", seeds)
+            admin('-a=team_desk', '-m=Member', '-d')
+            assert_equal seeds, File.read("#{@project}/db/seeds.rb")
+          end
+        end
+
+        it 'should find a shared model with a namespace' do
+          2.times { |index| FileUtils.mkdir_p("#{@project}/admin#{index}") }
+          2.times { |index| File.write("#{@project}/admin#{index}/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Shop::Member'\n") }
+          assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
         end
 
         it 'should not write a shared model that is gone' do

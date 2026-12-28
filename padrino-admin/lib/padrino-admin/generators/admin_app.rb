@@ -90,7 +90,7 @@ module Padrino
           other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
           other_apps.delete(destination_root(@admin_path, 'app.rb'))
           needed_models = other_apps.select { |file| line_in_file?(file, /Padrino::Admin::AccessControl/) }.map { |file| admin_model_in(file) }
-          shared_model = needed_models.include?(@model_name)
+          shared_model = needed_models.include?(@model_name.split('::').last)
           say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
 
           self.behavior = :revoke if options[:destroy]
