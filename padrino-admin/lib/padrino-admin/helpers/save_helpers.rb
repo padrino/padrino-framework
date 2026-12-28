@@ -17,7 +17,7 @@ module Padrino
         # Sets the +values+ of a form on +record+ and saves it, but only those that +fields+ names: the log says which others
         # were sent. The page of a saved record says which fields somebody changed, in +changed_fields+ (see application.js), and
         # the other columns stay as they are: what a field can't show, and what somebody else saved since the page opened.
-        # A value that the action puts into +values+ itself is always set.
+        # A value that the action puts into +values+ itself is always set; a text that it changes in place is still the one that came.
         # Without JavaScript it doesn't say, and each field is compared with what the record shows. Returns whether it was saved;
         # if not, the record's errors say why.
         # Besides what the model validates, those can be:
@@ -65,6 +65,7 @@ module Padrino
           # The password may be a new one, and the session goes by it.
           set_current_account(record) if saved && admin_own_account?(record) && session.key?(settings.session_id)
           @_admin_refused = !saved
+          @_admin_sent.delete(record) if saved # the fields show what it has now
           saved
         rescue StandardError => e
           missing = Records.missing?(e)
@@ -119,21 +120,22 @@ module Padrino
         # What isn't a column goes to the model as it was sent: that can compare it with another field, as it does with a
         # password that is typed twice.
         def admin_save_changed(info, values)
-          changed = admin_changed_fields&.map { |name| name[/\[([^\]]*)/, 1] }
+          changed = admin_changed_fields
           return values unless changed
 
-          forms = request.POST.values.grep(Hash)
-          values.reject do |name, value|
-            info.columns.include?(name) && !changed.include?(name) && forms.any? { |form| form.key?(name) && admin_sent?(value, form[name]) }
+          forms = request.POST.select { |_, form| form.is_a?(Hash) }
+          values.reject do |column, value|
+            info.columns.include?(column) && forms.any? { |name, form| !changed.include?("#{name}[#{column}]") && admin_sent?(value, form[column]) }
           end
         end
 
-        # Whether the +value+ is the one that was +sent+, not one that says the same: that can be the action's.
+        # Whether the +value+ is the one that was +sent+, not one that says the same: that can be the action's. Only a text can
+        # be told from another like it, so anything else, such as nil or an empty list, counts as the action's.
         def admin_sent?(value, sent)
           case sent
-          when Array then value.is_a?(Array) && value.size == sent.size && value.zip(sent).all? { |one, came| admin_sent?(one, came) }
-          when Hash then value.is_a?(Hash) && value.size == sent.size && sent.all? { |key, came| admin_sent?(value[key], came) }
-          else value.equal?(sent)
+          when String then value.equal?(sent)
+          when Array then value.is_a?(Array) && sent.any? && value.size == sent.size && value.zip(sent).all? { |one, came| admin_sent?(one, came) }
+          when Hash then value.is_a?(Hash) && sent.any? && value.size == sent.size && sent.all? { |key, came| admin_sent?(value[key], came) }
           end
         end
 

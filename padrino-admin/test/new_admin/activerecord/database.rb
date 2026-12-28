@@ -39,7 +39,7 @@ ActiveRecord::Schema.define do
   end
   create_table(:comments) { |t| t.references :page, foreign_key: true }
   Shop::NAMES.each { |name| create_table(name.pluralize) { |t| t.string :title } }
-  create_table(:titles) { |t| t.string :name }
+  create_table(:titles) { |t| t.string :name, null: false }
   create_table(:texts) { |t| t.string :author_code; t.string :mood; t.string :title; t.boolean :answer }
   create_table(:metrics) { |t| t.integer :count; t.boolean :active }
   create_table(:notes) { |t| t.string :title }

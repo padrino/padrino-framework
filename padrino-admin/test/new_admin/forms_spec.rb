@@ -389,8 +389,10 @@ describe 'A form' do
   def refused_page(own, typed)
     add :teams, title: 'T'
     add :pages, title: 'P', slug: 'p', body: 'old', team_id: 1
+    form = visit('/admin/pages/edit/1').at_css('form.admin-form')
+    yield form if block_given?
     SampleProject::Admin.define_method(:admin_save, &own)
-    assert_equal 200, save('/admin/pages/edit/1', typed).status
+    assert_equal 200, submit(form, typed).status
     shown.at_css('form.admin-form')
   ensure
     SampleProject::Admin.send(:remove_method, :admin_save)
@@ -407,6 +409,22 @@ describe 'A form' do
     assert_equal '["page[body]"]', form['data-sent']
     assert_equal 302, submit(form).status
     assert_equal %w[p new], row('pages', 1).values_at('slug', 'body')
+  end
+
+  it 'saves an empty text for a new record whose column needs one' do
+    assert_equal 302, save('/admin/titles/new', 'title[name]' => '').status
+    assert_equal [['']], stored('SELECT name FROM titles')
+  end
+
+  it 'shows what the record has once it is saved, not what was typed' do
+    own = lambda do |record, *rest|
+      Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save).bind_call(self, record, *rest)
+      record.slug = 'as stored'
+      false
+    end
+    form = refused_page(own, 'page[slug]' => 'As Typed', 'page[body]' => 'new')
+    assert_equal ['As Typed', 'new'], row('pages', 1).values_at('slug', 'body')
+    assert_equal 'as stored', form.at_css('#page_slug')['value']
   end
 
   it 'sends a field again that an action takes out of the values before it saves' do
@@ -426,10 +444,10 @@ describe 'A form' do
     own = lambda do |record, values, *|
       somebody_else.call
       record.define_singleton_method(:slug_again=) { |text| repeated << text }
-      Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save).bind_call(self, record, values.merge('slug_again' => ''), false, %i[body slug slug_again])
+      Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save).bind_call(self, record, values, false, %i[body slug slug_again])
     end
-    form = refused_page(own, 'page[slug]' => 'q')
-    assert_equal [''], repeated
+    form = refused_page(own, 'page[slug]' => 'q') { |page| page.at_css('#page_slug').add_next_sibling('<input name="page[slug_again]" value="came">') }
+    assert_equal ['came'], repeated
     assert_equal %w[q old], [form.at_css('#page_slug')['value'], form.at_css('#page_body').text.strip]
     assert_equal '["page[slug]"]', form['data-sent']
     submit(form)
@@ -447,6 +465,26 @@ describe 'A form' do
       given.replace(change)
       browser.put('/admin/pages/update/1', { page: { slug: 'q', body: 'sent' }, changed_fields: '["page[slug]"]', authenticity_token: token })
       assert_equal ['q', stored], row('pages', 1).values_at('slug', 'body'), change.inspect
+    end
+  ensure
+    SampleProject::Admin.send(:remove_method, :admin_save)
+  end
+
+  it 'sets whatever the action gives a column that nobody changed, whatever came for it' do
+    rule = nil
+    save = Padrino::Admin::Helpers::SaveHelpers.instance_method(:admin_save)
+    own = ->(record, values, *) { save.bind_call(self, record, rule.call(values)) }
+    form = refused_page(->(*) { false }, {})
+    token = form.at_css('[name=authenticity_token]')['value']
+    SampleProject::Admin.define_method(:admin_save, &own)
+    ['', '&page[body]', '&page[body]=', '&page[body]=x', '&page[body]=ruled', '&page[body][]', '&page[body][]=x', '&page[body][k]', '&page[body][k]=x'].each do |came|
+      [nil, '', 'ruled'].each do |ruled|
+        run_sql("UPDATE pages SET body = 'old', slug = 'p'")
+        rule = ->(values) { values.merge('body' => ruled) }
+        body = "_method=put&page[slug]=q&changed_fields=[\"page[slug]\"]&authenticity_token=#{Rack::Utils.escape(token)}#{came}"
+        browser.post('/admin/pages/update/1', body)
+        assert_equal ['q', ruled.to_s], row('pages', 1).values_at('slug', 'body').map(&:to_s), "#{came} #{ruled.inspect}"
+      end
     end
   ensure
     SampleProject::Admin.send(:remove_method, :admin_save)

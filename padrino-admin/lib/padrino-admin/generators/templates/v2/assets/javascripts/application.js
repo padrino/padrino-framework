@@ -90,7 +90,7 @@
     HTMLFormElement.prototype.reset.call(fresh); /* a button can be named reset */
     var came = new FormData(fresh);
     var again = JSON.parse(editForm.getAttribute('data-sent')); /* the fields that this page answers, none when it was opened */
-    var saved = again && !again.length ? values(fresh) : null;
+    var saved = again && again.length ? null : values(fresh);
     /* The form says which fields somebody changed, for admin_save: a saved record keeps the rest, such as what a field can't
        show, and what somebody else saved since. One that was changed and put back counts: after Back, the record can have the
        change already. So does one with hidden inputs alone, whose value is the page's own, and on the answer to a save, such
@@ -124,7 +124,9 @@
        a save has no note: a new state would make its reload a request without the form. */
     if (again && !again.length) {
       var visit = (history.state && history.state.adminForm) || 'admin-form-' + Date.now() + Math.random();
-      history.replaceState(Object.assign({}, history.state, { adminForm: visit }), '');
+      var mark = function () { history.replaceState(Object.assign({}, history.state, { adminForm: visit }), ''); };
+      mark();
+      window.addEventListener('hashchange', mark); /* a link within the page, such as the one to its content, is an entry of its own */
       window.addEventListener('pagehide', function () {
         try { sessionStorage.setItem(visit, JSON.stringify(changed(new FormData(editForm)))); } catch (error) { /* full, or not allowed */ }
       });
@@ -136,7 +138,7 @@
         if (performance.getEntriesByType('navigation')[0].type === 'back_forward') kept.forEach(function (name) { touched[name] = true; });
         Array.prototype.forEach.call(editForm.elements, function (field) {
           var name = fieldOf(field.name || '');
-          if (touched[name] || kept.indexOf(name) !== -1) return;
+          if (!name || touched[name] || kept.indexOf(name) !== -1) return; /* the note can't have a field of another name */
           if (field.matches('[type="checkbox"], [type="radio"]')) field.checked = field.defaultChecked;
           else if (field.matches('select')) Array.prototype.forEach.call(field.options, function (option) { option.selected = option.defaultSelected; });
           else if (field.matches('input:not([type="file"]), textarea')) field.value = field.defaultValue;

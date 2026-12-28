@@ -41,7 +41,7 @@ DB.create_table :pages do
 end
 DB.create_table(:comments) { primary_key :id; foreign_key :page_id, :pages }
 Shop::NAMES.each { |name| DB.create_table(name.pluralize.to_sym) { primary_key :id; String :title } }
-DB.create_table(:titles) { primary_key :id; String :name }
+DB.create_table(:titles) { primary_key :id; String :name, null: false }
 DB.create_table(:texts) { primary_key :id; String :author_code; String :mood; String :title; TrueClass :answer }
 DB.create_table(:metrics) { primary_key :id; Integer :count; TrueClass :active }
 DB.create_table(:notes) { primary_key :id; String :title }
