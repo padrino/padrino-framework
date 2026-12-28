@@ -672,7 +672,7 @@ module Padrino
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
       files.each { |file| left_out[file] = load_alone(file) }
-      left_out.compact!
+      left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # another one brought it in
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required

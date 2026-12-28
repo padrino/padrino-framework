@@ -2099,6 +2099,21 @@ describe 'Reloading models and other dependencies' do
         assert_as_at_a_restart { $reloader_rates.delete(:high) }
       end
 
+      it 'should keep a part that loads with its class, for a file that would find that of the superclass' do
+        write('lib/document.rb', "class ReloaderDocument; class Line; def self.label; 'any'; end; end; end\n")
+        write('services/invoice.rb', <<-RUBY)
+          class ReloaderInvoice < ReloaderDocument
+            require '#{@dir}/services/invoice/line'
+            def self.label; self::Line.label; end
+          end
+        RUBY
+        write('services/invoice/line.rb', "class ReloaderInvoice::Line; def self.label; 'invoice'; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
+        assert_as_at_a_restart
+        assert_equal 'invoice', ReloaderEarly::LABEL
+      end
+
       it 'should load it last again once nothing fails without it' do
         $reloader_low = 'low'
         start_with('Padrino.after_load { $reloader_rates = { low: $reloader_low } }')
