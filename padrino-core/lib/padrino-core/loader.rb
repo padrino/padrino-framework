@@ -191,12 +191,15 @@ module Padrino
           errors[file] = error
           raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
-        rescue Exception => fatal
+        rescue Exception => error
+          next files.delete(file) if options[:spare]&.include?(file) # the others don't need it, or say so themselves
+          fatal = error
           break
         end
 
         next unless fatal || !loaded
         return original_error(errors) if options[:partly] && !fatal # the files left wait for something that comes later
+        return if !fatal && (files - options[:spare].to_a).empty?
         exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception

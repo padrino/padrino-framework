@@ -610,7 +610,7 @@ module Padrino
       end
       run_hooks(:before_load)
       begin
-        Padrino.require_dependencies(last.boot_files(dependency_files), track: true)
+        Padrino.require_dependencies(last.boot_files(dependency_files), track: true, spare: spare_files)
       rescue Mounter::MounterException => e
         raise failed.last || e # the file of the application says why it isn't there
       end
@@ -621,7 +621,7 @@ module Padrino
 
       # With those of a folder that a file or a hook adds to the paths meanwhile.
       waiting = (last.files | dependency_files) - MTIMES.keys - listed_files(reloadable_apps)
-      Padrino.require_dependencies(waiting, track: true, partly: true) # some may need a controller
+      Padrino.require_dependencies(waiting, track: true, partly: true, spare: spare_files) # some may need a controller
       journal.finish
     end
 
@@ -630,7 +630,7 @@ module Padrino
         add_texts(mounted.app_obj) # one that stays isn't set up again
         mounted.setup_application!
       end
-      Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true)
+      Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true, spare: spare_files)
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
@@ -681,6 +681,12 @@ module Padrino
       end.uniq << name.to_s
     end
 
+    # Those of the files for #load_borrowed that the start had loaded: in their place among the others, which don't fail
+    # with them, as what needed one can be gone.
+    def spare_files
+      borrowed_files.to_a - dependency_files
+    end
+
     # The files that #load_borrowed left out, with their errors.
     def left_out
       @left_out ||= {}
@@ -704,9 +710,9 @@ module Padrino
       load_for_request(file)
       nil
     rescue *FAILURES => e
-      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
+      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }).reject { |other| left_alone?(other) }
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
-      (stopped & borrowed_files.to_a).each { |other| left_out[other] = e } # one that it requires, say
+      stopped.each { |other| left_out[other] = e } # one that it requires, say
       e
     end
 
