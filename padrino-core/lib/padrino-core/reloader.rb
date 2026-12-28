@@ -255,7 +255,7 @@ module Padrino
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
-      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -618,7 +618,8 @@ module Padrino
     #
     def load_borrowed
       record_steady
-      files = RECORDS.synchronize { borrowed_files.to_a }.select { |file| File.file?(file) && !MTIMES.key?(file) }.reverse
+      files, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
+      files = files.reject { |file| MTIMES.key?(file) }.reverse
       errors = {}
       files.size.times do
         left = files - $LOADED_FEATURES
@@ -1032,7 +1033,7 @@ module Padrino
     #
     def changed_files
       tracked = tracked_files
-      others = (dependency_files | listed_files(reloading_apps) | locale_files | deleted_files.keys) - tracked
+      others = (dependency_files | listed_files(reloading_apps) | locale_files | deleted_files.keys | @lost_files.to_a) - tracked
       (tracked | others.reject { |file| path_excluded?(file) }).select do |file|
         File.file?(file) ? file_changed?(file) : tracked.include?(file)
       end

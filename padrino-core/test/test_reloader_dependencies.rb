@@ -1942,6 +1942,33 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should load what a request required again when a deleted part of that comes back as it was' do
+      Padrino::Reloader.exclude << "#{@dir}/steady"
+      write('steady/billing.rb', "module ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+      write('services/line.rb', "module ReloaderLine; LINE = 'line'; end\n")
+      write('services/invoice/note.rb', "class ReloaderInvoice\n  NOTE = 'note'\nend\n")
+      write('services/invoice.rb', <<-RUBY)
+        require '#{@dir}/services/line'
+        class ReloaderInvoice < ReloaderOrder
+          include ReloaderLine
+          require '#{@dir}/services/invoice/note'
+          def self.label; LINE + NOTE; end
+        end
+      RUBY
+      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/services/invoice'; require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
+      start
+      assert_equal %w[linenote], bodies('/billing')
+      line = "#{@dir}/services/line.rb"
+      File.rename(line, "#{line}.away")
+      assert_raises(LoadError) { bodies('/billing') }
+      assert_equal %w[old], bodies('/order')
+      File.rename("#{line}.away", line)
+      assert_equal %w[linenote old], bodies('/billing', '/order')
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/steady")
+      Object.send(:remove_const, :ReloaderBilling)
+    end
+
     describe 'with a file of an excluded folder that a request requires after others' do
       before do
         write('services/document.rb', "class ReloaderDocument; end\n")
