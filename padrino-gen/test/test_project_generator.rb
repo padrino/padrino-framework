@@ -1067,29 +1067,33 @@ describe 'ProjectGenerator' do
       world = Object.new
       world_mods.each { |mod| world.extend(mod) }
 
-      other_app = Object.new
-      other_app.define_singleton_method(:url_for) { |*_args| raise Padrino::Routing::UnrecognizedException, 'missing' }
-      main_app = Object.new
-      main_app.define_singleton_method(:url_for) { |*names| names == %i[pages home] ? '/main/' : raise(Padrino::Routing::UnrecognizedException, 'missing') }
-      rack_app = Object.new
-
-      mounted = [
-        Struct.new(:app_obj).new(rack_app),
-        Struct.new(:app_obj).new(other_app),
-        Struct.new(:app_obj).new(main_app)
-      ]
+      admin = Class.new(Padrino::Application)
+      admin.controllers(:posts) { get(:index) { 'admin posts' }; get(:show, map: '/post/:slug') { 'admin post' } }
+      admin.get(:sessions) { 'sign in' }
+      main = Class.new(Padrino::Application)
+      main.controllers(:posts) { get(:index) { 'posts' }; get(:show, map: '/post/:id') { 'post' } }
+      main.get(:broken) { 'broken' }
+      main.singleton_class.prepend(Module.new { def url_for(*names); names == %i[broken] ? raise(KeyError, 'in the app') : super; end })
+      mounted = { '/files' => Class.new(Sinatra::Base), '/admin' => admin, '/' => main }.map do |path, app|
+        app.set :uri_root, path
+        Struct.new(:app_obj, :uri_root).new(app, path)
+      end
       Padrino.stubs(:mounted_apps).returns(mounted)
 
       capybara.app = Padrino::Router.new
-      assert_equal '/main/', world.url(:pages, :home)
-      assert_equal '/main/', world.url_for(:pages, :home)
-      assert_equal 'http://www.example.com/main/', world.absolute_url(:pages, :home)
-      assert_equal 'http://www.example.com/main/', world.absolute_url_for(:pages, :home)
-      assert_raises(Padrino::Routing::UnrecognizedException) { world.url_for(:missing, :route) }
+      assert_equal '/posts', world.url(:posts, :index)
+      assert_equal 'http://www.example.com/posts', world.absolute_url_for(:posts, :index)
+      assert_equal '/admin/sessions', world.url_for(:sessions)
+      assert_equal 'http://www.example.com/admin/sessions', world.absolute_url(:sessions)
+      assert_equal '/post/1', world.url(:posts, :show, id: 1)
+      assert_equal '/admin/post/a', world.url(:posts, :show, slug: 'a')
+      assert_raises(Mustermann::ExpandError) { world.url(:posts, :show) }
+      assert_raises(Padrino::Routing::UnrecognizedException) { world.url(:missing, :route) }
+      assert_raises(KeyError) { world.url(:broken) }
 
-      capybara.app = main_app
-      assert_equal '/main/', world.url_for(:pages, :home)
-      assert_equal 'http://www.example.com/main/', world.absolute_url_for(:pages, :home)
+      capybara.app = admin
+      assert_equal '/admin/posts', world.url_for(:posts, :index)
+      assert_equal 'http://www.example.com/admin/posts', world.absolute_url_for(:posts, :index)
     ensure
       Object.send(:remove_const, :Capybara) if Object.const_defined?(:Capybara, false)
       Object.const_set(:Capybara, saved_capybara) if had_capybara
@@ -1327,7 +1331,7 @@ describe 'ProjectGenerator' do
       template_path = "#{@apptmp}/tiny_template.rb"
       File.write(template_path, "project test: :none, orm: :none\n")
       _, err = capture_subprocess_io { generate(:project, 'sample_tiny', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
-      assert_empty err
+      assert_empty err.lines.grep_v(/not a git repository/) # the gemspecs ask git for their files
       assert_file_exists("#{@apptmp}/sample_tiny/Rakefile")
       assert_file_exists("#{@apptmp}/sample_tiny/app/controllers.rb")
       assert_file_exists("#{@apptmp}/sample_tiny/app/helpers.rb")
@@ -1337,9 +1341,10 @@ describe 'ProjectGenerator' do
 
     it 'should let a template override --tiny with tiny: false' do
       template_path = "#{@apptmp}/full_template.rb"
-      File.write(template_path, "project test: :none, orm: :none, tiny: false\n")
-      _, err = capture_subprocess_io { generate(:project, 'sample_full', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
-      assert_empty err
+      File.write(template_path, "project test: :none, orm: :none, 'tiny' => false\n")
+      out, err = capture_subprocess_io { generate(:project, 'sample_full', "--root=#{@apptmp}", "-p=#{template_path}", '--tiny') }
+      refute_includes out, '--tiny=true'
+      assert_empty err.lines.grep_v(/not a git repository/) # the gemspecs ask git for their files
       assert_dir_exists("#{@apptmp}/sample_full/app/controllers")
       assert_no_file_exists("#{@apptmp}/sample_full/app/controllers.rb")
     end

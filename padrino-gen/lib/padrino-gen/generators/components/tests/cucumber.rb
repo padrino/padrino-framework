@@ -60,13 +60,17 @@ CUCUMBER_URL = <<~TEST unless defined?(CUCUMBER_URL)
         def url_for(*names)
           return Capybara.app.url_for(*names) if Capybara.app.respond_to?(:url_for)
 
-          Padrino.mounted_apps.each do |mounted|
-            next unless mounted.app_obj.respond_to?(:url_for)
-            return mounted.app_obj.url_for(*names)
+          # An application at '/' comes first, so that a name it shares with the admin is its own.
+          # For another application's page, ask that one: visit Admin.url(:posts, :index)
+          error = nil
+          Padrino.mounted_apps.partition { |mounted| mounted.uri_root == '/' }.flatten.each do |mounted|
+            return mounted.app_obj.url_for(*names) if mounted.app_obj.respond_to?(:url_for)
           rescue Padrino::Routing::UnrecognizedException
             next
+          rescue Mustermann::ExpandError => e
+            error ||= e # the parameters don't fit this application's route
           end
-          raise Padrino::Routing::UnrecognizedException, "Route mapping for url(\#{names.inspect}) could not be found"
+          raise error || Padrino::Routing::UnrecognizedException.new("Route mapping for url(\#{names.inspect}) could not be found")
         end
         alias_method :url, :url_for
 
