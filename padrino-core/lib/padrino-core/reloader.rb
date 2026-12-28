@@ -384,8 +384,7 @@ module Padrino
 
     ##
     # Records the files of the project that something loaded since, so a request, or a thread that one left: they go
-    # with the next reload. One that stays may have required those that loaded ahead of it (see #load_borrowed).
-    # What Ruby has tells which these are, whatever a reload took from its list while a request ran.
+    # with the next reload. What Ruby has tells which these are, whatever a reload took from its list while a request ran.
     #
     def record_requested
       RECORDS.synchronize do
@@ -404,8 +403,7 @@ module Padrino
           chains[file] = []
           parts << file
         end
-        last = files.rindex { |file| left_alone?(file) }
-        borrowed_files.merge(files.first(last) & requested_files.to_a) if last
+        record_borrowed(files)
       end
     end
 
@@ -416,10 +414,18 @@ module Padrino
     #
     def record_requested_by_code(ahead, beside: false)
       RECORDS.synchronize do
-        files = (project_features - ahead - MTIMES.keys).reject { |file| left_alone?(file) }
+        loaded = project_features - ahead
+        files = (loaded - MTIMES.keys).reject { |file| left_alone?(file) }
         files.reject! { |file| path_excluded?(file) || start_files.include?(file) } if beside
         requested_files.merge(files)
+        record_borrowed(loaded)
       end
+    end
+
+    # One of the +files+ that stays may have required those of a request that loaded ahead of it (see #load_borrowed).
+    def record_borrowed(files)
+      last = files.rindex { |file| left_alone?(file) }
+      borrowed_files.merge(files.first(last) & requested_files.to_a) if last
     end
 
     # The files of the project that Ruby has loaded.
@@ -613,22 +619,27 @@ module Padrino
     def load_borrowed
       record_steady
       files = RECORDS.synchronize { borrowed_files.to_a }.select { |file| File.file?(file) && !MTIMES.key?(file) }.reverse
+      errors = {}
       files.size.times do
         left = files - $LOADED_FEATURES
-        left.each { |file| load_alone(file) }
+        left.each { |file| errors[file] = load_alone(file) }
         break if [left, []].include?(files - $LOADED_FEATURES)
       end
       record_requested # what these required
+      errors.reject { |file, error| error.nil? || $LOADED_FEATURES.include?(file) }.each do |file, error|
+        logger.debug "Left #{file} to the request that requires it: #{error.class}: #{error.message}"
+      end
     end
 
-    # Loads the file or, if it fails, leaves nothing of it and of what it required.
+    # Loads the file or, if it fails, leaves nothing of it and of what it required, and returns the error.
     def load_alone(file)
       loaded = project_features
       load_for_request(file)
+      nil
     rescue StandardError, ScriptError => e
       stopped = project_files_in(e.backtrace.to_a)
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
-      logger.devel "Left #{file} to the request that requires it: #{e.class}: #{e.message}"
+      e
     end
 
     ##

@@ -1971,6 +1971,24 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[3old], bodies('/billing')
       end
 
+      it 'should log the error of a broken one that only the excluded file requires, and show it again once it is repaired' do
+        logger = Padrino.logger
+        log = StringIO.new
+        write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
+        write('steady/amounts.rb', "require '#{@dir}/services/amount'\nmodule ReloaderAmounts; def self.label; ReloaderAmount.label; end; end\n")
+        write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
+        assert_equal %w[1], bodies('/amount')
+        Padrino.logger = Logger.new(log)
+        edit('services/amount.rb', "'1'", "'1")
+        assert_raises(NameError) { bodies('/amount') }
+        assert_equal %w[services/amount.rb], log.string.scan(%r{Left #{@dir}/(\S+) to the request that requires it: SyntaxError}).flatten
+        edit('services/amount.rb', "'1", "'2'")
+        assert_equal %w[2], bodies('/amount')
+      ensure
+        Padrino.logger = logger
+        Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
+      end
+
       it 'should leave a file to the request that needs another one of that first' do
         File.rename("#{@dir}/services/document.rb", "#{@dir}/services/paper.rb")
         edit('app/controllers/billing.rb', 'services/document', 'services/paper')
@@ -2380,6 +2398,26 @@ describe 'Reloading models and other dependencies' do
         edit('services/bill.rb', 'one', 'two')
         assert_equal ['two', 'start later'], bodies('/bill', '/started')
         assert_equal [:later], ReloaderRuns
+      end
+
+      { 'itself' => :call.to_proc, 'in a thread' => ->(visit) { Thread.new(&visit).join } }.each do |how, by|
+        it "should load what a file of an excluded folder required for it again, when it sends that #{how}" do
+          Padrino::Reloader.exclude << "#{@dir}/steady"
+          write('steady/billing.rb', "require '#{@dir}/services/bill'\nmodule ReloaderBilling; def self.label; ReloaderBill.label; end; end\n")
+          write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { require '#{@dir}/steady/billing'; ReloaderBilling.label }\n")
+          $reloader_meanwhile = -> { by.call(-> { @answer = Rack::MockRequest.new(ReloaderShop::App).get('/billing').body }) }
+          start
+          assert_equal 'one', @answer
+          edit_order
+          assert_equal %w[one new], bodies('/billing', '/order')
+          edit('services/bill.rb', 'one', 'two')
+          assert_equal %w[two], bodies('/billing')
+          edit_order('new', 'newer')
+          assert_equal %w[two newer], bodies('/billing', '/order')
+        ensure
+          Padrino::Reloader.exclude.delete("#{@dir}/steady")
+          Object.send(:remove_const, :ReloaderBilling)
+        end
       end
 
       it 'should see an edit of what the request required ahead of the first visit' do
