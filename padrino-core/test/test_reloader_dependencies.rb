@@ -2114,6 +2114,31 @@ describe 'Reloading models and other dependencies' do
         $reloader_waits = nil
       end
 
+      it 'should leave what the project itself leaves to autoload to whoever names it, so that two threads never wait for each other' do
+        $reloader_waits = nil
+        write('lib/late.rb', "autoload :ReloaderLate, '#{@dir}/services/late'\n")
+        write('services/late.rb', "$reloader_waits&.pop\nclass ReloaderLate; end\n")
+        write('steady/later.rb', "module ReloaderLater; def self.label; ReloaderLate.name; end; end\n")
+        write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
+        assert_equal %w[ReloaderLate], bodies('/later')
+        edit_order
+        $reloader_waits = Thread::Queue.new
+        finished = a_minute_later do
+          reload = Thread.new { Rack::MockRequest.new(@front).get('/order').body }
+          Thread.pass until $reloader_waits.num_waiting == 1 || !reload.alive?
+          names = Thread.new { ReloaderLate.name }
+          names.join(0.2)
+          $reloader_waits.close
+          [reload, names].map { |thread| thread.join(10) && thread.value }
+        ensure
+          [reload, names].compact.each(&:kill)
+        end
+        assert_equal %w[new ReloaderLate], finished
+      ensure
+        $reloader_waits = nil
+        Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
+      end
+
       it 'should load the class ahead of a file that requires it and opens it again' do
         write('services/invoice/total.rb', "require '#{@dir}/services/invoice'\nclass ReloaderInvoice; def self.total; '1'; end; end\n")
         write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/services/invoice/total'; ReloaderInvoice.total }\n")
@@ -2156,6 +2181,52 @@ describe 'Reloading models and other dependencies' do
       ensure
         Padrino.logger = logger if logger
         Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
+      end
+
+      it 'should see the repair of one that another one requires at once' do
+        write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
+        write('services/total.rb', "require '#{@dir}/services/amount'\nclass ReloaderTotal; LABEL = ReloaderAmount.label; end\n")
+        write('steady/amounts.rb', "require '#{@dir}/services/total'\nmodule ReloaderAmounts; def self.label; ReloaderTotal::LABEL; end; end\n")
+        write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
+        assert_equal %w[1], bodies('/amount')
+        edit('services/amount.rb', 'class', "oops\nclass")
+        assert_equal %w[old], bodies('/order')
+        edit('services/amount.rb', "oops\n", '')
+        assert_equal %w[1], bodies('/amount')
+      ensure
+        Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
+      end
+
+      it 'should have the part that one requires inside its class, which only loads with that one, when a file of lib needs both' do
+        write('services/total.rb', "class ReloaderTotal; require '#{@dir}/services/total/sum'; def self.label; Sum.name; end; end\n")
+        write('services/total/sum.rb', "class ReloaderTotal::Sum; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
+        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
+        assert_equal %w[ReloaderTotal::Sum], bodies('/total')
+        write('lib/early.rb', "require '#{@dir}/steady/totals'\nclass ReloaderEarly; LABEL = ReloaderTotals.label; end\n")
+        %w[old new newer].each_cons(2) do |from, to|
+          edit_order(from, to)
+          assert_equal [to, 'ReloaderTotal::Sum'], bodies('/order', '/total')
+        end
+      ensure
+        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
+      end
+
+      it 'should answer the other pages while one of them is broken, also when a file of lib needs another one' do
+        write('services/extra.rb', "class ReloaderExtra; end\n")
+        write('app/controllers/extra.rb', "ReloaderShop::App.get(:extra) { require '#{@dir}/services/extra'; ReloaderExtra.name }\n")
+        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = defined?(ReloaderOrder) ? ReloaderInvoice.label : ''; end\n")
+        write('models/early.rb', "class ReloaderEarly; MODEL = ReloaderInvoice.label; end\n")
+        assert_equal %w[ReloaderExtra invoiceold], bodies('/extra', '/billing')
+        edit_order
+        assert_equal %w[new invoicenew], bodies('/order', '/billing')
+        write('services/extra.rb', "class ReloaderExtra; end\noops(\n")
+        2.times do
+          assert_equal %w[new invoicenew], bodies('/order', '/billing')
+          assert_raises(SyntaxError) { visit('/extra') }
+        end
+        write('services/extra.rb', "class ReloaderExtra; end\n")
+        assert_equal %w[ReloaderExtra new], bodies('/extra', '/order')
       end
 
       it 'should not find the application ahead of its turn when that requires an excluded file' do
@@ -2227,6 +2298,14 @@ describe 'Reloading models and other dependencies' do
           start
           edit_order('new', 'newer')
           assert_equal ['invoice linenewer', 'invoice linenewer'], bodies('/early', '/billing')
+        end
+
+        it 'should have both again after each edit when a file of lib needs them' do
+          write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderInvoice.label; end\n")
+          %w[old new newer].each_cons(2) do |from, to|
+            edit_order(from, to)
+            assert_equal [to, "invoice line#{to}"], bodies('/order', '/billing')
+          end
         end
 
         it 'should have both again when it is deleted and comes back' do

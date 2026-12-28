@@ -63,7 +63,7 @@ module Padrino
       lines = error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }
       files = project_files_in(lines) - $LOADED_FEATURES
       files.reject! { |file| left_alone?(file) }
-      return if files.empty? && !@incomplete # or it may need one that didn't load (see #load_borrowed)
+      return if files.empty? && left_out.empty? # or it may need one that didn't load (see #load_borrowed)
       RECORDS.synchronize { requested_files.merge(files) }
       @unfinished = true
       @looked_at = nil
