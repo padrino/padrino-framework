@@ -661,15 +661,12 @@ module Padrino
       ahead = ahead_files.to_a - journal.nested(ahead_files - staying)
       # Those that a reload loaded itself for that reason are so until a restart.
       adrift = adrift_files(staying, steady, apps) | @adrift.to_a.select { |file| loaders[file] == file }
-      # The file that loaded these can name them, but no longer loads them itself: they go ahead of it, or of the
-      # applications, and of the file that requires these, if it's one of their files.
-      first = places.values_at(*set_up, *loaders.values_at(*set_up)).compact.min
+      # The file that loaded these can name them, but no longer loads them itself: they go ahead of it, and those of an
+      # application's file count as loaded by the start, ahead of a hook that sends it a request.
       brought = (adrift | own_files.to_a).select { |file| places[file] && loaders[file] && loaders[file] != file }
-      brought_by_app, brought = brought.partition { |file| set_up.include?(loaders[file]) }
       brought.each { |file| places[file] -= 1 }
-      brought_by_app.each { |file| places[file] = first - 0.5 }
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift,
-                   loaders: loaders.dup, loaded: Set.new(@loaded_files) + early + brought_by_app,
+                   loaders: loaders.dup, loaded: Set.new(@loaded_files) + early + brought,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
                    late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
     end
