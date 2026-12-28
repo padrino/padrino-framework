@@ -87,9 +87,9 @@ module Padrino
           store_component_choice(:admin_renderer, tmp_ext)
 
           # Removing an admin leaves what another one needs: the gem, and the accounts if it has the same.
-          others = options[:destroy] ? Dir[destination_root('*', 'app.rb')] - [destination_root(@admin_path, 'app.rb')] : []
-          others.select! { |file| line_in_file?(file, /Padrino::Admin::AccessControl/) }
-          shared_accounts = others.any? { |file| line_in_file?(file, /\b#{@model_name}\b/) }
+          others = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root) - ["#{@admin_path}/app.rb"] : []
+          others.select! { |file| line_in_file?(destination_root(file), /Padrino::Admin::AccessControl/) }
+          shared_accounts = others.any? { |file| line_in_file?(destination_root(file), /\b#{@model_name}\b/) }
           say "Another admin uses #{@model_name}: its model, migration and seeds stay.", :yellow if shared_accounts
 
           self.behavior = :revoke if options[:destroy]
@@ -148,7 +148,8 @@ module Padrino
           if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
             run "mv #{seed_destination} #{seed_backup}"
           end
-          template 'templates/account/seeds.rb.tt', seed_destination unless shared_accounts
+          # Another admin's seeds stay, too.
+          template 'templates/account/seeds.rb.tt', seed_destination unless shared_accounts || (others.any? && !line_in_file?(seed_destination, /\b#{@model_name}\b/))
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")

@@ -1,1 +1,1 @@
-- FIX #TBD `padrino g admin -a second -d` leaves what another admin of the project still needs: the account model with its migration and test, `db/seeds.rb` and the `activesupport` gem (@nesquena)
+- FIX #TBD `padrino g admin -a second -d` leaves what another admin of the project still needs: its account model with the migration and test, its `db/seeds.rb` and the `activesupport` gem (@nesquena)

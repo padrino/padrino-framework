@@ -38,17 +38,19 @@ describe 'AdminAppGenerator' do
         out, = capture_io { generate(:admin_app, '-d', "--root=#{project}") }
         assert_no_file_exists("#{project}/models/account.rb")
         refute_includes out, 'Another admin'
+        refute_match(/activesupport/, File.read("#{project}/Gemfile"))
       end
     end
 
-    it 'should remove the accounts of a second admin that has its own' do
+    it 'should remove only its own accounts beside an admin that has others' do
       project = "#{@apptmp}/sample_project"
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
       capture_io { generate(:admin_app, "--root=#{project}") }
-      capture_io { generate(:admin_app, '-a=team_desk', '-m=Member', "--root=#{project}") }
-      capture_io { generate(:admin_app, '-a=team_desk', '-m=Member', '-d', "--root=#{project}") }
-      assert_no_file_exists("#{project}/models/member.rb")
-      assert_file_exists("#{project}/models/account.rb")
+      capture_io { generate(:admin_app, '-a=team_desk', '-m=SubAccount', "--root=#{project}") }
+      capture_io { generate(:admin_app, '-d', "--root=#{project}") }
+      assert_no_file_exists("#{project}/models/account.rb")
+      assert_file_exists("#{project}/models/sub_account.rb")
+      assert_match_in_file(/SubAccount/, "#{project}/db/seeds.rb")
       assert_match_in_file(/^gem 'activesupport'/, "#{project}/Gemfile")
     end
 
