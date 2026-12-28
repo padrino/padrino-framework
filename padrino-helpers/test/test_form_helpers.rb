@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'open3'
 
 describe 'FormHelpers' do
   include Padrino::Helpers::FormHelpers
@@ -284,28 +285,29 @@ describe 'FormHelpers' do
     end
 
     it 'should render one list item per message for ActiveModel::Errors and stand-alone :base messages' do
-      load_path = I18n.load_path.dup
-      begin
-        require 'active_model'
-      rescue LoadError
-        skip 'ActiveModel not installed'
-      ensure
-        I18n.load_path = load_path
-      end
-
-      model_class = Class.new do
-        include ActiveModel::Validations
-        attr_accessor :email
-
-        def self.name; 'Account'; end
-        def self.to_s; 'Account'; end
-      end
-      record = model_class.new
-      record.errors.add(:email, "can't be blank")
-      record.errors.add(:email, 'is invalid')
-      record.errors.add(:base, 'account is locked')
-
-      html = error_messages_for(record)
+      # In its own process: Active Model adds methods to String that this library must do without.
+      script = <<~RUBY
+        begin
+          require 'active_model'
+        rescue LoadError
+          print 'no active_model'
+          exit
+        end
+        require 'padrino-helpers'
+        include Padrino::Helpers::FormHelpers, Padrino::Helpers::OutputHelpers, Padrino::Helpers::TagHelpers
+        class Account
+          include ActiveModel::Validations
+          attr_accessor :email
+        end
+        record = Account.new
+        record.errors.add(:email, "can't be blank")
+        record.errors.add(:email, 'is invalid')
+        record.errors.add(:base, 'account is locked')
+        print error_messages_for(record)
+      RUBY
+      html, err, status = Open3.capture3({ 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }, RbConfig.ruby, '-rbundler/setup', '-e', script)
+      assert status.success?, err
+      skip 'active_model is not in the bundle' if html.end_with?('no active_model')
       assert_includes html, '<h2>3 errors prohibited this Account from being saved</h2>'
       assert_includes html, '<ul><li>Email can&#39;t be blank</li><li>Email is invalid</li><li>account is locked</li></ul>'
     end
