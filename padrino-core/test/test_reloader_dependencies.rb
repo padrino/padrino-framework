@@ -5523,7 +5523,8 @@ describe 'Reloading models and other dependencies' do
         start
         stderr = $stderr
         write('lib/reloader_word.rb', "class ReloaderWord; #{code}; end\n")
-        2.times { assert_match(/#{error}|StackOverflowError/, heading(visit('/order'))) } # which JRuby calls it
+        # In a thread, as JRuby 9 miscounts the calls of the one that recursed, and can fail as it exits. JRuby 10 has another name for it.
+        2.times { assert_match(/#{error}|StackOverflowError/, heading(Thread.new { visit('/order') }.value)) }
         $stderr = stderr
         write('lib/reloader_word.rb', "class ReloaderWord; end\n")
         assert_equal %w[old], bodies('/order')
