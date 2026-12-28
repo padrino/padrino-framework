@@ -861,6 +861,14 @@ describe 'FormHelpers' do
                    select_tag(:color, options).delete("\n")
     end
 
+    it 'should leave out a Hash given under the string key value in an option attributes hash' do
+      options = { options: [['Red', 'r', { 'value' => { a: 1 } }], ['Green', { a: 1 }, { 'value' => { b: 2 } }]] }
+      assert_equal '<select name="color"><option value="r">Red</option><option>Green</option></select>',
+                   select_tag(:color, options).delete("\n")
+      assert_equal '<datalist id="colors"><option value="r">Red</option><option>Green</option></datalist>',
+                   datalist_tag(:colors, options[:options]).delete("\n")
+    end
+
     it 'should display select tag with options in another encoding' do
       text = "\u8868\u793A".encode(Encoding::Shift_JIS)
       actual_html = select_tag(:color, options: [text])
@@ -1656,6 +1664,25 @@ describe 'FormHelpers' do
       assert_html_has_tag(actual_html, 'input[type="week"]', value: '1993-W08')
     end
 
+    it 'should format value, min, and max using ISO 8601 week-numbering year and week' do
+      actual_html = week_field_tag('week',
+                                   min: Date.new(2021, 1, 1),
+                                   max: Date.new(2025, 12, 29),
+                                   value: Date.new(2026, 1, 1))
+      assert_html_has_tag(actual_html, 'input[type="week"]',
+                          min: '2020-W53',
+                          max: '2026-W01',
+                          value: '2026-W01')
+    end
+
+    it 'should round-trip ISO 8601 week strings in value, min, and max' do
+      actual_html = week_field_tag('week', min: '2020-W53', max: '2026-W02', value: '2026-W01')
+      assert_html_has_tag(actual_html, 'input[type="week"]',
+                          min: '2020-W53',
+                          max: '2026-W02',
+                          value: '2026-W01')
+    end
+
     it 'should display correct week_field_tag in erb' do
       get '/erb/form_tag'
       assert_response_has_tag 'input', @expected
@@ -1732,6 +1759,15 @@ describe 'FormHelpers' do
     it 'should create an input tag with short color code' do
       actual_html = color_field_tag('color', value: '#f00')
       assert_html_has_tag(actual_html, 'input[type="color"]', @expected)
+    end
+
+    it 'should fall back to #000000 for non-string values like Hash or Integer' do
+      [{ a: 1 }, 123, nil, '#foobar'].each do |invalid|
+        assert_equal '<input type="color" name="color" value="#000000" />',
+                     color_field_tag('color', value: invalid)
+      end
+      assert_equal '<input type="color" name="color" value="#ff0000" />',
+                   color_field_tag('color', value: :'#f00')
     end
 
     it 'should display correct color_field_tag in erb' do

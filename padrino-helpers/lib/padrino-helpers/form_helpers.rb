@@ -768,7 +768,7 @@ module Padrino
       #
       def week_field_tag(name, options = {})
         options = { name: name }.update(options)
-        options = convert_attributes_into_datetime('%Y-W%W', options)
+        options = convert_attributes_into_datetime('%G-W%V', options)
         input_tag(:week, options)
       end
 
@@ -866,7 +866,8 @@ module Padrino
       #   adust_color("#foobar") #=> "#000000"
       #
       def adjust_color(color)
-        return '#000000' unless color =~ COLOR_CODE_REGEXP
+        color = color.to_s
+        return '#000000' unless COLOR_CODE_REGEXP.match?(color)
         return color if (color_size = color.size) == 7
         color.slice(1, color_size - 1).each_char.with_object(+'#') do |chr, obj|
           obj << chr * 2
