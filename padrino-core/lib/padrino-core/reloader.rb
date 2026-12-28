@@ -276,7 +276,7 @@ module Padrino
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files, borrowed_constants, left_out, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
-      @journal = @last_load = @started_with = @loaded_files = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -618,7 +618,7 @@ module Padrino
       run_hooks(:after_load)
 
       # With those of a folder that a file or a hook adds to the paths meanwhile.
-      waiting = (last.files | dependency_files) - MTIMES.keys - listed_files(reloadable_apps)
+      waiting = files_left(last) - listed_files(reloadable_apps)
       Padrino.require_dependencies(waiting, track: true, partly: true, spare: borrowed_files) # some may need a controller
       journal.finish
     end
@@ -628,13 +628,18 @@ module Padrino
         add_texts(mounted.app_obj) # one that stays isn't set up again
         mounted.setup_application!
       end
-      Padrino.require_dependencies((last.files | dependency_files) - MTIMES.keys, track: true, spare: borrowed_files)
+      Padrino.require_dependencies(files_left(last), track: true, spare: borrowed_files)
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
       load_borrowed
       reload_texts
       reloadable_apps.each { |app| app.prototype if app.respond_to?(:prototype) } # with its middleware, or this shows the error of one
+    end
+
+    # The files that haven't loaded yet, but for those of #load_borrowed that had to come earlier.
+    def files_left(last)
+      (last.files | dependency_files) - MTIMES.keys - (last.loaded_files & borrowed_files.to_a)
     end
 
     ##
@@ -646,6 +651,8 @@ module Padrino
       left_out.clear
       record_steady
       files, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
+      files -= $LOADED_FEATURES
+      @loaded_last = Set.new(files)
       return if files.empty?
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
@@ -682,6 +689,11 @@ module Padrino
     # The files that #load_borrowed left out, with their errors.
     def left_out
       @left_out ||= {}
+    end
+
+    # The files that #load_borrowed loaded, or tried to.
+    def loaded_last
+      @loaded_last ||= Set.new
     end
 
     # Unloads what opened a class of a file that was left out: it's a part of that one, which may name a superclass.
@@ -807,11 +819,11 @@ module Padrino
 
     ##
     # Remembers the files that are gone, to load them in their old place if they come back, as when you switch
-    # branches. One that was left out (see #load_borrowed) comes back with its repair.
+    # branches. And those that loaded last this time (see #load_borrowed), as after an error in one.
     #
     def record_deleted(last)
       before = nil
-      deleted = Set.new(last.files.select { |file| left_out.key?(file) || !File.file?(file) })
+      deleted = Set.new(last.files.select { |file| loaded_last.include?(file) || !File.file?(file) })
       @deleted_files = {}
       last.places.keys.sort_by.with_index { |file, index| [last.places[file], index] }.each do |file|
         next before = file unless deleted.include?(file)
@@ -948,7 +960,7 @@ module Padrino
     # behind that one instead: a class can require its parts, which open it again.
     #
     def last_places
-      places = (MTIMES.keys - left_out.keys).each_with_index.to_h
+      places = (MTIMES.keys - loaded_last.to_a).each_with_index.to_h
       places = places.to_h do |file, place|
         loader = loaders[file]
         [file, loader.nil? || loader == file ? place : places.fetch(loader, place) + 0.5]

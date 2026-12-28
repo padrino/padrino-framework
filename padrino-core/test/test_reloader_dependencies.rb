@@ -2384,6 +2384,32 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
         edit('services/late.rb', "raise 'broken'\n", '')
         assert_equal %w[late old], bodies('/late', '/order')
+        write('services/late/part.rb', "class ReloaderLate; class Part; def self.label; 'part'; end; end; end\n")
+        edit('services/late.rb', "def self.label; 'late'", "require '#{@dir}/services/late/part'; def self.label; Part.label")
+        assert_equal %w[part old], bodies('/late', '/order')
+        edit('services/late.rb', 'class', "raise 'broken'\nclass")
+        assert_equal %w[old], bodies('/order')
+        edit('services/late.rb', "raise 'broken'\n", '')
+        assert_equal %w[part old], bodies('/late', '/order')
+      ensure
+        Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
+      end
+
+      it 'should load one again in its place though its part came without it while it was broken' do
+        write('steady/late.rb', "require '#{@dir}/services/late'\nmodule ReloaderSteady; def self.label; ReloaderLate.label; end; end\n")
+        write('services/late/part.rb', "class ReloaderLate; class Part; def self.label; 'part'; end; end; end\n")
+        write('services/late.rb', "class ReloaderLate < Struct.new(:id); require '#{@dir}/services/late/part'; def self.label; Part.label; end; end\n")
+        write('lib/early.rb', "require '#{@dir}/steady/late'\nclass ReloaderLate; def self.early; end; end\n")
+        write('app/controllers/late.rb', "ReloaderShop::App.get(:late) { ReloaderSteady.label }\n")
+        assert_equal %w[part old], bodies('/late', '/order')
+        edit('services/late/part.rb', "'part'", "'piece'")
+        assert_equal %w[piece old], bodies('/late', '/order')
+        2.times do
+          edit('services/late.rb', 'class', '(class')
+          assert_equal %w[old], bodies('/order')
+          edit('services/late.rb', '(class', 'class')
+          assert_equal %w[piece old], bodies('/late', '/order')
+        end
       ensure
         Object.send(:remove_const, :ReloaderSteady) if Object.const_defined?(:ReloaderSteady)
       end
