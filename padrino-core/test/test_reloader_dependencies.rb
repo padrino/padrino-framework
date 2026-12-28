@@ -1999,7 +1999,6 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should show the error of a new file that one of them comes to require, until it is repaired' do
-        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
         write('steady/later.rb', "require '#{@dir}/services/later'\nmodule ReloaderLater; def self.label; ReloaderLate.label; end; end\n")
         write('services/later.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
         write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
@@ -2031,7 +2030,7 @@ describe 'Reloading models and other dependencies' do
         write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
         edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; def self.total; end; end; oops")
         2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
-        edit('services/invoice.rb', "def self.total; end; end; oops", 'end')
+        edit('services/invoice.rb', 'def self.total; end; end; oops', 'end')
         assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
         refute_respond_to ReloaderInvoice, :total
       end
@@ -2061,6 +2060,7 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should show the error of a broken one that only the excluded file requires, until it is repaired' do
+        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
         write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
         write('steady/amounts.rb', "require '#{@dir}/services/amount'\nmodule ReloaderAmounts; def self.label; ReloaderAmount.label; end; end\n")
         write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
@@ -2107,6 +2107,14 @@ describe 'Reloading models and other dependencies' do
           end
           edit('services/invoice/line.rb', "'line'", "'row'")
           assert_equal ['invoice rownewer'], bodies('/billing')
+        end
+
+        it 'should have both again when it is deleted and comes back' do
+          File.rename("#{@dir}/services/invoice.rb", "#{@dir}/invoice.txt")
+          edit_order
+          assert_raises(LoadError, NoMethodError) { visit('/billing') }
+          File.rename("#{@dir}/invoice.txt", "#{@dir}/services/invoice.rb")
+          assert_equal ['invoice linenew'], bodies('/billing')
         end
 
         it 'should run both again when it waited for another file' do

@@ -1074,7 +1074,7 @@ module Padrino
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false, apps: true)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern) }, modules: false, apps: true, lend: true)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
       remove_constants(constants, paths, modules, apps)
@@ -1084,7 +1084,7 @@ module Padrino
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
         @recorded = nil # the list can come to look as before
       end
-      lend(constants)
+      lend(constants) if lend
       files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
     end
 
@@ -1382,7 +1382,11 @@ module Padrino
       constants = with_silence { all_constants }
       ahead = @last_load ? @last_load.adrift | borrowed_files.to_a : []
       parts = constants.select { |constant| constant.name.to_s == name && ahead.include?(constant.file) }.map(&:file)
-      return unload(parts) || true if parts.any?
+      if parts.any?
+        lent.reject! { |_, file| parts.include?(file) } # the file that failed has these classes
+        unload(parts, constants, lend: false)
+        return true
+      end
 
       constants.each { |constant| modules[constant.value] ||= "#{constant.path}::" if constant.named }
       modules.to_a.product(removed.to_a) do |(namespace, prefix), (constant, files)|
