@@ -2005,7 +2005,8 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[late], bodies('/later')
         write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\noops\n")
         edit('services/later.rb', "class ReloaderLate; def self.label; 'late'", "require '#{@dir}/services/number'\nclass ReloaderLate; def self.label; ReloaderNumber.label")
-        2.times { assert_equal :oops, assert_raises(NameError) { visit('/later') }.name }
+        errors = RUBY_ENGINE == 'jruby' ? %i[oops ReloaderLate] : %i[oops] # JRuby can't declare an autoload again once its file failed
+        2.times { assert_includes errors, assert_raises(NameError) { visit('/later') }.name }
         edit('services/number.rb', "\noops", '')
         assert_equal %w[1], bodies('/later')
         edit('services/number.rb', '1', '2')
@@ -2132,6 +2133,7 @@ describe 'Reloading models and other dependencies' do
         end
 
         it 'should run both again when it waited for another file' do
+          skip "JRuby 9 can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby' && RUBY_VERSION < '4'
           write('services/customer.rb', "class ReloaderCustomer; TITLE = ' for you '; end\n")
           edit('services/invoice.rb', 'def self', "TITLE = ReloaderCustomer::TITLE\ndef self")
           edit('services/invoice.rb', '+ NOTE', '+ NOTE + TITLE')

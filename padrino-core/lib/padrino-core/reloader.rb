@@ -1240,7 +1240,7 @@ module Padrino
         feature = autoload.bind_call(namespace, name, false)
         file = location.bind_call(namespace, name, false)&.first || nil # Ruby 3.0 and older give false for none
         # Ruby 3.1 and older have none for what +autoload+ would find, once something required that file.
-        file ||= autoloads[path]&.feature&.sub(/(\.rb)?\z/, '.rb')
+        file ||= autoloads[path]&.feature&.sub(/(\.rb)?\z/, '.rb') || lent[path]
         file = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
         file = file[EVALUATED, :file] || file if file
         if feature
