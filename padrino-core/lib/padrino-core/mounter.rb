@@ -80,6 +80,8 @@ module Padrino
     #   Mounter.new("blog_app").host("blog.padrino.org")
     #   Mounter.new("catch_all").host(/.*\.padrino.org/)
     #
+    # A String without a port matches the host on any port.
+    #
     def host(mount_host)
       @app_host = mount_host
       Padrino.insert_mounted_app(self)

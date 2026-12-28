@@ -46,7 +46,9 @@ module Padrino
     # @option options [String] :path ("/")
     #  The path to map the specified application.
     # @option options [String] :host
-    #  The host to map the specified application.
+    #  The host to map the specified application. A String without a port
+    #  matches the host on any port, a Regexp is matched against the whole
+    #  +Host+ header.
     #
     # @example
     #  map(path: '/', to: PadrinoWeb, host: 'padrino.local')
@@ -63,7 +65,7 @@ module Padrino
 
       path  = path.chomp('/')
       match = Regexp.new("^#{Regexp.quote(path).gsub('/', '/+')}(.*)", Regexp::NOENCODING)
-      host  = Regexp.new("^#{Regexp.quote(host)}$", Regexp::NOENCODING) unless host.nil? || host.is_a?(Regexp)
+      host  = host_pattern(host) unless host.nil? || host.is_a?(Regexp)
 
       @mapping << [host, path, match, app]
     end
@@ -106,6 +108,13 @@ module Padrino
       end
     ensure
       outer_host ? env['padrino.router.host'] = outer_host : env.delete('padrino.router.host')
+    end
+
+    private
+
+    def host_pattern(host)
+      port = '(:\\d+)?' unless host.match?(/:\d+\z/)
+      Regexp.new("\\A#{Regexp.quote(host)}#{port}\\z", Regexp::NOENCODING | Regexp::IGNORECASE)
     end
   end
 end

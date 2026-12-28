@@ -1,0 +1,1 @@
+- WARN #TBD `Padrino.mount('Shop').host('shop.example.org')` matches that host on any port, in upper or lower case (`shop.example.org:3000` was not found, so host mounts needed a pattern in development). When another application is mounted for the same host with a port, as with `.host('shop.example.org:3000')`, put that one first (@nesquena)

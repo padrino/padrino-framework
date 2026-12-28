@@ -221,6 +221,22 @@ describe 'Router' do
     assert res.ok?
   end
 
+  it 'should match a host on any port, unless the host names one' do
+    echo = ->(name) { ->(_env) { [200, {}, [name]] } }
+    router = Padrino::Router.new do
+      map(path: '/', to: echo['ported'], host: 'shop.org:4000')
+      map(path: '/', to: echo['shop'], host: 'Shop.org')
+      map(path: '/', to: echo['ipv6'], host: '[::1]')
+      map(path: '/', to: echo['other'])
+    end
+    expected = {
+      'shop.org' => 'shop', 'shop.org:3000' => 'shop', 'SHOP.ORG:80' => 'shop', 'shop.org:4000' => 'ported', '[::1]' => 'ipv6', '[::1]:3000' => 'ipv6',
+      'shop.org:' => 'other', 'shop.org:x' => 'other', 'shop.org.evil.org' => 'other', 'my.shop.org' => 'other', 'shopxorg' => 'other', "shop.org\nx" => 'other'
+    }
+    answers = expected.keys.to_h { |host| [host, Rack::MockRequest.new(router).get('/', 'HTTP_HOST' => host).body] }
+    assert_equal expected, answers
+  end
+
   it 'should works with padrino applications' do
     Padrino.mount('simple_demo').to('/foo').host(/.*\.padrino.org/)
 
