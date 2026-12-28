@@ -31,8 +31,8 @@ module Padrino
       # The applications that were mounted, each with whether it reloads.
       attr_reader :apps
 
-      # The files that may come with nothing that runs again (see Reloader#adrift_files).
-      attr_reader :adrift
+      # The files that may come with nothing that runs again (see Reloader#adrift_files), and all that a reload loads itself.
+      attr_reader :adrift, :own
 
       ##
       # +parts+ has the files that a file which runs again requires again, whatever else loaded them, +own+ those
@@ -61,13 +61,6 @@ module Padrino
         @steady = steady
         @apps = apps
         @adrift = adrift
-      end
-
-      ##
-      # The files that a reload loads itself, although another one required them first.
-      #
-      def brought
-        @adrift | @own.reject { |file| [nil, file].include?(@loaders[file]) }
       end
 
       ##

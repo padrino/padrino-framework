@@ -427,7 +427,6 @@ module Padrino
     ##
     # A file that a request loads but that stays, of a gem or an excluded folder, may need any other that requests
     # load, and won't require it again. So those stay as well from then on, but for the ones that a reload loads itself.
-    # What comes in with such a file as the code loads stays, too (see #track_required).
     #
     def keep_requested
       kept = (requested_files - listed_files(reloadable_apps)).reject { |file| dependency?(file) }
@@ -1350,8 +1349,9 @@ module Padrino
     ##
     # Removes the class of a "superclass mismatch" that the file which raised it had defined itself:
     # a private class, or one of a file run with +load+ or of a string, which #unload doesn't find. Or one that a
-    # part of that file had opened, as a reload loaded the part itself, ahead of it. Returns
-    # whether the file can run again. +removed+ has those of its earlier tries, which each try defines again.
+    # file had opened that a reload loaded ahead of it, though a start doesn't: that file runs again, too. Those of
+    # Padrino.dependency_paths load in the same order at a start, so a mismatch between them is one there as well.
+    # Returns whether the file can run again. +removed+ has those of its earlier tries, which each try defines again.
     #
     def remove_mismatched(error, removed)
       location = error.backtrace_locations&.first if error.is_a?(TypeError)
@@ -1361,10 +1361,11 @@ module Padrino
       gone = []
       modules = { ::Object => '' }.compare_by_identity
       constants = with_silence { all_constants }
-      ahead = @last_load ? @last_load.brought : []
-      parts = constants.select { |constant| constant.name.to_s == name && ahead.include?(constant.file) }.map(&:file)
-      if parts.any?
-        unload(parts, constants)
+      ahead = @last_load ? @last_load.own.to_a : []
+      ahead -= dependency_files if removed[name].any? { |file| dependency?(file) }
+      openers = constants.select { |constant| constant.name.to_s == name && ahead.include?(constant.file) }.map(&:file)
+      if openers.any?
+        unload(openers, constants)
         return true
       end
 

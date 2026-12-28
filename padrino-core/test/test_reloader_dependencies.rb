@@ -1976,6 +1976,48 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should load what a file of an excluded folder brings to a controller ahead of a hook that requests the application' do
+      Padrino::Reloader.exclude << "#{@dir}/steady"
+      write('services/line.rb', "class ReloaderLine; def self.label; 'line'; end; end\n")
+      write('steady/billing.rb', "require '#{@dir}/services/line'\nmodule ReloaderBilling; def self.label; ReloaderLine.label; end; end\n")
+      write('app/controllers/billing.rb', "require '#{@dir}/steady/billing'\nReloaderShop::App.set :billing, ReloaderBilling.label\nReloaderShop::App.get(:billing) { settings.billing }\n")
+      require write('config/boot.rb', "Padrino.after_load { Rack::MockRequest.new(Padrino.application).get('/billing') }\n")
+      start
+      assert_equal %w[line], bodies('/billing')
+      edit('services/line.rb', "'line'", "'item'")
+      assert_equal %w[item old], bodies('/billing', '/order')
+      edit_order
+      assert_equal %w[item new], bodies('/billing', '/order')
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/steady")
+      Object.send(:remove_const, :ReloaderBilling) if Object.const_defined?(:ReloaderBilling)
+    end
+
+    it 'should load a subclass that a file of an excluded folder brings to a file of lib, which opens it, again' do
+      Padrino::Reloader.exclude << "#{@dir}/steady"
+      write('services/invoice.rb', "class ReloaderInvoice < ReloaderOrder; def self.label; 'invoice ' + new.label; end; end\n")
+      write('steady/billing.rb', "require '#{@dir}/services/invoice'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+      write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderInvoice; def self.opened; 'opened'; end; end\n")
+      write('app/controllers/billing.rb', "ReloaderShop::App.get(:billing) { ReloaderBilling.label + ' ' + ReloaderInvoice.opened }\n")
+      start
+      assert_equal ['invoice old opened'], bodies('/billing')
+      edit_order
+      assert_equal ['invoice new opened'], bodies('/billing')
+      # Gone and back, as with another branch.
+      source = File.read("#{@dir}/services/invoice.rb")
+      File.delete("#{@dir}/services/invoice.rb")
+      visit('/order')
+      write('services/invoice.rb', source)
+      2.times { assert_equal ['invoice new opened'], bodies('/billing') }
+      # A mismatch that a start has as well shows.
+      edit('services/invoice.rb', '< ReloaderOrder', '< String')
+      write('lib/aaa.rb', "class ReloaderInvoice < ReloaderOrder; end\n")
+      assert_match(/superclass mismatch/, assert_raises(TypeError) { visit('/order') }.message)
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/steady")
+      Object.send(:remove_const, :ReloaderBilling) if Object.const_defined?(:ReloaderBilling)
+    end
+
     {
       'requires, with a part inside its class' => "require 'services/invoice'",
       'autoloads' => "autoload :ReloaderInvoice, 'services/invoice'"
