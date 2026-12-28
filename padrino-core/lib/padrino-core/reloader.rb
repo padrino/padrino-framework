@@ -252,7 +252,7 @@ module Padrino
       @stayed = @adrift = nil # whose files are unloaded too
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, lent, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
@@ -422,10 +422,9 @@ module Padrino
       end
     end
 
-    # One of the +files+ that stays may have required those of a request that loaded ahead of it (see #load_borrowed).
+    # A file that stays, if one of the +files+ does, may need any of those that requests loaded (see #lend).
     def record_borrowed(files)
-      last = files.rindex { |file| left_alone?(file) }
-      borrowed_files.merge(files.first(last) & requested_files.to_a) if last
+      borrowed_files.merge(files & requested_files.to_a) if files.any? { |file| left_alone?(file) }
     end
 
     # The files of the project that Ruby has loaded.
@@ -613,34 +612,22 @@ module Padrino
     # Loads what a file that stays may have required during a request, since that one doesn't run again. It may as well
     # have been the request, which still requires them then: so the ones that can't load are left to it.
     #
-    # Ruby lists a file once it has run, after those it required. So the last goes first, and brings its parts itself.
-    # One that waits for another has its turn again, as in a folder that Padrino loads.
-    #
     def load_borrowed
       record_steady
       files, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
-      files = files.reject { |file| MTIMES.key?(file) }.reverse
-      errors = {}
-      files.size.times do
-        left = files - $LOADED_FEATURES
-        left.each { |file| errors[file] = load_alone(file) }
-        break if [left, []].include?(files - $LOADED_FEATURES)
-      end
+      files = files.reject { |file| MTIMES.key?(file) }
+      record_autoloads(within: project_file_pattern) if files.any? # those of the project, which one that fails uses up
+      files.each { |file| load_alone(file) }
       record_requested # what these required
-      errors.reject { |file, error| error.nil? || $LOADED_FEATURES.include?(file) }.each do |file, error|
-        logger.debug "Left #{file} to the request that requires it: #{error.class}: #{error.message}"
-      end
     end
 
-    # Loads the file or, if it fails, leaves nothing of it and of what it required, and returns the error.
+    # Loads the file or, if it fails, leaves nothing of it and of what it required. What needs it shows the error.
     def load_alone(file)
       loaded = project_features
       load_for_request(file)
-      nil
     rescue StandardError, ScriptError => e
       stopped = project_files_in(e.backtrace.to_a)
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
-      e
     end
 
     ##
@@ -1097,7 +1084,34 @@ module Padrino
         $LOADED_FEATURES.reject! { |feature| paths.include?(feature) }
         @recorded = nil # the list can come to look as before
       end
+      lend(constants)
       files.each { |file| forget(file) } # last, so that a try after an interrupted one still knows them
+    end
+
+    ##
+    # Leaves to +autoload+ what these files defined that a file which stays may need: that one names it, but doesn't
+    # require it again. So a hook, a controller or a request gets it when it needs it, or the error of its file.
+    #
+    def lend(constants)
+      files = RECORDS.synchronize { borrowed_files.to_a }
+      constants.each { |constant| lent[constant.path] = constant.file if files.include?(constant.file) }
+      lent.each do |path, file|
+        *names, name = path.split('::').map(&:to_sym)
+        namespace = names.reduce(::Object) do |outer, inner|
+          break if module_call(outer, :autoload?, inner, false) || !module_call(outer, :const_defined?, inner, false)
+          value = module_call(outer, :const_get, inner, false)
+          ::Module === value ? value : break
+        end
+        next if namespace.nil?
+        # What a file that failed had defined is still in there. Or another request loads it now, so only in a reload.
+        module_call(namespace, :remove_const, name) if reloading? && module_call(namespace, :autoload?, name, false) == file
+        module_call(namespace, :autoload, name, file) if File.file?(file) && !module_call(namespace, :const_defined?, name, false)
+      end
+    end
+
+    # The files of what #lend leaves to +autoload+, by its path.
+    def lent
+      @lent ||= {}
     end
 
     ##

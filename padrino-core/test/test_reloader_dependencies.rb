@@ -1998,21 +1998,82 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[3old], bodies('/billing')
       end
 
-      it 'should log the error of a broken one that only the excluded file requires, and show it again once it is repaired' do
-        logger = Padrino.logger
-        log = StringIO.new
+      it 'should show the error of a new file that one of them comes to require, until it is repaired' do
+        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
+        write('steady/later.rb', "require '#{@dir}/services/later'\nmodule ReloaderLater; def self.label; ReloaderLate.label; end; end\n")
+        write('services/later.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
+        write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
+        assert_equal %w[late], bodies('/later')
+        write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\noops\n")
+        edit('services/later.rb', "class ReloaderLate; def self.label; 'late'", "require '#{@dir}/services/number'\nclass ReloaderLate; def self.label; ReloaderNumber.label")
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/later') }.name }
+        edit('services/number.rb', "\noops", '')
+        assert_equal %w[1], bodies('/later')
+        edit('services/number.rb', '1', '2')
+        assert_equal %w[2], bodies('/later')
+      ensure
+        Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
+      end
+
+      it 'should find what the excluded file names while the project loads, too' do
+        write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
+        assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
+        write('lib/early.rb', "class ReloaderEarly; LABEL = ReloaderInvoice.label; end\n")
+        edit_order
+        assert_equal %w[invoice new invoicenew], bodies('/early', '/order', '/billing')
+        edit('services/invoice.rb', "'invoice'", "'paid'")
+        assert_equal %w[paid new paidnew], bodies('/early', '/order', '/billing')
+        assert_equal 'paid', ReloaderEarly::LABEL
+      end
+
+      it 'should leave nothing of one that fails while the project loads' do
+        skip "JRuby can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby'
+        write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
+        edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; def self.total; end; end; oops")
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
+        edit('services/invoice.rb', "def self.total; end; end; oops", 'end')
+        assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
+        refute_respond_to ReloaderInvoice, :total
+      end
+
+      it 'should find what the excluded file leaves to autoload' do
+        write('steady/later.rb', "module ReloaderLater; autoload :Line, '#{@dir}/services/later'; def self.label; Line.label; end; end\n")
+        write('services/later.rb', "module ReloaderLater; class Line; def self.label; 'late'; end; end; end\n")
+        write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
+        assert_equal %w[late], bodies('/later')
+        %w[old new newer].each_cons(2) do |from, to|
+          edit_order(from, to)
+          assert_equal ['late', to], bodies('/later', '/order')
+        end
+        edit('services/later.rb', 'late', 'later')
+        assert_equal %w[later], bodies('/later')
+      ensure
+        Object.send(:remove_const, :ReloaderLater) if Object.const_defined?(:ReloaderLater)
+      end
+
+      it 'should find a class that moves from one of them to the models' do
+        write('models/document.rb', "class ReloaderDocument; TITLE = 'moved '; end\n")
+        write('services/document.rb', "class ReloaderPaper < ReloaderOrder; end\n")
+        edit('services/invoice.rb', "'invoice'", 'TITLE')
+        assert_equal ['old', 'moved old'], bodies('/order', '/billing')
+        edit_order
+        assert_equal ['new', 'moved new'], bodies('/order', '/billing')
+      end
+
+      it 'should show the error of a broken one that only the excluded file requires, until it is repaired' do
         write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; end\n")
         write('steady/amounts.rb', "require '#{@dir}/services/amount'\nmodule ReloaderAmounts; def self.label; ReloaderAmount.label; end; end\n")
         write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
         assert_equal %w[1], bodies('/amount')
-        Padrino.logger = Logger.new(log)
         edit('services/amount.rb', "'1'", "'1")
-        assert_raises(NameError) { bodies('/amount') }
-        assert_equal %w[services/amount.rb], log.string.scan(%r{Left #{@dir}/(\S+) to the request that requires it: SyntaxError}).flatten
-        edit('services/amount.rb', "'1", "'2'")
+        2.times { assert_raises(SyntaxError) { visit('/amount') } }
+        assert_equal %w[old], bodies('/order')
+        write('services/amount.rb', "class ReloaderAmount; def self.label; '1'; end; def self.total; end; end\noops\n")
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/amount') }.name }
+        write('services/amount.rb', "class ReloaderAmount; def self.label; '2'; end; end\n")
         assert_equal %w[2], bodies('/amount')
+        refute_respond_to ReloaderAmount, :total
       ensure
-        Padrino.logger = logger
         Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
       end
 
