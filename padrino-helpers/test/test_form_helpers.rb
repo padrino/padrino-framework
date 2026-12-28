@@ -1,6 +1,7 @@
 require_relative 'helper'
 require_relative 'fixtures/markup_app/app'
 require 'bigdecimal'
+require 'open3'
 
 describe 'FormHelpers' do
   include Padrino::Helpers::FormHelpers
@@ -282,6 +283,98 @@ describe 'FormHelpers' do
       assert_response_has_tag 'form.advanced-form .field-errors ul li', content: 'Second must be present'
       assert_response_has_tag 'form.advanced-form .field-errors ul li', content: 'Third must be a number'
     end
+
+    it 'should render one list item per message for ActiveModel::Errors and stand-alone :base messages' do
+      # In its own process: Active Model adds methods to String that this library must do without.
+      script = <<~RUBY
+        begin
+          require 'active_model'
+        rescue LoadError
+          print 'no active_model'
+          exit
+        end
+        require 'padrino-helpers'
+        include Padrino::Helpers::FormHelpers, Padrino::Helpers::OutputHelpers, Padrino::Helpers::TagHelpers
+        class Account
+          include ActiveModel::Validations
+          attr_accessor :email
+        end
+        record = Account.new
+        record.errors.add(:email, "can't be blank")
+        record.errors.add(:email, 'is invalid')
+        record.errors.add(:base, 'account is locked')
+        print error_messages_for(record)
+      RUBY
+      html, err, status = Open3.capture3({ 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__) }, RbConfig.ruby, '-rbundler/setup', '-e', script)
+      assert status.success?, err
+      skip 'active_model is not in the bundle' if html.end_with?('no active_model')
+      assert_includes html, '<h2>3 errors prohibited this Account from being saved</h2>'
+      assert_includes html, '<ul><li>Email can&#39;t be blank</li><li>Email is invalid</li><li>account is locked</li></ul>'
+    end
+
+    it 'should render Sequel.mock model errors with per-message items, :base, and multi-column keys' do
+      require 'sequel'
+      db = Sequel.mock
+      db.columns = %i[id title body]
+      model_class = Class.new(Sequel::Model(db[:posts])) do
+        def self.name; 'Post'; end
+        def self.to_s; 'Post'; end
+      end
+      record = model_class.new
+      record.errors.add(:title, 'is not present')
+      record.errors.add(:title, 'is too short')
+      record.errors.add(%i[title body], 'is already taken')
+      record.errors.add(:base, 'cannot publish')
+
+      html = error_messages_for(record)
+      assert_includes html, '<h2>4 errors prohibited this Post from being saved</h2>'
+      assert_includes html, '<ul><li>Title is not present</li><li>Title is too short</li><li>Title and Body is already taken</li><li>cannot publish</li></ul>'
+    end
+
+    it 'should preserve errors from multiple objects sharing a field name and translate under each model' do
+      I18n.backend.store_translations(
+        :en,
+        models: {
+          user: { attributes: { name: 'Full Name', base: 'Your account' } },
+          profile: { attributes: { name: 'Display Name' } },
+          post: { attributes: { title: 'Headline', body: 'Content' } }
+        }
+      )
+      user = mock_model('User', errors: { name: ["can't be blank"] })
+      profile = mock_model('Profile', errors: { name: ['is taken'] })
+      post = mock_model('Post', errors: { %i[title body] => ['must be unique'] })
+
+      html = error_messages_for(user, profile)
+      assert_includes html, '<h2>2 errors prohibited this User from being saved</h2>'
+      assert_includes html, '<ul><li>Full Name can&#39;t be blank</li><li>Display Name is taken</li></ul>'
+
+      override_html = error_messages_for(user, profile, object_name: 'user')
+      assert_includes override_html, '<ul><li>Full Name can&#39;t be blank</li><li>Full Name is taken</li></ul>'
+
+      locked = mock_model('User', errors: { base: ['is locked'] })
+      assert_includes error_messages_for(locked), '<ul><li>Your account is locked</li></ul>'
+
+      combo_html = error_messages_for(post)
+      assert_includes combo_html, '<ul><li>Headline and Content must be unique</li></ul>'
+    ensure
+      I18n.backend.reload!
+    end
+
+    it 'should support plain Hash errors with Array values, empty Arrays, and escape html_safe messages' do
+      user = mock_model('User', errors: { a: %w[one two], 'base' => ['<b>bad</b>'.html_safe] })
+      html = error_messages_for(user)
+      assert_includes html, '<h2>3 errors prohibited this User from being saved</h2>'
+      assert_includes html, '<ul><li>A one</li><li>A two</li><li>&lt;b&gt;bad&lt;/b&gt;</li></ul>'
+
+      empty_user = mock_model('User', errors: { a: [] })
+      assert_empty error_messages_for(empty_user)
+    end
+
+    it 'should list nothing for an object without errors, whatever holds them' do
+      own_errors = Class.new { def count; 0; end }
+      assert_empty error_messages_for(mock_model('User', errors: own_errors.new))
+      assert_empty error_messages_for(mock_model('User', errors: []))
+    end
   end
 
   describe 'for #error_message_on method' do
@@ -307,6 +400,39 @@ describe 'FormHelpers' do
       @user = mock_model('User', errors: { a: [], b: '2' })
       actual_html = error_message_on(:user, :a, prepend: 'foo', append: 'bar')
       assert_empty actual_html
+    end
+
+    it 'should display a message that is not a string, and look for a symbol only after the string' do
+      user = mock_model('User', errors: { 'day' => 'as string', day: ArgumentError.new('invalid date'), name: 42, city: [] })
+      assert_includes error_message_on(user, :day), 'invalid date'
+      assert_includes error_message_on(user, 'day'), 'as string'
+      assert_includes error_message_on(user, 'name'), '42'
+      assert_empty error_message_on(user, 'city')
+
+      scrivener = Hash.new { |hash, key| hash[key] = [] }.update(email: ['is taken'])
+      assert_includes error_message_on(mock_model('User', errors: scrivener), 'email'), 'is taken'
+      form = form_for(mock_model('User', errors: scrivener), '/') { |f| f.text_field('email') + f.text_field(:name) }
+      assert_equal 1, form.scan('class="invalid"').size
+
+      blank = Hash.new('').update(email: [''], name: [nil], city: '', zip: [])
+      form = form_for(mock_model('User', errors: blank), '/') { |f| %i[email name city zip other].map { |field| f.text_field(field) }.join.html_safe }
+      assert_equal '', error_message_on(mock_model('User', errors: blank), %i[city zip])
+      blank = Hash.new('').update(email: 'is bad')
+      assert_equal '<span class="error">is bad</span>', error_message_on(mock_model('User', errors: blank), 'email')
+      assert_equal(%w[email name], form.scan(/<input[^>]*>/).grep(/invalid/).map { |tag| tag[/name="user\[(\w+)/, 1] })
+    end
+
+    it 'should find Sequel.mock errors when field name is a String' do
+      require 'sequel'
+      db = Sequel.mock
+      db.columns = %i[id email]
+      model_class = Class.new(Sequel::Model(db[:accounts]))
+      record = model_class.new
+      record.errors.add(:email, 'is not present')
+
+      assert_includes error_message_on(record, 'email'), '<span class="error">is not present</span>'
+      assert_includes error_message_on(record, :email), '<span class="error">is not present</span>'
+      assert_empty error_message_on(record, 'other')
     end
   end
 
