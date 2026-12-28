@@ -2078,6 +2078,13 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
       end
 
+      it 'should leave nothing to autoload when the reloader starts over' do
+        edit_order
+        Padrino::Reloader.clear!
+        refute Object.const_defined?(:ReloaderInvoice)
+        refute Object.const_defined?(:ReloaderDocument)
+      end
+
       it 'should leave a file to the request that needs another one of that first' do
         File.rename("#{@dir}/services/document.rb", "#{@dir}/services/paper.rb")
         edit('app/controllers/billing.rb', 'services/document', 'services/paper')

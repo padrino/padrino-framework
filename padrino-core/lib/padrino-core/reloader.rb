@@ -251,7 +251,8 @@ module Padrino
     def clear!
       @stayed = @adrift = nil # whose files are unloaded too
       constants = with_silence { all_constants }
-      unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
+      unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true, lend: false)
+      take_back
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, borrowed_files, requested_files, lent, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
@@ -1098,6 +1099,21 @@ module Padrino
     def lend(constants)
       files = RECORDS.synchronize { borrowed_files.to_a }
       constants.each { |constant| lent[constant.path] ||= constant.file if files.include?(constant.file) }
+      take_back if reloading? # what a file that failed had defined is still in there; otherwise another request may load it
+      each_lent do |namespace, name, file|
+        module_call(namespace, :autoload, name, file) if File.file?(file) && !module_call(namespace, :const_defined?, name, false)
+      end
+    end
+
+    # Leaves nothing of what #lend left to +autoload+ and nothing has loaded yet.
+    def take_back
+      each_lent do |namespace, name, file|
+        module_call(namespace, :remove_const, name) if module_call(namespace, :autoload?, name, false) == file
+      end
+    end
+
+    # Each of these with the class or module that it belongs in, unless that is gone or not loaded.
+    def each_lent
       lent.each do |path, file|
         *names, name = path.split('::').map(&:to_sym)
         namespace = names.reduce(::Object) do |outer, inner|
@@ -1105,10 +1121,7 @@ module Padrino
           value = module_call(outer, :const_get, inner, false)
           ::Module === value ? value : break
         end
-        next if namespace.nil?
-        # What a file that failed had defined is still in there. Or another request loads it now, so only in a reload.
-        module_call(namespace, :remove_const, name) if reloading? && module_call(namespace, :autoload?, name, false) == file
-        module_call(namespace, :autoload, name, file) if File.file?(file) && !module_call(namespace, :const_defined?, name, false)
+        yield namespace, name, file if namespace
       end
     end
 
