@@ -634,7 +634,7 @@ module Padrino
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
       files.each { |file| left_out[file] = load_alone(file) }
-      left_out.reject! { |file, _| $LOADED_FEATURES.include?(file) } # maybe with another one, which requires it
+      left_out.reject! { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # maybe with another one, which requires it
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required
@@ -669,6 +669,7 @@ module Padrino
     rescue *FAILURES => e
       stopped = project_files_in(e.backtrace.to_a)
       unload(((project_features - loaded) | stopped).reject { |other| other == file || left_alone?(other) })
+      (stopped & borrowed_files.to_a).each { |other| update_modification_time(other) } # the repair needs a reload
       e
     end
 

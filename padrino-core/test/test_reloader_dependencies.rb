@@ -2189,10 +2189,12 @@ describe 'Reloading models and other dependencies' do
         write('steady/amounts.rb', "require '#{@dir}/services/total'\nmodule ReloaderAmounts; def self.label; ReloaderTotal::LABEL; end; end\n")
         write('app/controllers/amount.rb', "ReloaderShop::App.get(:amount) { require '#{@dir}/steady/amounts'; ReloaderAmounts.label }\n")
         assert_equal %w[1], bodies('/amount')
-        edit('services/amount.rb', 'class', "oops\nclass")
-        assert_equal %w[old], bodies('/order')
-        edit('services/amount.rb', "oops\n", '')
-        assert_equal %w[1], bodies('/amount')
+        ['oops', 'oops('].each do |fault|
+          edit('services/amount.rb', 'class', "#{fault}\nclass")
+          assert_equal %w[old], bodies('/order')
+          edit('services/amount.rb', "#{fault}\n", '')
+          assert_equal %w[1], bodies('/amount')
+        end
       ensure
         Object.send(:remove_const, :ReloaderAmounts) if Object.const_defined?(:ReloaderAmounts)
       end
@@ -2208,6 +2210,38 @@ describe 'Reloading models and other dependencies' do
           edit_order(from, to)
           assert_equal [to, 'ReloaderTotal::Sum'], bodies('/order', '/total')
         end
+      ensure
+        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
+      end
+
+      it 'should answer the other pages while one is broken whose part loads without it' do
+        write('services/total/sum.rb', "class ReloaderTotal; class Sum; end; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
+        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
+        { 'require' => "class ReloaderTotal < ReloaderOrder; require '#{@dir}/services/total/sum'; def self.label; Sum.name; end; end\n",
+          'def' => "class ReloaderTotal; LIST = [].freeze; def self.label; Sum.name; end; end\nrequire '#{@dir}/services/total/sum'\n" }.each do |line, total|
+          write('services/total.rb', total)
+          assert_equal %w[ReloaderTotal::Sum], bodies('/total')
+          edit('services/total.rb', line, "oops; #{line}")
+          assert_equal %w[old], bodies('/order')
+          edit('services/total.rb', 'oops; ', '')
+          assert_equal %w[ReloaderTotal::Sum], bodies('/total')
+        end
+      ensure
+        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
+      end
+
+      it 'should see the repair of one that the project leaves to autoload at once' do
+        write('lib/base.rb', "autoload :ReloaderBase, '#{@dir}/services/base'\n")
+        write('services/base.rb', "class ReloaderBase; def self.label; 'base'; end; end\n")
+        write('services/total.rb', "class ReloaderTotal < ReloaderBase; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/total'\nmodule ReloaderTotals; def self.label; ReloaderTotal.label; end; end\n")
+        write('app/controllers/total.rb', "ReloaderShop::App.get(:total) { require '#{@dir}/steady/totals'; ReloaderTotals.label }\n")
+        assert_equal %w[base], bodies('/total')
+        edit('services/base.rb', "'base'; end", "'base'; end; oops")
+        assert_equal %w[old], bodies('/order')
+        edit('services/base.rb', '; oops', '')
+        assert_equal %w[base], bodies('/total')
       ensure
         Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
       end
