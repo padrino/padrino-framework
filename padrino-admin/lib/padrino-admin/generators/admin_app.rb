@@ -94,7 +94,7 @@ module Padrino
           unless options[:destroy]
             # admin_renderer is for the admins generated before admin_ui, so a new admin leaves it alone.
             store_component_choice(:admin_renderer, tmp_ext) unless uses_new_ui
-            store_admin_ui(CURRENT_ADMIN_UI, @admin_path) if first_install
+            @admin_ui = CURRENT_ADMIN_UI if first_install
           end
 
           self.behavior = :revoke if options[:destroy]
@@ -103,7 +103,8 @@ module Padrino
 
           # First, as the pages need what it registers, and it can be kept.
           template 'app.rb.tt', destination_root("#{@admin_path}/app.rb")
-          stop_for_app_without_pages(first_install) if uses_new_ui && !options[:destroy]
+          stop_for_app_without_pages if uses_new_ui && !options[:destroy]
+          store_admin_ui(CURRENT_ADMIN_UI, @admin_path) if first_install && !options[:destroy]
           directory 'app',       destination_root(@admin_path)
           directory 'assets',    destination_root('public', @admin_path)
           mounted = /^\s*Padrino\.mount\W+#{@app_name}::#{@admin_name}\b/

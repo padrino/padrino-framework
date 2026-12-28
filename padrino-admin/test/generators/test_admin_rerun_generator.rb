@@ -166,6 +166,15 @@ describe 'AdminRerun' do
         end
       end
 
+      it 'should leave the record of an admin alone when it stops for its app.rb' do
+        capture_io { generate(:admin_app, "--root=#{@project}") }
+        File.write("#{@project}/admin/app.rb", "class Admin < Base; end\n")
+        File.write("#{@project}/.components", "#{File.read("#{@project}/.components")}# mine\n")
+        before_run = snapshot
+        capture_io { with_answers { assert_raises(SystemExit) { generate(:admin_app, "--root=#{@project}") } } }
+        assert_equal before_run, snapshot
+      end
+
       it 'should add the missing lines at the end of input to the app.rb of an admin' do
         capture_io { generate(:admin_app, "--root=#{@project}") }
         %w[config/apps.rb Gemfile].each { |file| File.write("#{@project}/#{file}", File.read("#{@project}/#{file}").gsub(/^.*(?:::Admin'|bcrypt).*\n/, '')) }

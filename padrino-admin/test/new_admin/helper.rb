@@ -199,7 +199,7 @@ module ShopHelpers
     if form.key?('data-sent')
       # What application.js does: it says what somebody changed.
       shown = form.css('[name]:not([type=hidden])').map { |field| field['name'] }
-      changed = (JSON.parse(form['data-sent']) || []) | typed.keys.map(&:to_s) | (pairs.map(&:first).grep(/\[/) - shown)
+      changed = (JSON.parse(form['data-sent']) || []) | typed.keys.map { |name| name[/\A[^\[]+\[[^\]]*\]/] || name } | (pairs.map(&:first).grep(/\[/) - shown)
       pairs << ['changed_fields', JSON.generate(changed)]
     end
     pairs += typed.flat_map { |name, value| [value].flatten.map { |one| [name, one] } }
