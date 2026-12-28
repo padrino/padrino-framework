@@ -1999,14 +1999,14 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should show the error of a new file that one of them comes to require, until it is repaired' do
+        skip "JRuby 9 can't declare an autoload again once its file failed" if RUBY_ENGINE == 'jruby' && RUBY_VERSION < '4'
         write('steady/later.rb', "require '#{@dir}/services/later'\nmodule ReloaderLater; def self.label; ReloaderLate.label; end; end\n")
         write('services/later.rb', "class ReloaderLate; def self.label; 'late'; end; end\n")
         write('app/controllers/later.rb', "ReloaderShop::App.get(:later) { require '#{@dir}/steady/later'; ReloaderLater.label }\n")
         assert_equal %w[late], bodies('/later')
         write('services/number.rb', "module ReloaderNumber; def self.label; '1'; end; end\noops\n")
         edit('services/later.rb', "class ReloaderLate; def self.label; 'late'", "require '#{@dir}/services/number'\nclass ReloaderLate; def self.label; ReloaderNumber.label")
-        errors = RUBY_ENGINE == 'jruby' ? %i[oops ReloaderLate] : %i[oops] # JRuby can't declare an autoload again once its file failed
-        2.times { assert_includes errors, assert_raises(NameError) { visit('/later') }.name }
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/later') }.name }
         edit('services/number.rb', "\noops", '')
         assert_equal %w[1], bodies('/later')
         edit('services/number.rb', '1', '2')
