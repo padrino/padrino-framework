@@ -231,8 +231,8 @@ module Padrino
     private
 
     ##
-    # The error to raise when none of the files loads: the last one or, when that comes from another of the files, or
-    # from one that a reload left out, the error of that file, and so on.
+    # The error to raise when none of the files loads: the last one or, when that misses what another of the files
+    # defines, or one that a reload left out, the error of that file, and so on.
     #
     def original_error(errors)
       others = Reloader.send(:still_left_out).merge(errors)

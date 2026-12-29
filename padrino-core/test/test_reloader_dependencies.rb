@@ -2729,7 +2729,7 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should show the error of a class, not of its subclass that has the same name in a module' do
-        write('models/reloader_shipping/reloader_payment.rb', "module ReloaderShipping; class ReloaderPayment < ::ReloaderPayment; end; end\n")
+        write('lib/reloader_shipping/reloader_payment.rb', "module ReloaderShipping; class ReloaderPayment < ::ReloaderPayment; end; end\n")
         write('models/reloader_shipping/zlast.rb', "ReloaderPayment.name\n") # which waits last
         %w[ReloaderNowhere typo].each do |mistake|
           write('models/reloader_payment.rb', "class ReloaderPayment; include #{mistake}; end\n")
@@ -2738,14 +2738,52 @@ describe 'Reloading models and other dependencies' do
         end
       end
 
-      it 'should show the error of a class in a module, not of a file that misses the rest of it, in production too' do
-        write('models/reloader_shipping/box.rb', "module ReloaderShipping; class Box; typo; SIZE = 1; end; end\n")
-        write('models/reloader_shipping/zlast.rb', "ReloaderShipping::Box::SIZE\n")
+      it 'should show the error of a class in a module, not of one that waits for it, whatever file opens the module first' do
+        write('models/reloader_shipping/box.rb', "module ReloaderShipping; class Box < Parcel; end; end\n")
+        write('models/reloader_shipping/parcel.rb', "module ReloaderShipping; class Parcel < ReloaderOrder; end; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('models/reloader_shipping/parcel.rb', '< ReloaderOrder', '< ReloaderOdrer')
+        assert_equal :ReloaderOdrer, assert_raises(NameError) { visit('/order') }.name
+      end
+
+      it 'should show the error of a class in a module, not of the file of the module that lists it, in production too' do
+        write('lib/reloader_shipping.rb', "module ReloaderShipping; ALL = [Parcel]; end\n")
+        write('lib/reloader_shipping/parcel.rb', "module ReloaderShipping; class Parcel < Nowhere; end; end\n")
         enabled = Padrino::Reloader.instance_variable_get(:@enabled)
         Padrino::Reloader.enabled = false
-        assert_equal :typo, assert_raises(NameError) { start }.name
+        assert_equal :Nowhere, assert_raises(NameError) { start }.name
       ensure
         Padrino::Reloader.enabled = enabled
+      end
+
+      it 'should show the error of the class in the same module, not of one outside that has its name' do
+        write('models/reloader_payment.rb', "class ReloaderPayment < ReloaderNowhere; end\n")
+        write('models/reloader_shipping/reloader_payment.rb', "module ReloaderShipping; class ReloaderPayment < ::ReloaderTypo; end; end\n")
+        write('models/reloader_shipping/zlast.rb', "module ReloaderShipping; class Last < ReloaderPayment; end; end\n")
+        assert_equal :ReloaderTypo, assert_raises(NameError) { start }.name
+      end
+
+      it 'should not log one that loaded since, when a hook fails that requires it' do
+        write('lib/early.rb', "class ReloaderEarly; def self.label; 'early'; end; end\n")
+        start_with(<<-RUBY)
+          $reloader_rates = { low: 'low' }
+          Padrino.before_load do
+            require '#{@dir}/lib/early'
+            require '#{@dir}/services/invoice'
+            ReloaderBilling.label if defined?(ReloaderBilling)
+            ReloaderEarly.label
+          end
+        RUBY
+        write('services/invoice.rb', "class ReloaderInvoice; LABEL = ReloaderEarly.name; def self.label; 'invoice'; end; end\n")
+        write('steady/billing.rb', "module ReloaderBilling; def self.label; require '#{@dir}/services/invoice'; ReloaderInvoice.label; end; end\n")
+        assert_equal %w[old invoice], bodies('/order', '/billing')
+        Padrino.logger = Logger.new(log = StringIO.new)
+        edit('lib/early.rb', 'def self.label', 'def self.lable')
+        assert_equal :label, assert_raises(NoMethodError) { visit('/order') }.name
+        refute_includes log.string, "Couldn't load"
+      ensure
+        Padrino.logger = nil
       end
 
       it 'should show the error of a method with the name of a file that waits for its class' do
