@@ -2,13 +2,12 @@ module Padrino
   class Mounter
     module ApplicationExtension
       ##
-      # Raises the error of a reload that failed, as Reloader::Rack does for every Padrino application, but not
+      # Shows the error of a reload that failed, as every Padrino application does with Reloader::Rack, but not
       # in one that never reloads, such as Sidekiq::Web. It goes ahead of a +call+ of the application's own.
       #
       module ReloadError
         def call(env)
-          Reloader.raise_error if @shows_reload_error
-          super
+          @shows_reload_error && Reloader.failed? ? Reloader.show_error(env) : super
         end
       end
 

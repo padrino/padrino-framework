@@ -47,6 +47,16 @@ module Padrino
       raise @error if @error
     end
 
+    ##
+    # Answers with the page of that error in development, where no application shows it: some servers stop for good
+    # when a syntax error reaches them.
+    #
+    # @private
+    def show_error(env)
+      raise_error unless Padrino.env == :development
+      ShowExceptions.new(->(_) { raise_error }).call(env)
+    end
+
     # The label of a file's own code in a backtrace, and the method of Rack::Builder that runs a config.ru.
     FILE_LINE = /\A(?<file>.+?):\d+:in [`'](?:<top \(required\)>|<main>)'/.freeze
     RACKUP = /new_from_string'\z/.freeze
@@ -138,7 +148,7 @@ module Padrino
       def call(env)
         Reloader.request(@cooldown) do
           @lock.synchronize { rebuild } unless @loads == Reloader.loads || Reloader.failed?
-          Reloader.raise_error if @wrapped.nil?
+          return Reloader.show_error(env) if @wrapped.nil? && Reloader.failed?
           begin
             @wrapped.call(env)
           rescue NameError, ScriptError
