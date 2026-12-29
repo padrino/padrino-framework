@@ -2393,8 +2393,8 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should find the method that a file adds to a class of the project when that file comes back' do
-        write('services/tax.rb', code = "class ReloaderOrder; def tax; 'tax'; end; end\n")
-        write('steady/totals.rb', "require '#{@dir}/services/tax'\nmodule ReloaderTotals; def self.tax; ReloaderOrder.new.tax; end; end\n")
+        write('services/tax.rb', code = "class ReloaderOrder; private def tax; 'tax'; end; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/tax'\nmodule ReloaderTotals; def self.tax; ReloaderOrder.new.send(:tax); end; end\n")
         write('app/controllers/tax.rb', "ReloaderShop::App.get(:tax) { require '#{@dir}/steady/totals'; ReloaderTotals.tax }\n")
         start_with("$reloader_rates = { low: 'low' }")
         assert_equal %w[tax], bodies('/tax')
@@ -2405,6 +2405,53 @@ describe 'Reloading models and other dependencies' do
         assert_as_at_a_restart
       ensure
         Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
+      end
+
+      it 'should load no file that defined the missing method for another class' do
+        $reloader_runs = 0
+        write('services/tax.rb', "class ReloaderOrder; def tax; 'tax'; end; end\n")
+        write('services/import.rb', "$reloader_runs += 1\nclass ReloaderImport; def tax; 'import'; end; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/tax'\nmodule ReloaderTotals; def self.tax; ReloaderOrder.new.tax; end; end\n")
+        write('app/controllers/tax.rb', "ReloaderShop::App.get(:tax) { require '#{@dir}/steady/totals'; ReloaderTotals.tax }\n" \
+                                         "ReloaderShop::App.get(:import) { load '#{@dir}/services/import.rb'; ReloaderImport.new.tax }\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderTotals.tax if defined?(ReloaderTotals) }")
+        assert_equal %w[tax import], bodies('/tax', '/import')
+        assert_as_at_a_restart
+        assert_equal 1, $reloader_runs
+      ensure
+        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
+      end
+
+      it 'should show the error of the code, not that of a file that failed before and is repaired' do
+        start_with("$reloader_rates = { low: 'low' }")
+        code = File.read("#{@dir}/services/invoice.rb")
+        write('services/invoice.rb', "raise 'broken'\n")
+        visit('/order')
+        write('services/invoice.rb', code)
+        write('lib/reports.rb', "nil.label\n")
+        assert_match(/label/, assert_raises(NoMethodError) { visit('/order') }.message)
+        File.delete("#{@dir}/lib/reports.rb")
+        assert_as_at_a_restart
+      end
+
+      it 'should find the constant that the one that stays inherits' do
+        write('steady/report.rb', "class ReloaderReportBase; end\nclass ReloaderReport < ReloaderReportBase; def self.label; Line::LABEL; end; end\n")
+        write('services/line.rb', "class ReloaderReportBase; class Line; LABEL = 'line'; end; end\n")
+        write('app/controllers/report.rb', "ReloaderShop::App.get(:report) { require '#{@dir}/steady/report'; require '#{@dir}/services/line'; ReloaderReport.label }\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderReport.label if defined?(ReloaderReport) }")
+        assert_equal %w[line], bodies('/report')
+        assert_as_at_a_restart
+        assert_equal %w[line], bodies('/report')
+      ensure
+        %i[ReloaderReport ReloaderReportBase].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      it 'should show the error of code that raises a NameError itself, or calls a number' do
+        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/reports.rb', "raise NameError, 'mine'\n")
+        assert_equal 'mine', assert_raises(NameError) { visit('/order') }.message
+        write('lib/reports.rb', "1.label\n")
+        assert_match(/label/, assert_raises(NoMethodError) { visit('/order') }.message)
       end
 
       it 'should show its own error, for a hook that names it' do

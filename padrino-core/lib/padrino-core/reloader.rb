@@ -651,24 +651,20 @@ module Padrino
 
     ##
     # The files that had what these errors miss, if a file that stays required them: code that uses that one as it
-    # loads needs them earlier than #load_borrowed. Each file once in a reload, and of several the last one that had it.
+    # loads needs them earlier than #load_borrowed. Each file once in a reload.
     #
     def lend(errors)
       return [] if @last_load.nil?
-      files = errors.grep(NameError).filter_map do |error|
-        had = definitions.values_at(*missing_names(error)).flatten.compact
+      errors.grep(NameError).filter_map do |error|
+        had = definitions.values_at(*missing_names(error)).compact.flat_map(&:to_a)
         had &= borrowed_files.to_a unless by_steady_file?(error)
-        had.reverse_each.find { |file| !lent.include?(file) && File.file?(file) }
+        had.find { |file| File.file?(file) && lent.add?(file) }
       end
-      files.uniq!
-      lent.merge(files)
-      files
     end
 
     ##
     # The files that defined a constant or a method of the project, by its name such as Shop::Order, Shop::Order.open or
-    # Shop::Order#total: the last one behind the others, as one that is gone may come back, or its class with it.
-    # Those that ran with +load+ aren't among them.
+    # Shop::Order#total. One that is gone may come back, or its class with it. Those that ran with +load+ aren't among them.
     #
     def definitions
       @definitions ||= {}
@@ -687,28 +683,29 @@ module Padrino
     end
 
     def record_definition(name, file, files)
-      return unless files.include?(file)
-      (definitions[name] ||= []).delete(file)
-      definitions[name] << file
+      (definitions[name] ||= Set.new) << file if files.include?(file)
     end
 
-    ##
-    # The names that the missing constant or method can have in #definitions: Ruby tells where it looked for it. For a
-    # constant that is the innermost module around the code, then those around that one, and what these inherit from.
-    #
+    # The names in #definitions that what the error misses can have. Ruby tells where it looked for it.
     def missing_names(error)
-      receiver = error.receiver
-      return [] if error.name.nil?
-      unless error.is_a?(NoMethodError) || !(::Module === receiver) || !error.name.match?(/\A[[:upper:]]/)
-        inherited = module_call(receiver, :ancestors).filter_map { |mod| constant_name(mod) }
-        around = (constant_name(receiver) || receiver.inspect[/\A(?:#<Class:)+([[:word:]:]+)/, 1]).to_s.split('::') # the code can be in class << self
-        return [error.name.to_s, *around.each_index.map { |last| [*around[0..last], error.name].join('::') }, *inherited.map { |name| "#{name}::#{error.name}" }].uniq
-      end
-      own = ::Module === receiver ? module_call(receiver, :ancestors).filter_map { |mod| constant_name(mod) } : []
-      shared = module_call(::Kernel.instance_method(:singleton_class).bind_call(receiver), :ancestors).filter_map { |mod| constant_name(mod) }
-      own.map { |name| "#{name}.#{error.name}" } + shared.map { |name| "#{name}##{error.name}" }
-    rescue ArgumentError, TypeError # an error without a receiver, or one that has no singleton class
+      place = error.receiver
+      names = names_of_ancestors(::Kernel.instance_method(:singleton_class).bind_call(place)).map { |name| "#{name}##{error.name}" }
+      return names unless ::Module === place
+      names + names_of_ancestors(place).map { |name| "#{name}.#{error.name}" } + names_around(place, error.name)
+    rescue ArgumentError, TypeError # it has no receiver, or that has no singleton class, such as a number
       []
+    end
+
+    # The names of a constant that code in the module can mean by this one: of the top level, of the modules around it, its
+    # own, or inherited.
+    def names_around(mod, name)
+      path = constant_name(mod) || module_call(mod, :inspect)[/\A(?:#<Class:)+([[:word:]:]+)/, 1] # for code in class << self
+      around = path.to_s.split('::')
+      (0..around.size).map { |size| [*around.first(size), name].join('::') } + names_of_ancestors(mod).map { |ancestor| "#{ancestor}::#{name}" }
+    end
+
+    def names_of_ancestors(mod)
+      module_call(mod, :ancestors).filter_map { |ancestor| constant_name(ancestor) }
     end
 
     # The files of #lend in this reload.
@@ -817,7 +814,7 @@ module Padrino
       files = project_files(all)
       staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
-      record_definitions(own, again | source_paths(requested_files))
+      record_definitions(own, again)
       places = last_places
       # What a request required isn't among them: the next one requires it again.
       own_files.merge((places.keys - borrowed_files.to_a).select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
@@ -1742,7 +1739,7 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name instance_method instance_methods private_instance_methods constants autoload autoload? const_defined? const_get const_source_location
+    MODULE_METHODS = %i[name inspect instance_method instance_methods private_instance_methods constants autoload autoload? const_defined? const_get const_source_location
                         remove_const ancestors singleton_class <=]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS
