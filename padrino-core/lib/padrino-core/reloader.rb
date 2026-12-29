@@ -659,7 +659,7 @@ module Padrino
         missing = definitions.fetch(error.name, []).to_a
         by_steady_file?(error) ? missing : missing & borrowed_files.to_a
       end
-      files = files.uniq - lent.to_a
+      files -= lent.to_a
       files.select! { |file| File.file?(file) }
       lent.merge(files)
       files
@@ -680,8 +680,7 @@ module Padrino
         record_definition(constant.name, constant.file)
         next unless constant.named
         [constant.value, module_call(constant.value, :singleton_class)].each do |owner|
-          names = module_call(owner, :instance_methods, false) + module_call(owner, :private_instance_methods, false)
-          names.each { |name| record_definition(name, module_call(owner, :instance_method, name).source_location&.first) }
+          module_call(owner, :instance_methods, false).each { |name| record_definition(name, module_call(owner, :instance_method, name).source_location&.first) }
         end
       end
     end
@@ -775,7 +774,7 @@ module Padrino
 
     # The files that were loading when one of them raised the error, up to the one that the reloader loads.
     def stopped_files(error)
-      project_files_in(error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }) - $LOADED_FEATURES
+      project_files_in(error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
     end
 
     # The files that the project's own +autoload+ still finds, for whoever needs them.
@@ -813,7 +812,7 @@ module Padrino
       left = left_by_requests(files)
       staying = Set.new(files - left - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
-      record_definitions(own, again | source_paths(requested_files) | left)
+      record_definitions(own, again | left)
       places = last_places
       # What a request required isn't among them: the next one requires it again.
       own_files.merge((places.keys - borrowed_files.to_a).select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
@@ -1738,7 +1737,7 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name instance_method instance_methods private_instance_methods constants autoload autoload? const_defined? const_get const_source_location
+    MODULE_METHODS = %i[name instance_method instance_methods constants autoload autoload? const_defined? const_get const_source_location
                         remove_const ancestors singleton_class <=]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS

@@ -2170,6 +2170,30 @@ describe 'Reloading models and other dependencies' do
       assert_equal [[1], [1]], items << ReloaderPart.items
     end
 
+    it 'should run a file once whose code another one calls while it waits' do
+      $reloader_runs = 0
+      write('lib/box.rb', "$reloader_runs += 1\nmodule ReloaderBox; def self.add; ReloaderZed.name; end; end\n")
+      write('lib/part.rb', "require '#{@dir}/lib/box'\nReloaderBox.add\nclass ReloaderPart; end\n")
+      write('models/zed.rb', "class ReloaderZed; end\n")
+      start
+      assert_equal 1, $reloader_runs
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal 2, $reloader_runs
+    end
+
+    it 'should run a file once that loads a folder where one waits for another' do
+      write('services/part.rb', "class ReloaderPart; ReloaderZed; end\n")
+      write('services/zed.rb', "class ReloaderZed; end\n")
+      $reloader_runs = 0
+      write('lib/box.rb', "$reloader_runs += 1\nclass ReloaderBox; end\nPadrino.require_dependencies('#{@dir}/services/{part,zed}.rb')\nReloaderBox::LOADED = true\n")
+      start
+      assert_equal 1, $reloader_runs
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal 2, $reloader_runs
+    end
+
     it 'should not go through all modules of the process for each model that waits for a concern' do
       write('models/concerns/reloader_part.rb', "module ReloaderPart; end\n")
       start
@@ -2395,8 +2419,8 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should find the method that a file adds to a class of the project when that file comes back' do
-        write('services/tax.rb', code = "class ReloaderOrder; def self.tax; 'tax'; end; end\n")
-        write('steady/totals.rb', "require '#{@dir}/services/tax'\nmodule ReloaderTotals; def self.tax; ReloaderOrder.tax; end; end\n")
+        write('services/tax.rb', code = "class ReloaderOrder; def tax; 'tax'; end; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/tax'\nmodule ReloaderTotals; def self.tax; ReloaderOrder.new.tax; end; end\n")
         write('app/controllers/tax.rb', "ReloaderShop::App.get(:tax) { require '#{@dir}/steady/totals'; ReloaderTotals.tax }\n")
         start_with("$reloader_rates = { low: 'low' }")
         assert_equal %w[tax], bodies('/tax')
