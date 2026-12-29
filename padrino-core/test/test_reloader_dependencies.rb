@@ -2770,8 +2770,7 @@ describe 'Reloading models and other dependencies' do
           $reloader_rates = { low: 'low' }
           Padrino.before_load do
             require '#{@dir}/lib/early'
-            require '#{@dir}/services/invoice'
-            ReloaderBilling.label if defined?(ReloaderBilling)
+            require '#{@dir}/services/invoice' if defined?(ReloaderBilling)
             ReloaderEarly.label
           end
         RUBY
