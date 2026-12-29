@@ -2678,7 +2678,7 @@ describe 'Reloading models and other dependencies' do
       end
 
       ['', "\nPadrino.after_load { ReloaderBilling.total if defined?(ReloaderBilling) }"].each do |hook|
-        it "should show the error of one that adds a method, not of code that calls it #{hook.empty? ? 'as it loads' : 'in a hook'}" do
+        it "should log the error of one that adds a method, when code that calls it #{hook.empty? ? 'as it loads' : 'in a hook'} shows only that" do
           write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\nclass ReloaderOrder; def self.total; 5; end; end\n")
           write('steady/billing.rb', <<-RUBY)
             require '#{@dir}/services/invoice'
@@ -2688,9 +2688,14 @@ describe 'Reloading models and other dependencies' do
           write('models/zreport.rb', "require '#{@dir}/steady/billing'\nReloaderBilling.total\n") if hook.empty?
           assert_equal %w[old invoice], bodies('/order', '/billing')
           edit('services/invoice.rb', 'class ReloaderInvoice', "typo :id\nclass ReloaderInvoice")
-          2.times { assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name }
+          Padrino.logger = Logger.new(log = StringIO.new)
+          assert_equal :total, assert_raises(NoMethodError) { visit('/order') }.name
+          assert_equal 1, log.string.scan(%r{Couldn't load .*services/invoice.rb: undefined method .typo}).size
+          Padrino.logger = nil
           edit('services/invoice.rb', "typo :id\n", '')
           assert_equal %w[old invoice], bodies('/order', '/billing')
+        ensure
+          Padrino.logger = nil
         end
       end
 
@@ -2803,6 +2808,55 @@ describe 'Reloading models and other dependencies' do
         2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
         edit('lib/reloader_box.rb', 'typo; ', '')
         assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+      end
+
+      it 'should show the error of a hook, not of an edited file that waits for lib' do
+        write('lib/reloader_box.rb', "class ReloaderBox; end\n")
+        write('lib/reloader_settings.rb', "module ReloaderSettings; def self.load!; end; end\n")
+        write('services/invoice.rb', "class ReloaderInvoice < ReloaderBox; def self.label; 'invoice'; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.before_load { require '#{@dir}/lib/reloader_settings'; ReloaderSettings.load! }")
+        edit('lib/reloader_settings.rb', 'load!', 'fetch!')
+        edit('services/invoice.rb', "'invoice'", "'invoice'.dup")
+        2.times { assert_equal :load!, assert_raises(NoMethodError) { visit('/order') }.name }
+        edit('lib/reloader_settings.rb', 'fetch!', 'load!')
+        assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+      end
+
+      it 'should show the error of a class, not of a file that waits for it and that another one loads with a list' do
+        write('lib/reloader_parcels.rb', "Padrino.require_dependencies('#{@dir}/parcels/*.rb')\n")
+        write('parcels/reloader_parcel.rb', "class ReloaderParcel; BOX = ReloaderBox; end\n")
+        write('models/reloader_box.rb', "class ReloaderBox; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('models/reloader_box.rb', 'end', 'typo; end')
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('models/reloader_box.rb', 'typo; ', '')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of what misses a renamed class, not of one in another module with the name' do
+        write('models/reloader_box.rb', "class ReloaderBox; PARCEL = ReloaderParcel; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel; end\n")
+        write('models/reloader_shipping/reloader_parcel.rb', "module ReloaderShipping; class ReloaderParcel; BOX = ReloaderBox; end; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('models/reloader_parcel.rb', 'ReloaderParcel', 'ReloaderSmall')
+        2.times { assert_match(/ReloaderBox::ReloaderParcel/, assert_raises(NameError) { visit('/order') }.message) }
+        edit('models/reloader_parcel.rb', 'ReloaderSmall', 'ReloaderParcel')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of a class in a module that code of a module below it names' do
+        write('models/zlast.rb', "module ReloaderShipping; module Rates; class Last; BOX = ReloaderBox; end; end; end\n")
+        write('lib/reloader_shipping/reloader_box.rb', "module ReloaderShipping; class ReloaderBox; typo; end; end\n")
+        assert_equal :typo, assert_raises(NameError) { start }.name
+      end
+
+      it 'should show the error of a class that the file of an application names at a start' do
+        write('models/reloader_parcel.rb', "class ReloaderParcel; typo; end\n")
+        edit('app/app.rb', 'Padrino::Application', "Padrino::Application\nset :parcel, ReloaderParcel")
+        error = assert_raises(NameError) { start }
+        assert_equal [:typo, nil], [error.name, error.cause]
       end
 
       it 'should not show the error of one that loaded after all' do

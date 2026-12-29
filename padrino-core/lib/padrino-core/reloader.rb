@@ -118,7 +118,7 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        original = e.is_a?(NameError) ? Padrino.send(:original_error, '' => e) : e # which a hook can raise, too
+        original = Padrino.send(:original_error, '' => e) # a hook can miss a file that was left out
         warn_of_left_out(original)
         raise original
       ensure
@@ -694,10 +694,11 @@ module Padrino
 
     ##
     # Those of the files that may define what the error misses: a constant, in the class that names it or in what that is
-    # in, or the class of a method. That is the file that did in the last load, and the one with that name.
+    # in, or the class of a method. That is the file that did in the last load, and the one with that name in the project.
     #
     def files_missed_by(error, files)
       return [] unless error.is_a?(NameError)
+      present = dependency_files | files
       names = [class_name_of(error).to_s]
       if error.name.to_s.match?(/\A[[:upper:]]/)
         modules = names.first.split('::')
@@ -705,7 +706,7 @@ module Padrino
       end
       files & names.flat_map do |name|
         path = "/#{Inflections.underscore(name)}.rb"
-        [constant_files[name], files.select { |file| file.end_with?(path) }.min_by(&:size)]
+        [constant_files[name], present.select { |file| file.end_with?(path) }.min_by(&:size)]
       end
     end
 

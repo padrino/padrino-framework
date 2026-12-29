@@ -190,7 +190,8 @@ module Padrino
           loaded = true
         rescue NameError, LoadError => error
           errors[file] = error
-          raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
+          raise if options[:cyclic] == false
+          break fatal = original_error(errors) if Reloader.send(:tried_once?, file)
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => error
           # The others don't need this one, or say so themselves.
@@ -231,16 +232,19 @@ module Padrino
     private
 
     ##
-    # The error to raise when none of the files loads, among theirs and those of the files that a reload left out: that
-    # of a file which doesn't wait for another of them, an edited one if there is any.
+    # The error to raise when none of the files loads: that of a file which doesn't wait for another one that failed, an
+    # edited one if there is any. The files that a reload left out count when one of these waits for them.
     #
     def original_error(errors)
-      return @original_error if errors.each_value.any? { |error| error.equal?(@original_error) } # raised, and asked about again
-      errors = Reloader.send(:still_left_out).merge(errors)
+      others = Reloader.send(:still_left_out).merge(errors)
       files = errors.keys
-      first = files.select { |file| (Reloader.send(:files_missed_by, errors[file], files) - [file]).empty? }
+      waiting = files.each_with_object({}) do |file, found|
+        found[file] = Reloader.send(:files_missed_by, others[file], others.keys) - [file]
+        files.concat(found[file] - files)
+      end
+      first = files.select { |file| waiting[file].empty? }
       first = files if first.empty? # they wait for each other
-      @original_error = errors[Reloader.send(:edited_files, first).last || first.last]
+      others[Reloader.send(:edited_files, first).last || first.last]
     end
 
     def modules_dependency_paths
