@@ -2534,16 +2534,14 @@ describe 'Reloading models and other dependencies' do
         assert_respond_to ReloaderOrder.new, :total
       end
 
-      it 'should show the error of the hook that names it when it is broken, and log its own' do
-        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
-        edit('services/invoice.rb', 'class', "raise 'broken'\nclass")
-        Padrino.logger = Logger.new(log = StringIO.new)
-        assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name
-        assert_match(%r{Couldn't load .*services/invoice.rb: broken}, log.string)
-        edit('services/invoice.rb', "raise 'broken'\n", '')
-        assert_as_at_a_restart
-      ensure
-        Padrino.logger = nil
+      %w[before_load after_load].each do |hook|
+        it "should show its own error when a hook of #{hook} names it while it is broken" do
+          start_with("$reloader_rates = { low: 'low' }\nPadrino.#{hook} { ReloaderBilling.label if defined?(ReloaderBilling) }")
+          edit('services/invoice.rb', 'class', "raise 'broken'\nclass")
+          2.times { assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message }
+          edit('services/invoice.rb', "raise 'broken'\n", '')
+          assert_as_at_a_restart
+        end
       end
 
       it 'should run the code once for an error that has nothing to do with it' do
@@ -2555,13 +2553,65 @@ describe 'Reloading models and other dependencies' do
         assert_equal %i[hook lib], $reloader_runs
       end
 
-      it 'should show the error of code that names it without a require, as a restart would' do
-        start_with("$reloader_rates = { low: 'low' }")
+      it 'should show the error of code that names a class without a require in a project without files that stay' do
         write('services/other.rb', "class ReloaderOther; end\n")
         write('app/controllers/other.rb', "require '#{@dir}/services/other'\n")
+        start
         assert_equal %w[old], bodies('/order')
         write('lib/early.rb', "ReloaderOther\n")
         assert_equal :ReloaderOther, assert_raises(NameError) { visit('/order') }.name
+      end
+
+      describe 'and a class that a controller requires, too' do
+        before do
+          write('services/number.rb', "class ReloaderNumber; end\n")
+          write('app/controllers/number.rb', "require '#{@dir}/services/number'\n")
+          write('steady/billing.rb', <<-RUBY)
+            require '#{@dir}/services/number'
+            require '#{@dir}/services/invoice'
+            module ReloaderBilling; def self.label; ReloaderNumber.name && ReloaderInvoice.label; end; end
+          RUBY
+          start_with("$reloader_rates = { low: 'low' }")
+        end
+
+        after { Object.send(:remove_const, :ReloaderNumber) if Object.const_defined?(:ReloaderNumber) }
+
+        it 'should load both for code that names one ahead of the file that stays' do
+          write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly < ReloaderInvoice; LABEL = ReloaderBilling.label; end\n")
+          assert_as_at_a_restart
+        end
+
+        it 'should load it for code that inherits from it' do
+          write('models/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly < ReloaderNumber; end\n")
+          assert_as_at_a_restart
+        end
+      end
+
+      it 'should load it for a file of a folder that config/boot.rb loads itself, which a controller needs' do
+        write('extra/early.rb', "class ReloaderEarly; LABEL = 'early'; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        Padrino.require_dependencies("#{@dir}/extra/*.rb")
+        write('app/controllers/early.rb', "label = ReloaderEarly::LABEL\nReloaderShop::App.get(:early) { label }\n")
+        assert_equal %w[early], bodies('/early')
+        write('extra/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
+        assert_as_at_a_restart { assert_equal %w[invoice], bodies('/early') }
+      end
+
+      it 'should show the error behind the one of a file that waits, whatever the names of their files' do
+        write('models/pricing.rb', "class ReloaderPrices; RATE = 1; end\n")
+        write('models/zearly.rb', "class ReloaderEarly < ReloaderPrices; end\n")
+        write('services/invoice.rb', "class ReloaderInvoice < ReloaderPrices; def self.label; 'invoice'; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        write('models/zlate.rb', "ReloaderBilling.label\n")
+        assert_equal %w[old], bodies('/order')
+        ['typo :id', 'ReloaderOrder.new.typo', 'ReloaderPrices.typo'].each do |typo|
+          edit('models/pricing.rb', 'RATE = 1', typo)
+          assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name
+          edit('models/pricing.rb', typo, 'RATE = 1')
+          assert_equal %w[old invoice], bodies('/order', '/billing')
+        end
+      ensure
+        %i[ReloaderPrices ReloaderEarly].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
       end
 
       it 'should keep a part that loads with its class, for a file that would find that of the superclass' do
@@ -2654,7 +2704,7 @@ describe 'Reloading models and other dependencies' do
       it 'should leave nothing of one that fails while the project loads' do
         write('app/controllers/early.rb', "ReloaderShop::App.set :early, ReloaderInvoice.label\nReloaderShop::App.get(:early) { settings.early }\n")
         edit('services/invoice.rb', "'invoice'; end; end", "'invoice'; end; def self.total; end; end; oops")
-        2.times { assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name }
+        2.times { assert_equal :oops, assert_raises(NameError) { visit('/order') }.name }
         edit('services/invoice.rb', 'def self.total; end; end; oops', 'end')
         assert_equal %w[invoice old invoiceold], bodies('/early', '/order', '/billing')
         refute_respond_to ReloaderInvoice, :total
@@ -3113,10 +3163,7 @@ describe 'Reloading models and other dependencies' do
           write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
           assert_equal %w[late old], bodies('/late', '/order')
           edit('services/late.rb', "'late'; end; end", "'late'; end; end; raise 'broken'")
-          Padrino.logger = Logger.new(log = StringIO.new)
-          assert_equal :ReloaderLate, assert_raises(NameError) { visit('/order') }.name
-          assert_match(%r{Couldn't load .*services/late.rb: broken}, log.string)
-          Padrino.logger = nil
+          assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message
           edit(early, "\nReloaderSteady.label", '')
           assert_equal %w[old invoiceold], bodies('/order', '/billing')
         ensure

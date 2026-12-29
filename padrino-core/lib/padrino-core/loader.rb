@@ -178,7 +178,7 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
-      first = stuck = nil
+      stuck = nil
       until files.empty?
         errors = {}
         fatal = loaded = nil
@@ -201,15 +201,14 @@ module Padrino
 
         next unless fatal || !loaded
         unless fatal
-          return original_error(errors) if options[:partly] # the files left wait for something that comes later
           return if (files - options[:spare].to_a).empty?
-          first ||= errors
           if stuck.nil? || errors.size < stuck # each time it brought some of them further
             stuck = errors.size
-            next if Reloader.send(:lend, errors.values)
+            next if Reloader.send(:lend)
           end
+          return original_error(errors) if options[:partly] # the files left wait for something that comes later
         end
-        exception = fatal || original_error(errors, first)
+        exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception
       end
@@ -232,15 +231,18 @@ module Padrino
     private
 
     ##
-    # The error to raise when none of the files loads: the last one, but for those that only say that the
-    # class of another of the files is missing, as it is because of that file's own error. One that was the same
-    # at +first+ comes ahead of one that changed with what the reload loaded meanwhile.
+    # The error to raise when none of the files loads: the last one or, when that only misses the class of another of
+    # them, or something in it, that file's own error, and so on. Also that of a file which a reload left out.
     #
-    def original_error(errors, first = errors)
-      names = errors.keys.map { |file| File.basename(file, '.rb') }
-      original = errors.reject { |_, error| error.is_a?(NameError) && names.include?(Inflections.underscore(error.name.to_s)) }
-      same = original.select { |file, error| first[file].message == error.message }
-      same.values.last || original.values.last || errors.values.last
+    def original_error(errors)
+      others = Reloader.send(:left_out).merge(errors)
+      file, error = errors.to_a.last
+      while file
+        others.delete(file)
+        file = others.keys.find { |other| Reloader.send(:missing_from?, other, error) }
+        error = others[file] if file
+      end
+      error
     end
 
     def modules_dependency_paths

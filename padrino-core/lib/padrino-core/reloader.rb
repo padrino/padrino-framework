@@ -117,8 +117,7 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        warn_of_left_out
-        raise
+        raise Padrino.send(:original_error, __FILE__ => e)
       ensure
         @loading = nil
       end
@@ -652,39 +651,53 @@ module Padrino
     end
 
     ##
-    # Loads the files that others require ahead of their turn, as a step of the reload misses something that may be in one
-    # of them: code that uses a file that stays, as it loads. Tells whether that brought any.
+    # Loads the files that a step of the reload may miss ahead of their turn, when it can't go on, as code that uses a file
+    # which stays does. Tells whether that brought any.
     #
-    def lend(errors)
-      return false if @last_load.nil?
-      try_all(lendable(errors))
+    def lend
+      files = lendable
+      files.any? && try_all(files)
     end
 
     # Runs hooks, behind those files if they needed them once: they can't go on where they stopped, so then the reload
     # starts over (see #load_again).
     def lending(name)
-      lend(lent_ahead[name]) if lent_ahead.key?(name)
-      left_out.clear if name == :before_load # those may need lib
+      lend if lent_ahead.include?(name)
       yield
-    rescue NameError => e
-      lent_ahead[name] ||= [e] if @last_load && lendable([e]).any?
+    rescue NameError
+      lent_ahead << name if lendable.any?
       raise
     end
 
-    # The errors of the hooks that need them, by the name of their list.
+    # The names of the lists whose hooks need them.
     def lent_ahead
-      @lent_ahead ||= {}
+      @lent_ahead ||= Set.new
     end
 
-    # Those of #load_borrowed and, for code of a file that stays, those that the files of an application require again.
-    def lendable(errors)
-      others = through_steady_file?(errors) ? @last_load.again.to_a - dependency_files - app_listed.to_a : []
+    # In a project with files that stay, those of #load_borrowed and those that the files of an application require again.
+    def lendable
+      return [] if @last_load.nil? || project_features.none? { |file| left_alone?(file) }
+      others = @last_load.again.to_a - dependency_files - app_listed.to_a
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
-    def through_steady_file?(errors)
-      files = Set.new(errors.flat_map { |error| error.backtrace.to_a }) { |line| line[/\A(.+?):\d+:in /, 1] }
-      files.any? { |file| file && left_alone?(File.expand_path(file)) }
+    # Tells if the error comes from what the file defines: the constant that it misses, or the class without the method.
+    def missing_from?(file, error)
+      return false unless error.is_a?(NameError)
+      name = error.name.to_s
+      name = class_name_of(error).to_s unless name.match?(/\A[[:upper:]]/)
+      name = name[/[^:]+\z/]
+      return false if name.nil?
+      File.basename(file.to_s, '.rb') == Inflections.underscore(name) ||
+        constant_files.any? { |path, other| other == file && path[/[^:]+\z/] == name }
+    end
+
+    def class_name_of(error)
+      receiver = error.receiver
+      receiver = ::Kernel.instance_method(:class).bind_call(receiver) unless ::Module === receiver
+      MODULE_METHODS[:name].bind_call(receiver)
+    rescue ArgumentError
+      nil # it doesn't say
     end
 
     # Tries the files of #load_borrowed for as long as that brings more of them, as they may need each other, and tells
