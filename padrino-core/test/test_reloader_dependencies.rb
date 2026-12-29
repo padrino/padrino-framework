@@ -2783,6 +2783,7 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
         edit('lib/reloader_box.rb', "class ReloaderParcel; end\n", '')
         write('models/reloader_parcel.rb', "class ReloaderParcel; typo; end\n")
+        edit('models/zlast.rb', 'end', 'def self.last?; true; end; end')
         2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
         edit('models/reloader_parcel.rb', 'typo; ', '')
         assert_equal %w[old], bodies('/order')
