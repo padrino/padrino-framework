@@ -2538,9 +2538,13 @@ describe 'Reloading models and other dependencies' do
         it "should show its own error when a hook of #{hook} names it while it is broken" do
           start_with("$reloader_rates = { low: 'low' }\nPadrino.#{hook} { ReloaderBilling.label if defined?(ReloaderBilling) }")
           edit('services/invoice.rb', 'class', "raise 'broken'\nclass")
+          Padrino.logger = Logger.new(log = StringIO.new)
           2.times { assert_equal 'broken', assert_raises(RuntimeError) { visit('/order') }.message }
+          refute_includes log.string, "Couldn't load"
           edit('services/invoice.rb', "raise 'broken'\n", '')
           assert_as_at_a_restart
+        ensure
+          Padrino.logger = nil
         end
       end
 
@@ -2710,10 +2714,49 @@ describe 'Reloading models and other dependencies' do
         end
       end
 
+      it 'should log that one misses a class which was renamed or whose file is gone' do
+        write('models/amount.rb', "class ReloaderAmount; end\n")
+        write('services/invoice.rb', "class ReloaderInvoice; AMOUNT = ReloaderAmount; def self.label; 'invoice'; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        [-> { edit('models/amount.rb', 'ReloaderAmount', 'ReloaderSum') }, -> { File.delete("#{@dir}/models/amount.rb") }].each do |change|
+          write('models/amount.rb', "class ReloaderAmount; end\n")
+          assert_equal %w[old invoice], bodies('/order', '/billing')
+          change.call
+          Padrino.logger = Logger.new(log = StringIO.new)
+          assert_equal %w[old], bodies('/order')
+          assert_match(%r{Couldn't load .*services/invoice.rb: uninitialized constant ReloaderInvoice::ReloaderAmount}, log.string)
+          Padrino.logger = nil
+        end
+      ensure
+        Padrino.logger = nil
+        %i[ReloaderAmount ReloaderSum].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      it 'should show the error behind the one of a file that waits for a class in a module' do
+        write('lib/pricing.rb', "module ReloaderMoney; class Price; end; end\n")
+        write('models/zearly.rb', "module ReloaderMoney; class Total; PRICE = Price; end; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/pricing.rb', 'class Price;', 'typo; class Price;')
+        assert_equal :typo, assert_raises(NameError) { visit('/order') }.name
+      ensure
+        Object.send(:remove_const, :ReloaderMoney) if Object.const_defined?(:ReloaderMoney)
+      end
+
+      it 'should show the last error of files that miss a class of each other' do
+        write('lib/reloader_customer.rb', "class ReloaderCustomer; STATES = ReloaderPayment::STATES; end\n")
+        write('models/reloader_payment.rb', "module ReloaderBilling; end\nclass ReloaderPayment; STATES = ReloaderBilling::ReloaderCustomer; end\n")
+        assert_equal :ReloaderCustomer, assert_raises(NameError) { start }.name
+      ensure
+        %i[ReloaderCustomer ReloaderPayment].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
       it 'should see each edit of one that a hook comes to require, also once it no longer does' do
         write('services/label.rb', "class ReloaderLabel; def self.label; 'one'; end; end\n")
         write('app/controllers/label.rb', "require '#{@dir}/services/label'\nReloaderShop::App.get(:label) { ReloaderLabel.label }\n")
-        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { require '#{@dir}/services/label' if $reloader_rates[:label] }")
+        $reloader_rates = {}
+        require write('config/boot.rb', "Padrino.after_load { require '#{@dir}/services/label' if $reloader_rates[:label] }\n")
+        start
         assert_equal %w[one], bodies('/label')
         [%w[one two], %w[two three], %w[three four]].each_with_index do |(from, to), index|
           $reloader_rates[:label] = index < 2

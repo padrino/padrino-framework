@@ -687,10 +687,10 @@ module Padrino
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
-    # Tells if the error only misses what another file defines that hasn't run yet, such as one of +lib+ ahead of its turn.
+    # Tells if the error only misses what another file defines that didn't load, such as one of +lib+ ahead of its turn.
     def waits?(error)
       needed = file_missed_by(error)
-      needed && File.file?(needed) && !left_out.key?(needed) && !$LOADED_FEATURES.include?(needed)
+      needed && File.file?(needed) && !$LOADED_FEATURES.include?(needed)
     end
 
     # The file that defined what the error misses: a constant, in the class that names it or in what that is in, or the
