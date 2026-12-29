@@ -2869,7 +2869,8 @@ describe 'Reloading models and other dependencies' do
         write('models/reloader_parcel.rb', "class ReloaderParcel; typo; end\n")
         edit('app/app.rb', 'Padrino::Application', "Padrino::Application\nset :parcel, ReloaderParcel")
         error = assert_raises(NameError) { start }
-        assert_equal [:typo, nil], [error.name, error.cause]
+        assert_equal :typo, error.name
+        assert_nil error.cause unless RUBY_ENGINE == 'jruby' # which keeps the one that a break leaves behind
       end
 
       it 'should not show the error of one that loaded after all' do
