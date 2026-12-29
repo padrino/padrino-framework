@@ -118,7 +118,7 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        original = Padrino.send(:original_error, __FILE__ => e)
+        original = e.is_a?(NameError) ? Padrino.send(:original_error, '' => e) : e # which a hook can raise, too
         warn_of_left_out(original)
         raise original
       ensure
@@ -685,9 +685,17 @@ module Padrino
     end
 
     ##
-    # The files that may define what the error misses, the likeliest first: a constant, in the class that names it or in
-    # what that is in, or the class of a method. For each name, the file that defined it in the last load, then the one
-    # with that name, as when it never loaded or has moved.
+    # Those of the files that were edited since the last complete load, when a mistake is most likely in one of them.
+    # None at a start.
+    #
+    def edited_files(files)
+      return [] unless @last_load
+      files.select { |file| File.file?(file) && File.mtime(file) != @last_load.times[file] }
+    end
+
+    ##
+    # Those of the files that may define what the error misses, by their names, the likeliest first: a constant, in the
+    # class that names it or in what that is in, or the class of a method.
     #
     def files_missed_by(error, files)
       return [] unless error.is_a?(NameError)
@@ -696,9 +704,9 @@ module Padrino
         modules = names.first.split('::')
         names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
       end
-      names.flat_map do |name|
+      names.map do |name|
         path = "/#{Inflections.underscore(name)}.rb"
-        [constant_files[name], files.select { |file| file.end_with?(path) }.min_by(&:size)]
+        files.select { |file| file.end_with?(path) }.min_by(&:size)
       end
     end
 
@@ -839,7 +847,7 @@ module Padrino
       LastLoad.new(places: places, parts: parts.dup, staying: staying, again: again, own: own_files.dup, adrift: adrift,
                    loaders: loaders.dup, loaded: Set.new(@loaded_files) + early,
                    set_up: set_up, ahead: ahead, app_files: app_files + parts_ahead(apps, set_up), journal: journal.settle, lists: lists, untold: untold, classes: classes,
-                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications)
+                   late_hooks: late_hooks, later_hooks: later_hooks, steady: steady, apps: mounted_applications, times: MTIMES.dup)
     end
 
     ##

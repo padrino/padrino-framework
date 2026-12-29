@@ -2678,7 +2678,7 @@ describe 'Reloading models and other dependencies' do
       end
 
       ['', "\nPadrino.after_load { ReloaderBilling.total if defined?(ReloaderBilling) }"].each do |hook|
-        it "should log the error of one that adds a method, when code that calls it #{hook.empty? ? 'as it loads' : 'in a hook'} shows only that" do
+        it "should show the error of one that adds a method, not of code that calls it #{hook.empty? ? 'as it loads' : 'in a hook'}" do
           write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\nclass ReloaderOrder; def self.total; 5; end; end\n")
           write('steady/billing.rb', <<-RUBY)
             require '#{@dir}/services/invoice'
@@ -2688,14 +2688,9 @@ describe 'Reloading models and other dependencies' do
           write('models/zreport.rb', "require '#{@dir}/steady/billing'\nReloaderBilling.total\n") if hook.empty?
           assert_equal %w[old invoice], bodies('/order', '/billing')
           edit('services/invoice.rb', 'class ReloaderInvoice', "typo :id\nclass ReloaderInvoice")
-          Padrino.logger = Logger.new(log = StringIO.new)
-          assert_equal :total, assert_raises(NoMethodError) { visit('/order') }.name
-          assert_equal 1, log.string.scan(%r{Couldn't load .*services/invoice.rb: undefined method .typo}).size
-          Padrino.logger = nil
+          2.times { assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name }
           edit('services/invoice.rb', "typo :id\n", '')
           assert_equal %w[old invoice], bodies('/order', '/billing')
-        ensure
-          Padrino.logger = nil
         end
       end
 
@@ -2755,6 +2750,17 @@ describe 'Reloading models and other dependencies' do
         assert_equal :Nowhere, assert_raises(NameError) { start }.name
       ensure
         Padrino::Reloader.enabled = enabled
+      end
+
+      it 'should show the error of an edited module, not of a class that calls a method which it no longer reaches' do
+        write('lib/reloader_shipping.rb', "module ReloaderShipping\n  def slug_from(name); end\nend\n")
+        write('models/reloader_box.rb', "class ReloaderBox\n  extend ReloaderShipping\n  slug_from :title\nend\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_shipping.rb', "Shipping\n", "Shipping\n  typo\n")
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('lib/reloader_shipping.rb', "  typo\n", '')
+        assert_equal %w[old], bodies('/order')
       end
 
       it 'should show the error of a class that moved to a file of its own, not of one that waits for it' do

@@ -31,6 +31,9 @@ module Padrino
       # The applications that were mounted, each with whether it reloads.
       attr_reader :apps
 
+      # The time that each file had.
+      attr_reader :times
+
       # The files that may come with nothing that runs again (see Reloader#adrift_files).
       attr_reader :adrift
 
@@ -41,7 +44,7 @@ module Padrino
       # ahead of config/apps.rb, and their parts that did.
       #
       def initialize(places:, parts:, staying:, again:, own:, adrift:, loaders:, loaded:, set_up:, ahead:, app_files:,
-                     journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:, apps:)
+                     journal:, lists:, untold:, classes:, late_hooks:, later_hooks:, steady:, apps:, times:)
         @places = places
         @parts = parts - adrift
         @staying = staying
@@ -60,6 +63,7 @@ module Padrino
         @later_hooks = later_hooks
         @steady = steady
         @apps = apps
+        @times = times
         @adrift = adrift
       end
 
