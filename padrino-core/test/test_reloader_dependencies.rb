@@ -2846,9 +2846,22 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
       end
 
-      it 'should show the error of a class in a module that code of a module below it names' do
+      it 'should show the error of a class in a module that code of a module below it names, whatever its file is' do
         write('models/zlast.rb', "module ReloaderShipping; module Rates; class Last; BOX = ReloaderBox; end; end; end\n")
-        write('lib/reloader_shipping/reloader_box.rb', "module ReloaderShipping; class ReloaderBox; typo; end; end\n")
+        write('lib/shipping_parts.rb', "module ReloaderShipping; class ReloaderBox; end; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/shipping_parts.rb', 'ReloaderBox; ', 'ReloaderBox; typo; ')
+        edit('models/zlast.rb', 'class Last; ', 'class Last; LIMIT = 2; ')
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('lib/shipping_parts.rb', 'typo; ', '')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of a class of an application, not of another file there that waits for it' do
+        write('app/helpers/reloader_box.rb', "class ReloaderBox; typo; end\n")
+        write('app/helpers/reloader_small.rb', "class ReloaderSmall < ReloaderBox; end\n")
+        write('app/helpers.rb', "ReloaderSmall.name\n")
         assert_equal :typo, assert_raises(NameError) { start }.name
       end
 
