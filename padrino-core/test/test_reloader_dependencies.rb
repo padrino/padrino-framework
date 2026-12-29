@@ -2252,6 +2252,42 @@ describe 'Reloading models and other dependencies' do
         assert_as_at_a_restart
       end
 
+      describe 'and the file of the application names a class of the project' do
+        before do
+          edit('app/app.rb', 'class App < Padrino::Application', "class App < Padrino::Application\n    set :box, ReloaderBox::SIZE")
+          write('models/reloader_box.rb', "class ReloaderBox; SIZE = 1; end\n")
+          start_with("$reloader_rates = { low: 'low' }")
+        end
+
+        it 'should load the application once that class comes to use the one that stays' do
+          edit('models/reloader_box.rb', '1;', "(require '#{@dir}/steady/billing'; ReloaderBilling.label);")
+          assert_equal %w[old invoice], bodies('/order', '/billing')
+          assert_equal 'invoice', ReloaderShop::App.box
+          edit_order
+          assert_equal %w[new invoice], bodies('/order', '/billing')
+        end
+
+        it 'should load what could not load ahead of that class, for a controller' do
+          edit('services/invoice.rb', 'class ReloaderInvoice;', 'class ReloaderInvoice; SIZE = ReloaderBox::SIZE;')
+          loading = "Padrino.require_dependencies('#{@dir}/services/invoice.rb')"
+          write('app/controllers/early.rb', "#{loading}\nReloaderShop::App.set :early, ReloaderInvoice.label\n")
+          assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+          edit('models/reloader_box.rb', '1;', "(require '#{@dir}/steady/rates'; ReloaderRates.label);")
+          assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+          assert_equal %w[invoice low], [ReloaderShop::App.early, ReloaderShop::App.box]
+        end
+
+        it "should show that class's error" do
+          Padrino.logger = Logger.new(log = StringIO.new)
+          edit('models/reloader_box.rb', 'SIZE', 'typo; SIZE')
+          2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+          refute_includes log.string, "Couldn't load #{@dir}/app/app.rb"
+          Padrino.logger = nil
+          edit('models/reloader_box.rb', 'typo; ', '')
+          assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+        end
+      end
+
       describe 'and a controller requires it, too' do
         before { write('app/controllers/invoice.rb', "require '#{@dir}/services/invoice'\n") }
 
@@ -2843,6 +2879,18 @@ describe 'Reloading models and other dependencies' do
         edit('models/reloader_parcel.rb', 'ReloaderParcel', 'ReloaderSmall')
         2.times { assert_match(/ReloaderBox::ReloaderParcel/, assert_raises(NameError) { visit('/order') }.message) }
         edit('models/reloader_parcel.rb', 'ReloaderSmall', 'ReloaderParcel')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of what misses a renamed class of a module, not of a third one with the name' do
+        write('models/reloader_shipping/reloader_parcel.rb', "module ReloaderShipping; class ReloaderParcel; end; end\n")
+        write('models/reloader_box.rb', "class ReloaderBox; PARCEL = ReloaderShipping::ReloaderParcel; end\n")
+        write('models/reloader_post/reloader_parcel.rb', "module ReloaderPost; class ReloaderParcel < ReloaderBox; end; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('models/reloader_shipping/reloader_parcel.rb', 'ReloaderParcel', 'ReloaderSmall')
+        2.times { assert_match(/ReloaderShipping::ReloaderParcel/, assert_raises(NameError) { visit('/order') }.message) }
+        edit('models/reloader_shipping/reloader_parcel.rb', 'ReloaderSmall', 'ReloaderParcel')
         assert_equal %w[old], bodies('/order')
       end
 
@@ -4111,6 +4159,27 @@ describe 'Reloading models and other dependencies' do
         ensure
           $reloader_begun = $reloader_ended = nil
         end
+      end
+
+      it 'should reload what the request of a thread required, when that one ends after the first visit' do
+        write('app/controllers/slow.rb', "ReloaderShop::App.get(:slow) { require '#{@dir}/services/bill'; $reloader_begun << 1; $reloader_ended.pop; ReloaderBill.label }\n")
+        $reloader_begun = Queue.new
+        $reloader_ended = Queue.new
+        request = nil
+        $reloader_meanwhile = lambda do
+          request = Thread.new { Rack::MockRequest.new(ReloaderShop::App).get('/slow').body }
+          $reloader_begun.pop
+        end
+        start
+        assert_equal ['start later'], bodies('/started')
+        $reloader_ended << 1
+        assert_equal('one', in_project { request.value })
+        assert_equal %w[one], bodies('/bill')
+        edit('services/bill.rb', 'one', 'two')
+        assert_equal ['two', 'start later'], bodies('/bill', '/started')
+        assert_equal [:later], ReloaderRuns
+      ensure
+        $reloader_begun = $reloader_ended = nil
       end
 
       [true, false].each do |thread|

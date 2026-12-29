@@ -436,6 +436,8 @@ module Padrino
         files = (loaded - MTIMES.keys).reject { |file| left_alone?(file) }
         files.reject! { |file| path_excluded?(file) || start_files.include?(file) } if beside
         requested_files.merge(files)
+        @steady_files&.subtract(files) # another request can have come in between
+        @recorded = nil
         record_borrowed(loaded)
       end
     end
@@ -680,7 +682,7 @@ module Padrino
     # In a project with files that stay, those of #load_borrowed and those that the files of an application require again.
     def lendable
       return [] if @last_load.nil? || project_features.none? { |file| left_alone?(file) }
-      others = @last_load.again.to_a - dependency_files - app_listed.to_a
+      others = @last_load.again.to_a - dependency_files - @last_load.set_up.to_a
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
@@ -703,6 +705,8 @@ module Padrino
       if error.name.to_s.match?(/\A[[:upper:]]/)
         modules = names.first.split('::')
         names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
+        known = names.index { |name| constant_files.key?(name) }
+        names = names.first(known + 1) if known
       end
       files & names.flat_map do |name|
         path = "/#{Inflections.underscore(name)}.rb"
