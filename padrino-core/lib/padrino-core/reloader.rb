@@ -290,7 +290,7 @@ module Padrino
       return load_for_request(file, force: options[:force]) if @steady_files && !reloading? && !options[:app]
 
       own_files << file if loading_files.empty? && !options[:app] && !lent.include?(file) # also when another one required it already
-      app_listed << file if options[:app]
+      app_listed << file if options[:app] && !lent.include?(file)
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)

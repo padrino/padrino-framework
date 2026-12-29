@@ -2290,6 +2290,17 @@ describe 'Reloading models and other dependencies' do
         assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name
       end
 
+      it 'should find the class of a file that comes back, for a file of an application' do
+        start_with("$reloader_rates = { low: 'low' }")
+        write('app/controllers/early.rb', "require '#{@dir}/steady/billing'\nReloaderInvoice.name\n")
+        assert_equal %w[old], bodies('/order')
+        code = File.read("#{@dir}/services/invoice.rb")
+        File.delete("#{@dir}/services/invoice.rb")
+        assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name
+        write('services/invoice.rb', code)
+        assert_as_at_a_restart
+      end
+
       it 'should show its own error, for a hook that names it' do
         start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
         edit('services/invoice.rb', 'class', "raise 'broken'\nclass")
