@@ -685,23 +685,20 @@ module Padrino
     end
 
     ##
-    # The one of the files that defines what the error misses: a constant, in the class that names it or in what that is
-    # in, or the class of a method. For one that never loaded, such as at a start, the name of the file has to tell.
+    # Which of the files the error can come from, the likeliest first: that of the constant it misses, in the class that
+    # names it or in what that is in, and that of the class, which got only halfway. The name of the file tells for what
+    # never loaded, such as at a start.
     #
-    def file_missed_by(error, files)
-      return unless error.is_a?(NameError)
+    def files_missed_by(error, files)
+      return [] unless error.is_a?(NameError)
       owner = class_name_of(error).to_s
       modules = owner.split('::')
       names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
-      names = [owner] unless error.name.to_s.match?(/\A[[:upper:]]/)
-      defined = constant_files.values_at(*names).compact.first
-      return (defined if files.include?(defined)) if defined
-      names.each do |name|
+      names.clear unless error.name.to_s.match?(/\A[[:upper:]]/) # a method
+      [*names, owner].map do |name|
         path = "/#{Inflections.underscore(name)}.rb"
-        named = files.select { |file| file.end_with?(path) }.min_by(&:size)
-        return named if named
+        constant_files[name] || files.select { |file| file.end_with?(path) }.min_by(&:size)
       end
-      nil
     end
 
     def class_name_of(error)

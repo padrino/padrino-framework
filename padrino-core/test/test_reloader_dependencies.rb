@@ -2729,11 +2729,23 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should show the error of a class, not of its subclass that has the same name in a module' do
-        write('models/reloader_payment.rb', "class ReloaderPayment; include ReloaderNowhere; end\n")
         write('models/reloader_shipping/reloader_payment.rb', "module ReloaderShipping; class ReloaderPayment < ::ReloaderPayment; end; end\n")
-        assert_equal :ReloaderNowhere, assert_raises(NameError) { start }.name
+        write('shared/zlast.rb', "ReloaderPayment.name\n") # which waits last
+        %w[ReloaderNowhere typo].each do |mistake|
+          write('models/reloader_payment.rb', "class ReloaderPayment; include #{mistake}; end\n")
+          assert_equal mistake, assert_raises(NameError) { start }.name.to_s
+          in_project { Padrino::Reloader.clear! }
+        end
+      end
+
+      it 'should show the error of a class in a module, not of a file that misses the rest of it, in production too' do
+        write('models/reloader_shipping/box.rb', "module ReloaderShipping; class Box; typo; SIZE = 1; end; end\n")
+        write('shared/zlast.rb', "ReloaderShipping::Box::SIZE\n")
+        enabled = Padrino::Reloader.instance_variable_get(:@enabled)
+        Padrino::Reloader.enabled = false
+        assert_equal :typo, assert_raises(NameError) { start }.name
       ensure
-        %i[ReloaderPayment ReloaderShipping].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+        Padrino::Reloader.enabled = enabled
       end
 
       it 'should show the error of a method with the name of a file that waits for its class' do
