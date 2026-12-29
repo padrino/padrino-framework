@@ -190,8 +190,7 @@ module Padrino
           loaded = true
         rescue NameError, LoadError => error
           errors[file] = error
-          raise if options[:cyclic] == false
-          break fatal = original_error(errors) if Reloader.send(:tried_once?, file)
+          raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => error
           # The others don't need this one, or say so themselves.
@@ -243,7 +242,10 @@ module Padrino
         files.concat(found[file] - files)
       end
       first = files.select { |file| waiting[file].empty? }
-      first = files if first.empty? # they wait for each other
+      if first.empty? # some wait for each other, and the others for those
+        first = files
+        files.size.times { first &= waiting.values_at(*first).flatten }
+      end
       others[Reloader.send(:edited_files, first).last || first.last]
     end
 

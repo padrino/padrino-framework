@@ -2865,12 +2865,18 @@ describe 'Reloading models and other dependencies' do
         assert_equal :typo, assert_raises(NameError) { start }.name
       end
 
-      it 'should show the error of a class that the file of an application names at a start' do
-        write('models/reloader_parcel.rb', "class ReloaderParcel; typo; end\n")
-        edit('app/app.rb', 'Padrino::Application', "Padrino::Application\nset :parcel, ReloaderParcel")
-        error = assert_raises(NameError) { start }
-        assert_equal :typo, error.name
-        assert_nil error.cause unless RUBY_ENGINE == 'jruby' # which keeps the one that a break leaves behind
+      it 'should show the error of what misses a class of a module, not of one that waits for it' do
+        write('models/reloader_box.rb', "class ReloaderBox; end\n")
+        write('models/reloader_shipping/reloader_parcel.rb', "module ReloaderShipping; class ReloaderParcel < ReloaderBox; end; end\n")
+        write('models/zlast.rb', "class ReloaderLast < ReloaderBox; end\n")
+        write('models/zzlast.rb', "class ReloaderVeryLast < ReloaderLast; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('models/reloader_box.rb', 'ReloaderBox; ', 'ReloaderBox; KIND = ReloaderParcel; ')
+        edit('models/zlast.rb', 'end', 'def self.last?; true; end; end')
+        2.times { assert_match(/ReloaderBox::ReloaderParcel/, assert_raises(NameError) { visit('/order') }.message) }
+        edit('models/reloader_box.rb', '= ReloaderParcel', '= :box')
+        assert_equal %w[old], bodies('/order')
       end
 
       it 'should not show the error of one that loaded after all' do
