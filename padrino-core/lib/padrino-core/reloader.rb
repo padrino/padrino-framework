@@ -117,7 +117,9 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        raise Padrino.send(:original_error, __FILE__ => e)
+        original = Padrino.send(:original_error, __FILE__ => e)
+        warn_of_left_out(original)
+        raise original
       ensure
         @loading = nil
       end
@@ -647,8 +649,11 @@ module Padrino
       warn_of_left_out
     end
 
-    def warn_of_left_out
-      left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" }
+    def warn_of_left_out(shown = nil)
+      still_left_out.each do |file, error|
+        next if error.equal?(shown) || @waiting.include?(file)
+        logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})"
+      end
     end
 
     ##
@@ -682,14 +687,21 @@ module Padrino
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
-    # Tells if the error comes from what the file defines: the constant that it misses, or the class without the method.
-    def missing_from?(file, error)
-      return false unless error.is_a?(NameError)
-      name = error.name.to_s
-      name = class_name_of(error).to_s unless name.match?(/\A[[:upper:]]/)
-      name = name[/[^:]+\z/]
-      File.basename(file.to_s, '.rb') == Inflections.underscore(name) ||
-        constant_files.any? { |path, other| other == file && path[/[^:]+\z/] == name }
+    # Tells if the error only misses what another file defines that hasn't run yet, such as one of +lib+ ahead of its turn.
+    def waits?(error)
+      needed = file_missed_by(error)
+      needed && File.file?(needed) && !left_out.key?(needed) && !$LOADED_FEATURES.include?(needed)
+    end
+
+    # The file that defined what the error misses: a constant, in the class that names it or in what that is in, or the
+    # class of a method.
+    def file_missed_by(error)
+      return unless error.is_a?(NameError)
+      owner = class_name_of(error).to_s
+      return constant_files[owner] unless error.name.to_s.match?(/\A[[:upper:]]/)
+      modules = owner.split('::')
+      paths = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
+      constant_files.values_at(*paths).compact.first
     end
 
     def class_name_of(error)
@@ -725,6 +737,7 @@ module Padrino
       left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # another one brought it in
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
+      @waiting = left_out.keys.select { |file| waits?(left_out[file]) }
       record_requested # what these required
     end
 
@@ -736,6 +749,11 @@ module Padrino
     # The files that #load_borrowed left out, with their errors.
     def left_out
       @left_out ||= {}
+    end
+
+    # Those that nothing brought in since.
+    def still_left_out
+      left_out.reject { |file, _| $LOADED_FEATURES.include?(file) }
     end
 
     # The files that #load_borrowed loaded, or tried to.

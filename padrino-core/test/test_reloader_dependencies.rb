@@ -2653,6 +2653,77 @@ describe 'Reloading models and other dependencies' do
         assert_as_at_a_restart { assert_equal %w[invoice], bodies('/early') }
       end
 
+      it 'should show the error of the file whose own constant is missing, not of one with a constant of that name' do
+        write('models/early.rb', "class ReloaderEarly\n  KINDS = %w[old]\n  FIRST = KINDS.first\n  class Error < StandardError; end\n  FAILURE = Error.new\nend\n")
+        write('models/zlate.rb', "class ReloaderLate < ReloaderEarly\n  KINDS = %w[late]\n  class Error < StandardError; end\nend\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        [['KINDS ', 'SORTS '], ['class Error', 'class Failure']].each do |from, to|
+          edit('models/early.rb', from, to)
+          error = assert_raises(NameError) { visit('/order') }
+          assert_equal ReloaderEarly.name, error.receiver.name if Object.const_defined?(:ReloaderEarly)
+          assert_includes %i[KINDS Error], error.name
+          edit('models/early.rb', to, from)
+          assert_equal %w[old], bodies('/order')
+        end
+      ensure
+        %i[ReloaderEarly ReloaderLate].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      it 'should show the error of code, not of a file that waited for it and loaded since' do
+        write('lib/amount.rb', "class ReloaderAmount; def self.zero; 0; end; end\n")
+        write('models/reloader_order.rb', "class ReloaderOrder; ZERO = ReloaderAmount.zero; def label; 'old'; end; end\n")
+        write('services/invoice.rb', "class ReloaderInvoice < ReloaderOrder; def self.label; 'invoice'; end; end\n")
+        write('app/controllers/invoice.rb', "require '#{@dir}/services/invoice'\n")
+        write('steady/billing.rb', <<-RUBY)
+          require '#{@dir}/services/rate'
+          module ReloaderBilling; def self.label; require '#{@dir}/services/invoice'; ReloaderInvoice.label; end; def self.zero; ReloaderRate.name; end; end
+        RUBY
+        start_with("$reloader_rates = { low: 'low' }")
+        edit('lib/amount.rb', 'class ReloaderAmount;', "require '#{@dir}/steady/billing'\nclass ReloaderAmount; ReloaderBilling.zero;")
+        assert_equal %w[old invoice], bodies('/order', '/billing')
+        write('app/controllers/invoice.rb', "require '#{@dir}/services/invoice'\nReloaderInvoice.lable\n")
+        assert_equal :lable, assert_raises(NoMethodError) { visit('/order') }.name
+      ensure
+        Object.send(:remove_const, :ReloaderAmount) if Object.const_defined?(:ReloaderAmount)
+      end
+
+      ['', "\nPadrino.after_load { ReloaderBilling.total if defined?(ReloaderBilling) }"].each do |hook|
+        it "should log the error of one that adds a method, when code that calls it #{hook.empty? ? 'as it loads' : 'in a hook'} shows only that" do
+          write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\nclass ReloaderOrder; def self.total; 5; end; end\n")
+          write('steady/billing.rb', <<-RUBY)
+            require '#{@dir}/services/invoice'
+            module ReloaderBilling; def self.label; ReloaderInvoice.label; end; def self.total; ReloaderOrder.total; end; end
+          RUBY
+          start_with("$reloader_rates = { low: 'low' }#{hook}")
+          write('models/zreport.rb', "require '#{@dir}/steady/billing'\nReloaderBilling.total\n") if hook.empty?
+          assert_equal %w[old invoice], bodies('/order', '/billing')
+          edit('services/invoice.rb', 'class ReloaderInvoice', "typo :id\nclass ReloaderInvoice")
+          Padrino.logger = Logger.new(log = StringIO.new)
+          assert_equal :total, assert_raises(NoMethodError) { visit('/order') }.name
+          assert_equal 1, log.string.scan(%r{Couldn't load .*services/invoice.rb: undefined method .typo}).size
+          Padrino.logger = nil
+          edit('services/invoice.rb', "typo :id\n", '')
+          assert_equal %w[old invoice], bodies('/order', '/billing')
+        ensure
+          Padrino.logger = nil
+        end
+      end
+
+      it 'should see each edit of one that a hook comes to require, also once it no longer does' do
+        write('services/label.rb', "class ReloaderLabel; def self.label; 'one'; end; end\n")
+        write('app/controllers/label.rb', "require '#{@dir}/services/label'\nReloaderShop::App.get(:label) { ReloaderLabel.label }\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { require '#{@dir}/services/label' if $reloader_rates[:label] }")
+        assert_equal %w[one], bodies('/label')
+        [%w[one two], %w[two three], %w[three four]].each_with_index do |(from, to), index|
+          $reloader_rates[:label] = index < 2
+          edit('services/label.rb', from, to)
+          assert_equal [to], bodies('/label')
+        end
+      ensure
+        Object.send(:remove_const, :ReloaderLabel) if Object.const_defined?(:ReloaderLabel)
+      end
+
       it 'should show the error behind the one of a file that waits, whatever the names of their files' do
         write('models/pricing.rb', "class ReloaderPrices; RATE = 1; end\n")
         write('models/zearly.rb', "class ReloaderEarly < ReloaderPrices; end\n")
