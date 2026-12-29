@@ -49,7 +49,7 @@ module Padrino
     ##
     # The files that may define what the error misses: a constant, in the class that names it or in what that is in, or a
     # method, in a class or the modules it has. That is the file that did in the last load, if it is one that +failed+,
-    # else the one of those +present+ with that name.
+    # else the one of those +present+ with that name. Others can be among them.
     #
     def files_missed_by(error, failed, present)
       return [] unless error.is_a?(NameError)
@@ -60,7 +60,7 @@ module Padrino
         names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
       elsif receiver
         opened = [module_call(receiver, :singleton_class), receiver].flat_map { |mod| module_call(mod, :ancestors) }
-        opened = opened.map { |mod| constant_files[constant_name(mod)] }.select { |file| failed.key?(file) }
+        opened = opened.map { |mod| constant_files[constant_name(mod)] }
       end
       known = names.index { |name| constant_files.key?(name) }
       names = names.first(known + 1) if known

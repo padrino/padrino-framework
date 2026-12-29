@@ -2975,7 +2975,7 @@ describe 'Reloading models and other dependencies' do
         write('lib/reloader_box.rb', "$reloader_boxes = {}\n")
         write('lib/reloader_small.rb', "class ReloaderSmall; $reloader_boxes[:small] = self; end\n")
         write('models/a_parcel.rb', "class ReloaderParcel < ReloaderSmall; end\n")
-        %w[Payment Order Customer].each { |name| write("models/a_#{name.downcase}.rb", "class Reloader#{name} < ReloaderSmall; end\n") }
+        %w[Payment Invoice Amount].each { |name| write("models/a_#{name.downcase}.rb", "class Reloader#{name} < ReloaderSmall; end\n") }
         write('models/reloader_shipping.rb', "module ReloaderShipping; BOX = $reloader_boxes.fetch(:small); end\n")
         start
         assert_equal %w[old], bodies('/order')
