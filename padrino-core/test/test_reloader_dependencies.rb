@@ -2419,13 +2419,15 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should not let it open the class of a file that still waits' do
-        write('models/reloader_order.rb', "class ReloaderOrder < Struct.new(:id); NAME = ReloaderEarly::LABEL; def label; 'old'; end; end\n")
+        write('models/reloader_order.rb', "class ReloaderOrder < ReloaderRecord; NAME = ReloaderEarly::LABEL; def label; 'old'; end; end\n")
         write('models/early.rb', "module ReloaderEarly; LABEL = 'early'; end\n")
+        write('lib/record.rb', "class ReloaderRecord; end\n")
         write('services/total.rb', "class ReloaderOrder; def total; end; end\n")
         write('steady/billing.rb', "require '#{@dir}/services/total'\n#{File.read("#{@dir}/steady/billing.rb")}")
         start_with("$reloader_rates = { low: 'low' }")
         write('models/early.rb', "require '#{@dir}/steady/billing'\nmodule ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
         assert_as_at_a_restart
+        assert_respond_to ReloaderOrder.new, :total
       end
 
       it 'should show the error of the hook that names it when it is broken, and log its own' do

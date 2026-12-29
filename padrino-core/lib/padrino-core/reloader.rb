@@ -654,7 +654,7 @@ module Padrino
     #
     def lend(errors)
       return false if @last_load.nil?
-      try_all(early: lendable(errors))
+      try_all(lendable(errors))
     end
 
     # Runs hooks, behind those files if they needed them once: they can't go on where they stopped, so then the reload
@@ -674,17 +674,18 @@ module Padrino
 
     # Those of #load_borrowed and, for code of a file that stays, those that the files of an application require again.
     def lendable(errors)
-      others = errors.any? { |error| through_steady_file?(error) } ? @last_load.again.to_a - dependency_files - app_listed.to_a : []
+      others = through_steady_file?(errors) ? @last_load.again.to_a - dependency_files - app_listed.to_a : []
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
-    def through_steady_file?(error)
-      error.backtrace.to_a.any? { |line| left_alone?(File.expand_path(line[/\A(.+?):\d+:in /, 1].to_s)) }
+    def through_steady_file?(errors)
+      files = Set.new(errors.flat_map { |error| error.backtrace.to_a }) { |line| line[/\A(.+?):\d+:in /, 1] }
+      files.any? { |file| file && left_alone?(File.expand_path(file)) }
     end
 
     # Tries the files of #load_borrowed for as long as that brings more of them, as they may need each other, and tells
     # whether it did.
-    def try_all(early: nil)
+    def try_all(early = [])
       before = $LOADED_FEATURES.size
       loop do
         count = $LOADED_FEATURES.size
@@ -698,14 +699,14 @@ module Padrino
       left_out.clear
       record_steady
       borrowed, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
-      files = (borrowed | early.to_a) - $LOADED_FEATURES
+      files = (borrowed | early) - $LOADED_FEATURES
       loaded_last.merge(files)
       return if files.empty?
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
       files.each { |file| left_out[file] = load_alone(file) }
       left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # another one brought it in
-      unload_parts(early: !early.nil?) if left_out.any? || early
+      unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required
     end
@@ -725,15 +726,10 @@ module Padrino
       @loaded_last ||= Set.new
     end
 
-    # Unloads what opened a class of a file that was left out, or that is still to come: it's a part of that one, which may
-    # name a superclass.
-    def unload_parts(early: false)
+    # Unloads what opened a class of a file that was left out: it's a part of that one, which may name a superclass.
+    def unload_parts
       constants = with_silence { all_constants(within: project_file_pattern, names: module_names) }
-      parts = constants.select do |constant|
-        owner = constant_files[constant.path]
-        borrowed_files.include?(constant.file) &&
-          (left_out.key?(owner) || (early && owner && File.file?(owner) && !$LOADED_FEATURES.include?(owner)))
-      end
+      parts = constants.select { |constant| left_out.key?(constant_files[constant.path]) && borrowed_files.include?(constant.file) }
       unload(parts.map(&:file), constants) if parts.any?
     end
 
