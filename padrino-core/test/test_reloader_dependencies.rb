@@ -2781,6 +2781,26 @@ describe 'Reloading models and other dependencies' do
         assert_equal :typo, assert_raises(NameError) { start }.name
       end
 
+      it 'should not show the error of one that loaded after all' do
+        write('lib/reloader_box.rb', "class ReloaderBox; LIMIT = 2; end\n")
+        start_with(<<-RUBY)
+          $reloader_rates = { low: 'low' }
+          Padrino.after_load do
+            next unless defined?(ReloaderBilling)
+            ReloaderBilling.label
+            Object.const_set(:ReloaderParcel, 1) unless defined?(ReloaderParcel)
+            require '#{@dir}/services/rate'
+            ReloaderBox::LIMIT
+          end
+        RUBY
+        assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+        edit('services/rate.rb', 'class ReloaderRate;', 'class ReloaderRate; PARCEL = ReloaderParcel;')
+        edit('lib/reloader_box.rb', 'LIMIT = 2; ', '')
+        assert_equal :LIMIT, assert_raises(NameError) { visit('/order') }.name
+        edit('lib/reloader_box.rb', 'class ReloaderBox;', 'class ReloaderBox; LIMIT = 3;')
+        assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+      end
+
       it 'should log one that failed once, also when a middleware fails after it' do
         start_with("$reloader_rates = { low: 'low' }")
         edit('services/invoice.rb', 'class', "raise 'broken'\nclass")

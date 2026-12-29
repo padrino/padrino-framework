@@ -236,7 +236,7 @@ module Padrino
     # file, and so on.
     #
     def original_error(errors)
-      errors = Reloader.send(:still_left_out).reject { |file, _| errors.key?(file) }.merge(errors)
+      errors = Reloader.send(:still_left_out).merge(errors)
       edited = Reloader.send(:edited_files, errors.keys)
       errors = errors.slice(*edited) if edited.any?
       files = errors.keys
