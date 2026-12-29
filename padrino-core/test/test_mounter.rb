@@ -282,6 +282,8 @@ describe 'Mounter' do
           end
           Padrino.stub(:root, proc { |*args| File.expand_path(File.join(root, *args)) }, &block)
         end
+      ensure
+        Padrino.clear! # or the reloader takes the files of the tests for ones that a request loaded
       end
 
       it 'should serve assets from the project public folder' do
