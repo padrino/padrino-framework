@@ -2407,6 +2407,21 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
       end
 
+      it 'should find the class of a file that failed halfway at first, and which the one that stays goes on without' do
+        code = File.read("#{@dir}/services/invoice.rb")
+        write('services/invoice.rb', "#{code}raise 'half'\n")
+        write('steady/billing.rb', "begin; require '#{@dir}/services/invoice'; rescue StandardError; end\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
+        write('services/invoice.rb', code)
+        assert_as_at_a_restart
+      end
+
+      it 'should find the class of a file that ran with load' do
+        write('steady/billing.rb', "load '#{@dir}/services/invoice.rb'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
+        assert_as_at_a_restart
+      end
+
       it 'should load no file that defined the missing method for another class' do
         $reloader_runs = 0
         write('services/tax.rb', "class ReloaderOrder; def tax; 'tax'; end; end\n")

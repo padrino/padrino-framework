@@ -664,7 +664,7 @@ module Padrino
 
     ##
     # The files that defined a constant or a method of the project, by its name such as Shop::Order, Shop::Order.open or
-    # Shop::Order#total. One that is gone may come back, or its class with it. Those that ran with +load+ aren't among them.
+    # Shop::Order#total. One that is gone may come back, or its class with it.
     #
     def definitions
       @definitions ||= {}
@@ -812,9 +812,10 @@ module Padrino
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
       files = project_files(all)
-      staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
+      left = left_by_requests(files)
+      staying = Set.new(files - left - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
-      record_definitions(own, again)
+      record_definitions(own, again | left)
       places = last_places
       # What a request required isn't among them: the next one requires it again.
       own_files.merge((places.keys - borrowed_files.to_a).select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
