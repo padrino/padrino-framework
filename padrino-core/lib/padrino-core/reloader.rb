@@ -259,7 +259,7 @@ module Padrino
       @stayed = @adrift = nil # whose files are unloaded too
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
-      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files, constant_files, left_out, autoloads].each(&:clear)
+      [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files, constant_files, required_files, left_out, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
@@ -660,7 +660,7 @@ module Padrino
         missing = had[error.name]
         by_steady_file?(error) ? missing : missing & borrowed_files.to_a
       end
-      files &= (@last_load.again | source_paths(requested_files)).to_a - lent.to_a
+      files &= required_files.to_a - lent.to_a
       files.select! { |file| File.file?(file) }
       lent.merge(files)
       files
@@ -679,6 +679,11 @@ module Padrino
         nil
       end
       methods.filter_map { |method| method&.source_location&.first }.grep(project_file_pattern)
+    end
+
+    # All files that ran with +require+ in this process and can again, also those that are gone: one may come back.
+    def required_files
+      @required_files ||= Set.new
     end
 
     # The files of #lend in this reload.
@@ -792,6 +797,7 @@ module Padrino
       files = project_files(all)
       staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
+      required_files.merge(again)
       places = last_places
       # What a request required isn't among them: the next one requires it again.
       own_files.merge((places.keys - borrowed_files.to_a).select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
@@ -1212,7 +1218,7 @@ module Padrino
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern, names: private_names(files)) }, modules: false, apps: true)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern, names: names_in(files)) }, modules: false, apps: true)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
       remove_constants(constants, paths, modules, apps)
@@ -1323,10 +1329,10 @@ module Padrino
     # fraction of the time but misses the private ones and what a file that failed left in a module of a gem. Its
     # next try opens these again, or replaces them if their superclass changed (see #remove_mismatched).
     #
-    def all_constants(namespace = ::Object, prefix = '', found = [], within: nil, names: within ? {} : module_names)
+    def all_constants(namespace = ::Object, prefix = '', found = [], within: nil, names: within ? Hash.new([]) : module_names)
       constants, autoload, get, location, name_of = MODULE_METHODS.values_at(:constants, :autoload?, :const_get, :const_source_location, :name)
       listed = constants.bind_call(namespace, false)
-      hidden = (names.fetch(prefix, []) - listed).select { |name| module_call(namespace, :const_defined?, name, false) }
+      hidden = (names[prefix] - listed).select { |name| module_call(namespace, :const_defined?, name, false) }
       (listed | hidden).each do |name|
         path = "#{prefix}#{name}"
         feature = autoload.bind_call(namespace, name, false)
@@ -1363,10 +1369,14 @@ module Padrino
       end
     end
 
-    # The same, if one of the files can have a private one: Ruby has to go through all of its memory for these names,
-    # and each model that waits for a concern gets here.
-    def private_names(files)
-      files.any? { |file| File.file?(file) && File.binread(file).include?('private_constant') } ? module_names : {}
+    # The constants that the code of the files names, for any place: also the private ones that they define or open.
+    # Ruby has to go through all of its memory for #module_names, and each model that waits for a concern gets here.
+    #
+    # ceiling: a private class whose name the code puts together isn't found, and its file runs again on top of it.
+    #
+    def names_in(files)
+      code = files.select { |file| File.file?(file) }.map { |file| File.read(file, encoding: 'UTF-8').scrub }
+      Hash.new(code.flat_map { |text| text.scan(/\b[[:upper:]][[:word:]]*/) }.uniq.map(&:to_sym))
     end
 
     def listed_modules

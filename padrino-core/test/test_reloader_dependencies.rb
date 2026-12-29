@@ -2148,6 +2148,17 @@ describe 'Reloading models and other dependencies' do
       assert_equal [1], ReloaderBox.items
     end
 
+    it 'should leave nothing of a file that waits for another one, in a private module of another file' do
+      write('lib/box.rb', "module ReloaderBox\n  module Inner; end\n  private_constant :Inner\n  def self.items; Inner::Part.items; end\nend\n")
+      write('models/part.rb', "module ReloaderBox\n  class Inner::Part; def self.items; @items ||= []; end; items << 1; ReloaderZed; end\nend\n")
+      write('models/zed.rb', "class ReloaderZed; end\n")
+      start
+      items = [ReloaderBox.items]
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal [[1], [1]], items << ReloaderBox.items
+    end
+
     it 'should not go through all modules of the process for each model that waits for a concern' do
       write('models/concerns/reloader_part.rb', "module ReloaderPart; end\n")
       start
@@ -2329,6 +2340,21 @@ describe 'Reloading models and other dependencies' do
         assert_nil ReloaderServer.ping
       ensure
         %i[ReloaderServer ReloaderPing].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      it 'should find the class of a file that comes back with the code that uses it, as when a branch changes' do
+        write('steady/billing.rb', "autoload :ReloaderInvoice, '#{@dir}/services/invoice.rb'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+        write('lib/reports.rb', using = "require '#{@dir}/steady/billing'\nmodule ReloaderReports; LABEL = ReloaderBilling.label; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        code = File.read("#{@dir}/services/invoice.rb")
+        File.delete("#{@dir}/services/invoice.rb")
+        write('lib/reports.rb', "module ReloaderReports; end\n")
+        edit_order('old', 'main')
+        assert_equal %w[main], bodies('/order')
+        write('services/invoice.rb', code)
+        write('lib/reports.rb', using)
+        edit_order('main', 'old')
+        assert_as_at_a_restart
       end
 
       it 'should show its own error, for a hook that names it' do
