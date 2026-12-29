@@ -11,16 +11,16 @@ module Padrino
     end
 
     # Those that nothing brought in since, with those that a reload left out.
-    def not_loaded
-      left_out.merge(failures).reject { |file, _| $LOADED_FEATURES.include?(file) }
+    def not_loaded(errors = left_out.merge(failures))
+      errors.reject { |file, _| $LOADED_FEATURES.include?(file) }
     end
 
     ##
     # The error to show when these files can't load: that of one which doesn't wait for another, an edited one if there is
-    # any. It can wait for any other file that couldn't load, too.
+    # any. It can wait for one of the +others+, too.
     #
-    def original_error(errors)
-      others = not_loaded.merge(errors)
+    def original_error(errors, others = not_loaded(left_out))
+      others = others.merge(errors)
       stopped = others.to_h { |file, error| [file, [file, *files_stopped_by(error)]] }
       failed = stopped.each_with_object({}) { |(file, own), found| own.each { |each| (found[each] ||= []) << file } }
       present = dependency_files | failed.keys

@@ -120,7 +120,7 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        original = original_error('' => e) # a hook or an application can miss a file that couldn't load
+        original = original_error({ '' => e }, not_loaded) # a hook or an application can miss a file that couldn't load
         warn_of(not_loaded, original)
         raise original
       ensure
