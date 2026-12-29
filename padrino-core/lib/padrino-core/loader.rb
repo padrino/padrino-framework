@@ -178,7 +178,6 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
-      Reloader.send(:new_attempt)
       stuck = nil
       until files.empty?
         errors = {}
@@ -188,7 +187,6 @@ module Padrino
           tracked = Reloader.enabled? || options[:force] || options[:track]
           tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
-          Reloader.send(:failures).delete(file)
           loaded = true
         rescue NameError, LoadError => error
           errors[file] = Reloader.send(:failures)[file] = error

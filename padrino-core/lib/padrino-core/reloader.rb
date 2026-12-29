@@ -112,7 +112,7 @@ module Padrino
         @loading = true
         failures.clear
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
-        warn_of(still_missing(left_out))
+        warn_of(left_out)
       rescue *FAILURES => e
         if lent_ahead.size > count
           count = lent_ahead.size

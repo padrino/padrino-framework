@@ -3027,6 +3027,32 @@ describe 'Reloading models and other dependencies' do
         Padrino.logger = nil
       end
 
+      it 'should log the errors of the other files as the server starts' do
+        write('lib/reloader_box.rb', "class ReloaderBox; typo; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel < ReloaderBox; end\n")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal :typo, assert_raises(NameError) { start }.name
+        assert_equal ['reloader_parcel.rb: uninitialized constant ReloaderBox'], log.string.scan(%r{Couldn't load \S+/(\S+ uninitialized constant \w+)}).flatten
+      ensure
+        Padrino.logger = nil
+      end
+
+      it 'should no longer log the error of a file that is gone' do
+        write('lib/reloader_box.rb', "class ReloaderBox; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_box.rb', 'end', 'typo; end')
+        edit('models/reloader_parcel.rb', 'end', 'other; end')
+        assert_raises(NameError) { visit('/order') }
+        File.delete("#{@dir}/lib/reloader_box.rb")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal :other, assert_raises(NameError) { visit('/order') }.name
+        refute_includes log.string, "Couldn't load"
+      ensure
+        Padrino.logger = nil
+      end
+
       it 'should log what a file of lib that loads others could not load, once, and only if that stays so' do
         write('lib/a_loader.rb', "Padrino.require_dependencies('#{@dir}/plugins/*.rb')\n")
         write('lib/reloader_box.rb', "class ReloaderBox; end\n")
