@@ -269,7 +269,7 @@ module Padrino
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files,
-       constant_files, left_out, autoloads].each(&:clear)
+       constant_files, left_out, failures, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @lent_ahead = @error = @looked_at = @texts = @first_language = @last_language = nil

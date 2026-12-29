@@ -3028,13 +3028,13 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should not show what a file missed that has loaded since, for a file of lib that loads others' do
-        write('lib/a/reloader_box.rb', "class ReloaderBox; SMALL = ReloaderSmall; end\n")
-        write('lib/b/reloader_small.rb', "class ReloaderSmall; end\n")
-        write('lib/c/loader.rb', "Padrino.require_dependencies('#{@dir}/plugins/*.rb')\n")
+        write('lib/reloader_box.rb', "class ReloaderBox; SMALL = ReloaderSmall; end\n")
+        write('lib/a/reloader_small.rb', "class ReloaderSmall; end\n")
+        write('lib/a/b/loader.rb', "Padrino.require_dependencies('#{@dir}/plugins/*.rb')\n")
         write('plugins/one.rb', "class ReloaderParcel < ReloaderBox; end\n")
         Padrino.logger = Logger.new(log = StringIO.new)
         start
-        assert_equal %w[ReloaderBox], log.string.scan(/ERROR.*uninitialized constant ([\w:]+):/).flatten
+        assert_equal %w[ReloaderBox], log.string.scan(/ERROR.*uninitialized constant ([\w:]*\w)/).flatten
       ensure
         Padrino.logger = nil
       end
