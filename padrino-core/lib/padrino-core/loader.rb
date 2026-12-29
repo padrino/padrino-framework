@@ -210,7 +210,7 @@ module Padrino
             next if Reloader.send(:lend)
           end
         end
-        exception = Reloader.send(:original_error, errors, files)
+        exception = Reloader.send(:original_error, errors)
         logger.exception exception, :short
         Reloader.send(:warn_of, errors, exception)
         raise exception

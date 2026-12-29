@@ -7,11 +7,11 @@ module Padrino
 
     ##
     # The error to show when these files can't load: that of one which doesn't wait for another, an edited one if there is
-    # any. It can wait for one of those +ahead+, which weren't tried yet, or for one that a reload left out.
+    # any. It can wait for one that a reload left out, too.
     #
-    def original_error(errors, ahead = [])
+    def original_error(errors)
       others = still_left_out.merge(errors)
-      stopped = (others.keys | ahead).to_h { |file| [file, [file, *(files_stopped_by(others[file]) if others[file])]] }
+      stopped = others.to_h { |file, error| [file, [file, *files_stopped_by(error)]] }
       failed = stopped.each_with_object({}) { |(file, own), found| own.each { |each| (found[each] ||= []) << file } }
       present = dependency_files | failed.keys
       files = errors.keys
@@ -19,7 +19,6 @@ module Padrino
         found[file] = files_missed_by(others[file], failed, present).flat_map { |missed| failed[missed].to_a } - [file]
         files.concat(found[file] - files)
       end
-      files &= others.keys
       first = files.select { |file| waiting[file].empty? }
       if first.empty? # some wait for each other, and the others for those
         first = files
@@ -32,7 +31,6 @@ module Padrino
     # Names each of these errors but the one that shows, once for the files that have it in common.
     #
     def warn_of(errors, shown = nil)
-      return if loading_files.any? # the one that loads them fails, too
       told = ->(error) { "#{error.message} (#{error.class})" }
       others = errors.keys.group_by { |file| told.call(errors[file]) }
       others.delete(told.call(shown)) if shown
@@ -65,18 +63,20 @@ module Padrino
         opened = opened.map { |mod| constant_files[constant_name(mod)] }.select { |file| failed.key?(file) }
       end
       known = names.index { |name| constant_files.key?(name) }
-      return [constant_files[names[known]], *opened] if known && failed.key?(constant_files[names[known]])
       names = names.first(known + 1) if known
-      named = names.map do |name|
-        path = "/#{Inflections.underscore(name)}.rb"
-        present.select { |file| file.end_with?(path) }.min_by(&:size)
-      end
-      [*named.compact, *opened]
+      named = [constant_files[names.last]] & failed.keys
+      named = names.map { |name| file_named(name, present) }.compact if named.empty?
+      [*named, *opened]
+    end
+
+    # The one of the files that is named after the class or module, the least nested if there are more.
+    def file_named(name, files)
+      path = "/#{Inflections.underscore(name)}.rb"
+      files.select { |file| file.end_with?(path) }.min_by(&:size)
     end
 
     # The class or module that misses it, or the class of the object that does, if the error says so.
     def receiver_of(error)
-      error.message # Ruby words it by then, and what a singleton class adds would change that
       case receiver = error.receiver
       when ::Module then receiver
       else ::Kernel.instance_method(:class).bind_call(receiver)
