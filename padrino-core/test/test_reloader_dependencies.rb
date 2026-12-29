@@ -2440,6 +2440,19 @@ describe 'Reloading models and other dependencies' do
         assert_as_at_a_restart { assert_equal %w[parts], bodies('/parts/404') }
       end
 
+      it 'should show the typo of code that got further with it' do
+        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/reloader_early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderBilling.label; typo :id; end\n")
+        write('models/zlater.rb', "class ReloaderLater < ReloaderEarly; end\n")
+        assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name
+      end
+
+      it 'should show the error of a file that misses its own class' do
+        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/reloader_early.rb', "ReloaderEarly.new\n")
+        assert_equal :ReloaderEarly, assert_raises(NameError) { visit('/order') }.name
+      end
+
       describe 'and one of those opens a class of models' do
         before do
           write('lib/record.rb', "class ReloaderRecord; end\n")
@@ -2456,11 +2469,12 @@ describe 'Reloading models and other dependencies' do
           assert_equal 'total', ReloaderOrder.new.total
         end
 
-        it 'should show a typo of the model, not what another file misses for it' do
-          edit('models/reloader_order.rb', '  def', "  def self.kinds; end\n  def")
-          write('models/zkinds.rb', "module ReloaderKinds; KINDS = ReloaderOrder.kinds; end\n")
-          assert_equal %w[old], bodies('/order')
-          edit('models/reloader_order.rb', '  def self', "  typo :id\n  def self")
+        it 'should show a typo of a class, not what another file misses for it' do
+          write('lib/record.rb', "class ReloaderRecord\n  def self.kinds; end\nend\n")
+          write('models/zkinds.rb', "module ReloaderKinds; KINDS = ReloaderRecord.kinds; end\n")
+          write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\nclass ReloaderRecord; def total; 'total'; end; end\n")
+          assert_equal %w[old invoice], bodies('/order', '/billing')
+          edit('lib/record.rb', '  def self', "  typo :id\n  def self")
           assert_equal :typo, assert_raises(NoMethodError) { Timeout.timeout(20) { visit('/order') } }.name
         ensure
           Object.send(:remove_const, :ReloaderKinds) if Object.const_defined?(:ReloaderKinds)
@@ -2478,7 +2492,8 @@ describe 'Reloading models and other dependencies' do
       end
 
       it 'should not say that a file is broken which is repaired' do
-        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/early.rb', '')
+        start_with("$reloader_rates = { low: 'low' }\nrequire '#{@dir}/lib/early'")
         code = File.read("#{@dir}/services/invoice.rb")
         write('services/invoice.rb', "raise 'broken'\n")
         assert_equal %w[old], bodies('/order')
@@ -2486,6 +2501,22 @@ describe 'Reloading models and other dependencies' do
         write('services/invoice.rb', code)
         write('lib/early.rb', "raise 'typo'\n")
         assert_equal 'typo', assert_raises(RuntimeError) { visit('/order') }.message
+        refute_includes log.string, "Couldn't load"
+      ensure
+        Padrino.logger = nil
+      end
+
+      it 'should not say so of one that it tried ahead of the lib it needs, for a hook with a typo' do
+        write('lib/early.rb', "class ReloaderEarly; def self.label; 'early'; end; end\n")
+        start_with(<<-RUBY)
+          $reloader_rates = { low: 'low' }
+          Padrino.before_load { require '#{@dir}/lib/early'; ReloaderEarly.label }
+        RUBY
+        write('services/invoice.rb', "class ReloaderInvoice; LABEL = ReloaderEarly.label; def self.label; 'invoice'; end; end\n")
+        assert_equal %w[old invoice], bodies('/order', '/billing')
+        Padrino.logger = Logger.new(log = StringIO.new)
+        edit('lib/early.rb', 'def self.label', 'def self.lable')
+        assert_equal :label, assert_raises(NoMethodError) { visit('/order') }.name
         refute_includes log.string, "Couldn't load"
       ensure
         Padrino.logger = nil
@@ -3072,11 +3103,13 @@ describe 'Reloading models and other dependencies' do
           assert_equal %w[late old], bodies('/late', '/order')
           edit(early, "\nReloaderSteady.label", '')
           assert_equal %w[late old], bodies('/late', '/order')
-          edit('services/late.rb', "'late'; end; end", "'late'; end; end; raise 'broken'")
-          assert_equal %w[old invoiceold], bodies('/order', '/billing')
-          assert_equal :ReloaderLate, assert_raises(NameError) { visit('/late') }.name
-          edit('services/late.rb', "; raise 'broken'", '')
-          assert_equal %w[late old], bodies('/late', '/order')
+          ["raise 'broken'", 'typo'].each do |broken|
+            edit('services/late.rb', "'late'; end; end", "'late'; end; end; #{broken}")
+            assert_equal %w[old invoiceold], bodies('/order', '/billing')
+            assert_equal :ReloaderLate, assert_raises(NameError) { visit('/late') }.name
+            edit('services/late.rb', "; #{broken}", '')
+            assert_equal %w[late old], bodies('/late', '/order')
+          end
           write(early, "require '#{@dir}/steady/late'\nReloaderSteady.label\n")
           assert_equal %w[late old], bodies('/late', '/order')
           edit('services/late.rb', "'late'; end; end", "'late'; end; end; raise 'broken'")

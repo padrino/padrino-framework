@@ -178,7 +178,7 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
-      stuck = nil
+      first = stuck = nil
       until files.empty?
         errors = {}
         fatal = loaded = nil
@@ -203,13 +203,13 @@ module Padrino
         unless fatal
           return original_error(errors) if options[:partly] # the files left wait for something that comes later
           return if (files - options[:spare].to_a).empty?
-          if stuck.nil? || errors.size < stuck.size # each time it brought some of them further
-            stuck = errors
+          first ||= errors
+          if stuck.nil? || errors.size < stuck # each time it brought some of them further
+            stuck = errors.size
             next if Reloader.send(:lend, errors.values)
           end
-          errors = stuck.slice(*errors.keys) # as they were before that, which didn't help
         end
-        exception = fatal || original_error(errors)
+        exception = fatal || original_error(errors, first)
         logger.exception exception, :short
         raise exception
       end
@@ -233,12 +233,14 @@ module Padrino
 
     ##
     # The error to raise when none of the files loads: the last one, but for those that only say that the
-    # class of another of the files is missing, as it is because of that file's own error.
+    # class of another of the files is missing, as it is because of that file's own error. One that was the same
+    # at +first+ comes ahead of one that changed with what the reload loaded meanwhile.
     #
-    def original_error(errors)
+    def original_error(errors, first = errors)
       names = errors.keys.map { |file| File.basename(file, '.rb') }
-      original = errors.values.reject { |error| error.is_a?(NameError) && names.include?(Inflections.underscore(error.name.to_s)) }
-      original.last || errors.values.last
+      original = errors.reject { |_, error| error.is_a?(NameError) && names.include?(Inflections.underscore(error.name.to_s)) }
+      same = original.select { |file, error| first[file].message == error.message }
+      same.values.last || original.values.last || errors.values.last
     end
 
     def modules_dependency_paths
