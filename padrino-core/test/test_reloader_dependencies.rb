@@ -2159,6 +2159,17 @@ describe 'Reloading models and other dependencies' do
       assert_equal [[1], [1]], items << ReloaderBox.items
     end
 
+    it 'should leave nothing of a file that waits for another one, when a third one requires it' do
+      write('services/part.rb', "class ReloaderPart; def self.items; @items ||= []; end; items << 1; ReloaderZed; end\n")
+      write('models/zed.rb', "class ReloaderZed; end\n")
+      write('lib/parts.rb', "require '#{@dir}/services/part'\nmodule ReloaderParts; end\n")
+      start
+      items = [ReloaderPart.items]
+      edit_order
+      assert_equal %w[new], bodies('/order')
+      assert_equal [[1], [1]], items << ReloaderPart.items
+    end
+
     it 'should not go through all modules of the process for each model that waits for a concern' do
       write('models/concerns/reloader_part.rb', "module ReloaderPart; end\n")
       start
@@ -2355,6 +2366,47 @@ describe 'Reloading models and other dependencies' do
         write('lib/reports.rb', using)
         edit_order('main', 'old')
         assert_as_at_a_restart
+      end
+
+      it 'should find the class of a file that was in another one meanwhile' do
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
+        code = File.read("#{@dir}/services/invoice.rb")
+        write('services/invoice.rb', "# moved\n")
+        write('models/invoice.rb', code)
+        assert_equal %w[old], bodies('/order')
+        File.delete("#{@dir}/models/invoice.rb")
+        write('services/invoice.rb', code)
+        assert_as_at_a_restart
+      end
+
+      it 'should find the class of a file that failed halfway at first, and which the one that stays goes on without' do
+        code = File.read("#{@dir}/services/invoice.rb")
+        write('services/invoice.rb', "#{code}raise 'half'\n")
+        write('steady/billing.rb', "begin; require '#{@dir}/services/invoice'; rescue StandardError; end\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
+        write('services/invoice.rb', code)
+        assert_as_at_a_restart
+      end
+
+      it 'should find the class of a file that ran with load' do
+        write('steady/billing.rb', "load '#{@dir}/services/invoice.rb'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
+        assert_as_at_a_restart
+      end
+
+      it 'should find the method that a file adds to a class of the project when that file comes back' do
+        write('services/tax.rb', code = "class ReloaderOrder; def self.tax; 'tax'; end; end\n")
+        write('steady/totals.rb', "require '#{@dir}/services/tax'\nmodule ReloaderTotals; def self.tax; ReloaderOrder.tax; end; end\n")
+        write('app/controllers/tax.rb', "ReloaderShop::App.get(:tax) { require '#{@dir}/steady/totals'; ReloaderTotals.tax }\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        assert_equal %w[tax], bodies('/tax')
+        write('services/tax.rb', "# nothing\n")
+        assert_equal %w[old], bodies('/order')
+        write('services/tax.rb', code)
+        write('lib/report.rb', "require '#{@dir}/steady/totals'\nmodule ReloaderReport; TAX = ReloaderTotals.tax; end\n")
+        assert_as_at_a_restart
+      ensure
+        Object.send(:remove_const, :ReloaderTotals) if Object.const_defined?(:ReloaderTotals)
       end
 
       it 'should show its own error, for a hook that names it' do
