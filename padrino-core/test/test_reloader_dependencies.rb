@@ -3205,6 +3205,13 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderAmount) if Object.const_defined?(:ReloaderAmount)
       end
 
+      it 'should show the error of one of the files that miss a class of each other, not of a third that waits for them' do
+        write('lib/reloader_box.rb', "class ReloaderBox; PARTS = ReloaderSmall::PARTS; end\n")
+        write('lib/reloader_small.rb', "class ReloaderSmall; PARTS = ReloaderBox::PARTS; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel; PARTS = ReloaderBox::PARTS; end\n")
+        assert_includes %w[ReloaderBox::ReloaderSmall ReloaderSmall::ReloaderBox], assert_raises(NameError) { start }.message[/Reloader\w+::\w+/]
+      end
+
       it 'should show the error of one of the files that miss a class of each other' do
         write('lib/reloader_customer.rb', "class ReloaderCustomer; STATES = ReloaderPayment::STATES; end\n")
         write('models/reloader_payment.rb', "module ReloaderBilling; end\nclass ReloaderPayment; STATES = ReloaderBilling::ReloaderCustomer; end\n")
