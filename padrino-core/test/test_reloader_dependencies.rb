@@ -2769,9 +2769,9 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
       end
 
-      it 'should show the error of a module, not of code that calls a method below it, wherever its file is' do
-        write('lib/reloader_parcel.rb', "module ReloaderShipping; end\nmodule ReloaderShipping::ReloaderParcel; typo; def self.label; end; end\n")
-        write('models/zlast.rb', "ReloaderShipping::ReloaderParcel.label\n")
+      it 'should show the error of a method of a class, not of another class with its name in another module' do
+        write('lib/reloader_shipping/reloader_parcel.rb', "module ReloaderShipping; class ReloaderParcel < ::ReloaderNowhere; end; end\n")
+        write('models/reloader_billing/reloader_parcel.rb', "module ReloaderBilling; class ReloaderParcel; typo :id; end; end\n")
         assert_equal :typo, assert_raises(NameError) { start }.name
       end
 
