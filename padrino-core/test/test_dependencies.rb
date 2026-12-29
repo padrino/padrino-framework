@@ -279,13 +279,6 @@ describe 'Dependencies' do
       assert_includes RetryingPresenters::Post.ancestors, RetryingFormatting
     end
 
-    it 'should remove the class of a file that failed partway in the require of another one' do
-      capture_io do
-        Padrino.require_dependencies(*%w[a b].map { |name| Padrino.root("fixtures/dependencies/untracked_halfway/#{name}.rb") })
-      end
-      assert_equal %i[small], UntrackedPart.kinds
-    end
-
     it 'should remove the nested classes of an app file that failed partway when its path is not normalized' do
       dir = Padrino.root('fixtures/dependencies/untracked_dotted')
       capture_io do

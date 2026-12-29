@@ -110,7 +110,7 @@ module Padrino
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
       rescue *FAILURES => e
         files = lend([e])
-        raise original_error(e) if files.empty?
+        raise if files.empty?
         @lent_early = lent.to_a if @early
         logger.devel "Loading the code again, now with #{files.join(', ')} first: #{e.message} (#{e.class})"
         retry
@@ -260,7 +260,7 @@ module Padrino
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files,
-       constant_files, definitions, required_files, left_out, autoloads].each(&:clear)
+       constant_files, definitions, left_out, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
       @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
@@ -321,7 +321,7 @@ module Padrino
         end
         # With what it required, which may have opened its class again. What it loaded with require_dependencies
         # has finished, and others may need it. What these added to Padrino stays, as in production.
-        give_up(file, required | stopped_files(e), apps: !@last_load.nil? && !options[:cyclic])
+        give_up(file, required, apps: !@last_load.nil? && !options[:cyclic])
         retry if remove_mismatched(e, removed)
         settled = true
         raise
@@ -493,8 +493,8 @@ module Padrino
       begin
         loading_files << file
         required = journal.record(file) { with_silence { require(file) } }
-      rescue Exception => e
-        app ? give_up(file) : rollback_untracked(file, ($LOADED_FEATURES - features) | stopped_files(e))
+      rescue Exception
+        app ? give_up(file) : rollback_untracked(file, $LOADED_FEATURES - features)
         raise
       ensure
         loading_files.delete(file)
@@ -651,47 +651,64 @@ module Padrino
 
     ##
     # The files that had what these errors miss, if a file that stays required them: code that uses that one as it
-    # loads needs them earlier than #load_borrowed. Each file once in a reload.
+    # loads needs them earlier than #load_borrowed. Each file once in a reload, and of several the last one that had it.
     #
     def lend(errors)
       return [] if @last_load.nil?
-      files = errors.grep(NameError).flat_map do |error|
-        missing = definitions.fetch(error.name, []).to_a
-        by_steady_file?(error) ? missing : missing & borrowed_files.to_a
+      files = errors.grep(NameError).filter_map do |error|
+        had = definitions.values_at(*missing_names(error)).flatten.compact
+        had &= borrowed_files.to_a unless by_steady_file?(error)
+        had.reverse_each.find { |file| !lent.include?(file) && File.file?(file) }
       end
-      files -= lent.to_a
-      files.select! { |file| File.file?(file) }
+      files.uniq!
       lent.merge(files)
       files
     end
 
     ##
-    # The files that defined a class, a module or a method of the project by this name at any time, as one that is
-    # gone may come back, or its class with it. Those of the start that stay aren't among them, such as +config.ru+
-    # and the script that runs the server.
+    # The files that defined a constant or a method of the project, by its name such as Shop::Order, Shop::Order.open or
+    # Shop::Order#total: the last one behind the others, as one that is gone may come back, or its class with it.
+    # Those that ran with +load+ aren't among them.
     #
     def definitions
       @definitions ||= {}
     end
 
     def record_definitions(constants, files)
-      required_files.merge(files)
       constants.each do |constant|
-        record_definition(constant.name, constant.file)
+        record_definition(constant.path, constant.file, files)
         next unless constant.named
-        [constant.value, module_call(constant.value, :singleton_class)].each do |owner|
-          module_call(owner, :instance_methods, false).each { |name| record_definition(name, module_call(owner, :instance_method, name).source_location&.first) }
+        { '#' => constant.value, '.' => module_call(constant.value, :singleton_class) }.each do |sign, owner|
+          (module_call(owner, :instance_methods, false) + module_call(owner, :private_instance_methods, false)).each do |name|
+            record_definition("#{constant.path}#{sign}#{name}", module_call(owner, :instance_method, name).source_location&.first, files)
+          end
         end
       end
     end
 
-    def record_definition(name, file)
-      (definitions[name] ||= Set.new) << file if required_files.include?(file)
+    def record_definition(name, file, files)
+      return unless files.include?(file)
+      (definitions[name] ||= []).delete(file)
+      definitions[name] << file
     end
 
-    # All files that ran after the start in this process, or can run again.
-    def required_files
-      @required_files ||= Set.new
+    ##
+    # The names that the missing constant or method can have in #definitions: Ruby tells where it looked for it. For a
+    # constant that is the innermost module around the code, then those around that one, and what these inherit from.
+    #
+    def missing_names(error)
+      receiver = error.receiver
+      return [] if error.name.nil?
+      unless error.is_a?(NoMethodError) || !(::Module === receiver) || !error.name.match?(/\A[[:upper:]]/)
+        inherited = module_call(receiver, :ancestors).filter_map { |mod| constant_name(mod) }
+        around = (constant_name(receiver) || receiver.inspect[/\A(?:#<Class:)+([[:word:]:]+)/, 1]).to_s.split('::') # the code can be in class << self
+        return [error.name.to_s, *around.each_index.map { |last| [*around[0..last], error.name].join('::') }, *inherited.map { |name| "#{name}::#{error.name}" }].uniq
+      end
+      own = ::Module === receiver ? module_call(receiver, :ancestors).filter_map { |mod| constant_name(mod) } : []
+      shared = module_call(::Kernel.instance_method(:singleton_class).bind_call(receiver), :ancestors).filter_map { |mod| constant_name(mod) }
+      own.map { |name| "#{name}.#{error.name}" } + shared.map { |name| "#{name}##{error.name}" }
+    rescue ArgumentError, TypeError # an error without a receiver, or one that has no singleton class
+      []
     end
 
     # The files of #lend in this reload.
@@ -721,12 +738,6 @@ module Padrino
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required
-    end
-
-    # The error to raise: that of a file which was left out, if the given one only says that its class is missing.
-    def original_error(error)
-      return error unless error.is_a?(NameError)
-      left_out.values_at(*definitions[error.name]).compact.first || error
     end
 
     def borrowed_left
@@ -766,15 +777,10 @@ module Padrino
       load_for_request(file)
       nil
     rescue *FAILURES => e
-      stopped = stopped_files(e)
+      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
       unload(((project_features - loaded) | stopped) - [file]) # but for those that stay
       stopped.each { |other| left_out[other] = e } # one that it requires, say
       e
-    end
-
-    # The files that were loading when one of them raised the error, up to the one that the reloader loads.
-    def stopped_files(error)
-      project_files_in(error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
     end
 
     # The files that the project's own +autoload+ still finds, for whoever needs them.
@@ -809,10 +815,9 @@ module Padrino
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
       files = project_files(all)
-      left = left_by_requests(files)
-      staying = Set.new(files - left - source_paths(tracked_files | set_up).to_a + locale_files + kept)
+      staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
-      record_definitions(own, again | left)
+      record_definitions(own, again | source_paths(requested_files))
       places = last_places
       # What a request required isn't among them: the next one requires it again.
       own_files.merge((places.keys - borrowed_files.to_a).select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })
@@ -1737,7 +1742,7 @@ module Padrino
 
     # Module's own methods as Ruby defines them, so a class or module that overrides one
     # (+name+, +const_get+, ...) is still found by its constant and can't break a reload.
-    MODULE_METHODS = %i[name instance_method instance_methods constants autoload autoload? const_defined? const_get const_source_location
+    MODULE_METHODS = %i[name instance_method instance_methods private_instance_methods constants autoload autoload? const_defined? const_get const_source_location
                         remove_const ancestors singleton_class <=]
                      .to_h { |method| [method, ::Module.instance_method(method)] }.freeze
     private_constant :MODULE_METHODS

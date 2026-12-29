@@ -2159,17 +2159,6 @@ describe 'Reloading models and other dependencies' do
       assert_equal [[1], [1]], items << ReloaderBox.items
     end
 
-    it 'should leave nothing of a file that waits for another one, when a third one requires it' do
-      write('services/part.rb', "class ReloaderPart; def self.items; @items ||= []; end; items << 1; ReloaderZed; end\n")
-      write('models/zed.rb', "class ReloaderZed; end\n")
-      write('lib/parts.rb', "require '#{@dir}/services/part'\nmodule ReloaderParts; end\n")
-      start
-      items = [ReloaderPart.items]
-      edit_order
-      assert_equal %w[new], bodies('/order')
-      assert_equal [[1], [1]], items << ReloaderPart.items
-    end
-
     it 'should run a file once whose code another one calls while it waits' do
       $reloader_runs = 0
       write('lib/box.rb', "$reloader_runs += 1\nmodule ReloaderBox; def self.add; ReloaderZed.name; end; end\n")
@@ -2400,21 +2389,6 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
         File.delete("#{@dir}/models/invoice.rb")
         write('services/invoice.rb', code)
-        assert_as_at_a_restart
-      end
-
-      it 'should find the class of a file that failed halfway at first, and which the one that stays goes on without' do
-        code = File.read("#{@dir}/services/invoice.rb")
-        write('services/invoice.rb', "#{code}raise 'half'\n")
-        write('steady/billing.rb', "begin; require '#{@dir}/services/invoice'; rescue StandardError; end\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
-        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
-        write('services/invoice.rb', code)
-        assert_as_at_a_restart
-      end
-
-      it 'should find the class of a file that ran with load' do
-        write('steady/billing.rb', "load '#{@dir}/services/invoice.rb'\nmodule ReloaderBilling; def self.label; ReloaderInvoice.label; end; end\n")
-        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
         assert_as_at_a_restart
       end
 
