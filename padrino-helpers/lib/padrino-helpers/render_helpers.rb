@@ -65,7 +65,7 @@ module Padrino
             resolved_path, resolved_engine = resolve_template(template_path, options)
             template_path, explicit_engine = resolved_path, resolved_engine if resolved_path
           end
-          locals[item_name] = item if item
+          locals[item_name] = item if counter || item
           locals["#{item_name}_counter".to_sym] = counter += 1 if counter
           content =
             if block_given?

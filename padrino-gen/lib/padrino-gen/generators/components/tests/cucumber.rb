@@ -58,12 +58,24 @@ CUCUMBER_URL = <<~TEST unless defined?(CUCUMBER_URL)
     module Web
       module URLs
         def url_for(*names)
-          Capybara.app.url_for(*names)
+          return Capybara.app.url_for(*names) if Capybara.app.respond_to?(:url_for)
+
+          # An application at '/' comes first, so that a name it shares with the admin is its own.
+          # For another application's page, ask that one: visit Admin.url(:posts, :index)
+          error = nil
+          Padrino.mounted_apps.partition { |mounted| mounted.uri_root == '/' }.flatten.each do |mounted|
+            return mounted.app_obj.url_for(*names) if mounted.app_obj.respond_to?(:url_for)
+          rescue Padrino::Routing::UnrecognizedException
+            next
+          rescue Mustermann::ExpandError => e
+            error ||= e # the parameters don't fit this application's route
+          end
+          raise error || Padrino::Routing::UnrecognizedException.new("Route mapping for url(\#{names.inspect}) could not be found")
         end
         alias_method :url, :url_for
 
         def absolute_url_for(*names)
-          "http://www.example.com" + Capybara.app.url_for(*names)
+          "http://www.example.com" + url_for(*names)
         end
         alias_method :absolute_url, :absolute_url_for
       end
