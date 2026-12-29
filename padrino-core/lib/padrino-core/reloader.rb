@@ -693,8 +693,8 @@ module Padrino
     end
 
     ##
-    # Those of the files that may define what the error misses, by their names: a constant, in the class that names it or
-    # in what that is in, or the class of a method.
+    # Those of the files that may define what the error misses: a constant, in the class that names it or in what that is
+    # in, or the class of a method. That is the file that did in the last load, and the one with that name.
     #
     def files_missed_by(error, files)
       return [] unless error.is_a?(NameError)
@@ -703,9 +703,9 @@ module Padrino
         modules = names.first.split('::')
         names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
       end
-      names.filter_map do |name|
+      files & names.flat_map do |name|
         path = "/#{Inflections.underscore(name)}.rb"
-        files.select { |file| file.end_with?(path) }.min_by(&:size)
+        [constant_files[name], files.select { |file| file.end_with?(path) }.min_by(&:size)]
       end
     end
 
