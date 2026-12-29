@@ -110,8 +110,9 @@ module Padrino
       count = known.size
       begin
         @loading = true
+        failures.clear
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
-        warn_of(still_left_out)
+        warn_of(still_missing(left_out))
       rescue *FAILURES => e
         if lent_ahead.size > count
           count = lent_ahead.size
@@ -119,8 +120,8 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        original = original_error('' => e) # a hook can miss a file that was left out
-        warn_of(still_left_out, original)
+        original = original_error('' => e) # a hook or an application can miss a file that couldn't load
+        warn_of(not_loaded, original)
         raise original
       ensure
         @loading = nil
@@ -439,7 +440,7 @@ module Padrino
         requested_files.merge(files)
         @steady_files&.subtract(files) # another request can have come in between
         @recorded = nil
-        record_borrowed(loaded)
+        beside ? borrow(loaded) : record_borrowed(loaded) # the code that starts the server can have required any of them
       end
     end
 
@@ -719,11 +720,6 @@ module Padrino
     # The files that #load_borrowed left out, with their errors.
     def left_out
       @left_out ||= {}
-    end
-
-    # Those that nothing brought in since.
-    def still_left_out
-      left_out.reject { |file, _| $LOADED_FEATURES.include?(file) }
     end
 
     # The files that #load_borrowed loaded, or tried to.

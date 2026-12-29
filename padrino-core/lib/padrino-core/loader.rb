@@ -178,6 +178,7 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
+      Reloader.send(:new_attempt)
       stuck = nil
       until files.empty?
         errors = {}
@@ -187,17 +188,19 @@ module Padrino
           tracked = Reloader.enabled? || options[:force] || options[:track]
           tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
+          Reloader.send(:failures).delete(file)
           loaded = true
         rescue NameError, LoadError => error
-          errors[file] = error
-          raise if Reloader.send(:tried_once?, file) || options[:cyclic] == false
+          errors[file] = Reloader.send(:failures)[file] = error
+          if Reloader.send(:tried_once?, file) || options[:cyclic] == false
+            Reloader.send(:warn_of_others, error)
+            raise
+          end
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
         rescue Exception => error
           # The others don't need this one, or say so themselves.
           next files.delete(file) if options[:spare]&.include?(file) && Reloader.send(:failure?, error)
-          raise unless Reloader.send(:failure?, error)
-          errors[file] = error
-          fatal = true
+          errors[file] = Reloader.send(:failures)[file] = fatal = error
           break
         end
 
@@ -210,9 +213,9 @@ module Padrino
             next if Reloader.send(:lend)
           end
         end
-        exception = Reloader.send(:original_error, errors)
+        exception = fatal && !Reloader.send(:failure?, fatal) ? fatal : Reloader.send(:original_error, errors)
         logger.exception exception, :short
-        Reloader.send(:warn_of, errors, exception)
+        Reloader.send(:warn_of_others, exception)
         raise exception
       end
     end

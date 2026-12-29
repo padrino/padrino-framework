@@ -5,12 +5,36 @@ module Padrino
   module Reloader
     private
 
+    # The errors of the files that couldn't load so far, since the load of the project began.
+    def failures
+      @failures ||= {}
+    end
+
+    # Forgets those of the load before, unless this one is a part of it.
+    def new_attempt
+      failures.clear if outermost?
+    end
+
+    def outermost?
+      !@loading && loading_files.empty?
+    end
+
+    # The errors of all the files that couldn't load, with those that a reload left out.
+    def not_loaded
+      still_missing(left_out.merge(failures))
+    end
+
+    # Those of files that nothing brought in since.
+    def still_missing(errors)
+      errors.reject { |file, _| $LOADED_FEATURES.include?(file) }
+    end
+
     ##
     # The error to show when these files can't load: that of one which doesn't wait for another, an edited one if there is
-    # any. It can wait for one that a reload left out, too.
+    # any. It can wait for any other file that couldn't load, too.
     #
     def original_error(errors)
-      others = still_left_out.merge(errors)
+      others = not_loaded.merge(errors)
       stopped = others.to_h { |file, error| [file, [file, *files_stopped_by(error)]] }
       failed = stopped.each_with_object({}) { |(file, own), found| own.each { |each| (found[each] ||= []) << file } }
       present = dependency_files | failed.keys
@@ -25,6 +49,11 @@ module Padrino
         files.size.times { first &= waiting.values_at(*first).flatten }
       end
       others[first.select { |file| edited?(stopped[file]) }.last || first.last]
+    end
+
+    # Names all the others once the load of the project fails, not each time that a part of it does.
+    def warn_of_others(shown)
+      warn_of(not_loaded, shown) if outermost?
     end
 
     ##

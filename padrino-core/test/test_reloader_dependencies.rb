@@ -2992,6 +2992,59 @@ describe 'Reloading models and other dependencies' do
         Padrino.logger = $reloader_boxes = nil
       end
 
+      it 'should show the error of a class that an object without methods of its own misses one of' do
+        write('lib/reloader_box.rb', "class ReloaderBox < BasicObject; def size; end; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel; ReloaderBox.new.size; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_box.rb', 'size', 'width')
+        assert_equal :size, assert_raises(NameError) { visit('/order') }.name
+      end
+
+      it 'should show the error of a file below the load of the project, not of a controller that names its class' do
+        write('parts/box.rb', "class ReloaderBox; SIZE = 2; end\n")
+        write('app/controllers/box.rb', "ReloaderShop::App.controllers { size = ReloaderBox::SIZE; get(:box) { size.to_s } }\n")
+        write('config/boot.rb', "Padrino.load!\nPadrino.require_dependencies('#{@dir}/parts/*.rb')\n")
+        in_project { require "#{@dir}/config/boot"; @front = Padrino.application }
+        assert_equal %w[2], bodies('/box')
+        edit('parts/box.rb', 'SIZE', 'typo; SIZE')
+        Padrino.logger = Logger.new(log = StringIO.new)
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/box') }.name }
+        assert_equal 2, log.string.scan(%r{Couldn't load \S+/app/controllers/box.rb: uninitialized constant ReloaderBox}).size
+        edit('parts/box.rb', 'typo; ', '')
+        assert_equal %w[2], bodies('/box')
+      ensure
+        Padrino.logger = nil
+      end
+
+      it 'should log the error of a class that config/apps.rb names as the server starts' do
+        write('lib/reloader_box.rb', "class ReloaderBox; typo; end\n")
+        write('config/apps.rb', "ReloaderBox.name\n#{File.read("#{@dir}/config/apps.rb")}")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal :ReloaderBox, assert_raises(NameError) { start }.name
+        assert_match(%r{Couldn't load \S+/lib/reloader_box.rb: undefined local variable or method .typo'}, log.string)
+      ensure
+        Padrino.logger = nil
+      end
+
+      it 'should log what a file of lib that loads others could not load, once, and only if that stays so' do
+        write('lib/a_loader.rb', "Padrino.require_dependencies('#{@dir}/plugins/*.rb')\n")
+        write('lib/reloader_box.rb', "class ReloaderBox; end\n")
+        write('lib/reloader_small.rb', "class ReloaderSmall; end\n")
+        write('plugins/one.rb', "class ReloaderParcel < ReloaderBox; end\n")
+        write('plugins/two.rb', "class ReloaderPayment < ReloaderSmall; end\n")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        start
+        assert_equal %w[old], bodies('/order')
+        refute_includes log.string, "Couldn't load"
+        edit('lib/reloader_box.rb', 'end', 'typo; end')
+        assert_equal :typo, assert_raises(NameError) { visit('/order') }.name
+        assert_equal 1, log.string.scan(/Couldn't load .*uninitialized constant ReloaderBox/).size
+        refute_includes log.string, "Couldn't load #{@dir}/plugins/two.rb"
+      ensure
+        Padrino.logger = nil
+      end
+
       it 'should show the error of a class of an application, not of another file there that waits for it' do
         write('app/helpers/reloader_box.rb', "class ReloaderBox; typo; end\n")
         write('app/helpers/reloader_small.rb', "class ReloaderSmall < ReloaderBox; end\n")
@@ -4244,6 +4297,34 @@ describe 'Reloading models and other dependencies' do
           assert_equal [:later], ReloaderRuns
         ensure
           $reloader_begun = $reloader_ended = nil
+        end
+      end
+
+      [true, false].each do |first|
+        it "should load again what the server requires while a thread's request runs, when the first visit comes #{first ? 'before' : 'after'} its end" do
+          write('app/controllers/slow.rb', "ReloaderShop::App.get(:slow) { $reloader_begun << 1; $reloader_ended.pop; 'slow' }\n")
+          write('app/controllers/note.rb', "ReloaderShop::App.get(:note) { ReloaderNote.label }\n")
+          write('services/note.rb', "class ReloaderNote; def self.label; 'one'; end; end\n")
+          File.write("#{@dir}/config/start.rb", "\nrequire '#{@dir}/services/note'\n", mode: 'a')
+          $reloader_begun = Queue.new
+          $reloader_ended = Queue.new
+          request = nil
+          $reloader_meanwhile = lambda do
+            request = Thread.new { Rack::MockRequest.new(ReloaderShop::App).get('/slow').body }
+            $reloader_begun.pop
+          end
+          start
+          assert_equal %w[one], bodies('/note') if first
+          $reloader_ended << 1
+          assert_equal('slow', in_project { request.value })
+          assert_equal %w[one], bodies('/note')
+          edit_order
+          assert_equal %w[one new], bodies('/note', '/order')
+          edit('services/note.rb', 'one', 'two')
+          assert_equal ['two', 'start later'], bodies('/note', '/started')
+        ensure
+          $reloader_begun = $reloader_ended = nil
+          Object.send(:remove_const, :ReloaderNote) if Object.const_defined?(:ReloaderNote)
         end
       end
 
