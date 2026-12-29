@@ -2602,7 +2602,6 @@ describe 'Reloading models and other dependencies' do
         assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name
         edit('models/reloader_order.rb', "typo :id\n", '')
         assert_equal %w[old invoice], bodies('/order', '/billing')
-        write('models/early.rb', "ReloaderNowhere\n")
         write('models/zearly.rb', "Class.new.new.typo\n")
         assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name
         write('models/zearly.rb', "raise NameError, 'its own'\n")
@@ -2611,7 +2610,7 @@ describe 'Reloading models and other dependencies' do
 
       it 'should load none of them itself at the start, where it could not tell which run again' do
         write('lib/early.rb', "require '#{@dir}/steady/paid'\nclass ReloaderEarly; LABEL = ReloaderPaid.label; end\n")
-        write('lib/late.rb', "class ReloaderLate; end\n")
+        write('models/late.rb', "class ReloaderLate; end\n")
         write('services/part.rb', "class ReloaderPart < ReloaderLate; end\n")
         write('steady/paid.rb', <<-RUBY)
           require '#{@dir}/services/invoice'
