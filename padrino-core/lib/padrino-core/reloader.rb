@@ -650,10 +650,7 @@ module Padrino
     end
 
     def warn_of_left_out(shown = nil)
-      still_left_out.each do |file, error|
-        next if error.equal?(shown) || @waiting.include?(file)
-        logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})"
-      end
+      still_left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" unless error.equal?(shown) }
     end
 
     ##
@@ -687,21 +684,24 @@ module Padrino
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
-    # Tells if the error only misses what another file defines that didn't load, such as one of +lib+ ahead of its turn.
-    def waits?(error)
-      needed = file_missed_by(error)
-      needed && File.file?(needed) && !$LOADED_FEATURES.include?(needed)
-    end
-
-    # The file that defined what the error misses: a constant, in the class that names it or in what that is in, or the
-    # class of a method.
-    def file_missed_by(error)
+    ##
+    # The one of the files that defines what the error misses: a constant, in the class that names it or in what that is
+    # in, or the class of a method. For one that never loaded, such as at a start, the name of the file has to tell.
+    #
+    def file_missed_by(error, files)
       return unless error.is_a?(NameError)
       owner = class_name_of(error).to_s
-      return constant_files[owner] unless error.name.to_s.match?(/\A[[:upper:]]/)
       modules = owner.split('::')
-      paths = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
-      constant_files.values_at(*paths).compact.first
+      names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
+      names = [owner] unless error.name.to_s.match?(/\A[[:upper:]]/)
+      defined = constant_files.values_at(*names).compact.first
+      return (defined if files.include?(defined)) if defined
+      names.each do |name|
+        path = "/#{Inflections.underscore(name)}.rb"
+        named = files.select { |file| file.end_with?(path) }.min_by(&:size)
+        return named if named
+      end
+      nil
     end
 
     def class_name_of(error)
@@ -737,7 +737,6 @@ module Padrino
       left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # another one brought it in
       unload_parts if left_out.any?
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
-      @waiting = left_out.keys.select { |file| waits?(left_out[file]) }
       record_requested # what these required
     end
 

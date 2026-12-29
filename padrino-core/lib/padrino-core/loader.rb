@@ -231,27 +231,17 @@ module Padrino
     private
 
     ##
-    # The error to raise when none of the files loads: the last one, but for those that only miss what another of the
-    # files defines, as they do because of that file's own error. When all do, that of a file which a reload left out.
+    # The error to raise when none of the files loads: the last one or, when that only misses what another of the files
+    # defines, or one that a reload left out, the error of that file, and so on.
     #
     def original_error(errors)
       others = Reloader.send(:still_left_out).merge(errors)
-      by_name = others.keys.to_h { |file| [File.basename(file, '.rb'), file] } # at a start, there is no more to go by
-      cause = lambda do |file|
-        error = others[file]
-        missed = [Reloader.send(:file_missed_by, error), by_name[Inflections.underscore(error.name.to_s)]] if error.is_a?(NameError)
-        missed&.find { |other| other != file && others.key?(other) }
+      file = errors.keys.last
+      while file
+        error = others.delete(file)
+        file = Reloader.send(:file_missed_by, error, others.keys)
       end
-      original = errors.keys.reject(&cause).last
-      return errors[original] if original
-
-      last = errors.keys.last
-      followed = [last]
-      while (file = cause.call(followed.last))
-        return errors[last] if followed.include?(file) # they miss each other's
-        followed << file
-      end
-      others[followed.last]
+      error
     end
 
     def modules_dependency_paths

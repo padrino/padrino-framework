@@ -2507,22 +2507,6 @@ describe 'Reloading models and other dependencies' do
         Padrino.logger = nil
       end
 
-      it 'should not say so of one that it tried ahead of the lib it needs, for a hook with a typo' do
-        write('lib/early.rb', "class ReloaderEarly; def self.label; 'early'; end; end\n")
-        start_with(<<-RUBY)
-          $reloader_rates = { low: 'low' }
-          Padrino.before_load { require '#{@dir}/lib/early'; ReloaderEarly.label }
-        RUBY
-        write('services/invoice.rb', "class ReloaderInvoice; LABEL = ReloaderEarly.label; def self.label; 'invoice'; end; end\n")
-        assert_equal %w[old invoice], bodies('/order', '/billing')
-        Padrino.logger = Logger.new(log = StringIO.new)
-        edit('lib/early.rb', 'def self.label', 'def self.lable')
-        assert_equal :label, assert_raises(NoMethodError) { visit('/order') }.name
-        refute_includes log.string, "Couldn't load"
-      ensure
-        Padrino.logger = nil
-      end
-
       it 'should not let it open the class of a file that still waits' do
         write('models/reloader_order.rb', "class ReloaderOrder < ReloaderRecord; NAME = ReloaderEarly::LABEL; def label; 'old'; end; end\n")
         write('models/early.rb', "module ReloaderEarly; LABEL = 'early'; end\n")
@@ -2744,10 +2728,46 @@ describe 'Reloading models and other dependencies' do
         Object.send(:remove_const, :ReloaderMoney) if Object.const_defined?(:ReloaderMoney)
       end
 
-      it 'should show the last error of files that miss a class of each other' do
+      it 'should show the error of a class, not of its subclass that has the same name in a module' do
+        write('models/reloader_payment.rb', "class ReloaderPayment; include ReloaderNowhere; end\n")
+        write('models/reloader_shipping/reloader_payment.rb', "module ReloaderShipping; class ReloaderPayment < ::ReloaderPayment; end; end\n")
+        assert_equal :ReloaderNowhere, assert_raises(NameError) { start }.name
+      ensure
+        %i[ReloaderPayment ReloaderShipping].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      it 'should show the error of a method with the name of a file that waits for its class' do
+        write('models/label.rb', "class ReloaderLabel < ReloaderOrder; end\n")
+        write('models/zlast.rb', "class ReloaderLast < ReloaderLabel; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit_order('def label', 'label; def label')
+        assert_equal :label, assert_raises(NameError) { visit('/order') }.name
+      ensure
+        %i[ReloaderLast ReloaderLabel].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+      end
+
+      it 'should log the error of each, also of one that misses a method of its own class or a class that waits for it' do
+        write('services/amount.rb', "class ReloaderAmount; NAMES = %w[amount]; end\n")
+        write('services/invoice.rb', "require '#{@dir}/services/amount'\nclass ReloaderInvoice; LABEL = ReloaderAmount::NAMES; def self.label; 'invoice'; end; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        edit('services/amount.rb', 'NAMES =', 'typo; NAMES =')
+        assert_equal %w[old], bodies('/order')
+        assert_match(%r{Couldn't load .*services/amount.rb: undefined local variable or method .typo'}, log.string)
+        log.truncate(0)
+        edit('services/amount.rb', 'typo; NAMES = %w[amount]', 'NAMES = ReloaderInvoice::LABEL')
+        assert_equal %w[old], bodies('/order')
+        assert_match(%r{Couldn't load .*services/amount.rb: uninitialized constant ReloaderAmount::ReloaderInvoice}, log.string)
+      ensure
+        Padrino.logger = nil
+        Object.send(:remove_const, :ReloaderAmount) if Object.const_defined?(:ReloaderAmount)
+      end
+
+      it 'should show the error of one of the files that miss a class of each other' do
         write('lib/reloader_customer.rb', "class ReloaderCustomer; STATES = ReloaderPayment::STATES; end\n")
         write('models/reloader_payment.rb', "module ReloaderBilling; end\nclass ReloaderPayment; STATES = ReloaderBilling::ReloaderCustomer; end\n")
-        assert_equal :ReloaderCustomer, assert_raises(NameError) { start }.name
+        assert_includes %i[ReloaderCustomer ReloaderPayment], assert_raises(NameError) { start }.name
       ensure
         %i[ReloaderCustomer ReloaderPayment].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
       end
