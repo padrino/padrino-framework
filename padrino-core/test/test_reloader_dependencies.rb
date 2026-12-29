@@ -48,9 +48,22 @@ describe 'Reloading models and other dependencies' do
 
   def in_project(&block)
     root = ->(*args) { File.expand_path(File.join(@dir, *args)) }
-    Padrino.stub(:root, root) do
-      Padrino.stub(:dependency_paths, @paths) { Padrino.stub(:mounted_apps, @apps, &block) }
+    swap(Padrino, :root, root) do
+      swap(Padrino, :dependency_paths, @paths) { swap(Padrino, :mounted_apps, @apps, &block) }
     end
+  end
+
+  LAYERS = {}
+
+  # Like +stub+ of minitest, which on JRuby leaves an alias behind each time: after the thousands of requests here, a call
+  # through them all overflows the stack.
+  def swap(object, name, value)
+    layer = LAYERS[object] ||= Module.new.tap { |mod| object.singleton_class.prepend(mod) }
+    outer = layer.instance_method(name) if layer.method_defined?(name)
+    layer.send(:define_method, name) { |*args| value.respond_to?(:call) ? value.call(*args) : value }
+    yield
+  ensure
+    outer ? layer.send(:define_method, name, outer) : layer.send(:remove_method, name)
   end
 
   def boot
@@ -1160,7 +1173,7 @@ describe 'Reloading models and other dependencies' do
       stamp = -> { in_project { served.get('/stamp').body } }
       assert_equal 'old', stamp.call
       edit('lib/reloader_stamp.rb', 'old', 'new')
-      Time.stub(:now, Time.now + 60) { assert_equal 'new', stamp.call }
+      swap(Time, :now, Time.now + 60) { assert_equal 'new', stamp.call }
     end
 
     it 'should not reload when no application does' do
@@ -1180,7 +1193,7 @@ describe 'Reloading models and other dependencies' do
       assert_equal('old', in_project { served.get('/home').body })
       write('models/reloader_order.rb', "class ReloaderOrder\n  no_such_macro\nend\n")
       answer = nil
-      Time.stub(:now, Time.now + 60) { capture_io { answer = in_project { served.get('/home') } } }
+      swap(Time, :now, Time.now + 60) { capture_io { answer = in_project { served.get('/home') } } }
       assert_equal 500, answer.status
       assert_includes heading(answer), 'no_such_macro'
     end
@@ -1409,7 +1422,7 @@ describe 'Reloading models and other dependencies' do
     # Runs the block, which can send several requests at once.
     def a_minute_later(&block)
       @minutes = @minutes.to_i + 1
-      Time.stub(:now, Time.now + (@minutes * 60)) { in_project(&block) }
+      swap(Time, :now, Time.now + (@minutes * 60)) { in_project(&block) }
     end
 
     def bodies(*paths)
@@ -4970,7 +4983,7 @@ describe 'Reloading models and other dependencies' do
       start
       edit_order
       ReloaderRuns.clear
-      Time.stub(:now, Time.now + 60) do
+      swap(Time, :now, Time.now + 60) do
         in_project do
           threads = Array.new(5) { Thread.new { Rack::MockRequest.new(@front).get('/order').body } }
           assert_equal ['new'] * 5, threads.map(&:value)
