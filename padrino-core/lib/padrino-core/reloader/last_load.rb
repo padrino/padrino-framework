@@ -8,7 +8,7 @@ module Padrino
     class LastLoad
       # The files that a reload leaves as they are, those that the applications load as they're set up, and the
       # place of each file in the order of that load, for those that no folder of Padrino.dependency_paths has.
-      attr_reader :staying, :set_up, :places, :app_files
+      attr_reader :staying, :set_up, :places
 
       # The files that run again, also by the names that Ruby has for them behind a symlink.
       attr_reader :again

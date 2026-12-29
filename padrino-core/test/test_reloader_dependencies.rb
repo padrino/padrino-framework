@@ -2407,6 +2407,27 @@ describe 'Reloading models and other dependencies' do
         assert_match(/label/, assert_raises(NoMethodError) { visit('/order') }.message)
       end
 
+      it 'should run the hooks once for an error of theirs in a project without such files' do
+        $reloader_runs = 0
+        require write('config/boot.rb', "Padrino.after_load { $reloader_runs += 1; ReloaderOrder.new.label }\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        $reloader_runs = 0
+        edit('models/reloader_order.rb', 'def label', 'def lable')
+        assert_raises(NameError) { visit('/order') }
+        assert_equal 1, $reloader_runs
+      end
+
+      it 'should not let it open the class of a file that still waits' do
+        write('models/reloader_order.rb', "class ReloaderOrder < Struct.new(:id); NAME = ReloaderEarly::LABEL; def label; 'old'; end; end\n")
+        write('models/early.rb', "module ReloaderEarly; LABEL = 'early'; end\n")
+        write('services/total.rb', "class ReloaderOrder; def total; end; end\n")
+        write('steady/billing.rb', "require '#{@dir}/services/total'\n#{File.read("#{@dir}/steady/billing.rb")}")
+        start_with("$reloader_rates = { low: 'low' }")
+        write('models/early.rb', "require '#{@dir}/steady/billing'\nmodule ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
+        assert_as_at_a_restart
+      end
+
       it 'should show the error of the hook that names it when it is broken, and log its own' do
         start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderBilling.label if defined?(ReloaderBilling) }")
         edit('services/invoice.rb', 'class', "raise 'broken'\nclass")

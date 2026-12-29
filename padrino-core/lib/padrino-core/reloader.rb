@@ -105,19 +105,16 @@ module Padrino
     # @private
     def load_again(edited = [], app: nil)
       return if @loading # a hook asks for it
-      tried = []
+      known = lent_ahead.size
       begin
         @loading = true
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
       rescue *FAILURES => e
-        # A hook can't go on where it stopped, so what it misses has to come ahead of it, from now on.
-        if e.is_a?(NameError) && !lent_ahead.key?(@hooks) && lendable([e]).any?
-          tried << @hooks
-          lent_ahead[@hooks] = [e]
-          logger.devel "Loading the code again, now with what requests had loaded ahead of the hooks of #{@hooks}: #{e.message} (#{e.class})"
+        if lent_ahead.size > known
+          known += 1
+          logger.devel "Loading the code again, now with what requests had loaded ahead of the hooks: #{e.message} (#{e.class})"
           retry
         end
-        tried.each { |name| lent_ahead.delete(name) } # it didn't help
         warn_of_left_out
         raise
       ensure
@@ -130,9 +127,7 @@ module Padrino
     #
     # @private
     def run_hooks(name)
-      @hooks = name
-      lend(lent_ahead[name]) if lent_ahead.key?(name)
-      journal.record(name) { Padrino.public_send(name).each(&:call) }
+      lending(name) { journal.record(name) { Padrino.public_send(name).each(&:call) } }
       @last_language = I18n.locale if name == :after_load && !@loading && defined?(I18n)
       record_autoloads if name == :before_load && @loaded_files.nil? && enabled?
     end
@@ -271,7 +266,7 @@ module Padrino
        constant_files, left_out, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
-      @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @lent_ahead = @hooks = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @lent_ahead = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -629,7 +624,7 @@ module Padrino
       Padrino.require_dependencies(files_left(last), track: true, spare: borrowed_files)
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
-      keep_lists { last.later_hooks.each(&:call) }
+      lending(:later) { keep_lists { last.later_hooks.each(&:call) } }
       load_borrowed
       reload_texts
       reloadable_apps.each { |app| app.prototype if app.respond_to?(:prototype) } # with its middleware, or this shows the error of one
@@ -658,20 +653,29 @@ module Padrino
     # of them: code that uses a file that stays, as it loads. Tells whether that brought any.
     #
     def lend(errors)
-      return false if @last_load.nil? || errors.none?(NameError)
-      files = lendable(errors)
-      files.any? && try_all(early: files)
+      return false if @last_load.nil?
+      try_all(early: lendable(errors))
     end
 
-    # The errors of the hooks that need those files ahead of them, by the name of their list.
+    # Runs hooks, behind those files if they needed them once: they can't go on where they stopped, so then the reload
+    # starts over (see #load_again).
+    def lending(name)
+      lend(lent_ahead[name]) if lent_ahead.key?(name)
+      yield
+    rescue NameError => e
+      lent_ahead[name] ||= [e] if @last_load && lendable([e]).any?
+      raise
+    end
+
+    # The errors of the hooks that need them, by the name of their list.
     def lent_ahead
       @lent_ahead ||= {}
     end
 
     # Those of #load_borrowed and, for code of a file that stays, those that the files of an application require again.
     def lendable(errors)
-      others = errors.any? { |error| through_steady_file?(error) } ? @last_load.again.to_a - dependency_files - app_listed.to_a - @last_load.app_files : []
-      (borrowed_files.to_a | others.grep(/\.rb\z/)).select { |file| File.file?(file) } - $LOADED_FEATURES
+      others = errors.any? { |error| through_steady_file?(error) } ? @last_load.again.to_a - dependency_files - app_listed.to_a : []
+      (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
     end
 
     def through_steady_file?(error)
@@ -727,7 +731,7 @@ module Padrino
       constants = with_silence { all_constants(within: project_file_pattern, names: module_names) }
       parts = constants.select do |constant|
         owner = constant_files[constant.path]
-        borrowed_files.include?(constant.file) && owner != constant.file &&
+        borrowed_files.include?(constant.file) &&
           (left_out.key?(owner) || (early && owner && File.file?(owner) && !$LOADED_FEATURES.include?(owner)))
       end
       unload(parts.map(&:file), constants) if parts.any?
