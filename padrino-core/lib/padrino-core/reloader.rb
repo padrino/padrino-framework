@@ -100,22 +100,28 @@ module Padrino
     # dependencies, config/apps.rb last, which mounts the applications, and runs the after_load hooks. Then it
     # loads what came after that at the boot, and sets the applications up. The files of a given application run
     # again too, mounted or not. If it fails, the next call starts over, from the same LastLoad. So does this one,
-    # once for each file that a hook, say, turns out to need earlier (see #lend).
+    # once, if a hook turns out to need what requests had loaded (see #lend), and the next ones load that ahead of it.
     #
     # @private
     def load_again(edited = [], app: nil)
       return if @loading # a hook asks for it
+      tried = []
       begin
         @loading = true
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
       rescue *FAILURES => e
-        files = lend([e])
-        raise if files.empty?
-        @lent_early = lent.to_a if @early
-        logger.devel "Loading the code again, now with #{files.join(', ')} first: #{e.message} (#{e.class})"
-        retry
+        # A hook can't go on where it stopped, so what it misses has to come ahead of it, from now on.
+        if e.is_a?(NameError) && !lent_ahead.key?(@hooks) && lendable([e]).any?
+          tried << @hooks
+          lent_ahead[@hooks] = [e]
+          logger.devel "Loading the code again, now with what requests had loaded ahead of the hooks of #{@hooks}: #{e.message} (#{e.class})"
+          retry
+        end
+        tried.each { |name| lent_ahead.delete(name) } # it didn't help
+        warn_of_left_out
+        raise
       ensure
-        @loading = @early = @lent = @lent_early = nil
+        @loading = nil
       end
     end
 
@@ -124,6 +130,8 @@ module Padrino
     #
     # @private
     def run_hooks(name)
+      @hooks = name
+      lend(lent_ahead[name]) if lent_ahead.key?(name)
       journal.record(name) { Padrino.public_send(name).each(&:call) }
       @last_language = I18n.locale if name == :after_load && !@loading && defined?(I18n)
       record_autoloads if name == :before_load && @loaded_files.nil? && enabled?
@@ -260,10 +268,10 @@ module Padrino
       constants = with_silence { all_constants }
       unload(tracked_files - constants.select { |constant| application?(constant.value) }.map(&:file), constants, modules: true)
       [MTIMES, untracked_files, loaders, chains, parts, early_files, ahead_files, own_files, app_listed, borrowed_files, requested_files,
-       constant_files, definitions, left_out, autoloads].each(&:clear)
+       constant_files, left_out, autoloads].each(&:clear)
       @steady_files = @recorded = @recorded_at = @doubted_times = nil
       @unfinished = false
-      @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @error = @looked_at = @texts = @first_language = @last_language = nil
+      @journal = @last_load = @started_with = @loaded_files = @loaded_last = @deleted_files = @lost_files = @lent_ahead = @hooks = @error = @looked_at = @texts = @first_language = @last_language = nil
     end
 
     ##
@@ -290,8 +298,8 @@ module Padrino
       file     = figure_path(file)
       return load_for_request(file, force: options[:force]) if @steady_files && !reloading? && !options[:app]
 
-      own_files << file if loading_files.empty? && !options[:app] && !lent.include?(file) # also when another one required it already
-      app_listed << file if options[:app] && !lent.include?(file)
+      own_files << file if loading_files.empty? && !options[:app] # also when another one required it already
+      app_listed << file if options[:app]
       return unless options[:force] || file_changed?(file)
       return skip_untracked(file) if untracked_files.include?(file)
       return require_excluded(file) if feature_excluded?(file)
@@ -582,7 +590,6 @@ module Padrino
       with_own_roots { load_files(last, constants) }
       finish_apps(last)
       record_deleted(last)
-      borrowed_files.merge(lent)
       @stayed = last.steady.reject(&:last)
       @adrift = last.adrift
       @last_load = @started_with = nil
@@ -597,13 +604,10 @@ module Padrino
         journal.catch_up(file)
         Padrino.require_dependencies(file, track: true, partly: true)
       end
-      @early = true
-      Padrino.require_dependencies(@lent_early.to_a, track: true)
       run_hooks(:before_load)
-      @early = false
-      files = last.boot_files(dependency_files) | lent.to_a
+      files = last.boot_files(dependency_files)
       begin
-        Padrino.require_dependencies(files - MTIMES.keys, track: true, spare: borrowed_files - lent)
+        Padrino.require_dependencies(files - MTIMES.keys, track: true, spare: borrowed_files)
       rescue Mounter::MounterException => e
         raise failed.last || e # the file of the application says why it isn't there
       end
@@ -613,7 +617,7 @@ module Padrino
 
       # With those of a folder that a file or a hook adds to the paths meanwhile.
       waiting = files_left(last) - listed_files(reloadable_apps)
-      Padrino.require_dependencies(waiting, track: true, partly: true, spare: borrowed_files - lent) # some may need a controller
+      Padrino.require_dependencies(waiting, track: true, partly: true, spare: borrowed_files) # some may need a controller
       journal.finish
     end
 
@@ -622,7 +626,7 @@ module Padrino
         add_texts(mounted.app_obj) # one that stays isn't set up again
         mounted.setup_application!
       end
-      Padrino.require_dependencies(files_left(last), track: true, spare: borrowed_files - lent)
+      Padrino.require_dependencies(files_left(last), track: true, spare: borrowed_files)
       reload_texts
       @loads = loads + 1 # for a hook that sends the application a request, too
       keep_lists { last.later_hooks.each(&:call) }
@@ -638,107 +642,68 @@ module Padrino
 
     ##
     # Loads what a file that stays may have required during a request, since that one doesn't run again. As in a request,
-    # everything else is there by then. As these files may need each other, they go on for as long as it brings more of them.
+    # everything else is there by then.
     #
     def load_borrowed
-      loop do
-        left = borrowed_left.size
-        try_borrowed
-        break unless borrowed_left.size < left
-      end
+      try_all
+      warn_of_left_out
+    end
+
+    def warn_of_left_out
       left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" }
     end
 
     ##
-    # The files that had what these errors miss, if a file that stays required them: code that uses that one as it
-    # loads needs them earlier than #load_borrowed. Each file once in a reload.
+    # Loads the files that others require ahead of their turn, as a step of the reload misses something that may be in one
+    # of them: code that uses a file that stays, as it loads. Tells whether that brought any.
     #
     def lend(errors)
-      return [] if @last_load.nil?
-      errors.grep(NameError).filter_map do |error|
-        had = definitions.values_at(*missing_names(error)).compact.flat_map(&:to_a)
-        had &= borrowed_files.to_a unless by_steady_file?(error)
-        had.find { |file| File.file?(file) && lent.add?(file) }
+      return false if @last_load.nil? || errors.none?(NameError)
+      files = lendable(errors)
+      files.any? && try_all(early: files)
+    end
+
+    # The errors of the hooks that need those files ahead of them, by the name of their list.
+    def lent_ahead
+      @lent_ahead ||= {}
+    end
+
+    # Those of #load_borrowed and, for code of a file that stays, those that the files of an application require again.
+    def lendable(errors)
+      others = errors.any? { |error| through_steady_file?(error) } ? @last_load.again.to_a - dependency_files - app_listed.to_a - @last_load.app_files : []
+      (borrowed_files.to_a | others.grep(/\.rb\z/)).select { |file| File.file?(file) } - $LOADED_FEATURES
+    end
+
+    def through_steady_file?(error)
+      error.backtrace.to_a.any? { |line| left_alone?(File.expand_path(line[/\A(.+?):\d+:in /, 1].to_s)) }
+    end
+
+    # Tries the files of #load_borrowed for as long as that brings more of them, as they may need each other, and tells
+    # whether it did.
+    def try_all(early: nil)
+      before = $LOADED_FEATURES.size
+      loop do
+        count = $LOADED_FEATURES.size
+        try_borrowed(early)
+        return count > before if $LOADED_FEATURES.size == count
       end
-    end
-
-    ##
-    # The files that defined a constant or a method of the project, by its name such as Shop::Order, Shop::Order.open or
-    # Shop::Order#total. One that is gone may come back, or its class with it.
-    #
-    def definitions
-      @definitions ||= {}
-    end
-
-    def record_definitions(constants, files)
-      constants.each do |constant|
-        record_definition(constant.path, constant.file, files)
-        next unless constant.named
-        { '#' => constant.value, '.' => module_call(constant.value, :singleton_class) }.each do |sign, owner|
-          (module_call(owner, :instance_methods, false) + module_call(owner, :private_instance_methods, false)).each do |name|
-            record_definition("#{constant.path}#{sign}#{name}", module_call(owner, :instance_method, name).source_location&.first, files)
-          end
-        end
-      end
-    end
-
-    def record_definition(name, file, files)
-      (definitions[name] ||= Set.new) << file if files.include?(file)
-    end
-
-    # The names in #definitions that what the error misses can have. Ruby tells where it looked for it.
-    def missing_names(error)
-      place = error.receiver
-      names = names_of_ancestors(::Kernel.instance_method(:singleton_class).bind_call(place)).map { |name| "#{name}##{error.name}" }
-      return names unless ::Module === place
-      names + names_of_ancestors(place).map { |name| "#{name}.#{error.name}" } + names_around(place, error.name)
-    rescue ArgumentError, TypeError # it has no receiver, or that has no singleton class, such as a number
-      []
-    end
-
-    # The names of a constant that code in the module can mean by this one: of the top level, of the modules around it, its
-    # own, or inherited.
-    def names_around(mod, name)
-      path = constant_name(mod) || module_call(mod, :inspect)[/\A(?:#<Class:)+([[:word:]:]+)/, 1] # for code in class << self
-      around = path.to_s.split('::')
-      (0..around.size).map { |size| [*around.first(size), name].join('::') } + names_of_ancestors(mod).map { |ancestor| "#{ancestor}::#{name}" }
-    end
-
-    def names_of_ancestors(mod)
-      module_call(mod, :ancestors).filter_map { |ancestor| constant_name(ancestor) }
-    end
-
-    # The files of #lend in this reload.
-    def lent
-      @lent ||= Set.new
-    end
-
-    # Tells if the code that raised the error is in a file that stays, or in one of #lend, whatever of a gem elsewhere it
-    # went through.
-    def by_steady_file?(error)
-      file = error.backtrace.to_a.lazy.map { |line| File.expand_path(line[/\A(.+?):\d+:in /, 1].to_s) }.grep(project_file_pattern).first
-      !file.nil? && (left_alone?(file) || lent.include?(file))
     end
 
     # Loads those that can be. The others may as well fail in the request, which still requires them: they are left out.
-    def try_borrowed
+    def try_borrowed(early)
       left_out.clear
       record_steady
-      files, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
-      files -= $LOADED_FEATURES
+      borrowed, @lost_files = RECORDS.synchronize { borrowed_files.to_a }.partition { |file| File.file?(file) } # until those come back
+      files = (borrowed | early.to_a) - $LOADED_FEATURES
       loaded_last.merge(files)
       return if files.empty?
       record_autoloads(within: project_file_pattern) # those of the project, which one that fails uses up
       files -= autoloaded_files
       files.each { |file| left_out[file] = load_alone(file) }
       left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # another one brought it in
-      unload_parts if left_out.any?
+      unload_parts(early: !early.nil?) if left_out.any? || early
       left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required
-    end
-
-    def borrowed_left
-      (borrowed_files.to_a - $LOADED_FEATURES).select { |file| File.file?(file) }
     end
 
     # Tells an error of the code from what interrupts a thread.
@@ -756,10 +721,15 @@ module Padrino
       @loaded_last ||= Set.new
     end
 
-    # Unloads what opened a class of a file that was left out: it's a part of that one, which may name a superclass.
-    def unload_parts
+    # Unloads what opened a class of a file that was left out, or that is still to come: it's a part of that one, which may
+    # name a superclass.
+    def unload_parts(early: false)
       constants = with_silence { all_constants(within: project_file_pattern, names: module_names) }
-      parts = constants.select { |constant| left_out.key?(constant_files[constant.path]) && borrowed_files.include?(constant.file) }
+      parts = constants.select do |constant|
+        owner = constant_files[constant.path]
+        borrowed_files.include?(constant.file) && owner != constant.file &&
+          (left_out.key?(owner) || (early && owner && File.file?(owner) && !$LOADED_FEATURES.include?(owner)))
+      end
       unload(parts.map(&:file), constants) if parts.any?
     end
 
@@ -812,10 +782,8 @@ module Padrino
       kept = constants.select { |constant| excluded_name?(constant.path) }.map(&:file)
       steady = steady_folders
       files = project_files(all)
-      left = left_by_requests(files)
-      staying = Set.new(files - left - source_paths(tracked_files | set_up).to_a + locale_files + kept)
+      staying = Set.new(files - left_by_requests(files) - source_paths(tracked_files | set_up).to_a + locale_files + kept)
       again = source_paths(MTIMES.keys - staying.to_a)
-      record_definitions(own, again | left)
       places = last_places
       # What a request required isn't among them: the next one requires it again.
       own_files.merge((places.keys - borrowed_files.to_a).select { |file| loaders[file] ? loaders[file] == file : @loaded_files&.include?(file) })

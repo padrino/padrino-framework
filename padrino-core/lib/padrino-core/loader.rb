@@ -199,11 +199,7 @@ module Padrino
         end
 
         next unless fatal || !loaded
-        lent = fatal ? [] : Reloader.send(:lend, errors.values)
-        if lent.any?
-          options[:spare] -= lent if options[:spare]
-          next files.concat(lent)
-        end
+        next if !fatal && Reloader.send(:lend, errors.values)
         return original_error(errors) if options[:partly] && !fatal # the files left wait for something that comes later
         return if !fatal && (files - options[:spare].to_a).empty?
         exception = fatal || original_error(errors)
