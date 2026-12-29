@@ -2419,6 +2419,27 @@ describe 'Reloading models and other dependencies' do
         assert_equal 1, $reloader_runs
       end
 
+      it 'should load it once the class it inherits is there, which a controller requires, too' do
+        write('services/number.rb', "class ReloaderNumber; end\n")
+        write('app/controllers/number.rb', "require '#{@dir}/services/number'\n")
+        write('services/invoice.rb', "class ReloaderInvoice < ReloaderNumber; def self.label; 'invoice'; end; end\n")
+        write('steady/billing.rb', "require '#{@dir}/services/number'\n#{File.read("#{@dir}/steady/billing.rb")}")
+        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
+        assert_as_at_a_restart
+      ensure
+        Object.send(:remove_const, :ReloaderNumber) if Object.const_defined?(:ReloaderNumber)
+      end
+
+      it 'should load no controller ahead of its application, also one that another requires' do
+        edit('config/apps.rb', "app/app.rb'", "app/app.rb', cascade: [404]")
+        write('app/controllers/pages.rb', "require '#{@dir}/app/controllers/parts'\n")
+        write('app/controllers/parts.rb', "ReloaderShop::App.get(:parts, with: ReloaderShop::App.cascade.map(&:to_s)) { 'parts' }\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        write('lib/early.rb', "require '#{@dir}/steady/billing'\nclass ReloaderEarly; LABEL = ReloaderBilling.label; end\n")
+        assert_as_at_a_restart { assert_equal %w[parts], bodies('/parts/404') }
+      end
+
       describe 'and one of those opens a class of models' do
         before do
           write('lib/record.rb', "class ReloaderRecord; end\n")
