@@ -1,3 +1,4 @@
+require 'timeout'
 require_relative 'helper'
 require_relative 'fiber_scheduler'
 require 'open3'
@@ -2416,6 +2417,57 @@ describe 'Reloading models and other dependencies' do
         edit('models/reloader_order.rb', 'def label', 'def lable')
         assert_raises(NameError) { visit('/order') }
         assert_equal 1, $reloader_runs
+      end
+
+      describe 'and one of those opens a class of models' do
+        before do
+          write('lib/record.rb', "class ReloaderRecord; end\n")
+          write('models/reloader_order.rb', "class ReloaderOrder < ReloaderRecord\n  def label; 'old'; end\nend\n")
+          write('services/invoice.rb', "class ReloaderInvoice; def self.label; 'invoice'; end; end\nclass ReloaderOrder; def total; 'total'; end; end\n")
+          start_with("$reloader_rates = { low: 'low' }")
+        end
+
+        it 'should show a typo of the model' do
+          edit('models/reloader_order.rb', '  def', "  typo :id\n  def")
+          2.times { assert_equal :typo, assert_raises(NoMethodError) { Timeout.timeout(20) { visit('/order') } }.name }
+          edit('models/reloader_order.rb', "  typo :id\n", '')
+          assert_as_at_a_restart
+          assert_equal 'total', ReloaderOrder.new.total
+        end
+
+        it 'should show a typo of the model, not what another file misses for it' do
+          edit('models/reloader_order.rb', '  def', "  def self.kinds; end\n  def")
+          write('models/zkinds.rb', "module ReloaderKinds; KINDS = ReloaderOrder.kinds; end\n")
+          assert_equal %w[old], bodies('/order')
+          edit('models/reloader_order.rb', '  def self', "  typo :id\n  def self")
+          assert_equal :typo, assert_raises(NoMethodError) { Timeout.timeout(20) { visit('/order') } }.name
+        ensure
+          Object.send(:remove_const, :ReloaderKinds) if Object.const_defined?(:ReloaderKinds)
+        end
+      end
+
+      it 'should leave them until last again after a typo that a hook met' do
+        $reloader_low = 'low'
+        start_with("$reloader_rates = { low: 'low' }\nPadrino.after_load { ReloaderOrder.new.label; $reloader_rates = { low: $reloader_low } }")
+        edit('models/reloader_order.rb', 'def label', 'def lable')
+        assert_raises(NoMethodError) { visit('/order') }
+        $reloader_low = 'late'
+        edit('models/reloader_order.rb', 'def lable', 'def label')
+        assert_equal %w[old invoice late], bodies('/order', '/billing', '/rate')
+      end
+
+      it 'should not say that a file is broken which is repaired' do
+        start_with("$reloader_rates = { low: 'low' }")
+        code = File.read("#{@dir}/services/invoice.rb")
+        write('services/invoice.rb', "raise 'broken'\n")
+        assert_equal %w[old], bodies('/order')
+        Padrino.logger = Logger.new(log = StringIO.new)
+        write('services/invoice.rb', code)
+        write('lib/early.rb', "raise 'typo'\n")
+        assert_equal 'typo', assert_raises(RuntimeError) { visit('/order') }.message
+        refute_includes log.string, "Couldn't load"
+      ensure
+        Padrino.logger = nil
       end
 
       it 'should not let it open the class of a file that still waits' do

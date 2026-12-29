@@ -178,6 +178,7 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
+      stuck = nil
       until files.empty?
         errors = {}
         fatal = loaded = nil
@@ -199,9 +200,15 @@ module Padrino
         end
 
         next unless fatal || !loaded
-        next if !fatal && Reloader.send(:lend, errors.values)
-        return original_error(errors) if options[:partly] && !fatal # the files left wait for something that comes later
-        return if !fatal && (files - options[:spare].to_a).empty?
+        unless fatal
+          return original_error(errors) if options[:partly] # the files left wait for something that comes later
+          return if (files - options[:spare].to_a).empty?
+          if stuck.nil? || errors.size < stuck.size # each time it brought some of them further
+            stuck = errors
+            next if Reloader.send(:lend, errors.values)
+          end
+          errors = stuck.slice(*errors.keys) # as they were before that, which didn't help
+        end
         exception = fatal || original_error(errors)
         logger.exception exception, :short
         raise exception

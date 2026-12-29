@@ -105,16 +105,18 @@ module Padrino
     # @private
     def load_again(edited = [], app: nil)
       return if @loading # a hook asks for it
-      known = lent_ahead.size
+      known = lent_ahead.dup
+      count = known.size
       begin
         @loading = true
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
       rescue *FAILURES => e
-        if lent_ahead.size > known
-          known += 1
+        if lent_ahead.size > count
+          count = lent_ahead.size
           logger.devel "Loading the code again, now with what requests had loaded ahead of the hooks: #{e.message} (#{e.class})"
           retry
         end
+        lent_ahead.replace(known) # it didn't help
         warn_of_left_out
         raise
       ensure
@@ -573,6 +575,7 @@ module Padrino
 
     def load_project(edited, app)
       record_requested # by requests that still run
+      left_out.clear
       constants = with_silence { all_constants }
       last = @last_load ||= last_load(constants, app)
       last.staying.subtract(edited)
@@ -661,6 +664,7 @@ module Padrino
     # starts over (see #load_again).
     def lending(name)
       lend(lent_ahead[name]) if lent_ahead.key?(name)
+      left_out.clear if name == :before_load # those may need lib
       yield
     rescue NameError => e
       lent_ahead[name] ||= [e] if @last_load && lendable([e]).any?
