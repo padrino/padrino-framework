@@ -7,7 +7,8 @@ require 'tmpdir'
 describe 'Reloading models and other dependencies' do
   before do
     Padrino.clear! # an application that another test left mounted would reload once these clear the reloader
-    @dir = File.realpath(Dir.mktmpdir('reloader-dependencies'))
+    # With the time, since Ruby 2.7 picks a random name that can be that of an earlier test, whose files are still known.
+    @dir = File.realpath(Dir.mktmpdir("reloader-dependencies-#{Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)}-"))
     @paths = Padrino::Reloader::List.new(:dependency_paths, %w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" })
     @apps = Padrino::Reloader::List.new(:mounted_apps)
     @clock = Time.now
