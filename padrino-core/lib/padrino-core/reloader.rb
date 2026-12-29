@@ -459,14 +459,15 @@ module Padrino
     ##
     # Has the files that a reload brought in, such as one that a new initializer requires, stay as if the server had
     # started with them. While a request still runs, it may have loaded those outside +config+. Those that are left alone
-    # aren't among them: which ones a request brought in doesn't show (see #record_requested).
+    # aren't among them: which ones a request brought in doesn't show (see #record_requested). Nor are those that ran
+    # again so far, which a hook can require now.
     #
-    def record_steady
+    def record_steady(last = @last_load)
       RECORDS.synchronize do
         next if @steady_files.nil?
         files = project_features - MTIMES.keys - requested_files.to_a
         files.select! { |file| path_excluded?(file) } if @overlapping
-        @steady_files.merge(files.reject { |file| left_alone?(file) })
+        @steady_files.merge(files.reject { |file| left_alone?(file) || last&.again&.include?(file) })
       end
     end
 
@@ -591,7 +592,7 @@ module Padrino
       @adrift = last.adrift
       @last_load = @started_with = nil
     ensure
-      record_steady
+      record_steady(last)
     end
 
     def load_files(last, constants)
@@ -656,7 +657,7 @@ module Padrino
     #
     def lend
       files = lendable
-      files.any? && try_all(files)
+      files.any? && try_all(files) # at a start, there are none
     end
 
     # Runs hooks, behind those files if they needed them once: they can't go on where they stopped, so then the reload
@@ -687,7 +688,6 @@ module Padrino
       name = error.name.to_s
       name = class_name_of(error).to_s unless name.match?(/\A[[:upper:]]/)
       name = name[/[^:]+\z/]
-      return false if name.nil?
       File.basename(file.to_s, '.rb') == Inflections.underscore(name) ||
         constant_files.any? { |path, other| other == file && path[/[^:]+\z/] == name }
     end

@@ -202,11 +202,11 @@ module Padrino
         next unless fatal || !loaded
         unless fatal
           return if (files - options[:spare].to_a).empty?
+          return original_error(errors) if options[:partly] # the files left wait for something that comes later
           if stuck.nil? || errors.size < stuck # each time it brought some of them further
             stuck = errors.size
             next if Reloader.send(:lend)
           end
-          return original_error(errors) if options[:partly] # the files left wait for something that comes later
         end
         exception = fatal || original_error(errors)
         logger.exception exception, :short
