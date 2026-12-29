@@ -195,21 +195,24 @@ module Padrino
         rescue Exception => error
           # The others don't need this one, or say so themselves.
           next files.delete(file) if options[:spare]&.include?(file) && Reloader.send(:failure?, error)
-          fatal = error
+          raise unless Reloader.send(:failure?, error)
+          errors[file] = error
+          fatal = true
           break
         end
 
         next unless fatal || !loaded
         unless fatal
           return if (files - options[:spare].to_a).empty?
-          return original_error(errors) if options[:partly] # the files left wait for something that comes later
+          return Reloader.send(:original_error, errors) if options[:partly] # the files left wait for something that comes later
           if stuck.nil? || errors.size < stuck # each time it brought some of them further
             stuck = errors.size
             next if Reloader.send(:lend)
           end
         end
-        exception = fatal || original_error(errors)
+        exception = Reloader.send(:original_error, errors, files)
         logger.exception exception, :short
+        Reloader.send(:warn_of, errors, exception)
         raise exception
       end
     end
@@ -229,25 +232,6 @@ module Padrino
     end
 
     private
-
-    ##
-    # The error to raise when none of the files loads: that of a file which doesn't wait for another one that failed, an
-    # edited one if there is any. The files that a reload left out count when one of these waits for them.
-    #
-    def original_error(errors)
-      others = Reloader.send(:still_left_out).merge(errors)
-      files = errors.keys
-      waiting = files.each_with_object({}) do |file, found|
-        found[file] = Reloader.send(:files_missed_by, others[file], others.keys) - [file]
-        files.concat(found[file] - files)
-      end
-      first = files.select { |file| waiting[file].empty? }
-      if first.empty? # some wait for each other, and the others for those
-        first = files
-        files.size.times { first &= waiting.values_at(*first).flatten }
-      end
-      others[Reloader.send(:edited_files, first).last || first.last]
-    end
 
     def modules_dependency_paths
       modules.map(&:dependency_paths).flatten

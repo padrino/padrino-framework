@@ -2906,6 +2906,63 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
       end
 
+      it 'should show the error of a class, not of one that has another by its name in a module' do
+        write('lib/accounts.rb', "class ReloaderBox; end\nclass ReloaderParcel; LIMIT = 2; end\n")
+        write('lib/limited.rb', "module ReloaderShipping; module Limited; LIMIT = ReloaderParcel::LIMIT; def limit; end; end; end\n")
+        write('models/reloader_shipping/reloader_parcel.rb', "module ReloaderShipping; class ReloaderParcel; extend Limited; limit; end; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/accounts.rb', 'LIMIT', 'typo; LIMIT')
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('lib/accounts.rb', 'typo; ', '')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of a module, not of a class that misses the method it has by then' do
+        write('lib/reloader_box.rb', "class ReloaderBox; LIMIT = 2; end\n")
+        write('lib/zlimited.rb', "module ReloaderShipping; LIMIT = ReloaderBox::LIMIT; def limit; end; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel; extend ReloaderShipping; limit; end\n")
+        write('models/reloader_small.rb', "class ReloaderSmall; include ReloaderShipping; new.limit; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_box.rb', 'LIMIT', 'MAX')
+        2.times { assert_match(/ReloaderBox::LIMIT/, assert_raises(NameError) { visit('/order') }.message) }
+        edit('lib/reloader_box.rb', 'MAX', 'LIMIT')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of a file that another one requires, not of a third that uses it' do
+        write('services/box.rb', "class ReloaderBox; def self.size; 2; end; end\n")
+        write('lib/reloader_small.rb', "require '#{@dir}/services/box'\nclass ReloaderSmall; SIZE = ReloaderBox.size; end\n")
+        write('models/reloader_parcel.rb', "class ReloaderParcel; SIZE = ReloaderBox.size; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('services/box.rb', 'def', 'typo; def')
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('services/box.rb', 'typo; ', '')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of a class, not the one that a file raises without it, and log the others' do
+        write('lib/reloader_box.rb', "$reloader_boxes = {}\n")
+        write('lib/reloader_small.rb', "class ReloaderSmall; $reloader_boxes[:small] = self; end\n")
+        write('models/a_parcel.rb', "class ReloaderParcel < ReloaderSmall; end\n")
+        write('models/a_payment.rb', "class ReloaderPayment < ReloaderSmall; end\n")
+        write('models/reloader_shipping.rb', "module ReloaderShipping; BOX = $reloader_boxes.fetch(:small); end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_small.rb', '$reloader_boxes', 'typo; $reloader_boxes')
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal :typo, assert_raises(NameError) { visit('/order') }.name
+        assert_equal ["Couldn't load #{@dir}/models/a_parcel.rb, #{@dir}/models/a_payment.rb: uninitialized constant ReloaderSmall (NameError)",
+                      "Couldn't load #{@dir}/models/reloader_shipping.rb: key not found: :small (KeyError)"], log.string.scan(/Couldn't load .*/)
+        Padrino.logger = nil
+        edit('lib/reloader_small.rb', 'typo; ', '')
+        assert_equal %w[old], bodies('/order')
+      ensure
+        Padrino.logger = $reloader_boxes = nil
+      end
+
       it 'should show the error of a class of an application, not of another file there that waits for it' do
         write('app/helpers/reloader_box.rb', "class ReloaderBox; typo; end\n")
         write('app/helpers/reloader_small.rb', "class ReloaderSmall < ReloaderBox; end\n")
@@ -3004,11 +3061,11 @@ describe 'Reloading models and other dependencies' do
         Padrino.logger = Logger.new(log = StringIO.new)
         edit('services/amount.rb', 'NAMES =', 'typo; NAMES =')
         assert_equal %w[old], bodies('/order')
-        assert_match(%r{Couldn't load .*services/amount.rb: undefined local variable or method .typo'}, log.string)
+        assert_match(%r{Couldn't load \S*services/amount.rb, \S*services/invoice.rb: undefined local variable or method .typo'}, log.string)
         log.truncate(0)
         edit('services/amount.rb', 'typo; NAMES = %w[amount]', 'NAMES = ReloaderInvoice::LABEL')
         assert_equal %w[old], bodies('/order')
-        assert_match(%r{Couldn't load .*services/amount.rb: uninitialized constant ReloaderAmount::ReloaderInvoice}, log.string)
+        assert_match(%r{Couldn't load \S*services/amount.rb, \S*services/invoice.rb: uninitialized constant ReloaderAmount::ReloaderInvoice}, log.string)
       ensure
         Padrino.logger = nil
         Object.send(:remove_const, :ReloaderAmount) if Object.const_defined?(:ReloaderAmount)
@@ -3414,7 +3471,7 @@ describe 'Reloading models and other dependencies' do
         edit('services/invoice.rb', 'class', "require '#{@dir}/services/number'\nclass")
         Padrino.logger = Logger.new(log = StringIO.new)
         assert_equal %w[old], bodies('/order')
-        assert_includes log.string, "Couldn't load #{@dir}/services/number.rb: broken (RuntimeError)"
+        assert_includes log.string, "Couldn't load #{@dir}/services/number.rb, #{@dir}/services/invoice.rb: broken (RuntimeError)"
         edit('services/invoice.rb', "require '#{@dir}/services/number'\n", '')
         log.truncate(0)
         assert_equal %w[invoiceold], bodies('/billing')

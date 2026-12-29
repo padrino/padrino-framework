@@ -1,5 +1,6 @@
 require 'monitor'
 require 'pathname'
+require 'padrino-core/reloader/errors'
 require 'padrino-core/reloader/journal'
 require 'padrino-core/reloader/last_load'
 require 'padrino-core/reloader/list'
@@ -110,7 +111,7 @@ module Padrino
       begin
         @loading = true
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
-        warn_of_left_out
+        warn_of(still_left_out)
       rescue *FAILURES => e
         if lent_ahead.size > count
           count = lent_ahead.size
@@ -118,8 +119,8 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
-        original = Padrino.send(:original_error, '' => e) # a hook can miss a file that was left out
-        warn_of_left_out(original)
+        original = original_error('' => e) # a hook can miss a file that was left out
+        warn_of(still_left_out, original)
         raise original
       ensure
         @loading = nil
@@ -651,10 +652,6 @@ module Padrino
       try_all
     end
 
-    def warn_of_left_out(shown = nil)
-      still_left_out.each { |file, error| logger.warn "Couldn't load #{file}: #{error.message} (#{error.class})" unless error.equal?(shown) }
-    end
-
     ##
     # Loads the files that a step of the reload may miss ahead of their turn, when it can't go on, as code that uses a file
     # which stays does. Tells whether that brought any.
@@ -684,42 +681,6 @@ module Padrino
       return [] if @last_load.nil? || project_features.none? { |file| left_alone?(file) }
       others = @last_load.again.to_a - dependency_files - @last_load.set_up.to_a
       (borrowed_files.to_a | others).select { |file| File.file?(file) } - $LOADED_FEATURES
-    end
-
-    ##
-    # Those of the files that were edited since the last complete load, none at a start.
-    #
-    def edited_files(files)
-      return [] unless @last_load
-      files.select { |file| File.file?(file) && File.mtime(file) != @last_load.times[file] }
-    end
-
-    ##
-    # Those of the files that may define what the error misses: a constant, in the class that names it or in what that is
-    # in, or the class of a method. That is the file that did in the last load, and the one with that name in the project.
-    #
-    def files_missed_by(error, files)
-      return [] unless error.is_a?(NameError)
-      present = dependency_files | files
-      names = [class_name_of(error).to_s]
-      if error.name.to_s.match?(/\A[[:upper:]]/)
-        modules = names.first.split('::')
-        names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
-        known = names.index { |name| constant_files.key?(name) }
-        names = names.first(known + 1) if known
-      end
-      files & names.flat_map do |name|
-        path = "/#{Inflections.underscore(name)}.rb"
-        [constant_files[name], present.select { |file| file.end_with?(path) }.min_by(&:size)]
-      end
-    end
-
-    def class_name_of(error)
-      receiver = error.receiver
-      receiver = ::Kernel.instance_method(:class).bind_call(receiver) unless ::Module === receiver
-      MODULE_METHODS[:name].bind_call(receiver)
-    rescue ArgumentError
-      nil # it doesn't say
     end
 
     # Tries the files of #load_borrowed for as long as that brings more of them, as they may need each other, and tells
@@ -788,10 +749,15 @@ module Padrino
       load_for_request(file)
       nil
     rescue *FAILURES => e
-      stopped = project_files_in(e.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
+      stopped = files_stopped_by(e)
       unload(((project_features - loaded) | stopped) - [file]) # but for those that stay
       stopped.each { |other| left_out[other] = e } # one that it requires, say
       e
+    end
+
+    # The files of the project whose own code the error stopped: the one that was loading, and those it required.
+    def files_stopped_by(error)
+      project_files_in(error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) })
     end
 
     # The files that the project's own +autoload+ still finds, for whoever needs them.
