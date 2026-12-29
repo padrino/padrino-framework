@@ -685,8 +685,7 @@ module Padrino
     end
 
     ##
-    # Those of the files that were edited since the last complete load, when a mistake is most likely in one of them.
-    # None at a start.
+    # Those of the files that were edited since the last complete load, none at a start.
     #
     def edited_files(files)
       return [] unless @last_load
@@ -694,8 +693,8 @@ module Padrino
     end
 
     ##
-    # Those of the files that may define what the error misses, by their names, the likeliest first: a constant, in the
-    # class that names it or in what that is in, or the class of a method.
+    # Those of the files that may define what the error misses, by their names: a constant, in the class that names it or
+    # in what that is in, or the class of a method.
     #
     def files_missed_by(error, files)
       return [] unless error.is_a?(NameError)
@@ -704,7 +703,7 @@ module Padrino
         modules = names.first.split('::')
         names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
       end
-      names.map do |name|
+      names.filter_map do |name|
         path = "/#{Inflections.underscore(name)}.rb"
         files.select { |file| file.end_with?(path) }.min_by(&:size)
       end

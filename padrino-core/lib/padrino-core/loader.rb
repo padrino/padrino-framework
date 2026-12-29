@@ -231,21 +231,15 @@ module Padrino
     private
 
     ##
-    # The error to raise when none of the files loads, among theirs and those of the files that a reload left out: of the
-    # files that were edited, if any, the last one or, when that misses what another of them defines, the error of that
-    # file, and so on.
+    # The error to raise when none of the files loads, among theirs and those of the files that a reload left out: that
+    # of a file which doesn't wait for another of them, an edited one if there is any.
     #
     def original_error(errors)
       errors = Reloader.send(:still_left_out).merge(errors)
-      edited = Reloader.send(:edited_files, errors.keys)
-      errors = errors.slice(*edited) if edited.any?
       files = errors.keys
-      file = files.last
-      while file
-        error = errors.delete(file)
-        file = Reloader.send(:files_missed_by, error, files).find { |other| errors.key?(other) }
-      end
-      error
+      first = files.select { |file| (Reloader.send(:files_missed_by, errors[file], files) - [file]).empty? }
+      first = files if first.empty? # they wait for each other
+      errors[Reloader.send(:edited_files, first).last || first.last]
     end
 
     def modules_dependency_paths

@@ -2763,6 +2763,19 @@ describe 'Reloading models and other dependencies' do
         assert_equal %w[old], bodies('/order')
       end
 
+      it 'should show the error of what uses a method that an edit renamed, not of an edited file that waits for it' do
+        write('lib/reloader_parcel.rb', "class ReloaderParcel; def self.size; 1; end; end\n")
+        write('models/reloader_box.rb', "class ReloaderBox; SIZE = ReloaderParcel.size; end\n")
+        write('models/reloader_small.rb', "class ReloaderSmall < ReloaderBox; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_parcel.rb', 'size', 'volume')
+        edit('models/reloader_small.rb', 'end', 'def self.small?; true; end; end')
+        2.times { assert_equal :size, assert_raises(NoMethodError) { visit('/order') }.name }
+        edit('models/reloader_box.rb', 'Parcel.size', 'Parcel.volume')
+        assert_equal %w[old], bodies('/order')
+      end
+
       it 'should show the error of a class that moved to a file of its own, not of one that waits for it' do
         write('lib/reloader_box.rb', "class ReloaderBox; end\nclass ReloaderParcel; end\n")
         write('models/zlast.rb', "class ReloaderLast < ReloaderParcel; end\n")
