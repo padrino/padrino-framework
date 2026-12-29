@@ -115,7 +115,7 @@ module Padrino
         logger.devel "Loading the code again, now with #{files.join(', ')} first: #{e.message} (#{e.class})"
         retry
       ensure
-        @loading = @early = @lent = @lent_early = @module_names = nil
+        @loading = @early = @lent = @lent_early = nil
       end
     end
 
@@ -650,7 +650,8 @@ module Padrino
 
     ##
     # The files that had what these errors miss, if a file that stays required them: code that uses that one as it
-    # loads needs them earlier than #load_borrowed. Each file once in a reload.
+    # loads needs them earlier than #load_borrowed. Each file once in a reload, and only one that ran with +require+,
+    # not +config.ru+ or the script that runs the server.
     #
     def lend(errors)
       return [] if @last_load.nil?
@@ -659,7 +660,8 @@ module Padrino
         missing = had[error.name]
         by_steady_file?(error) ? missing : missing & borrowed_files.to_a
       end
-      files = files.uniq.select { |file| File.file?(file) } - lent.to_a
+      files &= (@last_load.again | source_paths(requested_files)).to_a - lent.to_a
+      files.select! { |file| File.file?(file) }
       lent.merge(files)
       files
     end
@@ -780,7 +782,8 @@ module Padrino
       early_files.merge($LOADED_FEATURES.select { |file| locked_files.include?(file) && set_up.include?(file) })
       locked_files.subtract(set_up) # an application is replaced, whatever boot.rb loaded of it
       borrowed_files.subtract(set_up) # and loads those itself
-      all.each { |constant| constant_files[constant.path] = constant.file if constant.file && project_file_pattern.match?(constant.file) }
+      project_file = project_file_pattern
+      all.each { |constant| constant_files[constant.path] = constant.file if constant.file && project_file.match?(constant.file) }
       paths = source_paths(MTIMES.keys)
       constants = all.select { |constant| paths.include?(constant.file) } # of many more, from gems
       # The file of a constant to keep runs again only when it's edited itself.
@@ -1209,7 +1212,7 @@ module Padrino
     # so does what it's in, for its file to open again. What is nested in a class or module that goes stays in
     # it, for the objects that still run its code.
     #
-    def unload(files, constants = with_silence { all_constants(within: project_file_pattern, names: module_names) }, modules: false, apps: true)
+    def unload(files, constants = with_silence { all_constants(within: project_file_pattern, names: private_names(files)) }, modules: false, apps: true)
       files = files.reject { |file| feature_excluded?(file) }
       paths = source_paths(files)
       remove_constants(constants, paths, modules, apps)
@@ -1350,20 +1353,20 @@ module Padrino
 
     ##
     # The names of all classes and modules by what is ahead of them, such as 'Shop::Orders::'. Ruby doesn't list
-    # the private ones with the constants of their module. A reload keeps them while nothing defines another one: each
-    # file fails that names a class whose own file is broken.
+    # the private ones with the constants of their module.
     #
     def module_names
       name_of = MODULE_METHODS[:name]
-      modules = listed_modules
-      known, names = @module_names
-      return names if known && known.size == modules.size && modules.all? { |mod| known.key?(mod) }
-      names = modules.each_with_object(Hash.new { |names, prefix| names[prefix] = [] }) do |mod, names|
+      listed_modules.each_with_object(Hash.new { |names, prefix| names[prefix] = [] }) do |mod, names|
         prefix, colons, name = name_of.bind_call(mod).to_s.rpartition('::')
         names[prefix + colons] << name.to_sym if name.match?(/\A[[:upper:]][[:word:]]*\z/)
       end
-      @module_names = [modules.each_with_object({}.compare_by_identity) { |mod, all| all[mod] = true }, names] if @loading
-      names
+    end
+
+    # The same, if one of the files can have a private one: Ruby has to go through all of its memory for these names,
+    # and each model that waits for a concern gets here.
+    def private_names(files)
+      files.any? { |file| File.file?(file) && File.binread(file).include?('private_constant') } ? module_names : {}
     end
 
     def listed_modules
@@ -1394,11 +1397,14 @@ module Padrino
     end
 
     ##
-    # Matches the files of the project, as Ruby reports them, but not those of the gems installed in it.
+    # Matches the files of the project, as Ruby reports them, but not those of the gems installed in it. A reload asks
+    # for it several times for each file, so it's kept while these folders are the same.
     #
     def project_file_pattern
-      root, gems = [[Padrino.root], gem_folders].map { |folders| Regexp.union(source_paths(folders).map { |folder| File.join(folder, '') }) }
-      /\A(?!#{gems})#{root}/
+      folders = [[Padrino.root], gem_folders]
+      return @project_files.last if @project_files&.first == folders
+      root, gems = folders.map { |paths| Regexp.union(source_paths(paths).map { |folder| File.join(folder, '') }) }
+      (@project_files = [folders, /\A(?!#{gems})#{root}/]).last
     end
 
     ##

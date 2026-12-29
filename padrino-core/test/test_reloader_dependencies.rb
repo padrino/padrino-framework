@@ -2148,6 +2148,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal [1], ReloaderBox.items
     end
 
+    it 'should not go through all modules of the process for each model that waits for a concern' do
+      write('models/concerns/reloader_part.rb', "module ReloaderPart; end\n")
+      start
+      searches = [1, 2, 9].map do |last| # the first one also records the start
+        1.upto(last) { |number| write("models/reloader_m#{number}.rb", "class ReloaderM#{number}; include ReloaderPart; end\n") }
+        count = 0
+        listed = Padrino::Reloader.send(:listed_modules)
+        Padrino::Reloader.stub(:listed_modules, -> { (count += 1) && listed }) { visit('/order') }
+        count
+      end
+      assert_equal searches[1], searches[2]
+    end
+
     describe 'when a step of the reload fails without a file that only a request had required' do
       before do
         $reloader_rates = nil
@@ -2299,6 +2312,23 @@ describe 'Reloading models and other dependencies' do
         assert_equal :ReloaderInvoice, assert_raises(NameError) { visit('/order') }.name
         write('services/invoice.rb', code)
         assert_as_at_a_restart
+      end
+
+      it 'should leave a file alone that nothing required, whose class has the same name' do
+        $reloader_runs = 0
+        load write('server.rb', "$reloader_runs += 1\nclass ReloaderServer; def self.ping; end; end\n")
+        write('lib/gateway.rb', "module ReloaderGateway; class ReloaderServer; def self.ping; end; end; end\n")
+        write('steady/ping.rb', "module ReloaderPing; ReloaderGateway::ReloaderServer.ping; def self.call; ReloaderGateway::ReloaderServer.ping; end; end\n")
+        write('lib/zoo.rb', "require '#{@dir}/steady/ping'\nReloaderPing.call\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        edit('lib/gateway.rb', 'class ReloaderServer', 'class ReloaderOther')
+        assert_match(/ReloaderGateway::ReloaderServer/, assert_raises(NameError) { visit('/order') }.message)
+        edit('lib/gateway.rb', 'class ReloaderOther', 'class ReloaderServer')
+        assert_as_at_a_restart
+        assert_equal 1, $reloader_runs
+        assert_nil ReloaderServer.ping
+      ensure
+        %i[ReloaderServer ReloaderPing].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
       end
 
       it 'should show its own error, for a hook that names it' do
