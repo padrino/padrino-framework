@@ -110,6 +110,7 @@ module Padrino
       begin
         @loading = true
         give_connections_back { in_first_language { without_app_texts { load_project(edited, app) } } }
+        warn_of_left_out
       rescue *FAILURES => e
         if lent_ahead.size > count
           count = lent_ahead.size
@@ -646,7 +647,6 @@ module Padrino
     #
     def load_borrowed
       try_all
-      warn_of_left_out
     end
 
     def warn_of_left_out(shown = nil)
@@ -685,19 +685,18 @@ module Padrino
     end
 
     ##
-    # The files that define what the error misses, the likeliest first: a constant, in the class that names it or in
-    # what that is in, or the class of a method. The name of the file tells for one that never loaded, such as at a start.
+    # The files that may define what the error misses, the likeliest first: a constant or, for a method, its class, in
+    # the modules that name it, then in what those are in. The file that defined it in the last load, then the one with
+    # its name, as when it never loaded or has moved.
     #
     def files_missed_by(error, files)
       return [] unless error.is_a?(NameError)
-      names = [class_name_of(error).to_s]
-      if error.name.to_s.match?(/\A[[:upper:]]/)
-        modules = names.first.split('::')
-        names = modules.size.downto(0).map { |count| [*modules.first(count), error.name].join('::') }
-      end
-      names.map do |name|
+      modules = class_name_of(error).to_s.split('::')
+      missed = error.name.to_s.match?(/\A[[:upper:]]/) ? error.name : modules.pop
+      modules.size.downto(0).flat_map do |count|
+        name = [*modules.first(count), missed].join('::')
         path = "/#{Inflections.underscore(name)}.rb"
-        constant_files[name] || files.select { |file| file.end_with?(path) }.min_by(&:size)
+        [constant_files[name], files.select { |file| file.end_with?(path) }.min_by(&:size)]
       end
     end
 

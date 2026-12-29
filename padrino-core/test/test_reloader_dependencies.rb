@@ -2757,6 +2757,35 @@ describe 'Reloading models and other dependencies' do
         Padrino::Reloader.enabled = enabled
       end
 
+      it 'should show the error of a class that moved to a file of its own, not of one that waits for it' do
+        write('lib/reloader_box.rb', "class ReloaderBox; end\nclass ReloaderParcel; end\n")
+        write('models/zlast.rb', "class ReloaderLast < ReloaderParcel; end\n")
+        start
+        assert_equal %w[old], bodies('/order')
+        edit('lib/reloader_box.rb', "class ReloaderParcel; end\n", '')
+        write('models/reloader_parcel.rb', "class ReloaderParcel; typo; end\n")
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('models/reloader_parcel.rb', 'typo; ', '')
+        assert_equal %w[old], bodies('/order')
+      end
+
+      it 'should show the error of a module, not of code that calls a method below it, wherever its file is' do
+        write('lib/reloader_parcel.rb', "module ReloaderShipping; end\nmodule ReloaderShipping::ReloaderParcel; typo; def self.label; end; end\n")
+        write('models/zlast.rb', "ReloaderShipping::ReloaderParcel.label\n")
+        assert_equal :typo, assert_raises(NameError) { start }.name
+      end
+
+      it 'should log one that failed once, also when a middleware fails after it' do
+        start_with("$reloader_rates = { low: 'low' }")
+        edit('services/invoice.rb', 'class', "raise 'broken'\nclass")
+        write('app/controllers/fails.rb', "ReloaderShop::App.use(Class.new { def initialize(*); raise 'middleware'; end })\n")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal 'middleware', assert_raises(RuntimeError) { visit('/order') }.message
+        assert_equal 1, log.string.scan("Couldn't load").size
+      ensure
+        Padrino.logger = nil
+      end
+
       it 'should show the error of the class in the same module, not of one outside that has its name' do
         write('models/reloader_payment.rb', "class ReloaderPayment < ReloaderNowhere; end\n")
         write('models/reloader_shipping/reloader_payment.rb', "module ReloaderShipping; class ReloaderPayment < ::ReloaderTypo; end; end\n")
