@@ -3032,7 +3032,8 @@ describe 'Reloading models and other dependencies' do
         write('models/reloader_parcel.rb', "class ReloaderParcel < ReloaderBox; end\n")
         Padrino.logger = Logger.new(log = StringIO.new)
         assert_equal :typo, assert_raises(NameError) { start }.name
-        assert_equal ['reloader_parcel.rb: uninitialized constant ReloaderBox'], log.string.scan(%r{Couldn't load \S+/(\S+ uninitialized constant \w+)}).flatten
+        assert_equal 1, log.string.scan(%r{Couldn't load \S+/reloader_parcel.rb: uninitialized constant ReloaderBox}).size
+        refute_match(/Couldn't load .*typo/, log.string)
       ensure
         Padrino.logger = nil
       end
