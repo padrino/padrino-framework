@@ -235,11 +235,12 @@ module Padrino
     # of a file which doesn't wait for another of them, an edited one if there is any.
     #
     def original_error(errors)
+      return @original_error if errors.each_value.any? { |error| error.equal?(@original_error) } # raised, and asked about again
       errors = Reloader.send(:still_left_out).merge(errors)
       files = errors.keys
       first = files.select { |file| (Reloader.send(:files_missed_by, errors[file], files) - [file]).empty? }
       first = files if first.empty? # they wait for each other
-      errors[Reloader.send(:edited_files, first).last || first.last]
+      @original_error = errors[Reloader.send(:edited_files, first).last || first.last]
     end
 
     def modules_dependency_paths

@@ -2794,6 +2794,16 @@ describe 'Reloading models and other dependencies' do
         assert_equal :typo, assert_raises(NameError) { start }.name
       end
 
+      it 'should show the error of an edited class, not of one that waits for it' do
+        write('lib/reloader_box.rb', "class ReloaderBox; end\n")
+        start_with("$reloader_rates = { low: 'low' }")
+        edit('lib/reloader_box.rb', 'end', 'typo; end')
+        edit('services/invoice.rb', 'class', "ReloaderBox.name\nclass")
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/order') }.name }
+        edit('lib/reloader_box.rb', 'typo; ', '')
+        assert_equal %w[old invoice low], bodies('/order', '/billing', '/rate')
+      end
+
       it 'should not show the error of one that loaded after all' do
         write('lib/reloader_box.rb', "class ReloaderBox; LIMIT = 2; end\n")
         start_with(<<-RUBY)
