@@ -402,6 +402,17 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should not keep a class or module for an autoload of the project that nothing used yet' do
+      line = "autoload :Export, '#{write('services/reloader_export.rb', '')}'"
+      write('lib/reloader_words.rb', "module ReloaderWords\n  #{line}\n  def self.word; 1; end\nend\n")
+      write('models/reloader_card.rb', "class ReloaderCard < Struct.new(:name)\n  #{line}\n  (@runs ||= []) << 1\n  def self.runs; @runs; end\nend\n")
+      boot
+      edit_twice('old', 'new', 'newer') { assert_equal [1], ReloaderCard.runs }
+      edit('lib/reloader_words.rb', 'self.word', 'self.other')
+      reload
+      refute_respond_to ReloaderWords, :word
+    end
+
     it "should not keep a class for what a gem's method sets in it" do
       with_gem('reloader_net_gem' => "module ReloaderMade\n  def made\n    const_set(:Made, Module.new)\n    mod = const_set(:Other, Module.new)\n    include(mod)\n  end\nend\n") do
         write('models/reloader_card.rb', "require 'reloader_net_gem'\nclass ReloaderCard\n  extend ReloaderMade\n  made\n  extend ReloaderMacro\n  macro :kinds\nend\n")
@@ -5688,6 +5699,19 @@ describe 'Reloading models and other dependencies' do
       assert_equal %w[moved], bodies('/rate')
     end
 
+    it 'should keep an autoload that config adds to a module of lib, used or not' do
+      write('services/reloader_rate.rb', "module ReloaderWords\n  class Rate; def self.of; ReloaderOrder.new.label; end; end\nend\n")
+      write('lib/reloader_word.rb', "module ReloaderWords; end\n")
+      write('app/controllers/rate.rb', "ReloaderShop::App.get(:rate) { ReloaderWords::Rate.of }\n")
+      start
+      require write('config/reloader_extra.rb', "module ReloaderWords; autoload :Rate, '#{@dir}/services/reloader_rate'; end\n")
+      edit_order
+      assert_equal 'new', visit('/order').body
+      assert_equal 'new', visit('/rate').body
+      edit('models/reloader_order.rb', 'new', 'newer')
+      assert_equal %w[newer], bodies('/rate')
+    end
+
     it "should keep an autoload that boot.rb adds to a gem's module, for a model that names it as it loads" do
       Rack.autoload(:ReloaderRate, "#{@dir}/services/reloader_rate")
       write('services/reloader_rate.rb', "module Rack\n  class ReloaderRate; def self.of; 'rate'; end; end\nend\n")
@@ -7071,22 +7095,26 @@ describe 'Reloading models and other dependencies' do
 
     it 'should replace a class that a file requires beside it in a project whose root is a symlink' do
       real = @dir
+      excluded = "#{File.realpath(real)}/plugins" # as __dir__ gives it
       @dir = "#{Dir.mktmpdir}/current"
       File.symlink(real, @dir)
-      edit('app/app.rb', "true\n", "true\n    require_relative '../reports/reloader_report'\n    get(:same) { (ReloaderReport::MODEL == ReloaderOrder).to_s }\n")
+      write('plugins/reloader_plugin.rb', "module ReloaderPlugin; end\n")
+      edit('app/app.rb', "true\n", "true\n    require_relative '../reports/reloader_report'\n    get(:same) { (ReloaderReport::MODEL == ReloaderOrder).to_s }\n" \
+        "    get(:plugin) { $reloader_plugin ||= require_relative('../plugins/reloader_plugin'); ReloaderPlugin.name }\n")
       @apps.each { |app| app.instance_variable_set(:@app_file, "#{@dir}/app/app.rb") }
       write('reports/reloader_report.rb', "module ReloaderReport; MODEL = ReloaderOrder; end\n")
       write('config/reloader_extra.rb', "ReloaderRuns << :extra\n")
       write('config/apps.rb', "require_relative 'reloader_extra'\nPadrino.mount('ReloaderShop::App', app_file: '#{@dir}/app/app.rb').to('/')\n")
       @paths.replace(%w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" } + ["#{@dir}/config/apps.rb"])
-      Padrino::Reloader.exclude << "#{@dir}/config"
+      Padrino::Reloader.exclude << "#{@dir}/config" << excluded
       start
-      assert_equal %w[true old], bodies('/same', '/order')
+      assert_equal %w[true old ReloaderPlugin], bodies('/same', '/order', '/plugin')
       edit_order
-      assert_equal %w[true new], bodies('/same', '/order')
+      assert_equal %w[true new ReloaderPlugin], bodies('/same', '/order', '/plugin')
       assert_equal [:extra], ReloaderRuns, 'a file of config stays'
     ensure
-      Padrino::Reloader.exclude.delete("#{@dir}/config")
+      $reloader_plugin = nil
+      Padrino::Reloader.exclude.subtract(["#{@dir}/config", excluded])
       FileUtils.rm_rf(File.dirname(@dir)) if real
       in_project { Padrino.clear! }
       $LOADED_FEATURES.delete_if { |file| file.start_with?(@dir) }

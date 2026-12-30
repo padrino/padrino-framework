@@ -1237,9 +1237,12 @@ module Padrino
 
       in_use = modules ? modules_in_use(constants, paths) : {}
       project_file = project_file_pattern
-      constants, others = constants.partition { |constant| paths.include?(constant.file) || project_file.match?(constant.file) }
+      ours = ->(file) { paths.include?(file) || project_file.match?(file) }
+      constants, others = constants.partition { |constant| ours[constant.file] }
+      others += autoloads.values.reject { |declared| declared.files.all?(&ours) || !module_call(declared.namespace, :autoload?, declared.name, false) }
       shared = modules_shared_with(others, constants)
       holds = {}.compare_by_identity # the modules that something stays in
+      autoloads.each_value { |declared| holds[declared.namespace] = true unless declared.files.all? { |file| paths.include?(file) } }
       going, staying = constants.partition do |constant|
         goes = paths.include?(constant.file) && !kept?(constant) && !(constant.named && (in_use[constant.value] || shared[constant.value])) &&
                (constant.class? || !holds[constant.value])
@@ -1264,8 +1267,7 @@ module Padrino
     #
     def modules_shared_with(others, constants)
       own = constants.each_with_object({}.compare_by_identity) { |constant, found| found[constant.value] = constant.namespace if constant.named }
-      waiting = autoloads.values.select { |declared| module_call(declared.namespace, :autoload?, declared.name, false) }
-      (others + waiting).each_with_object({}.compare_by_identity) do |constant, shared|
+      others.each_with_object({}.compare_by_identity) do |constant, shared|
         next if !own.key?(constant.namespace) || shared[constant.namespace] || !opened_by_file?(constant)
         mod = constant.namespace
         while own.key?(mod)
@@ -1632,7 +1634,7 @@ module Padrino
     # Tells if a feature should be excluded from Reloader tracking.
     #
     def feature_excluded?(file)
-      !path_inside?(named_in_root(file), Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
+      !path_inside?(file, Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
     end
 
     ##
@@ -1652,7 +1654,6 @@ module Padrino
 
     # What a request can load, but stays: a file of a gem, or of a folder that the project excludes.
     def left_alone?(file)
-      file = named_in_root(file)
       steady_gems.any? { |folder| path_inside?(file, folder) } || (exclude - [Padrino.root('config')]).any? { |path| path_inside?(file, path) }
     end
 
@@ -1660,8 +1661,7 @@ module Padrino
     # Tells if the file is in one of the excluded paths, or is one of them.
     #
     def path_excluded?(file)
-      file = named_in_root(file)
-      exclude.any? { |excluded_path| path_inside?(file, excluded_path) } && file != apps_file
+      exclude.any? { |excluded_path| path_inside?(file, excluded_path) } && named_in_root(file) != apps_file
     end
 
     ##
@@ -1676,14 +1676,15 @@ module Padrino
     # Tells if the file is the path itself or inside it, so /app-gem isn't inside /app.
     #
     def path_inside?(file, path)
-      path = path.to_s # a Pathname in exclude, say
+      file = named_in_root(file)
+      path = named_in_root(path.to_s) # a Pathname in exclude, say
       file.start_with?(path) && (file == path || file.start_with?(File.join(path, '')))
     end
 
     # The file by the name of Padrino.root if that is a symlink: +require_relative+ takes the folder it stands for.
     def named_in_root(file)
       root = Padrino.root
-      @real_root = [root, File.join(File.realdirpath(root), ''), File.join(root, '')] unless @real_root&.first == root
+      @real_root = [root, File.join(source_paths([root]).to_a.last, ''), File.join(root, '')] unless @real_root&.first == root
       _, real, given = @real_root
       real != given && file.start_with?(real) && !file.start_with?(given) ? file.sub(real) { given } : file
     end
