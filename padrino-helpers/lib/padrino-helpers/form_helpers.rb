@@ -401,6 +401,7 @@ module Padrino
       #   text_area_tag :username, class: 'long', value: 'Demo?'
       #
       def text_area_tag(name, options = {})
+        options = options.dup
         inner_html = TagHelpers::NEWLINE + TagHelpers.value_to_s(options.delete(:value))
         content_tag(:textarea, inner_html, { name: name }.update(options))
       end
@@ -522,7 +523,7 @@ module Padrino
       #   #    </datalist>
       #
       def datalist_tag(id, values, options = {})
-        content_tag(:datalist, options_for_select(Array(values).compact), { id: id }.update(options))
+        content_tag(:datalist, options_for_select(TagHelpers.wrap_values(values).compact), { id: id }.update(options))
       end
 
       ##
@@ -612,7 +613,7 @@ module Padrino
       #   # </form>
       #
       def button_to(*args, &block)
-        options = args.last.is_a?(Hash) ? args.pop : {}
+        options = args.last.is_a?(Hash) ? args.pop.dup : {}
         name, url = *args
         options['data-remote'] = 'true' if options.delete(:remote)
         submit_options = options.delete(:submit_options) || {}
@@ -768,7 +769,7 @@ module Padrino
       #
       def week_field_tag(name, options = {})
         options = { name: name }.update(options)
-        options = convert_attributes_into_datetime('%Y-W%W', options)
+        options = convert_attributes_into_datetime('%G-W%V', options)
         input_tag(:week, options)
       end
 
@@ -866,7 +867,8 @@ module Padrino
       #   adust_color("#foobar") #=> "#000000"
       #
       def adjust_color(color)
-        return '#000000' unless color =~ COLOR_CODE_REGEXP
+        color = color.to_s
+        return '#000000' unless COLOR_CODE_REGEXP.match?(color)
         return color if (color_size = color.size) == 7
         color.slice(1, color_size - 1).each_char.with_object(+'#') do |chr, obj|
           obj << chr * 2
