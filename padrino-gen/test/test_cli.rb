@@ -204,6 +204,37 @@ describe 'Cli' do
       assert_match(/Please specify generator to use/, out)
     end
 
+    it 'should edit project files that hold non-ASCII text whatever the locale' do
+      project = "#{@apptmp}/sample_project"
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest') }
+      edited = %w[Gemfile config/apps.rb config/boot.rb app/app.rb test/test_config.rb]
+      edited.each { |file| File.write("#{project}/#{file}", "# café\n#{File.read("#{project}/#{file}")}") }
+
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__), 'LC_ALL' => 'C', 'LANG' => nil }
+      [%w[app blog], %w[component --mock mocha], %w[controller posts get:index]].each do |args|
+        out, status = Open3.capture2e(env, RbConfig.ruby, File.expand_path('../../padrino-core/bin/padrino', __dir__), 'g', *args, chdir: project)
+        assert status.success?, "#{args.join(' ')}: #{out}"
+      end
+      edited.each { |file| assert_equal "# café\n", File.foreach("#{project}/#{file}", encoding: 'UTF-8').first, file }
+      assert_includes File.binread("#{project}/config/apps.rb"), 'Blog'
+      assert_includes File.binread("#{project}/test/test_config.rb"), "\nrequire 'mocha/minitest'"
+      assert_file_exists("#{project}/app/controllers/posts.rb")
+    end
+
+    it "should edit project files in the shell's own encoding when it has one" do
+      project = "#{@apptmp}/sample_project"
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--test=minitest') }
+      comment = "# encoding: iso-8859-1\n# caf\xE9\n".b
+      edited = %w[config/apps.rb app/app.rb].map { |file| "#{project}/#{file}" }
+      edited.each { |file| File.binwrite(file, comment + File.binread(file)) }
+
+      env = { 'BUNDLE_GEMFILE' => File.expand_path('../../Gemfile', __dir__), 'RUBYOPT' => "#{ENV['RUBYOPT']} -EISO-8859-1" }
+      out, status = Open3.capture2e(env, RbConfig.ruby, File.expand_path('../bin/padrino-gen', __dir__), 'app', 'blog', chdir: project)
+      assert status.success?, out
+      edited.each { |file| assert File.binread(file).start_with?(comment), file }
+      assert_includes File.binread(edited.first), 'Blog'
+    end
+
     # Runs with stdin at its end, as in CI or a Dockerfile, and returns stderr and the exit status.
     # The prompt goes through rb-readline from this repository's Gemfile, which isn't frozen-literal safe,
     # so the frozen-literal CI job's flag is kept from the child.
