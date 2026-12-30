@@ -179,6 +179,7 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
+      Reloader.send(:files_to_load).push(files)
       stuck = nil
       until files.empty?
         errors = {}
@@ -217,6 +218,8 @@ module Padrino
         Reloader.send(:warn_of_others, exception)
         raise exception
       end
+    ensure
+      Reloader.send(:files_to_load).delete_if { |list| list.equal?(files) }
     end
 
     ##

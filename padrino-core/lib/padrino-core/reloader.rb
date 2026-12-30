@@ -553,8 +553,8 @@ module Padrino
 
     ##
     # A module that stays is there before its file runs again, which it isn't as the server starts. What includes it
-    # has to wait as it does there, since +included+ blocks and the like come with the file: until one opens the
-    # module, it can't be included, extended or prepended.
+    # has to wait as it does there, since +included+ blocks and the like come with the file: while that one is still
+    # to load and none has opened the module, it can't be included, extended or prepended.
     #
     module Reopened
       private
@@ -562,7 +562,7 @@ module Padrino
       %i[append_features extend_object prepend_features].each do |method|
         define_method(method) do |base|
           constant = Reloader.unopened[self]
-          raise ::NameError.new("uninitialized constant #{constant.path}", constant.name, receiver: constant.namespace) if constant
+          raise ::NameError.new("uninitialized constant #{constant.path}", constant.name, receiver: constant.namespace) if constant && Reloader.to_load?(constant.file)
           super(base)
         end
       end
@@ -573,6 +573,14 @@ module Padrino
     # @private
     def unopened
       @unopened ||= {}.compare_by_identity
+    end
+
+    ##
+    # Whether a running Padrino.require_dependencies has yet to load this file, and isn't at it.
+    #
+    # @private
+    def to_load?(file)
+      files_to_load.any? { |files| files.include?(file) || source_paths(files).include?(file) } && !source_paths(loading_files).include?(file)
     end
 
     ##
@@ -1098,6 +1106,11 @@ module Padrino
       @loading_files ||= Set.new
     end
 
+    # What each running Padrino.require_dependencies has left.
+    def files_to_load
+      @files_to_load ||= []
+    end
+
     ##
     # Removes the classes defined by a file that failed partway and by the project files it
     # required, so they can be required again. Only the failure pays for
@@ -1296,20 +1309,20 @@ module Padrino
 
       staying.each do |constant|
         next unless constant.named && paths.include?(constant.file)
-        reset_concern(constant.value) if concern?(constant.value)
-        reopen(constant) if modules && @loading
+        if modules && @loading
+          reopen(constant)
+        elsif concern?(constant.value)
+          reset_concern(constant.value)
+        end
       end
     end
 
-    # Keeps a module that stays from being included until a file opens it again (see Reopened). One that its file assigns,
-    # as in <tt>Words ||= Module.new</tt>, is either a new one or never opened.
+    # Keeps a module that stays from being included ahead of its file (see Reopened). A concern keeps its blocks until then.
     def reopen(constant)
       return if ::Class === constant.value || constant.value.frozen? || constant_excluded?(constant.value)
-      code = File.file?(constant.file) ? File.read(constant.file, encoding: 'UTF-8').scrub : ''
-      return if /\b#{constant.name}\s*(?:\|\|)?=|\bconst_set\b/.match?(code)
       module_call(constant.value, :singleton_class).prepend(Reopened)
       unopened[constant.value] = constant
-      (@openings ||= TracePoint.new(:class) { |event| unopened.delete(event.self) }).enable
+      (@openings ||= TracePoint.new(:class) { |event| reset_concern(event.self) if unopened.delete(event.self) && concern?(event.self) }).enable
     end
 
     ##

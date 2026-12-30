@@ -567,6 +567,52 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    describe 'and that something includes when no list of files brings it' do
+      before do
+        write('lib/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+        Object.const_set(:ReloaderRow, Class.new) # from outside the project
+      end
+
+      it 'should let a before_load hook include one that was there before the boot' do
+        in_project { require write('lib/reloader_extra.rb', "module ReloaderExtra\n  def extra; 'old'; end\nend\n") }
+        Padrino.before_load { ReloaderRow.include ReloaderExtra }
+        boot
+        edit('lib/reloader_extra.rb', 'old', 'new')
+        reload
+        assert_equal 'new', ReloaderRow.new.extra
+        edit('lib/reloader_order.rb', 'old', 'new')
+        reload
+        assert_equal %w[new new], [ReloaderRow.new.extra, ReloaderOrder.new.label]
+      end
+
+      it 'should let a hook include one that an autoload brings' do
+        write('parts/reloader_extra.rb', "module ReloaderNet\n  module Extra\n    def extra; 'old'; end\n  end\nend\n")
+        write('lib/reloader_net.rb', "module ReloaderNet\n  autoload :Extra, '#{@dir}/parts/reloader_extra.rb'\nend\n")
+        write('models/reloader_card.rb', "class ReloaderCard\n  include ReloaderNet::Extra\nend\n")
+        Padrino.after_load { ReloaderRow.include ReloaderNet::Extra }
+        boot
+        edit('lib/reloader_order.rb', 'old', 'new')
+        reload
+        assert_equal %w[old old new], [ReloaderRow.new.extra, ReloaderCard.new.extra, ReloaderOrder.new.label]
+      end
+
+      it 'should keep the block of a concern that an autoload brings' do
+        begin
+          require 'active_support/concern'
+        rescue LoadError
+          skip 'ActiveSupport is not available'
+        end
+        write('parts/reloader_extra.rb', "module ReloaderNet\n  module Extra\n    extend ActiveSupport::Concern\n    included { def self.extra; 'old'; end }\n  end\nend\n")
+        write('lib/reloader_net.rb', "module ReloaderNet\n  autoload :Extra, '#{@dir}/parts/reloader_extra.rb'\nend\n")
+        write('models/reloader_card.rb', "class ReloaderCard\n  include ReloaderNet::Extra\nend\n")
+        Padrino.after_load { ReloaderRow.include ReloaderNet::Extra }
+        boot
+        edit('lib/reloader_order.rb', 'old', 'new')
+        reload
+        assert_equal 'old', ReloaderCard.extra
+      end
+    end
+
     it 'should include one that its file assigns' do
       write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
       write('models/reloader_words.rb', "ReloaderWords ||= Module.new\nmodule ReloaderNet; end\nclass ReloaderCard; include ReloaderWords; end\n")

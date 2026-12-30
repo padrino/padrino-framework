@@ -91,6 +91,7 @@ module Padrino
         return unless in_progress
         @loading = nil # what a reload left that was interrupted, even in an ensure
         loading_files.clear
+        files_to_load.clear
         reloaded = @unfinished = false # a reload that an after_load block calls finds nothing to do
         @error = nil
         begin
