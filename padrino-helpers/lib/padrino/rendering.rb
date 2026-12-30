@@ -227,7 +227,7 @@ module Padrino
 
         # render layout
         if layout
-          options = { views: views, layout: false, eat_errors: eat_errors, scope: scope }.update(layout_options.to_h { |key, value| [key.to_sym, value] })
+          options = { views: views, layout: false, eat_errors: eat_errors, scope: scope }.update(layout_options)
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
@@ -404,7 +404,9 @@ module Padrino
       # or a file with string keys can hold those, and would replace or hide Padrino's.
       #
       def safe_erb_options(options)
-        Padrino::Rendering.engine_configurations[:erb].merge(options.to_h { |key, value| [key.to_sym, value] })
+        options = options.to_h { |key, value| [key.to_sym, value] }
+        options[:layout_options] = options[:layout_options].to_h { |key, value| [key.to_sym, value] } if options[:layout_options]
+        Padrino::Rendering.engine_configurations[:erb].merge(options)
       end
 
       def content_type_symbol(type)
