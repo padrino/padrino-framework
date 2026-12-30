@@ -1105,7 +1105,7 @@ module Padrino
         next if requested_files.include?(file)
         feature_excluded?(file) || untracked_files.include?(file) || locked_files.include?(file) ||
           (steady.any? && steady_file?(file, steady) && !dependency?(file)) ||
-          (gems.any? { |folder| path_inside?(file, folder) } && !dependency?(file))
+          (inside_any?(file, gems) && !dependency?(file))
       end
     end
 
@@ -1115,13 +1115,21 @@ module Padrino
     # an application in it reloads.
     #
     def steady_gems
-      folders = Gem.loaded_specs.values.map(&:full_gem_path)
-      folders = folders.select { |folder| path_inside?(folder, Padrino.root) && folder != Padrino.root }
+      folders = project_gems
       return folders if folders.empty?
       applications = reloadable_apps.map { |app| app.app_file.to_s }
       folders.select do |folder|
-        locked_files.any? { |file| path_inside?(file, folder) } && applications.none? { |file| path_inside?(file, folder) }
+        locked_files.any? { |file| inside_any?(file, [folder]) } && applications.none? { |file| inside_any?(file, [folder]) }
       end
+    end
+
+    # The folders of all the gems kept in the project, found once for the gems that are loaded: each file asks.
+    def project_gems
+      root = Padrino.root
+      loaded = [root, Gem.loaded_specs.size]
+      return @project_gems.last if @project_gems&.first == loaded
+      folders = Gem.loaded_specs.values.map { |spec| named_in_root(spec.full_gem_path) }
+      (@project_gems = [loaded, folders.select { |folder| folder != root && path_inside?(folder, root) }]).last
     end
 
     ##
@@ -1132,7 +1140,7 @@ module Padrino
       return @last_load.steady if @last_load # one that failed can have ended ahead of a mount
       folders = Padrino.mounted_apps.flat_map do |app|
         reloads = reloadable_apps.include?(app.app_obj) || dependency?(app.app_file)
-        [app.app_root, app.app_file].map { |path| [File.expand_path(path), reloads] }
+        [app.app_root, app.app_file].map { |path| [named_in_root(File.expand_path(path)), reloads] }
       end
       folders |= @stayed || []
       return [] if folders.all?(&:last)
@@ -1148,6 +1156,7 @@ module Padrino
     end
 
     def steady_file?(file, folders)
+      file = named_in_root(file)
       _, reloads = folders.find { |folder, _| path_inside?(file, folder) }
       reloads == false
     end
@@ -1449,7 +1458,7 @@ module Padrino
     # The folders in the project that gems are installed in.
     #
     def gem_folders
-      Gem.path.select { |path| path_inside?(path, Padrino.root) }
+      Gem.path.map { |path| named_in_root(path) }.select { |path| path_inside?(path, Padrino.root) }
     end
 
     ##
@@ -1634,7 +1643,7 @@ module Padrino
     # Tells if a feature should be excluded from Reloader tracking.
     #
     def feature_excluded?(file)
-      !path_inside?(file, Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
+      !path_inside?(named_in_root(file), Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
     end
 
     ##
@@ -1654,14 +1663,28 @@ module Padrino
 
     # What a request can load, but stays: a file of a gem, or of a folder that the project excludes.
     def left_alone?(file)
-      steady_gems.any? { |folder| path_inside?(file, folder) } || (exclude - [Padrino.root('config')]).any? { |path| path_inside?(file, path) }
+      inside_any?(file, steady_gems) || inside_any?(file, excluded_paths - [Padrino.root('config')])
     end
 
     ##
     # Tells if the file is in one of the excluded paths, or is one of them.
     #
     def path_excluded?(file)
-      exclude.any? { |excluded_path| path_inside?(file, excluded_path) } && named_in_root(file) != apps_file
+      inside_any?(file, excluded_paths) && named_in_root(file) != apps_file
+    end
+
+    # +exclude+, by the name of the root: a path there can come from +__dir__+, which follows a symlink.
+    def excluded_paths
+      given = [Padrino.root, *exclude]
+      return @excluded_paths.last if @excluded_paths&.first == given
+      (@excluded_paths = [given, exclude.map { |path| named_in_root(path.to_s) }]).last # a Pathname, say
+    end
+
+    # Tells if the file is one of the paths or inside one, all of them by the name of the root (see #named_in_root).
+    def inside_any?(file, paths)
+      return false if paths.empty?
+      file = named_in_root(file)
+      paths.any? { |path| path_inside?(file, path) }
     end
 
     ##
@@ -1676,8 +1699,6 @@ module Padrino
     # Tells if the file is the path itself or inside it, so /app-gem isn't inside /app.
     #
     def path_inside?(file, path)
-      file = named_in_root(file)
-      path = named_in_root(path.to_s) # a Pathname in exclude, say
       file.start_with?(path) && (file == path || file.start_with?(File.join(path, '')))
     end
 
