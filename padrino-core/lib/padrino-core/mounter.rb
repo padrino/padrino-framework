@@ -156,9 +156,10 @@ module Padrino
     #   Array of routes.
     #
     def named_routes
-      return [] unless app_obj.respond_to?(:routes)
+      # A Sinatra application's own +routes+ is another list, and its routes have no names.
+      return [] unless app_obj.respond_to?(:compiled_router)
 
-      app_obj.routes.map do |route|
+      app_obj.router.routes.map do |route|
         request_method = route.request_methods.first
         next if !route.name || request_method == 'HEAD'
         route_name = route.name.to_s

@@ -228,6 +228,22 @@ describe 'Mounter' do
       assert_equal '(:test_nested, :test1)', nested_route.name
     end
 
+    it 'should list the named routes of Sinatra applications that register the routing, and none of plain ones' do
+      plain = Class.new(Sinatra::Base) { get('/hi') { 'hi' } }
+      routed = Class.new(Sinatra::Base) do
+        register Padrino::Routing
+        get(:hello, map: '/hi') { 'hi' }
+        get('/unnamed') { 'hi' }
+      end
+
+      Padrino.mount('plain', app_file: __FILE__, app_obj: plain).to('/plain')
+      Padrino.mount('routed', app_file: __FILE__, app_obj: routed).to('/routed')
+      Padrino.mount('callable', app_file: __FILE__, app_obj: ->(_env) { [200, {}, []] }).to('/callable')
+
+      routes = Padrino.mounted_apps.map { |app| app.named_routes.map { |route| [route.verb, route.name, route.path] } }
+      assert_equal [[], [['GET', '(:hello)', '/routed/hi']], []], routes
+    end
+
     it 'should configure cascade apps' do
       class ::App1 < Padrino::Application
         get(:index) { halt 404, 'index1' }

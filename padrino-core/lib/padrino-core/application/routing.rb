@@ -155,6 +155,18 @@ module Padrino
       end
 
       ##
+      # Whether +pattern+ matches a request value. Servers give headers as binary strings, which a
+      # Regexp with non-ASCII characters can't be compared with, so their bytes are read in the
+      # encoding of the Regexp; those that aren't valid in it are replaced, as in a path.
+      #
+      # @api private
+      def header_match?(pattern, value)
+        return pattern === value unless pattern.is_a?(Regexp) && pattern.fixed_encoding? && value.is_a?(String)
+
+        pattern.match?(value.dup.force_encoding(pattern.encoding).scrub)
+      end
+
+      ##
       # Whether a provides condition for +types+ accepts +format+, a Symbol
       # decoded from the router form. :any accepts only the name of a
       # file extension with a registered MIME type, which the route answers with.
@@ -1233,7 +1245,7 @@ module Padrino
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
-          next if route.user_agent && !(route.user_agent === @request.user_agent)
+          next if route.user_agent && !Routing.header_match?(route.user_agent, @request.user_agent)
           # The before filters run again for a parent app's routes, so they start from params as the first level did.
           @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
           original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout

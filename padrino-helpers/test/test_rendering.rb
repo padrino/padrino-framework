@@ -571,6 +571,21 @@ describe 'Rendering' do
       assert_match(/okay absolute layout/, body)
     end
 
+    it 'should leave the options it is given as they are' do
+      options = { layout_options: { locals: {} }.freeze }.freeze
+      Dir.mktmpdir do |dir|
+        %w[first second].each do |folder|
+          FileUtils.mkdir_p("#{dir}/#{folder}")
+          File.write("#{dir}/#{folder}/layout.erb", "#{folder} <%= yield %>")
+        end
+        mock_app do
+          get('/layout/:folder') { render 'apps/views/blog/post', { layout: "#{dir}/#{params[:folder]}/layout", views: "#{__dir__}/fixtures" }.merge(options) }
+          get('/inline') { render :str, 'inline', options }
+        end
+        assert_equal(['first okay', 'second okay', 'inline'], %w[/layout/first /layout/second /inline].map { |path| get(path) && body.strip })
+      end
+    end
+
     it 'should resolve template content_type and locale with layout' do
       create_layout :foo, 'Hello <%= yield %> in a Js layout',     format: :js
       create_layout :foo, 'Hello <%= yield %> in a Js-En layout',  format: :js, locale: :en
