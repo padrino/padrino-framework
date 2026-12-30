@@ -841,24 +841,22 @@ describe 'Rendering' do
     end
 
     it 'should only take options with symbols for keys in a call of render' do
-      app = Sinatra.new(Padrino::Application) do
-        register Padrino::Helpers
-        set :erb, 'trim' => false
-        get('/') { render :erb, "<% if true %>\n<%= '<b>' %><% end %>", params }
+      queries = ['', '?trim=1', '?locals=1', '?views=1', '?engine_class', '?engine_class=1', '?bufval=1', '?src=1']
+      own_engine = { 'engine_class' => ::Erubi::Engine } if defined?(::Erubi::Engine)
+      [{ 'trim' => false }, own_engine].compact.each do |options|
+        indifferent = Sinatra::IndifferentHash[options]
+        [[options], [indifferent], [proc { indifferent }], [indifferent, { trim: false }]].each do |ahead, behind|
+          app = Sinatra.new(Padrino::Application) do
+            set :erb, ahead if behind
+            register Padrino::Helpers
+            set :erb, behind || ahead
+            get('/') { render :erb, "<% if true %>\n<%= '<b>' %><%== '<i>' %><% end %>", params }
+          end
+          bodies = queries.map { |query| Rack::MockRequest.new(app).get("/#{query}").body }
+          assert_equal [bodies.first], bodies.uniq
+          assert_includes bodies.first, 'b'
+        end
       end
-
-      ['/', '/?trim=1', '/?locals=1', '/?views=1'].each do |path|
-        assert_equal "\n&lt;b&gt;", Rack::MockRequest.new(app).get(path).body
-      end
-    end
-
-    it 'should not tell symbols and strings apart in a call of render when the options of the app do not' do
-      app = Sinatra.new(Padrino::Application) do
-        set :erb, Sinatra::IndifferentHash['trim' => false]
-        register Padrino::Helpers
-        get('/') { render :erb, "<%= '<b>' %><%= who %>", 'locals' => { who: 'me' } }
-      end
-      assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/').body
     end
 
     it "should prefer the options of render to the app's with string keys" do

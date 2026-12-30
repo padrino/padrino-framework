@@ -402,10 +402,10 @@ module Padrino
 
       ##
       # The app's options for ERB with symbols for the keys that are strings, as in a configuration file. The ones that
-      # Padrino or the app set with a symbol stay. In a call of render, only symbols count: +params+ has strings.
+      # Padrino or the app set with a symbol stay. Always a plain Hash, so that only symbols count in a call of render:
+      # +params+ has strings.
       #
       def app_erb_options(options)
-        return options if options.is_a?(Sinatra::IndifferentHash)
         options = symbolize_keys(options)
         options[:layout_options] = symbolize_keys(options[:layout_options]) if options[:layout_options]
         options
