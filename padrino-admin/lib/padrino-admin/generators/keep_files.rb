@@ -35,6 +35,15 @@ module Padrino
         end
 
         ##
+        # The model that signs in to an admin, without its namespace: the one that its app.rb sets, or Account as the app does.
+        #
+        def admin_model_in(app_file)
+          setting = /^\s*set[\s(]+:admin_model\s*,\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
+          name = File.binread(app_file).scan(setting).flatten.last if File.exist?(app_file)
+          (name || 'Account').split('::').last
+        end
+
+        ##
         # Adds the access_control permission unless the app has one for the controller, edited or not.
         #
         def add_missing_project_module(controller)

@@ -97,6 +97,13 @@ module Padrino
             @admin_ui = CURRENT_ADMIN_UI if first_install
           end
 
+          # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
+          other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
+          other_apps.delete(destination_root(@admin_path, 'app.rb'))
+          needed_models = other_apps.select { |file| line_in_file?(file, /Padrino::Admin::(AccessControl|Pages)\b/) }.map { |file| admin_model_in(file) }
+          shared_model = needed_models.include?(@model_name.split('::').last)
+          say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
+
           self.behavior = :revoke if options[:destroy]
 
           empty_directory destination_root(@admin_path)
@@ -126,10 +133,10 @@ module Padrino
           params << '-s' if options[:skip_migration]
           params << '-d' if options[:destroy]
 
-          Padrino::Generators::Model.start(params) if options[:destroy] || !model_exists
+          Padrino::Generators::Model.start(params) if options[:destroy] ? !shared_model : !model_exists
           column = Struct.new(:name, :type)
           columns = [column.new(:id, :integer)] + %i[name surname email].map { |col| column.new(col, :string) }
-          @missing_columns = uses_new_ui && model_exists ? missing_columns(@model_singular, %w[name surname email role]) : []
+          @missing_columns = uses_new_ui && model_exists && !options[:destroy] ? missing_columns(@model_singular, %w[name surname email role]) : []
           column_fields = [
             { name: :name,                  field_type: :text_field },
             { name: :surname,               field_type: :text_field },
@@ -152,15 +159,17 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "account/#{orm}.rb.tt", model_path, force: !model_exists
+          template "account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
 
           # The seeds ask for the email of the first account. Those of the admin model stay in place; moving others aside
-          # never replaces an earlier move.
-          seeded = !@missing_columns.include?('email')
-          if seeded
-            seed_destination = destination_root('db', 'seeds.rb')
-            seed_backup      = destination_root('db/seeds.old')
-            if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !line_in_file?(seed_destination, /\b#{@model_name}\b/)
+          # never replaces an earlier move. Beside other admins, only seeds for no other model than the removed one's go.
+          seed_destination = destination_root('db', 'seeds.rb')
+          seeds_name       = ->(model) { line_in_file?(seed_destination, /\b#{model}\b/) }
+          own_seeds        = needed_models.empty? || (seeds_name[@model_name] && needed_models.none?(&seeds_name))
+          seeded           = !@missing_columns.include?('email')
+          if seeded && own_seeds
+            seed_backup = destination_root('db/seeds.old')
+            if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !seeds_name[@model_name]
               run "mv #{seed_destination} #{seed_backup}"
             end
             template 'account/seeds.rb.tt', seed_destination
@@ -195,7 +204,7 @@ module Padrino
             require_dependencies('bcrypt') unless line_in_file?(gemfile, /^\s*gem[\s(]+['"]bcrypt['"]/)
           end
 
-          require_dependencies 'activesupport', version: '>= 6.0' if options[:destroy] || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
+          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
 
           # A nicer select box.
           # TODO FIXME This doesn't make much sense in here. Review.
