@@ -41,7 +41,7 @@ describe 'What an account may see and set' do
 
     it 'shows the number of a buyer instead of the name, wherever a sale has one' do
       %w[/admin/sales /admin/sales/new /admin/sales/show/1 /admin/sales/edit/1 /admin/sales/delete/1 /admin/sales?filter[buyer_id]=1 /admin/sales?q=S /admin/sales?sort=buyer_id /admin/].each do |path|
-        refute_match(/Ada|Byron|Bob|Reed/, visit(path, 'packer').to_html, path)
+        refute_match(/Ada|Byron|Bob|Reed/, html(visit(path, 'packer')), path)
       end
       assert_equal '#1', record(visit('/admin/sales/show/1', 'packer'))['Buyer'].text.strip
       assert_equal(['Remove filter Buyer: #1', nil], visit('/admin/sales?filter[buyer_id]=1', 'packer').css('.admin-chips a').map { |link| link['aria-label'] })
@@ -60,7 +60,7 @@ describe 'What an account may see and set' do
       assert_equal 200, save('/admin/sales/edit/1', { 'sale[buyer_id]' => '99' }, 'packer').status
       assert_equal [['Buyer must match an existing record', '#sale_buyer_id']], problems('packer')
       assert_equal 302, submit(shown('packer').at_css('form.admin-form'), { 'sale[buyer_id]' => '2' }, 'packer').status
-      refute_match(/Bob/, visit('/admin/sales/edit/1', 'packer').to_html)
+      refute_match(/Bob/, html(visit('/admin/sales/edit/1', 'packer')))
       assert_equal [[2]], stored('SELECT buyer_id FROM sales WHERE id = 1')
     end
   end
@@ -212,7 +212,7 @@ describe 'What an account may see and set' do
     add :letters, title: 'Pay'
     page = visit('/admin/', 'usher')
     assert_equal %w[/admin/sales/new /admin/accounts/new /admin/letters], page.css('main a').map { |link| link['href'] } & %w[/admin/sales/new /admin/accounts/new /admin/letters]
-    refute_match(/S1|S2|Packed|example\.com/, page.at_css('main').to_html)
+    refute_match(/S1|S2|Packed|example\.com/, html(page.at_css('main')))
     assert_equal([403] * 2, %w[sales accounts].map { |name| browser('usher').get("/admin/#{name}").status })
     assert_match(/Pay/, page.at_css('main').text)
   end
@@ -222,7 +222,7 @@ describe 'What an account may see and set' do
     add :sales, number: 'S1', stage: 'packed', buyer_id: 1
     with_pages({ 'buyers' => SampleProject::Admin.admin_pages['buyers'].merge(title: nil) }) do
       assert_equal '#1', record(visit('/admin/sales/show/1'))['Buyer'].text.strip
-      %w[/admin/sales /admin/sales/edit/1 /admin/].each { |path| refute_match(/Ada/, visit(path).to_html, path) }
+      %w[/admin/sales /admin/sales/edit/1 /admin/].each { |path| refute_match(/Ada/, html(visit(path)), path) }
     end
   end
 

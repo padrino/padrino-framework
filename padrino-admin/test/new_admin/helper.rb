@@ -185,6 +185,11 @@ module ShopHelpers
     shown(role)
   end
 
+  # A page in HTML, but for the random tokens of its forms: those can spell any short word.
+  def html(page)
+    page.to_html.gsub(/(name="authenticity_token" value=)"[^"]*"/, '\1""')
+  end
+
   # What a browser would send with +form+.
   def fields(form)
     boxes, others = form.css('input[name]:not([type=submit]):not([disabled]), textarea').partition { |field| field['type'] == 'checkbox' }
