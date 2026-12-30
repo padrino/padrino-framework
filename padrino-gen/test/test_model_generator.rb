@@ -533,35 +533,6 @@ describe 'ModelGenerator' do
       end
     end
 
-    it 'should allow generating a parent model after a child model defined a placeholder namespace, but still refuse a lib namespace' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
-      capture_io { generate(:model, 'PlaceholderShop::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
-      child_path = "#{@apptmp}/sample_project/models/placeholder_shop/item.rb"
-      lib_path = "#{@apptmp}/sample_project/lib/lib_owned_ns.rb"
-      File.write(lib_path, "module LibOwnedNs\nend\n")
-      capture_io { generate(:model, 'LibOwnedNs::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
-
-      begin
-        assert_match_in_file(/\Amodule PlaceholderShop; end unless Object\.const_defined\?\(:PlaceholderShop, false\)\n/, child_path)
-        # Simulate Cli#load_boot loading models/placeholder_shop/item.rb (line 1) and lib/lib_owned_ns.rb.
-        TOPLEVEL_BINDING.eval(File.readlines(child_path).first, child_path, 1)
-        load lib_path
-
-        capture_io { generate(:model, 'PlaceholderShop', 'title:string', "-r=#{@apptmp}/sample_project") }
-        assert_file_exists("#{@apptmp}/sample_project/models/placeholder_shop.rb")
-        assert_file_exists("#{@apptmp}/sample_project/db/migrate/003_create_placeholder_shops.rb")
-
-        out, = capture_io do
-          assert_equal 1, assert_raises(SystemExit) { generate(:model, 'LibOwnedNs', 'title:string', "-r=#{@apptmp}/sample_project") }.status
-        end
-        assert_includes out, 'LibOwnedNs already exists.'
-        assert_no_file_exists("#{@apptmp}/sample_project/models/lib_owned_ns.rb")
-      ensure
-        Object.send(:remove_const, :PlaceholderShop) if Object.const_defined?(:PlaceholderShop, false)
-        Object.send(:remove_const, :LibOwnedNs) if Object.const_defined?(:LibOwnedNs, false)
-      end
-    end
-
     it 'should support multi-level namespaces, sub-apps, Mongoid, RSpec, and Test::Unit' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
       capture_io { generate(:model, 'Store::Section::Item', 'title:string', "-r=#{@apptmp}/sample_project") }

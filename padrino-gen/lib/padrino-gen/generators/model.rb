@@ -76,8 +76,6 @@ module Padrino
         @project_name = fetch_project_name
 
         return false unless already_exists?(@camel_name, @project_name)
-        return false if placeholder_namespace?(@camel_name, options[:app])
-
         true
       end
 

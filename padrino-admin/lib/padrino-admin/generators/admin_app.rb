@@ -72,7 +72,7 @@ module Padrino
           @model_table    = model_table_name(@model_name) if @model_name.include?('::')
           model_path      = destination_root('models', "#{@model_singular}.rb")
           # An existing model is reused: the model generator would refuse it and exit 1.
-          model_exists = (already_exists?(@model_name, fetch_component_choice(:namespace)) && !placeholder_namespace?(@model_name)) || File.exist?(model_path)
+          model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)
           # The model generator applies the project's test component.
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
