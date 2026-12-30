@@ -33,6 +33,8 @@ module Padrino
         # @example
         #   # Caching a fragment
         #   class MyTweets < Padrino::Application
+        #     register Padrino::Helpers
+        #     register Padrino::Cache
         #     enable :caching          # turns on caching mechanism
         #
         #     controller '/tweets' do
@@ -41,7 +43,7 @@ module Padrino
         #
         #         @feed = cache("feed_for_#{username}", expires: 3) do
         #           @tweets = Tweet.all(username: username)
-        #           render 'partials/feedcontent'
+        #           render 'partials/feedcontent', layout: false
         #         end
         #
         #         # Below outputs @feed somewhere in its markup.
