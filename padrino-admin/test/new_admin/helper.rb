@@ -66,6 +66,16 @@ module Shop
       RUBY
     end
     edit 'admin/app.rb', '# set :admin_badges', "disable :show_exceptions\n    set :admin_badges, 'In Transit' => 'primary' #"
+    # An extension with a route of its own, registered with the others.
+    FileUtils.mkdir_p('lib')
+    File.write('lib/importer.rb', <<~'RUBY')
+      module Importer
+        def self.registered(app)
+          app.post('/raw/import') { 'imported' }
+        end
+      end
+    RUBY
+    edit 'admin/app.rb', 'register Padrino::Mailer', "register Importer\n    register Padrino::Mailer"
     # A public app that signs people in with the same model, and says its words with the helpers that it has had since before.
     edit 'app/app.rb', 'register Padrino::Helpers', "register Padrino::Helpers\n    register Padrino::Admin::AccessControl"
     File.write('app/controllers/join.rb', <<~'RUBY')

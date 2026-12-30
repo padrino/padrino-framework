@@ -1058,8 +1058,8 @@ describe 'AdminPageGenerator' do
         capture_io { generate(:admin_page, 'friend', '-a=Office', '-e=erb', "--root=#{project}") }
         assert_match_in_file 'admin_list_cell', "#{project}/office/views/friends/index.erb"
 
-        # Hand-edited capitalized/string map entry selects v2 for StaffPanel only, leaving admin legacy
-        File.write("#{project}/admin/app.rb", File.read("#{project}/admin/app.rb").sub(/^ *register Padrino::Admin::Pages\n/, ''))
+        # Hand-edited capitalized/string map entry selects v2 for StaffPanel only, leaving admin legacy; a comment registers nothing
+        File.write("#{project}/admin/app.rb", File.read("#{project}/admin/app.rb").sub('register Padrino::Admin::Pages', '# \0'))
         config = YAML.load_file(components_path)
         config[:admin_ui] = { 'StaffPanel' => '2' }
         File.write(components_path, config.to_yaml)

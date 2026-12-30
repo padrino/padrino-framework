@@ -106,6 +106,7 @@ describe 'AdminAppGenerator' do
           controller = File.read("#{@project}/admin/controllers/members.rb")
           profile = %w[controllers/profile.rb views/profile/edit.erb].map { |file| File.read("#{@project}/admin/#{file}") }.join
           assert_includes File.read("#{@project}/admin/app.rb"), "role.project_module :members, '/members'\n"
+          refute_includes File.read("#{@project}/admin/app.rb"), ':shop/'
           assert_includes controller, 'params[:shop_member]'
           assert_includes profile, 'params[:shop_member]'
           assert_includes profile, "'shop_member[email]'"
@@ -800,7 +801,7 @@ describe 'AdminAppGenerator' do
         File.write("#{project}/.components", config.to_yaml)
         Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
-        assert_empty(Dir["#{project}/admin/**/*"].select { |file| File.file?(file) })
+        assert_empty(Dir["#{project}/{admin,public/admin}/**/*"].select { |file| File.file?(file) })
       end
 
       it 'should keep a legacy admin without admin_ui on legacy templates when g admin runs again' do

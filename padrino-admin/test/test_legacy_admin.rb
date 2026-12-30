@@ -36,6 +36,7 @@ describe 'LegacyAdmin' do
     runner = File.expand_path('legacy_admin_runner.rb', __dir__)
     commands_in, @commands = IO.pipe
     @answers, answers_out = IO.pipe
+    @answers.set_encoding(Encoding::UTF_8)
     @project = Process.spawn(env, RbConfig.ruby, '-rbundler/setup', runner,
                              chdir: @root, in: commands_in, out: @log.path, err: %i[child out], 3 => answers_out)
     commands_in.close

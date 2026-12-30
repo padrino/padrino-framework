@@ -580,6 +580,8 @@ describe 'What an account may see and set' do
     browser.post('/admin/raw/create', team: { title: 'x' })
     assert_equal 403, browser.last_response.status
     assert_includes shown.at_css('title').text, 'expired'
+    browser.post('/admin/raw/import')
+    assert_equal 403, browser.last_response.status, 'the route of an extension'
     assert_equal ['hooked', 200], [browser.post('/admin/raw/hook').body, browser.last_response.status]
   end
 

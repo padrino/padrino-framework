@@ -3,6 +3,11 @@ require 'active_support/core_ext/string/inflections'
 
 module <%= @app_name %>
   class <%= @admin_name %> < Padrino::Application
+    # A form with an old token is refused with the page of error 403 below, which says what happened. It is checked after
+    # the before filters, by each route that is added from here on, so keep this line first. A route for other programs,
+    # which have no token, goes without the check: post(:hook, csrf_protection: false) { ... }
+    enable :report_csrf_failure
+
     register Padrino::Mailer
     register Padrino::Helpers
     register Padrino::Admin::AccessControl
@@ -37,10 +42,6 @@ module <%= @app_name %>
     # the app then sends no session cookie, so logins and CSRF-protected forms fail. Behind
     # a proxy that terminates TLS, have it send X-Forwarded-Proto: https, or set secure: false.
     set :sessions, same_site: :lax, secure: Padrino.env == :production
-
-    # A form with an old token is refused with the page of error 403 below, which says what happened. A route for other
-    # programs, which have no token, goes without the check: post(:hook, csrf_protection: false) { ... }
-    enable :report_csrf_failure
 
     # A browser keeps no page of someone who is signed in, but one with a form, for what was typed there, until signing out.
     after { response['Cache-Control'] ||= 'no-store' if logged_in? }
