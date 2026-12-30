@@ -345,8 +345,9 @@ module Padrino
         end
 
         def error_class(field)
-          error = @object.errors[field] if @object.respond_to?(:errors)
-          error.nil? || error.empty? ? {} : { class: 'invalid' }
+          return {} unless @object.respond_to?(:errors)
+
+          FormHelpers::Errors.messages_on(@object.errors, field).empty? ? {} : { class: 'invalid' }
         end
 
         ##
