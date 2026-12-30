@@ -195,8 +195,8 @@ module Padrino
         # merge app-level options
         engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
         if engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
-          engine_options = safe_erb_options(engine_options)
-          options = merge_erb_options(engine_options, options)
+          engine_options = app_erb_options(engine_options)
+          options = safe_erb_options(engine_options.merge(options))
         else
           options = engine_options.merge(options)
         end
@@ -403,27 +403,33 @@ module Padrino
         settings.set :erb, Padrino::Rendering.engine_configurations[:erb]
       end
 
-      ##
-      # Puts Padrino's options for ERB, which make it escape, under the app's: a proc, a method
-      # or a file with string keys can hold those, and would replace or hide Padrino's. An app's own
-      # engine_class goes without Padrino's options unless it's built on SafeErubi, which writes to a SafeBuffer.
-      #
-      def safe_erb_options(options)
-        options = (options || {}).to_h { |key, value| [key.to_sym, value] }
-        options[:layout_options] = options[:layout_options].to_h { |key, value| [key.to_sym, value] } if options[:layout_options]
-        return options if options[:engine_class] && defined?(SafeErubi) && !(options[:engine_class] <= Erubi::SafeBufferEnhancer)
-        merge_erb_options(Padrino::Rendering.engine_configurations[:erb], options)
-      end
+      # What ERB escapes with, and where the block helpers write.
+      ERB_BUFFER_OPTIONS = %i[bufval bufvar outvar safe_buffer].freeze
+      private_constant :ERB_BUFFER_OPTIONS
 
       ##
-      # Of the options that Padrino has for ERB, another one can only replace the engine_class: the
-      # rest name the buffer, which escapes and which the block helpers write to.
+      # The app's options for ERB with Padrino's, which make it escape: a proc, a method or a file with
+      # string keys can hold the app's, and would replace or hide Padrino's. An engine_class that isn't built
+      # on SafeErubi only counts in a Hash set behind +register+, which Sinatra merged with Padrino's options.
       #
-      def merge_erb_options(options, others)
-        options.merge(others) do |key, own, other|
-          next other || own if key == :engine_class
-          Padrino::Rendering.engine_configurations[:erb].key?(key) ? own : other
+      def app_erb_options(options)
+        options = (options || {}).to_h { |key, value| [key.to_sym, value] }
+        options[:layout_options] = options[:layout_options].to_h { |key, value| [key.to_sym, value] } if options[:layout_options]
+        if other_erb_engine?(options)
+          return options if (options.to_a & Padrino::Rendering.engine_configurations[:erb].to_a).any?
+          options.delete(:engine_class)
         end
+        safe_erb_options(options)
+      end
+
+      def safe_erb_options(options)
+        return options if other_erb_engine?(options)
+        padrino = Padrino::Rendering.engine_configurations[:erb]
+        padrino.merge(options, padrino.slice(*ERB_BUFFER_OPTIONS)) { |_key, own, other| other || own }
+      end
+
+      def other_erb_engine?(options)
+        options[:engine_class] && defined?(SafeErubi) && !(options[:engine_class] <= Erubi::SafeBufferEnhancer)
       end
 
       def content_type_symbol(type)

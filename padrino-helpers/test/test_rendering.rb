@@ -785,35 +785,60 @@ describe 'Rendering' do
       assert_equal 'TEXT', Rack::MockRequest.new(app).get('/').body
     end
 
-    it "should render with an app's own ERB engine as that engine does (Erubi)" do
-      skip if ENV['ERB_ENGINE'] == 'stdlib'
-      { 'a proc' => ->(app) { app.set(:erb) { { engine_class: ::Erubi::Engine } } },
-        'a Hash' => ->(app) { app.set :erb, engine_class: ::Erubi::Engine } }.each do |name, setting|
-        app = Sinatra.new(Padrino::Application) do
-          setting.call(self)
-          register Padrino::Helpers
-          get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+    describe 'with an ERB engine that is not built on SafeErubi (Erubi)' do
+      before do
+        skip if ENV['ERB_ENGINE'] == 'stdlib'
+        @engine = engine = Class.new(::Erubi::Engine) do
+          def add_text(text)
+            @src << " @_out_buf.safe_concat '#{text.upcase}';"
+          end
         end
-        assert_equal '<h1><b></h1>', Rack::MockRequest.new(app).get('/').body, name
+        @app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          get('/') { render :erb, '<i><%= "<b>" %></i>' }
+          get('/given') { render :erb, '<i><%= "<b>" %></i>', engine_class: engine }
+          get('/plain') { render :erb, '<i><%= "<b>" %></i>', engine_class: ::Erubi::Engine, bufval: "''.dup", bufvar: '@own' }
+        end
+      end
+
+      def body_of(app, path = '/')
+        Rack::MockRequest.new(app).get(path).body
+      end
+
+      it 'should use one that is set later, or given to render' do
+        engine = @engine
+        assert_equal '<I>&lt;b&gt;</I>', body_of(Class.new(@app) { set :erb, engine_class: engine })
+        assert_equal '<I>&lt;b&gt;</I>', body_of(@app, '/given')
+        assert_equal '<I>&lt;b&gt;</I>', body_of(Class.new(@app) { set(:erb) { { trim: true } } }, '/given')
+      end
+
+      it 'should use one with its own buffer when both are set later, or given to render' do
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set :erb, engine_class: ::Erubi::Engine, bufval: "''.dup" })
+        assert_equal '<i><b></i>', body_of(@app, '/plain')
+      end
+
+      it 'should escape with its own engine when a proc or a setting ahead of the helpers has one' do
+        engine = @engine
+        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set(:erb) { { engine_class: engine } } })
+        [{ engine_class: engine }, proc { { engine_class: engine } }].each do |options|
+          app = Sinatra.new(Padrino::Application) do
+            set :erb, options
+            register Padrino::Helpers
+            get('/') { render :erb, '<i><%= "<b>" %></i>' }
+          end
+          assert_equal '<i>&lt;b&gt;</i>', body_of(app)
+        end
       end
     end
 
-    it "should have an ERB engine that is set later, or given to render, write to Padrino's buffer (Erubi)" do
-      skip if ENV['ERB_ENGINE'] == 'stdlib'
-      engine = Class.new(::Erubi::Engine) do
-        def add_text(text)
-          @src << " @_out_buf.safe_concat '#{text}';"
-        end
+    it "should prefer the options for erb of render to the app's" do
+      mock_app do
+        set(:erb) { { locals: { who: 'app' }, trim: false } }
+        get('/') { render :erb, "<% if true %>\n<%= who %><% end %>", trim: true, locals: { who: 'call' } }
+        get('/app') { render :erb, "<% if true %>\n<%= who %><% end %>" }
       end
-      app = Sinatra.new(Padrino::Application) do
-        register Padrino::Helpers
-        get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
-        get('/given') { render :erb, '<h1><%= "<b>" %></h1>', engine_class: engine }
-      end
-      set_later = Class.new(app) { set :erb, engine_class: engine }
-
-      assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(app).get('/given').body
-      assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(set_later).get('/').body
+      assert_equal 'call', get('/').body
+      assert_equal "\napp", get('/app').body
     end
 
     { 'another buffer' => { bufval: "''.dup", bufvar: '@other' }, 'no safe buffer' => { safe_buffer: false }, 'no engine class' => { engine_class: nil } }.each do |name, options|
