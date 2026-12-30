@@ -5,6 +5,9 @@ module Padrino
     # that other pages can link to its records. Several pages can have the same model, each for other accounts or with
     # other fields.
     #
+    # In an app with +report_csrf_failure+, a form whose token is old or missing gets a 403 on every route, also on one
+    # added ahead of that setting, except one with <tt>csrf_protection: false</tt>.
+    #
     # @example
     #   register Padrino::Admin::Pages
     #
@@ -14,6 +17,11 @@ module Padrino
       def self.registered(app)
         app.register Padrino::Admin::AccessControl
         app.helpers(*%i[Text Account Record Value Link List Filter Field Save Delete Change Dashboard Theme].map { |name| Helpers.const_get("#{name}Helpers") })
+        # SKIPPED has it run again for each route the request is tried on, as the access rules do.
+        app.before do
+          halt 403 if admin_form_expired?
+          Padrino::Filter::SKIPPED
+        end
       end
 
       ##

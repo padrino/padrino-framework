@@ -71,6 +71,7 @@ module Shop
     File.write('lib/importer.rb', <<~'RUBY')
       module Importer
         def self.registered(app)
+          app.post('/raw/import', csrf_protection: false) { params[:row] ? pass : 'counted' }
           app.post('/raw/import') { 'imported' }
         end
       end

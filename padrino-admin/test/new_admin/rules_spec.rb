@@ -586,11 +586,15 @@ describe 'What an account may see and set' do
     refute_includes shown.at_css('title').text, 'expired'
   end
 
-  it 'refuses a form without its token for the route of an extension' do
+  it 'refuses a form without its token for the route of an extension, also after one that needs none passed it on' do
     SampleProject::Admin.disable :report_csrf_failure # as it is when app.rb runs for the first time, up to that line
     SampleProject::Admin.reload!
-    browser.post('/admin/raw/import')
+    assert_equal ['counted', 200], [browser.post('/admin/raw/import').body, browser.last_response.status]
+    browser.post('/admin/raw/import', row: 1)
     assert_equal 403, browser.last_response.status
+    assert_includes shown.at_css('title').text, 'expired'
+    token = visit('/admin/profile').at_css('[name=authenticity_token]')['value']
+    assert_equal ['imported', 200], [browser.post('/admin/raw/import', row: 1, authenticity_token: token).body, browser.last_response.status]
   end
 
   it 'leaves the email alone on the account page when nobody changed it there' do

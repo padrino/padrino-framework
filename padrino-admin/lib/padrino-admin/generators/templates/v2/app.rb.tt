@@ -38,11 +38,10 @@ module <%= @app_name %>
     # a proxy that terminates TLS, have it send X-Forwarded-Proto: https, or set secure: false.
     set :sessions, same_site: :lax, secure: Padrino.env == :production
 
-    # A form with an old token is refused here, so that its page can say what happened. A route for other programs, which
-    # have no token, goes without the check: post(:hook, csrf_protection: false) { ... }
+    # A form with an old token is refused with the page of error 403 below, which says what happened. A route for other
+    # programs, which have no token, goes without the check: post(:hook, csrf_protection: false) { ... }
     # An app added with `use` answers ahead of this and has to check by itself.
     enable :report_csrf_failure
-    before { halt 403 if admin_form_expired? }
 
     # A browser keeps no page of someone who is signed in, but one with a form, for what was typed there, until signing out.
     after { response['Cache-Control'] ||= 'no-store' if logged_in? }
