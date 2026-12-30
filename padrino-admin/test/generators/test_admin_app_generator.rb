@@ -798,6 +798,7 @@ describe 'AdminAppGenerator' do
         config = YAML.load_file("#{project}/.components")
         config.delete(:admin_ui)
         File.write("#{project}/.components", config.to_yaml)
+        Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
         assert_empty(Dir["#{project}/admin/**/*"].select { |file| File.file?(file) })
       end

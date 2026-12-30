@@ -1054,6 +1054,7 @@ describe 'AdminPageGenerator' do
         # An admin whose folder got another name has no entry either, but registers the pages of a new one
         FileUtils.cp_r("#{project}/admin", "#{project}/office")
         FileUtils.rm_rf("#{project}/office/views/friends")
+        Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_page, 'friend', '-a=Office', '-e=erb', "--root=#{project}") }
         assert_match_in_file 'admin_list_cell', "#{project}/office/views/friends/index.erb"
 
@@ -1064,7 +1065,6 @@ describe 'AdminPageGenerator' do
         File.write(components_path, config.to_yaml)
         FileUtils.rm_rf("#{project}/staff_panel/views/friends")
         FileUtils.rm_rf("#{project}/admin/views/friends")
-        Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_page, 'friend', '-a=StaffPanel', "--root=#{project}") }
         capture_io { generate(:admin_page, 'friend', "--root=#{project}") }
         assert_match_in_file 'admin_list_cell', "#{project}/staff_panel/views/friends/index.erb"

@@ -52,7 +52,7 @@ module Padrino
           @admin_path = options[:admin_name].underscore
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::(?:AccessControl|Pages)\b/)
+          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl|^[^#\n]*\bPadrino::Admin::Pages\b/)
           @admin_ui = admin_ui # app.rb, which can tell, is the first file that a removal takes
           uses_new_ui = @admin_ui == CURRENT_ADMIN_UI || (first_install && !options[:destroy])
 
