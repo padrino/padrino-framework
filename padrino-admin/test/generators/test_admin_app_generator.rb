@@ -625,6 +625,12 @@ describe 'AdminAppGenerator' do
         Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_app, '-m=User', '--destroy', "--root=#{project}") }
         assert_empty(Dir["#{project}/{admin,public/admin}/**/*"].select { |path| File.file?(path) })
+        capture_io do # again: nothing is left to remove
+          generate(:admin_app, '-m=User', '--destroy', "--root=#{project}")
+        rescue SystemExit
+          flunk 'it stops'
+        end
+        refute YAML.load_file("#{project}/.components").key?(:admin_ui)
       end
 
       it 'should add no page of the new design to an older admin' do

@@ -53,7 +53,7 @@ module Padrino
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
           first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
-          uses_new_ui = first_install || admin_ui == CURRENT_ADMIN_UI
+          uses_new_ui = admin_ui == CURRENT_ADMIN_UI || (first_install && !options[:destroy])
 
           # New admins have ERB pages, whatever the project renders with.
           default_ext = options[:destroy] && admin_ui != CURRENT_ADMIN_UI ? fetch_component_choice(:admin_renderer) : ('erb' if uses_new_ui)
