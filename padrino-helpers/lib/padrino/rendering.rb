@@ -193,7 +193,7 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
         engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
-        options = (engine_options || {}).merge(options)
+        options = engine_options.merge(options)
         options = safe_erb_options(options) if engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
 
         # extract generic options
@@ -413,7 +413,7 @@ module Padrino
       end
 
       def other_erb_engine?(engine)
-        engine && defined?(SafeErubi) && !(engine <= Erubi::SafeBufferEnhancer)
+        engine && defined?(SafeErubi) && !(engine.is_a?(::Class) && engine <= Erubi::SafeBufferEnhancer)
       end
 
       def content_type_symbol(type)

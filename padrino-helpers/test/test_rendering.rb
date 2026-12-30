@@ -836,6 +836,7 @@ describe 'Rendering' do
         end
         assert_equal '<i>&lt;b&gt;</i>', body_of(twice)
         assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set :erb, Sinatra::IndifferentHash['engine_class' => engine] })
+        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set :erb, Sinatra::IndifferentHash['engine_class' => 'Erubi::Engine'] })
       end
     end
 
@@ -1149,6 +1150,22 @@ describe 'Rendering' do
       ["set :erb, trim: '-'", 'set :erb, layout: false', 'set(:erb) { { layout: false } }'].each do |setting|
         assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, setting: setting, check: check)
       end
+    end
+
+    it 'should escape in an email of a mailer that renders erb first when erubi is missing' do
+      first = <<~'RUBY'
+        require 'padrino-mailer'
+        mailer = Sinatra.new(Padrino::Application) do
+          register Padrino::Mailer
+          register Padrino::Helpers
+          set :delivery_method, :test
+          mailer(:notes) { email(:hello) { to 'you@padrino.com'; from 'app@padrino.com'; render :erb, '<%= "<b>" %>' } }
+        end
+        mailer.deliver(:notes, :hello)
+        body = Mail::TestMailer.deliveries.last.body.to_s
+        abort "email: #{body}" unless body == '&lt;b&gt;'
+      RUBY
+      assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, first: first)
     end
 
     it 'should not warn about trim: false when erubi is missing' do
