@@ -344,6 +344,50 @@ describe 'PadrinoCache' do
     assert_equal 'test again', body
   end
 
+  { 'LRUHash' => ->(_dir) { Padrino::Cache.new(:LRUHash) },
+    'File' => ->(dir) { Padrino::Cache.new(:File, dir: dir) } }.each do |name, new_store|
+    it "should expire a fragment and an object cached under a Symbol with that Symbol in the #{name} store" do
+      Dir.mktmpdir do |dir|
+        store = new_store.call(dir)
+        calls = Hash.new(0)
+        mock_app do
+          register Padrino::Cache
+          enable :caching
+          set :cache, store
+          get('/frag') { cache(:sidebar) { "sidebar #{calls[:frag] += 1}" } }
+          get('/obj') { cache_object(:totals) { "totals #{calls[:obj] += 1}" } }
+          get('/expire') { expire(:sidebar); expire(:totals); 'expired' }
+        end
+        get '/frag'
+        get '/obj'
+        get '/expire'
+        get '/frag'
+        assert_equal 'sidebar 2', body
+        get '/obj'
+        assert_equal 'totals 2', body
+      end
+    end
+  end
+
+  it 'should expire a page whose cache_key is a Symbol with that Symbol' do
+    calls = 0
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      get('/about', cache: true) do
+        cache_key :about
+        "about #{calls += 1}"
+      end
+      get('/expire') { expire(:about); 'expired' }
+    end
+    get '/about'
+    get '/about'
+    assert_equal 'about 1', body
+    get '/expire'
+    get '/about'
+    assert_equal 'about 2', body
+  end
+
   it 'should allow disabling of the cache' do
     called = false
     mock_app do
