@@ -72,7 +72,7 @@ module Padrino
       return if error.nil? || failed? || !enabled?
       lines = error.backtrace.to_a.take_while { |line| !line.start_with?(__FILE__) }
       files = project_files_in(lines) - $LOADED_FEATURES
-      files.reject! { |file| left_alone?(file) }
+      files.reject! { |file| left_alone?(file) || !file.end_with?('.rb') } # ERB gives the code of a template the same label
       return if files.empty? && (left_out.empty? || !error.is_a?(NameError)) # or it needs one that didn't load (see #load_borrowed)
       RECORDS.synchronize do
         requested_files.merge(files)
@@ -129,14 +129,12 @@ module Padrino
     ##
     # What a server holds while reloading is enabled, from Padrino.application or an application's +new+: it
     # calls what the block builds, and builds that again after each reload, with the new classes. What +wrap+ puts
-    # around it, the middleware of Padrino.use, can need a class that is gone while the code is broken: then the
-    # application answers without it, and shows the error. Other errors of the middleware stay its own.
+    # around it, the middleware of Padrino.use, can need a class that is gone while the code is broken: then this shows
+    # the error of the code, and no application answers, as the middleware can be what refuses a request. Other errors
+    # of the middleware stay its own.
     #
     # @private
     class Front
-      ANSWER = 'padrino.reloader.answer'.freeze
-      private_constant :ANSWER
-
       def initialize(reloads: true, wrap: :itself.to_proc, &build)
         @cooldown = COOLDOWN if reloads
         @wrap = wrap
@@ -153,7 +151,7 @@ module Padrino
             @wrapped.call(env)
           rescue NameError, ScriptError
             raise unless Reloader.failed?
-            env.fetch(ANSWER) { answer(env) } || raise
+            Reloader.show_error(env)
           ensure
             Reloader.check(env['sinatra.error'])
           end
@@ -165,23 +163,35 @@ module Padrino
         self
       end
 
+      # What the block built last.
+      attr_reader :app
+
       private
 
       def rebuild
         return if @loads == Reloader.loads # another request did
         loads = Reloader.loads
         @app = @build.call
-        @wrapped = @wrap.call(method(:answer))
+        @wrapped = @wrap.call(->(env) { @app.call(env) })
         @loads = loads
       rescue *FAILURES => e # of a middleware, say
         # As the server starts. But it can start a new thread for one that such an error ended: each request shows it then.
         raise if @wrapped.nil? && !Reloader.failed?
         Reloader.failed_with(e)
       end
+    end
 
-      def answer(env)
-        env[ANSWER] = nil # which stays if the application raises
-        env[ANSWER] = @app.call(env)
+    ##
+    # What an application's +new+ returns, as Sinatra's, but with the settings and helpers of the class that answers.
+    #
+    # @private
+    class Wrapper < Sinatra::Wrapper
+      def settings
+        helpers.settings
+      end
+
+      def helpers
+        @stack.app&.helpers || super
       end
     end
 

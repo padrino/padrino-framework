@@ -74,7 +74,7 @@ module Padrino
           current = Reloader.current(self) unless Reloader.failed? # or this one shows the error
           current.nil? || current.equal?(self) ? first : current.new(*args, &block)
         end
-        Sinatra::Wrapper.new(front, first.helpers)
+        Reloader::Wrapper.new(front, first.helpers)
       end
       ruby2_keywords :new if respond_to?(:ruby2_keywords, true)
 

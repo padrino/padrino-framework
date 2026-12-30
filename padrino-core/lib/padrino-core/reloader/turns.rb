@@ -103,6 +103,7 @@ module Padrino
           raise
         ensure
           @unfinished = !reloaded
+          @looked_at = nil unless reloaded # also of a thread or a console, which can be killed
           end_exclusive_turn(thread, reloaded)
         end
       end
@@ -200,6 +201,10 @@ module Padrino
         unless @gate_pid == Process.pid
           @gate_pid = Process.pid
           forker = Thread.main
+          if @writing && !forker.thread_variable_get(RELOADING) # the thread of that reload is gone
+            @unfinished = true
+            @looked_at = nil
+          end
           @readers = serving?(forker) ? 1 : 0
           @writers_waiting = forker.thread_variable_get(WAITING).to_i
           @writing = forker.thread_variable_get(RELOADING) || false

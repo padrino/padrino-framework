@@ -73,6 +73,7 @@ module Padrino
         @_called_from = first_caller
         Padrino.logger
         Reloader.lock!
+        Reloader.send(:failures).clear # of a try that raised
         Reloader.run_hooks(:before_load)
         require_dependencies(*dependency_paths)
         Reloader.loaded!
@@ -189,7 +190,7 @@ module Padrino
           files.delete(file)
           loaded = true
         rescue NameError, LoadError => error
-          errors[file] = Reloader.send(:failures)[file] = error
+          errors[file] = Reloader.send(:failures)[File.expand_path(file)] = error
           if Reloader.send(:tried_once?, file) || options[:cyclic] == false
             Reloader.send(:warn_of_others, error)
             raise
@@ -198,7 +199,7 @@ module Padrino
         rescue Exception => error
           # The others don't need this one, or say so themselves.
           next files.delete(file) if options[:spare]&.include?(file) && Reloader.send(:failure?, error)
-          errors[file] = Reloader.send(:failures)[file] = fatal = error
+          errors[file] = Reloader.send(:failures)[File.expand_path(file)] = fatal = error
           break
         end
 

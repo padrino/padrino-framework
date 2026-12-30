@@ -144,6 +144,7 @@ module Padrino
     # @private
     def loaded!
       @loaded_files = Set.new(MTIMES.keys + $LOADED_FEATURES)
+      failures.clear
       return unless any_app_reloads?
       with_silence { all_constants(within: project_file_pattern) }
       locale_files.each { |file| update_modification_time(file) if file_new?(file) && File.file?(file) }
@@ -1236,10 +1237,11 @@ module Padrino
 
       in_use = modules ? modules_in_use(constants, paths) : {}
       project_file = project_file_pattern
-      constants = constants.select { |constant| paths.include?(constant.file) || project_file.match?(constant.file) }
+      constants, others = constants.partition { |constant| paths.include?(constant.file) || project_file.match?(constant.file) }
+      shared = modules_shared_with(others, constants)
       holds = {}.compare_by_identity # the modules that something stays in
       going, staying = constants.partition do |constant|
-        goes = paths.include?(constant.file) && !kept?(constant) && !(constant.named && in_use[constant.value]) &&
+        goes = paths.include?(constant.file) && !kept?(constant) && !(constant.named && (in_use[constant.value] || shared[constant.value])) &&
                (constant.class? || !holds[constant.value])
         holds[constant.namespace] = true unless goes
         goes && (modules || (constant.class? && (apps || !application?(constant.value))))
@@ -1251,6 +1253,38 @@ module Padrino
       end
 
       staying.each { |constant| reset_concern(constant.value) if paths.include?(constant.file) && concern?(constant.value) }
+    end
+
+    ##
+    # The classes and modules of the project that a gem or Ruby's own library opens too, with what they are in: a file of
+    # +lib+ can be the first with <tt>module Net</tt>, and net/http, which doesn't run again, adds its classes to that.
+    # A gem's method can also set a constant in a class it's called in, as Active Record does: those go with it.
+    #
+    # ceiling: a module that such a library gives nothing but methods isn't found.
+    #
+    def modules_shared_with(others, constants)
+      own = constants.each_with_object({}.compare_by_identity) { |constant, found| found[constant.value] = constant.namespace if constant.named }
+      waiting = autoloads.values.select { |declared| module_call(declared.namespace, :autoload?, declared.name, false) }
+      (others + waiting).each_with_object({}.compare_by_identity) do |constant, shared|
+        next if !own.key?(constant.namespace) || shared[constant.namespace] || !opened_by_file?(constant)
+        mod = constant.namespace
+        while own.key?(mod)
+          shared[mod] = true
+          mod = own[mod]
+        end
+      end
+    end
+
+    # Whether the line that set the constant names it, as in +class HTTP+: not one such as <tt>mod.const_set(name, value)</tt>.
+    # Those of an extension in C have no line.
+    def opened_by_file?(constant)
+      file, line = module_call(constant.namespace, :const_source_location, constant.name, false)
+      return constant.is_a?(Constant) && constant.named if file.nil?
+      (@opened ||= {}).fetch([file, line, constant.name]) do |key|
+        code = File.foreach(file, encoding: 'UTF-8').drop(line - 1).first.to_s.scrub if line.positive? && File.file?(file)
+        name = /(?:(?:::)?[[:upper:]]\w*::)*#{constant.name}\b/
+        @opened[key] = /(?:\A|;)\s*(?:(?:class|module)\s+#{name}|(?:[\w:]+\s*,\s*)*#{name}\s*(?:,[^=]*)?(?:\|\|)?=|autoload\b[\s(]*:#{name})/.match?(code.to_s)
+      end
     end
 
     # Removes what these files leave to +autoload+, which they declare again if they still want it.
@@ -1598,7 +1632,7 @@ module Padrino
     # Tells if a feature should be excluded from Reloader tracking.
     #
     def feature_excluded?(file)
-      !path_inside?(file, Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
+      !path_inside?(named_in_root(file), Padrino.root) || (path_excluded?(file) && !requested_files.include?(file))
     end
 
     ##
@@ -1618,6 +1652,7 @@ module Padrino
 
     # What a request can load, but stays: a file of a gem, or of a folder that the project excludes.
     def left_alone?(file)
+      file = named_in_root(file)
       steady_gems.any? { |folder| path_inside?(file, folder) } || (exclude - [Padrino.root('config')]).any? { |path| path_inside?(file, path) }
     end
 
@@ -1625,6 +1660,7 @@ module Padrino
     # Tells if the file is in one of the excluded paths, or is one of them.
     #
     def path_excluded?(file)
+      file = named_in_root(file)
       exclude.any? { |excluded_path| path_inside?(file, excluded_path) } && file != apps_file
     end
 
@@ -1642,6 +1678,14 @@ module Padrino
     def path_inside?(file, path)
       path = path.to_s # a Pathname in exclude, say
       file.start_with?(path) && (file == path || file.start_with?(File.join(path, '')))
+    end
+
+    # The file by the name of Padrino.root if that is a symlink: +require_relative+ takes the folder it stands for.
+    def named_in_root(file)
+      root = Padrino.root
+      @real_root = [root, File.join(File.realdirpath(root), ''), File.join(root, '')] unless @real_root&.first == root
+      _, real, given = @real_root
+      real != given && file.start_with?(real) && !file.start_with?(given) ? file.sub(real) { given } : file
     end
 
     ##

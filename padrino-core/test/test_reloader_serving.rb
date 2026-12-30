@@ -919,6 +919,25 @@ describe 'Reloader while serving' do
       assert_equal [200, 'served'], request('/')
     end
 
+    it 'loads the code again when the parent was running the hooks after a reload' do
+      entered = Queue.new
+      release = Queue.new
+      change_apps!
+      Padrino.after_load { (entered << true) && release.pop if Thread.current[:pauses] }
+      reloader = Thread.new { (Thread.current[:pauses] = true) && Padrino.reload! }
+      pop_from(entered, reloader)
+      result = in_fork do
+        loads = 0
+        ServingHold.on_load = -> { loads += 1 }
+        [request('/'), loads, request('/'), loads]
+      end
+      assert_equal [[200, 'served'], 1, [200, 'served'], 1].inspect, result
+      release << true
+      assert_equal [true], values_of(reloader)
+    ensure
+      release << true
+    end
+
     it 'does not call Padrino.load! when the serving fixture loads' do
       result = in_fork do
         Padrino.clear!

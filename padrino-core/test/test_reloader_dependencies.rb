@@ -350,6 +350,69 @@ describe 'Reloading models and other dependencies' do
     end
   end
 
+  describe 'with a gem that opens a module after the project' do
+    # Writes a gem, which stays, and runs the block with it on the load path.
+    def with_gem(files)
+      folder = Dir.mktmpdir('reloader-gem')
+      files.each { |name, code| File.write("#{folder}/#{name}.rb", code) }
+      $LOAD_PATH.unshift(folder)
+      yield
+    ensure
+      $LOAD_PATH.delete(folder)
+      $LOADED_FEATURES.delete_if { |file| file.start_with?(File.realpath(folder)) }
+      FileUtils.rm_rf(folder)
+    end
+
+    def edit_twice(*labels)
+      labels.each_cons(2) do |from, to|
+        edit('models/reloader_order.rb', from, to)
+        reload
+        assert_equal to, ReloaderOrder.new.label
+        yield to
+      end
+    end
+
+    before { write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n") }
+
+    { 'a class' => 'class Client; end', 'a class by its path' => ['class ReloaderNet::Client; end'], 'a constant' => 'Client = Class.new',
+      'one of several constants' => 'Other, Client = Class.new, Class.new', 'a constant that can be there' => 'Client ||= Class.new',
+      'an autoload' => "autoload :Client, 'reloader_net_client'", 'a class of one line' => ['module ReloaderNet; class Client; end; end'] }.each do |what, code|
+      it "should keep what the gem has in it: #{what}" do
+        code = code.is_a?(Array) ? code.first : "module ReloaderNet\n  #{code}\nend"
+        with_gem('reloader_net_gem' => "#{code}\n", 'reloader_net_client' => "class ReloaderNet::Client; end\n") do
+          write('lib/reloader_a_retry.rb', "module ReloaderNet\n  module Retry\n    TIMES = 1\n    def self.word; 'one'; end\n  end\nend\n")
+          write('lib/reloader_weather.rb', "require 'reloader_net_gem'\nmodule ReloaderWeather; end\n")
+          boot
+          client = ReloaderNet::Client unless what == 'an autoload'
+          edit_twice('old', 'new', 'newer') { client ? assert_same(client, ReloaderNet::Client) : assert(ReloaderNet::Client) }
+          edit('lib/reloader_a_retry.rb', 'def self.word', 'def self.other')
+          reload
+          assert_respond_to ReloaderNet::Retry, :other
+          refute_respond_to ReloaderNet::Retry, :word, 'the part of the project is new'
+        end
+      end
+    end
+
+    it 'should keep a class and the modules around it too' do
+      with_gem('reloader_net_gem' => "module ReloaderNet\n  class Table\n    class Row; end\n  end\nend\n") do
+        write('lib/reloader_a_table.rb', "module ReloaderNet\n  class Table\n    def own; 1; end\n  end\nend\nrequire 'reloader_net_gem'\n")
+        boot
+        row = ReloaderNet::Table::Row
+        edit_twice('old', 'new', 'newer') { assert_same row, ReloaderNet::Table::Row }
+      end
+    end
+
+    it "should not keep a class for what a gem's method sets in it" do
+      with_gem('reloader_net_gem' => "module ReloaderMade\n  def made\n    const_set(:Made, Module.new)\n    mod = const_set(:Other, Module.new)\n    include(mod)\n  end\nend\n") do
+        write('models/reloader_card.rb', "require 'reloader_net_gem'\nclass ReloaderCard\n  extend ReloaderMade\n  made\n  extend ReloaderMacro\n  macro :kinds\nend\n")
+        write('models/reloader_words.rb', "require 'reloader_net_gem'\nmodule ReloaderWords\n  extend ReloaderMade\n  made\n  extend ReloaderMacro\n  macro :words\nend\n")
+        boot
+        card = ReloaderCard
+        edit_twice('old', 'new') { refute_same card, ReloaderCard }
+      end
+    end
+  end
+
   describe 'with modules in use by what stays' do
     # Without a new copy of the module each time, which the application would have on top of the old ones.
     it 'should open a helper module again, without the values it kept' do
@@ -2539,6 +2602,32 @@ describe 'Reloading models and other dependencies' do
         $reloader_low = 'late'
         edit('models/reloader_order.rb', 'def lable', 'def label')
         assert_equal %w[old invoice late], bodies('/order', '/billing', '/rate')
+      end
+
+      it 'should not say that a file is broken which loaded later, whatever its folder is called' do
+        @paths.unshift("#{@dir}/lib/../steps/*.rb")
+        write('lib/reloader_word.rb', '')
+        write('steps/a.rb', "ReloaderStep\nclass ReloaderFirst; end\n")
+        write('steps/b.rb', "class ReloaderStep; end\n")
+        write('models/reloader_order.rb', "ReloaderFirst\nraise 'typo'\n")
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal('typo', assert_raises(RuntimeError) { boot }.message)
+        refute_includes log.string, "Couldn't load"
+      ensure
+        Padrino.logger = nil
+      end
+
+      it 'should not name the files of a load that failed when the next one does' do
+        fails = write('steps/a.rb', "ReloaderStep\n")
+        @paths.unshift("#{@dir}/steps/*.rb")
+        write('models/reloader_order.rb', "raise 'typo'\n")
+        capture_io { assert_raises(RuntimeError) { in_project { Padrino.load! } } }
+        File.delete(fails)
+        Padrino.logger = Logger.new(log = StringIO.new)
+        assert_equal('typo', assert_raises(RuntimeError) { in_project { Padrino.load! } }.message)
+        refute_includes log.string, "Couldn't load"
+      ensure
+        Padrino.logger = nil
       end
 
       it 'should not say that a file is broken which is repaired' do
@@ -6983,6 +7072,30 @@ describe 'Reloading models and other dependencies' do
       FileUtils.rm_rf(common)
     end
 
+    it 'should replace a class that a file requires beside it in a project whose root is a symlink' do
+      real = @dir
+      @dir = "#{Dir.mktmpdir}/current"
+      File.symlink(real, @dir)
+      edit('app/app.rb', "true\n", "true\n    require_relative '../reports/reloader_report'\n    get(:same) { (ReloaderReport::MODEL == ReloaderOrder).to_s }\n")
+      @apps.each { |app| app.instance_variable_set(:@app_file, "#{@dir}/app/app.rb") }
+      write('reports/reloader_report.rb', "module ReloaderReport; MODEL = ReloaderOrder; end\n")
+      write('config/reloader_extra.rb', "ReloaderRuns << :extra\n")
+      write('config/apps.rb', "require_relative 'reloader_extra'\nPadrino.mount('ReloaderShop::App', app_file: '#{@dir}/app/app.rb').to('/')\n")
+      @paths.replace(%w[lib models].map { |folder| "#{@dir}/#{folder}/**/*.rb" } + ["#{@dir}/config/apps.rb"])
+      Padrino::Reloader.exclude << "#{@dir}/config"
+      start
+      assert_equal %w[true old], bodies('/same', '/order')
+      edit_order
+      assert_equal %w[true new], bodies('/same', '/order')
+      assert_equal [:extra], ReloaderRuns, 'a file of config stays'
+    ensure
+      Padrino::Reloader.exclude.delete("#{@dir}/config")
+      FileUtils.rm_rf(File.dirname(@dir)) if real
+      in_project { Padrino.clear! }
+      $LOADED_FEATURES.delete_if { |file| file.start_with?(@dir) }
+      @dir = real
+    end
+
     it 'should replace a class that another file requires in a folder that is a symlink' do
       common = "#{@dir}-common"
       write("../#{File.basename(common)}/reloader_a.rb", "require_relative 'reloader_b'\n")
@@ -7129,6 +7242,34 @@ describe 'Reloading models and other dependencies' do
       end
     end
 
+    it 'should have the next request finish a reload of a thread that ended, however soon it comes' do
+      write('models/reloader_macro.rb', "class ReloaderStatus\n  extend ReloaderMacro\n  macro :status\n  Thread.current.kill if (ReloaderRuns << 1).size == 2\nend\n")
+      start
+      assert_equal %w[old], bodies('/order')
+      edit_order
+      Thread.new { in_project { Padrino.reload! } }.join
+      @minutes -= 1 # the same time
+      assert_equal %w[new], bodies('/order')
+    end
+
+    it 'should not load the code again for an error in a template' do
+      page = write('app/views/order.erb', "<%= raise 'the page' %>")
+      write('lib/reloader_word.rb', "ReloaderRuns << 1\n")
+      edit('app/app.rb', "true\n", "true\n    get(:page) { ERB.new(File.read('#{page}')).tap { |erb| erb.filename = '#{page}' }.result }\n")
+      start
+      3.times { assert_equal('the page', assert_raises(RuntimeError) { visit('/page') }.message) }
+      assert_equal [1], ReloaderRuns
+    end
+
+    it 'should have the settings and helpers of the class as edited in what new gives' do
+      start
+      front = ReloaderShop::App.new
+      edit('app/app.rb', "true\n", "true\n    set :title, 'Shop'\n    helpers { def word; 'word'; end }\n")
+      assert_equal 'old', visit('/order', front).body
+      assert_equal 'Shop', front.settings.title
+      assert_equal 'word', front.helpers.word
+    end
+
     it 'should run every file anew after a reload that was interrupted while it unloaded them' do
       Object.const_set(:ReloaderStop, Class.new(Exception)) # rubocop:disable Lint/InheritException
       write('models/reloader_macro.rb', "class ReloaderStatus\n  extend ReloaderMacro\n  macro :status\nend\n")
@@ -7257,20 +7398,45 @@ describe 'Reloading models and other dependencies' do
     end
 
     it 'should show the error of an edit when middleware of Padrino.use needs a class that is gone' do
+      swap(Padrino, :env, :development) do
+        show_exceptions
+        write('lib/reloader_gate.rb', "ReloaderGate = Struct.new(:app) do\n  def call(env) env['order'] = ReloaderOrder.new; app.call(env); end\nend\n")
+        write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.use ReloaderGate\n")
+        start
+        write('lib/reloader_word.rb', "raise IOError, 'the edit'\n")
+        assert_includes heading(visit('/order')), 'the edit'
+        # Nor when it needs one once the application answered.
+        write('lib/reloader_word.rb', '')
+        edit('lib/reloader_gate.rb', "env['order'] = ReloaderOrder.new; app.call(env)", 'answer = app.call(env); ReloaderOrder; answer')
+        assert_equal %w[old], bodies('/order')
+        write('lib/reloader_word.rb', "raise IOError, 'another edit'\n")
+        assert_includes heading(visit('/order')), 'another edit'
+        write('lib/reloader_word.rb', '')
+        assert_equal %w[old], bodies('/order')
+      end
+    end
+
+    # An application of a gem doesn't show the error itself.
+    it 'should not answer from behind middleware of Padrino.use that needs a class which is gone' do
       show_exceptions
-      write('lib/reloader_gate.rb', "ReloaderGate = Struct.new(:app) do\n  def call(env) env['order'] = ReloaderOrder.new; app.call(env); end\nend\n")
-      write('config/apps.rb', "#{File.read("#{@dir}/config/apps.rb")}Padrino.use ReloaderGate\n")
+      write('api/api.rb', "class ReloaderApi < Padrino::Application\n  set :reload, false\n  post('/') { ReloaderRuns << 'purged'; 'api' }\nend\n")
+      write('models/reloader_account.rb', "class ReloaderAccount; end\n")
+      write('lib/reloader_gate.rb', "ReloaderGate = Struct.new(:app) do\n  def call(env)\n    ReloaderAccount if env['QUERY_STRING'] == ''\n" \
+                                    "    app.call(env.merge('gate' => 1)).tap { ReloaderAccount }\n  end\nend\n")
+      write('config/apps.rb', "Padrino.use ReloaderGate\nPadrino.mount('ReloaderApi', app_file: '#{@dir}/api/api.rb').to('/api')\n#{File.read("#{@dir}/config/apps.rb")}")
       start
-      write('lib/reloader_word.rb', "raise IOError, 'the edit'\n")
-      assert_includes heading(visit('/order')), 'the edit'
-      # Nor when it needs one once the application answered.
-      write('lib/reloader_word.rb', '')
-      edit('lib/reloader_gate.rb', "env['order'] = ReloaderOrder.new; app.call(env)", 'answer = app.call(env); ReloaderOrder; answer')
-      assert_equal %w[old], bodies('/order')
-      write('lib/reloader_word.rb', "raise IOError, 'another edit'\n")
-      assert_includes heading(visit('/order')), 'another edit'
-      write('lib/reloader_word.rb', '')
-      assert_equal %w[old], bodies('/order')
+      swap(Padrino, :env, :development) do
+        post = ->(path) { a_minute_later { Rack::MockRequest.new(@front).post(path) } }
+        assert_equal 200, post.call('/api/').status
+        assert_equal ['purged'], ReloaderRuns
+        write('models/reloader_account.rb', "class ReloaderAccount; raise IOError, 'the edit'; end\n")
+        answer = post.call('/api/')
+        assert_equal 500, answer.status
+        assert_includes heading(answer), 'the edit'
+        assert_equal ['purged'], ReloaderRuns
+        assert_equal 500, post.call('/api/?once').status
+        assert_equal %w[purged purged], ReloaderRuns, 'once for a request'
+      end
     end
 
     it 'should not go around middleware of Padrino.use that refuses a request while the code is broken' do
