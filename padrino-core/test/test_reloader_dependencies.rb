@@ -4435,8 +4435,7 @@ describe 'Reloading models and other dependencies' do
           end
           File.rename("#{@dir}/config/start.rb", "#{@dir}/#{file}.rb")
           start(file)
-          $reloader_ended << 1
-          assert_equal('one', in_project { request.value })
+          assert_equal('one', in_project { $reloader_ended << 1; request.value })
           assert_equal ['start later'], bodies('/started')
           edit_order
           assert_equal ['start later', 'new'], bodies('/started', '/order')
@@ -4463,8 +4462,7 @@ describe 'Reloading models and other dependencies' do
           end
           start
           assert_equal %w[one], bodies('/note') if first
-          $reloader_ended << 1
-          assert_equal('slow', in_project { request.value })
+          assert_equal('slow', in_project { $reloader_ended << 1; request.value })
           assert_equal %w[one], bodies('/note')
           edit_order
           assert_equal %w[one new], bodies('/note', '/order')
@@ -4487,8 +4485,7 @@ describe 'Reloading models and other dependencies' do
         end
         start
         assert_equal ['start later'], bodies('/started')
-        $reloader_ended << 1
-        assert_equal('one', in_project { request.value })
+        assert_equal('one', in_project { $reloader_ended << 1; request.value })
         assert_equal %w[one], bodies('/bill')
         edit('services/bill.rb', 'one', 'two')
         assert_equal ['two', 'start later'], bodies('/bill', '/started')
