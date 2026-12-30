@@ -224,6 +224,35 @@ describe 'RenderHelpers' do
       assert_equal '<h1>User name is Joe</h1>', result.chomp
     end
 
+    it 'should render each item with the same options in a Sinatra app that includes the helpers' do
+      Dir.mktmpdir do |dir|
+        File.write("#{dir}/_item.erb", '<%= item %>,')
+        app = Class.new(Sinatra::Base) do
+          set :host_authorization, {}
+          helpers Padrino::Helpers
+          get('/') { partial 'item', engine: :erb, collection: %w[one two], views: dir }
+        end
+        response = Rack::MockRequest.new(app).get('/')
+        assert_equal 200, response.status, response.errors
+        assert_equal 'one,two,', response.body
+      end
+    end
+
+    it 'should leave the options it is given as they are without Sinatra' do
+      view = Class.new { include Padrino::Helpers::RenderHelpers }.new
+      template = File.join(__dir__, 'fixtures/render_app/views/template/_user.haml')
+      assert_includes view.render(:haml, template, { layout: false }.freeze, user: OpenStruct.new(name: 'Joe'), extra: ''), 'User name is Joe'
+    end
+
+    it 'should leave the locals it is given as they are' do
+      view = Class.new { include Padrino::Helpers::RenderHelpers }.new
+      locals = { extra: 'bar' }.freeze
+      template = File.join(__dir__, 'fixtures/render_app/views/template/user')
+      users = %w[Joe Jane].map { |name| OpenStruct.new(name: name) }
+      assert_includes view.partial(template, engine: :haml, object: users.first, locals: locals), 'User name is Joe'
+      assert_includes view.partial(template, engine: :haml, collection: users, locals: locals), 'User name is Jane'
+    end
+
     it 'should pass class context to renderer' do
       class Standalone1
         include Padrino::Helpers::RenderHelpers

@@ -259,7 +259,7 @@ module Padrino
         # This means that no engine was explicitly defined
         data, engine = resolve_template(engine, options) if data.nil?
 
-        ensure_rendering_engine(engine) || (options[:layout] ||= @layout || false)
+        options = options.merge(layout: options[:layout] || @layout || false) unless ensure_rendering_engine(engine)
 
         # Cleanup the template.
         @current_engine, engine_was = engine, @current_engine
@@ -351,8 +351,8 @@ module Padrino
 
         if layout.is_a?(String) && Pathname.new(layout).absolute?
           layout_path, _, layout = layout.rpartition('/')
-          options[:layout_options] ||= {}
-          options[:layout_options][:views] ||= layout_path
+          layout_options = options[:layout_options] || {}
+          options[:layout_options] = layout_options.merge(views: layout_options[:views] || layout_path)
         end
         layout, layout_engine = resolve_layout(layout, options)
         options.update(layout: layout, layout_engine: layout_engine)
