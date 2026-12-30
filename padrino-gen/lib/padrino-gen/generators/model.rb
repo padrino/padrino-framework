@@ -33,6 +33,8 @@ module Padrino
         return unless valid_model_for?(app)
 
         include_component_module_for(:test)
+        return if options[:destroy] && !exists_to_remove?(File.join(app, 'models', "#{name.to_s.underscore}.rb"))
+
         migration_name = "create_#{name.pluralize.underscore}"
         apply_default_fields fields
         create_model_file(name, fields: fields, app: app)
@@ -51,11 +53,9 @@ module Padrino
         exit_outside_app_root! unless in_app_root?
 
         check_app_existence(app)
-        if options[:destroy]
-          return unless exists_to_remove?(File.join(app, 'models', "#{name.to_s.underscore}.rb"))
-
-          self.behavior = :revoke
-        elsif model_name_already_exists? && !options[:force]
+        self.behavior = :revoke if options[:destroy]
+        # This also stops for a name that can't be a model's.
+        if model_name_already_exists? && !options[:destroy] && !options[:force]
           say "#{@camel_name} already exists."
           say 'Please, change the name.'
           exit 1

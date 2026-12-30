@@ -355,9 +355,18 @@ describe 'AppGenerator' do
       apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
       capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project") }
       refute_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
-      capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project", '-d') }
+      capture_io { generate(:app, 'Voucher-Desk', "--root=#{@apptmp}/sample_project", '-d') }
       assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
       assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
+    it 'should destroy nothing when no app can have the name' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      FileUtils.touch("#{@apptmp}/sample_project/app.rb")
+      before = Dir["#{@apptmp}/sample_project/**/*"].sort
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:app, '', "--root=#{@apptmp}/sample_project", '-d') }.status }
+      assert_match(/is not a valid constant name/, err)
+      assert_equal before, Dir["#{@apptmp}/sample_project/**/*"].sort
     end
 
     it 'should destroy nothing when there is no app of that name' do

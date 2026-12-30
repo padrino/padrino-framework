@@ -444,7 +444,15 @@ describe 'ModelGenerator' do
       it 'should do nothing when there is none of that name' do
         %w[voucher voucher_codes].each do |name|
           out, = capture_io { generate(:model, name, "-r=#{@apptmp}/sample_project", '-d') }
-          assert_equal "There is no models/#{name}.rb to remove.", out.strip
+          assert_equal "There is no models/#{name}.rb to remove.", out.lines.last.strip
+          assert_equal @files, files
+        end
+      end
+
+      it 'should stop for a name that no model can have, also when it leads to a file' do
+        ['../app/app', ''].each do |name|
+          _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:model, name, "-r=#{@apptmp}/sample_project", '-d') }.status }
+          assert_match(/is not a valid constant name/, err)
           assert_equal @files, files
         end
       end
