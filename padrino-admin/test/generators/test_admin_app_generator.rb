@@ -737,7 +737,7 @@ describe 'AdminAppGenerator' do
           capture_io { generate(:admin_app, '-m=User', '--destroy', "--root=#{project}") }
           assert_empty(Dir["#{project}/{admin,public/admin}/**/*"].select { |path| File.file?(path) })
           assert_no_file_exists "#{project}/db/seeds.rb"
-          seeds = "User.create(login: 'ann')"
+          seeds = "User.create(login: 'ann')\nputs 'Account has been successfully created, now you can login with:'\n"
           File.write("#{project}/db/seeds.rb", seeds)
           capture_io do # again: nothing is left to remove, and the project's own seeds stay
             generate(:admin_app, '-m=User', '--destroy', "--root=#{project}")
