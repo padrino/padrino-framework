@@ -450,11 +450,16 @@ describe 'ModelGenerator' do
       end
 
       it 'should stop for a name that no model can have, also when it leads to a file' do
-        ['../app/app', ''].each do |name|
-          _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:model, name, "-r=#{@apptmp}/sample_project", '-d') }.status }
-          assert_match(/is not a valid constant name/, err)
-          assert_equal @files, files
+        outside = "#{@apptmp}/outside.rb"
+        File.write(outside, '')
+        ['../app/app', 'foo/../../app/app', 'foo/../../../outside', 'foo/2', ''].each do |name|
+          ['-d', '-s'].each do |option| # nor is anything written there
+            _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:model, name, "-r=#{@apptmp}/sample_project", option) }.status }
+            assert_match(/is not a valid constant name/, err)
+            assert_equal @files, files
+          end
         end
+        assert_file_exists(outside)
       end
     end
 

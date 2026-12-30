@@ -489,6 +489,7 @@ module Padrino
       #
       def already_exists?(name, project_name = nil)
         project_name = project_name ? (Object.const_get(project_name) rescue nil) : nil
+        name.split('::').each { |part| Object.const_defined?(part) unless part.empty? } # Ruby stops looking at the first one that is missing
         Object.const_defined?(name) || project_name&.const_defined?(name)
       rescue ::NameError => e
         # Only Ruby's rejection of the name itself; a NameError from code that autoloading runs is a real error.
@@ -500,9 +501,9 @@ module Padrino
       # Tells whether a removal has something to start from: the main file of what it removes. Says so when it hasn't.
       #
       def exists_to_remove?(file)
-        return true if File.exist?(destination_root(file))
+        return true if File.file?(destination_root(file))
 
-        say "There is no #{file.delete_prefix('./')} to remove.", :yellow
+        say "There is no #{file.sub(%r{\A\.?/}, '')} to remove.", :yellow
         false
       end
 
