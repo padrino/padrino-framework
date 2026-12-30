@@ -788,22 +788,43 @@ describe 'Rendering' do
       skip if ENV['ERB_ENGINE'] == 'stdlib'
       { 'a proc' => ->(app) { app.set(:erb) { { engine_class: ::Erubi::Engine } } },
         'a Hash' => ->(app) { app.set :erb, engine_class: ::Erubi::Engine } }.each do |name, setting|
-        app = Sinatra.new(Padrino::Application) do
+        before = Sinatra.new(Padrino::Application) do
           setting.call(self)
           register Padrino::Helpers
-          get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
         end
-        assert_equal '<h1><b></h1>', Rack::MockRequest.new(app).get('/').body, name
+        after = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          setting.call(self)
+        end
+        subclass = Class.new(Sinatra.new(Padrino::Application) { register Padrino::Helpers }) { setting.call(self) }
+        [before, after, subclass].each_with_index do |app, index|
+          app.get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+          assert_equal '<h1><b></h1>', Rack::MockRequest.new(app).get('/').body, "#{name} #{index}"
+        end
       end
     end
 
-    it 'should keep the buffer that escapes when the app sets another' do
-      app = Sinatra.new(Padrino::Application) do
-        register Padrino::Helpers
-        set(:erb) { { bufval: "''.dup" } }
-        get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+    it 'should render with an ERB engine given to render as that engine does (Erubi)' do
+      skip if ENV['ERB_ENGINE'] == 'stdlib'
+      mock_app do
+        get('/') { render :erb, '<h1><%= "<b>" %></h1>', engine_class: ::Erubi::Engine }
       end
-      assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(app).get('/').body
+      assert_equal '<h1><b></h1>', get('/').body
+    end
+
+    { 'another buffer' => { bufval: "''.dup" }, 'no safe buffer' => { safe_buffer: false }, 'no engine class' => { engine_class: nil } }.each do |name, options|
+      it "should escape when the options for erb ask for #{name}" do
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+          get('/given') { render :erb, '<h1><%= "<b>" %></h1>', options }
+        end
+        by_hash = Class.new(app) { set :erb, options }
+        by_proc = Class.new(app) { set(:erb) { options } }
+        [[app, '/given'], [by_hash, '/'], [by_proc, '/']].each do |rack_app, path|
+          assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(rack_app).get(path).body
+        end
+      end
     end
 
     %i[escape escape_html].each do |option|

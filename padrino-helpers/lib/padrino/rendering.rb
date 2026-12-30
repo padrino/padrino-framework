@@ -73,8 +73,9 @@ module Padrino
         end
         included(app)
         engine_configurations.each do |engine, configs|
-          # Rendering puts these under the app's own options for ERB, however it gives them.
-          app.set engine, configs unless engine == :erb && app.respond_to?(:erb)
+          # Rendering puts Padrino's own options for ERB under those of the app, however it gives them.
+          next app.set(engine, configs) unless engine == :erb
+          app.set :erb, {} unless app.respond_to?(:erb)
         end
       end
 
@@ -194,8 +195,10 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
         engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
-        engine_options = safe_erb_options(engine_options) if engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
+        safe_erb = engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
+        engine_options = symbolize_erb_options(engine_options) if safe_erb
         options = engine_options.merge(options)
+        options = safe_erb_options(options) if safe_erb
 
         # extract generic options
         locals          = options.delete(:locals) || locals         || {}
@@ -400,16 +403,23 @@ module Padrino
       end
 
       ##
-      # Puts Padrino's options for ERB, which make it escape, under the app's: a proc, a method
-      # or a file with string keys can hold those, and would replace or hide Padrino's. An app's own
-      # engine_class goes without Padrino's options unless it's built on SafeErubi, which writes to a SafeBuffer.
+      # The app's options for ERB, which can come from a proc or from a file with string keys.
       #
-      def safe_erb_options(options)
+      def symbolize_erb_options(options)
         options = (options || {}).to_h { |key, value| [key.to_sym, value] }
         options[:layout_options] = options[:layout_options].to_h { |key, value| [key.to_sym, value] } if options[:layout_options]
+        options
+      end
+
+      ##
+      # Puts Padrino's options for ERB, which make it escape, under the given ones. An engine_class of
+      # the app goes without them unless it's built on SafeErubi, which writes to a SafeBuffer.
+      #
+      def safe_erb_options(options)
         return options if options[:engine_class] && defined?(SafeErubi) && !(options[:engine_class] <= Erubi::SafeBufferEnhancer)
-        padrino = Padrino::Rendering.engine_configurations[:erb]
-        padrino.merge(options, padrino.slice(:bufval))
+        Padrino::Rendering.engine_configurations[:erb].merge(options) do |key, ours, theirs|
+          theirs.nil? || %i[bufval safe_buffer].include?(key) ? ours : theirs
+        end
       end
 
       def content_type_symbol(type)
