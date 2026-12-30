@@ -1,2 +1,2 @@
 - FIX #2691 `form_for`, `fields_for` and `partial` leave the options and locals they're given as they are. With shared options (`OPTIONS = { builder: 'MyBuilder' }`), the second form was built with the default builder (@nesquena)
-- FIX #2691 `form_for` and `fields_for` work in a plain Sinatra app with `helpers Padrino::Helpers`, not only with `register`: they raised `undefined method 'default_builder'` (@nesquena)
+- FIX #2691 `form_for` and `fields_for` no longer raise `undefined method 'default_builder'` in a plain Sinatra app with `helpers Padrino::Helpers`. For a form whose block has markup in the template, use `register Padrino::Helpers` (@nesquena)
