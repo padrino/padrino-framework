@@ -125,6 +125,8 @@ module Padrino
         raise original
       ensure
         @loading = nil
+        @openings&.disable
+        unopened.clear
       end
     end
 
@@ -544,6 +546,30 @@ module Padrino
         concern.remove_instance_variable(ivar) if concern.instance_variable_defined?(ivar)
       end
       logger.devel "Reset concern #{constant_name(concern)}"
+    end
+
+    ##
+    # A module that stays is there before its file runs again, which it isn't as the server starts. What includes it
+    # has to wait as it does there, since +included+ blocks and the like come with the file: until one opens the
+    # module, it can't be included, extended or prepended.
+    #
+    module Reopened
+      private
+
+      %i[append_features extend_object prepend_features].each do |method|
+        define_method(method) do |base|
+          constant = Reloader.unopened[self]
+          raise ::NameError.new("uninitialized constant #{constant.path}", constant.name, receiver: constant.namespace) if constant
+          super(base)
+        end
+      end
+    end
+
+    # The modules that stay and that no file has opened yet in this reload.
+    #
+    # @private
+    def unopened
+      @unopened ||= {}.compare_by_identity
     end
 
     ##
@@ -1264,7 +1290,22 @@ module Padrino
         remove_from(constant.namespace, constant.name, constant.path, paths) unless gone[constant.namespace]
       end
 
-      staying.each { |constant| reset_concern(constant.value) if paths.include?(constant.file) && concern?(constant.value) }
+      staying.each do |constant|
+        next unless constant.named && paths.include?(constant.file)
+        reset_concern(constant.value) if concern?(constant.value)
+        reopen(constant) if modules && @loading
+      end
+    end
+
+    # Keeps a module that stays from being included until a file opens it again (see Reopened). One that its file assigns,
+    # as in <tt>Words ||= Module.new</tt>, is either a new one or never opened.
+    def reopen(constant)
+      return if ::Class === constant.value || constant.value.frozen? || constant_excluded?(constant.value)
+      code = File.file?(constant.file) ? File.read(constant.file, encoding: 'UTF-8').scrub : ''
+      return if /\b#{constant.name}\s*(?:\|\|)?=|\bconst_set\b/.match?(code)
+      module_call(constant.value, :singleton_class).prepend(Reopened)
+      unopened[constant.value] = constant
+      (@openings ||= TracePoint.new(:class) { |event| unopened.delete(event.self) }).enable
     end
 
     ##
@@ -1287,12 +1328,15 @@ module Padrino
     end
 
     # Whether the line that set the constant names it, as in +class HTTP+: not one such as <tt>mod.const_set(name, value)</tt>.
-    # Those of an extension in C have no line.
+    # Those of an extension in C have no line. The file has to name the module as well: a gem's macro can run such a line, as a
+    # string, in a class that calls it.
     def opened_by_file?(constant)
       file, line = module_call(constant.namespace, :const_source_location, constant.name, false)
       return constant.is_a?(Constant) && constant.named if file.nil?
-      (@opened ||= {}).fetch([file, line, constant.name]) do |key|
-        code = File.foreach(file, encoding: 'UTF-8').drop(line - 1).first.to_s.scrub if line.positive? && File.file?(file)
+      within = constant_name(constant.namespace) # the class itself would keep all it has from being collected
+      (@opened ||= {}).fetch([file, line, constant.name, within]) do |key|
+        lines = line.positive? && File.file?(file) ? File.foreach(file, encoding: 'UTF-8').map(&:scrub) : []
+        code = lines[line - 1] if lines.grep(/\b#{within.split('::').last}\b/).any?
         name = /(?:(?:::)?[[:upper:]]\w*::)*#{constant.name}\b/
         @opened[key] = /(?:\A|;)\s*(?:(?:class|module)\s+#{name}|(?:[\w:]+\s*,\s*)*#{name}\s*(?:,[^=]*)?(?:\|\|)?=|autoload\b[\s(]*:#{name})/.match?(code.to_s)
       end
@@ -1354,6 +1398,12 @@ module Padrino
     Autoload = Struct.new(:namespace, :name, :feature, :files)
     private_constant :Autoload
 
+    # Whether the module declared an autoload itself, with ActiveSupport's method: Ruby then names the file of that method.
+    def declared_by_itself?(namespace, file)
+      defined?(::ActiveSupport::Autoload) && ::ActiveSupport::Autoload === namespace &&
+        ::ActiveSupport::Autoload.instance_method(:autoload).source_location.first == file
+    end
+
     # What Ruby gives as the file of code in a string: before 3.3, it doesn't say which file evaluated it.
     EVALUATED = /\A\(eval(?: at (?<file>.+):\d+)?\)/.freeze
     private_constant :EVALUATED
@@ -1379,6 +1429,7 @@ module Padrino
         file = File.expand_path(file) if file == $PROGRAM_NAME # an application run as +ruby app.rb+
         file = file[EVALUATED, :file] || file if file
         if feature
+          file = module_call(::Object, :const_source_location, prefix.delete_suffix('::'), false)&.first || file if declared_by_itself?(namespace, file)
           # Ruby only knows the last file that said so, which can be this one (see #remove_from and #renew_autoloads).
           autoloads[path] = Autoload.new(namespace, name, feature, [*autoloads[path]&.files, file].uniq) unless file == __FILE__
           next

@@ -413,6 +413,30 @@ describe 'Reloading models and other dependencies' do
       refute_respond_to ReloaderWords, :word
     end
 
+    it 'should not keep a module for an autoload that it declares with ActiveSupport' do
+      begin
+        require 'active_support/dependencies/autoload'
+      rescue LoadError
+        skip 'ActiveSupport is not available'
+      end
+      line = "extend ActiveSupport::Autoload\n  autoload :Export, '#{write('services/reloader_export.rb', '')}'"
+      write('lib/reloader_words.rb', "module ReloaderWords\n  #{line}\n  (@runs ||= []) << 1\n  def self.runs; @runs; end\n  def self.word; 1; end\nend\n")
+      boot
+      edit_twice('old', 'new', 'newer') { assert_equal [1], ReloaderWords.runs }
+      edit('lib/reloader_words.rb', 'self.word', 'self.other')
+      reload
+      refute_respond_to ReloaderWords, :word
+    end
+
+    it "should not keep a class for a line of a gem's macro that sets a constant in it" do
+      with_gem('reloader_net_gem' => "module ReloaderMade\n  def made\n    class_eval <<-'CODE', __FILE__, __LINE__ + 1\n      KINDS = [:old]\n    CODE\n  end\nend\n") do
+        write('models/reloader_card.rb', "require 'reloader_net_gem'\nclass ReloaderCard\n  extend ReloaderMade\n  made\nend\n")
+        boot
+        card = ReloaderCard
+        edit_twice('old', 'new') { refute_same card, ReloaderCard }
+      end
+    end
+
     it "should not keep a class for what a gem's method sets in it" do
       with_gem('reloader_net_gem' => "module ReloaderMade\n  def made\n    const_set(:Made, Module.new)\n    mod = const_set(:Other, Module.new)\n    include(mod)\n  end\nend\n") do
         write('models/reloader_card.rb', "require 'reloader_net_gem'\nclass ReloaderCard\n  extend ReloaderMade\n  made\n  extend ReloaderMacro\n  macro :kinds\nend\n")
@@ -477,6 +501,82 @@ describe 'Reloading models and other dependencies' do
       edit('lib/reloader_z_marks.rb', 'old', 'new')
       reload
       assert_equal 'new', get('/mark').body
+    end
+
+    # A concern of models/concerns loads after the models that include it, which wait for it as the server starts.
+    describe 'and that a model includes ahead of their file' do
+      before do
+        write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+        write('models/reloader_card.rb', "class ReloaderCard\n  include ReloaderNet::Marked\nend\n")
+        write('models/reloader_client.rb', "class ReloaderClient\n  extend ReloaderExtra\nend\n")
+        write('models/reloader_word.rb', "class ReloaderWord\n  prepend ReloaderAhead\nend\n")
+        write('models/concerns/reloader_net/marked.rb', "module ReloaderNet\n  module Marked\n    def self.included(base); base.define_singleton_method(:mark) { \"\#{name} old\" }; end\n  end\nend\n")
+        write('models/concerns/reloader_extra.rb', "module ReloaderExtra\n  def self.extended(base); base.define_singleton_method(:extra) { 'old' }; end\nend\n")
+        write('models/concerns/reloader_ahead.rb', "module ReloaderAhead\n  def self.prepended(base); base.define_singleton_method(:ahead) { 'old' }; end\nend\n")
+        write('steady/reloader_row.rb', "class ReloaderRow\n  include ReloaderNet::Marked\n  extend ReloaderExtra\n  prepend ReloaderAhead\nend\n")
+        Padrino::Reloader.exclude << "#{@dir}/steady"
+        boot
+        in_project { require "#{@dir}/steady/reloader_row" }
+      end
+
+      def marks
+        [ReloaderCard.mark, ReloaderClient.extra, ReloaderWord.ahead]
+      end
+
+      it 'should run their hooks for it, whatever is edited' do
+        edit('models/reloader_order.rb', 'old', 'new')
+        reload
+        assert_equal ['ReloaderCard old', 'old', 'old'], marks
+        %w[reloader_net/marked reloader_extra reloader_ahead].each { |name| edit("models/concerns/#{name}.rb", 'old', 'new') }
+        reload
+        assert_equal ['ReloaderCard new', 'new', 'new'], marks
+        assert_equal 'ReloaderRow old', ReloaderRow.mark
+      end
+
+      it 'should run the block of a concern for it' do
+        begin
+          require 'active_support/concern'
+        rescue LoadError
+          skip 'ActiveSupport is not available'
+        end
+        write('models/concerns/reloader_named.rb', "module ReloaderNamed\n  extend ActiveSupport::Concern\n  included { def self.named; 'old'; end }\nend\n")
+        write('models/reloader_rate.rb', "class ReloaderRate\n  include ReloaderNamed\nend\n")
+        reload
+        ReloaderRow.include ReloaderNamed
+        edit('models/reloader_order.rb', 'old', 'new')
+        reload
+        assert_equal 'old', ReloaderRate.named
+        edit('models/concerns/reloader_named.rb', 'old', 'new')
+        reload
+        assert_equal %w[new old], [ReloaderRate.named, ReloaderRow.named]
+      end
+
+      it 'should show what is wrong with the file, until it is repaired' do
+        edit('models/concerns/reloader_net/marked.rb', 'module Marked', "module Marked\n    includes")
+        2.times { capture_io { assert_match(/includes/, assert_raises(NameError) { reload }.message) } }
+        edit('models/concerns/reloader_net/marked.rb', "\n    includes", '')
+        reload
+        assert_equal 'ReloaderCard old', ReloaderCard.mark
+      end
+
+      it 'should include one that no file opens again once they are loaded' do
+        File.delete("#{@dir}/models/concerns/reloader_extra.rb")
+        File.delete("#{@dir}/models/reloader_client.rb")
+        reload
+        assert_same ReloaderExtra, Class.new { extend ReloaderExtra }.singleton_class.included_modules.first
+      end
+    end
+
+    it 'should include one that its file assigns' do
+      write('models/reloader_order.rb', "class ReloaderOrder\n  def label; 'old'; end\nend\n")
+      write('models/reloader_words.rb', "ReloaderWords ||= Module.new\nmodule ReloaderNet; end\nclass ReloaderCard; include ReloaderWords; end\n")
+      Padrino::Reloader.exclude << "#{@dir}/steady"
+      write('steady/reloader_row.rb', "class ReloaderRow; include ReloaderWords; end\n")
+      boot
+      in_project { require "#{@dir}/steady/reloader_row" }
+      edit('models/reloader_order.rb', 'old', 'new')
+      reload
+      assert_includes ReloaderCard.included_modules, ReloaderWords
     end
 
     it 'should replace the classes that applications inherit from' do
