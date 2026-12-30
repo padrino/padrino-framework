@@ -43,12 +43,16 @@ module Padrino
         end
 
         ##
-        # Returns the admin UI version recorded for this admin app in .components, or nil for legacy admins.
-        # An admin that is being generated has it ahead of its record.
+        # Returns the admin UI version of this admin app, or nil for legacy admins: the one recorded in .components, or
+        # the one its app.rb shows, as for a folder that was renamed. One that is being generated has it ahead of both.
         #
         def admin_ui(app_name = nil)
           return @admin_ui if @admin_ui && app_name.nil?
 
+          recorded_admin_ui(app_name) || (CURRENT_ADMIN_UI if line_in_file?(destination_root(admin_ui_key(app_name), 'app.rb'), /^[^#\n]*\bPadrino::Admin::Pages\b/))
+        end
+
+        def recorded_admin_ui(app_name)
           components = destination_root('.components')
           return nil unless File.file?(components)
 

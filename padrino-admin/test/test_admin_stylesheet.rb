@@ -3,7 +3,7 @@ require_relative 'helper'
 describe 'The style sheet of the new admin' do
   before do
     @folder = File.expand_path('../lib/padrino-admin/generators/templates/v2/assets/stylesheets', __dir__)
-    @bootstrap, @application = %w[bootstrap.min application].map { |name| File.read("#{@folder}/#{name}.css") }
+    @bootstrap, @application = %w[bootstrap.min application].map { |name| File.read("#{@folder}/#{name}.css", encoding: 'UTF-8') }
   end
 
   it 'should have both themes in one value for every colour that Bootstrap changes in the dark one' do

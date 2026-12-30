@@ -8,9 +8,12 @@
   put :update, map: '/profile' do
     @page_title = pat(:your_account)
     @record = <%= @model_name %>.find_by_id(current_account.id) || current_account
-    raw = params[:<%= @model_singular %>]
+    raw = params[:<%= @model_param %>]
     permitted = raw.is_a?(Hash) ? raw.slice('name', 'surname', 'email', 'password', 'password_confirmation').select { |_, value| value.is_a?(String) } : {}
     permitted.select! { |field, _| @record.respond_to?("#{field}=") }
+    # An email that nobody changed on the page can be an older one than the account has by now.
+    changed = admin_changed_fields
+    permitted.delete('email') if changed && !changed.include?('<%= @model_param %>[email]')
 
     changing_email = permitted.key?('email') && permitted['email'].to_s != @record.email.to_s
     changing_password = !permitted['password'].to_s.empty? || !permitted['password_confirmation'].to_s.empty?

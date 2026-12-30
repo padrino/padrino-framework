@@ -52,8 +52,9 @@ module Padrino
           @admin_path = options[:admin_name].underscore
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
-          uses_new_ui = admin_ui == CURRENT_ADMIN_UI || (first_install && !options[:destroy])
+          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::(?:AccessControl|Pages)\b/)
+          @admin_ui = admin_ui # app.rb, which can tell, is the first file that a removal takes
+          uses_new_ui = @admin_ui == CURRENT_ADMIN_UI || (first_install && !options[:destroy])
 
           # New admins have ERB pages, whatever the project renders with.
           default_ext = options[:destroy] && admin_ui != CURRENT_ADMIN_UI ? fetch_component_choice(:admin_renderer) : ('erb' if uses_new_ui)
@@ -73,7 +74,9 @@ module Padrino
           # Setup Admin Model
           @model_name     = options[:admin_model].classify
           @model_singular = @model_name.underscore
-          @model_plural   = @model_singular.pluralize
+          @model_word     = @model_singular[%r{[^/]*\z}] # its pages go without the namespace, as those of any model
+          @model_param    = @model_singular.tr('/', '_')
+          @model_plural   = @model_word.pluralize
           model_path      = destination_root('models', "#{@model_singular}.rb")
           stop_for_sessions_page(@model_name, @model_plural) unless options[:destroy]
           # An existing model is reused: the model generator would refuse it and exit 1.
@@ -220,7 +223,7 @@ module Padrino
 
           # Destroy account only if not logged in: the page template checks it, a project's own copy may not.
           controller_after = File.binread(controller) if File.exist?(controller)
-          gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
+          gsub_file controller, "if #{@model_word}.destroy", "if #{@model_word} != current_account && #{@model_word}.destroy" if controller_after != controller_before
 
           instructions = []
           instructions << "Run 'bundle'"

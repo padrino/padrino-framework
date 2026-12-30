@@ -525,6 +525,18 @@ describe 'AdminPageGenerator' do
         Class.new.tap { |klass| klass.define_singleton_method(:to_s) { name } }
       end
 
+      it 'should have a form that Ruby reads for a column with an apostrophe in its name' do
+        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+        columns = [Padrino::Admin::Generators::Orm::Column.new(:"it's", :datetime)]
+        page = Padrino::Generators::AdminPage.new(['friend'], root: "#{@apptmp}/sample_project")
+        page.default_orm = Padrino::Admin::Generators::PageModel.new('friend', :sequel, columns, [{ name: :"it's", field_type: :datetime_local_field }])
+        capture_io { page.invoke_all }
+        form = File.read("#{@apptmp}/sample_project/admin/views/friends/_form.erb")
+        assert_includes form, %('aria-describedby' => "friend_it's_hint")
+        form.scan(/<%=? (.*?) %>/).flatten.grep(/it's/).each { |code| RubyVM::InstructionSequence.compile(code) } if RUBY_ENGINE == 'ruby'
+      end
+
       it 'should match the Active Record column type' do
         types = %i[string text integer float decimal date datetime timestamptz time boolean binary]
         expected = [[:text_field], [:text_area], [:number_field], [:number_field, 'any'], [:number_field, 'any'], [:date_field],
@@ -1039,7 +1051,14 @@ describe 'AdminPageGenerator' do
         assert_match_in_file 'list-menu-popover', "#{project}/staff_panel/views/friends/index.erb"
         assert_no_match_in_file 'admin_list_cell', "#{project}/staff_panel/views/friends/index.erb"
 
+        # An admin whose folder got another name has no entry either, but registers the pages of a new one
+        FileUtils.cp_r("#{project}/admin", "#{project}/office")
+        FileUtils.rm_rf("#{project}/office/views/friends")
+        capture_io { generate(:admin_page, 'friend', '-a=Office', '-e=erb', "--root=#{project}") }
+        assert_match_in_file 'admin_list_cell', "#{project}/office/views/friends/index.erb"
+
         # Hand-edited capitalized/string map entry selects v2 for StaffPanel only, leaving admin legacy
+        File.write("#{project}/admin/app.rb", File.read("#{project}/admin/app.rb").sub(/^ *register Padrino::Admin::Pages\n/, ''))
         config = YAML.load_file(components_path)
         config[:admin_ui] = { 'StaffPanel' => '2' }
         File.write(components_path, config.to_yaml)

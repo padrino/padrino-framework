@@ -101,6 +101,18 @@ describe 'AdminAppGenerator' do
           end
         end
 
+        it 'should give a model with a namespace pages under its own name' do
+          admin('-m=Shop::Member')
+          controller = File.read("#{@project}/admin/controllers/members.rb")
+          profile = %w[controllers/profile.rb views/profile/edit.erb].map { |file| File.read("#{@project}/admin/#{file}") }.join
+          assert_includes File.read("#{@project}/admin/app.rb"), "role.project_module :members, '/members'\n"
+          assert_includes controller, 'params[:shop_member]'
+          assert_includes profile, 'params[:shop_member]'
+          assert_includes profile, "'shop_member[email]'"
+          assert_includes profile, 'as: :shop_member,'
+          refute_match(/shop.member(?!\]|\[|,)/, profile)
+        end
+
         it 'should find a shared model with a namespace' do
           2.times { |index| FileUtils.mkdir_p("#{@project}/admin#{index}") }
           2.times { |index| File.write("#{@project}/admin#{index}/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Shop::Member'\n") }
@@ -763,24 +775,28 @@ describe 'AdminAppGenerator' do
         capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, '-e=liquid', "--root=#{@apptmp}/sample_project") }.status }
         assert_nil YAML.load_file(components_path)[:admin_ui]
 
-        capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
-        config = YAML.load_file(components_path)
-        config.delete(:admin_ui)
-        File.write(components_path, config.to_yaml)
-
+        capture_io { generate_legacy_admin("#{@apptmp}/sample_project") }
         Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_app, '--destroy', "--root=#{@apptmp}/sample_project") }
         assert_nil YAML.load_file(components_path)[:admin_ui]
       end
 
+      it 'should know a new admin without its record, as after its folder got another name' do
+        capture_io { generate(:project, 'sample_project', '-e=haml', "--root=#{@apptmp}", '-d=sequel') }
+        project = "#{@apptmp}/sample_project"
+        capture_io { generate(:admin_app, "--root=#{project}") }
+        config = YAML.load_file("#{project}/.components")
+        config.delete(:admin_ui)
+        File.write("#{project}/.components", config.to_yaml)
+        capture_io { generate(:admin_app, '--destroy', "--root=#{project}") }
+        assert_empty(Dir["#{project}/admin/**/*"].select { |file| File.file?(file) })
+      end
+
       it 'should keep a legacy admin without admin_ui on legacy templates when g admin runs again' do
         capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
         project = "#{@apptmp}/sample_project"
-        capture_io { generate(:admin_app, "--root=#{project}") }
+        capture_io { generate_legacy_admin(project) }
         components_path = "#{project}/.components"
-        config = YAML.load_file(components_path)
-        config.delete(:admin_ui)
-        File.write(components_path, config.to_yaml)
         File.delete("#{project}/admin/views/layouts/application.erb")
 
         Thor::LineEditor.stubs(:readline).returns(nil)

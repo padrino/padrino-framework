@@ -4,15 +4,15 @@
 </div>
 
 <%% messages = { password_confirmation: pat(:passwords_differ), 'current_password' => @current_password_error }.compact %>
-<%% form_for @record, url(:profile, :update), as: :<%= @model_singular %>, method: :put, class: 'admin-form', 'data-unsaved' => '', 'data-sent' => admin_sent_fields do |f| %>
-  <%%= admin_field_error_summary(f, :<%= @model_singular %>, fields + %i[password password_confirmation], messages) %>
+<%% form_for @record, url(:profile, :update), as: :<%= @model_param %>, method: :put, class: 'admin-form', 'data-unsaved' => '', 'data-sent' => admin_sent_fields do |f| %>
+  <%%= admin_field_error_summary(f, :<%= @model_word %>, fields + %i[password password_confirmation], messages) %>
   <div class="card">
     <div class="card-body">
       <div class="row">
         <%% { name: 'given-name', surname: 'family-name', email: 'email' }.each do |field, autocomplete| %>
           <%% next unless fields.include?(field) %>
           <div class="mb-3<%%= ' col-sm-6' unless field == :email %>">
-            <%%= f.label field, caption: admin_field_caption(f, :<%= @model_singular %>, field), class: 'form-label' %>
+            <%%= f.label field, caption: admin_field_caption(f, :<%= @model_word %>, field), class: 'form-label' %>
             <%%= f.text_field field, admin_field_options(f, field, class: 'form-control', dir: 'auto', autocomplete: autocomplete, inputmode: ('email' if field == :email)) %>
             <%%= admin_field_error(f, field) %>
           </div>

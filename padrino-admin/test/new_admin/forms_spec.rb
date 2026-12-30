@@ -385,6 +385,15 @@ describe 'A form' do
     end
   end
 
+  it 'keeps a value whose field shows a text that its column does not read, as that of an interval' do
+    add :parcels, title: 'P', ref: 'an hour'
+    Parcel.any_instance.stubs(:ref).returns(3600)
+    form = visit('/admin/parcels/edit/1').at_css('form.admin-form')
+    assert_equal '3600', form.at_css('[name="parcel[ref]"]')['value']
+    assert_equal 302, browser.post(form['action'], URI.encode_www_form(fields(form))).status, problems.inspect
+    assert_equal 'an hour', row('parcels', 1)['ref']
+  end
+
   # The edit form of a page after an action of the project's own refused a save.
   def refused_page(own, typed)
     add :teams, title: 'T'

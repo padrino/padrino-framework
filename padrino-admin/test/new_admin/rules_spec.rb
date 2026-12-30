@@ -576,6 +576,27 @@ describe 'What an account may see and set' do
     SampleProject::Admin.remove_instance_variable(:@current_account_from)
   end
 
+  it 'refuses a form without its token, but for a route that opts out' do
+    browser.post('/admin/raw/create', team: { title: 'x' })
+    assert_equal 403, browser.last_response.status
+    assert_includes shown.at_css('title').text, 'expired'
+    assert_equal ['hooked', 200], [browser.post('/admin/raw/hook').body, browser.last_response.status]
+  end
+
+  it 'leaves the email alone on the account page when nobody changed it there' do
+    token = visit('/admin/profile', 'viewer').at_css('[name=authenticity_token]')['value']
+    save = lambda do |email, **more|
+      browser('viewer').put('/admin/profile', { account: { name: 'New', email: email }, authenticity_token: token, **more })
+      [browser('viewer').last_response.status, *stored("SELECT name, email FROM accounts WHERE role = 'viewer'").first]
+    end
+    assert_equal [302, 'New', 'viewer@example.com'], save['older@example.com', changed_fields: '["account[name]"]']
+    run_sql "UPDATE accounts SET name = 'Viewer' WHERE role = 'viewer'"
+    assert_equal [200, 'Viewer', 'viewer@example.com'], save['other@example.com', changed_fields: '["account[name]","account[email]"]']
+    assert_equal [200, 'Viewer', 'viewer@example.com'], save['other@example.com']
+    browser('viewer').put('/admin/profile?account[email]=other@example.com', { authenticity_token: token, changed_fields: '[]' })
+    assert_equal [['viewer@example.com']], stored("SELECT email FROM accounts WHERE role = 'viewer'").map(&:to_a)
+  end
+
   it 'asks the browser to keep no page of someone who is signed in, and those with a form until signing out' do
     kept = ->(*paths) { paths.map { |path| browser.get(path)['Cache-Control'] }.uniq }
     assert_equal ['no-store'], kept.call('/admin/', '/admin/accounts', '/admin/accounts/show/1', '/admin/accounts/delete/2', '/admin/nowhere', '/admin/broken')

@@ -150,8 +150,11 @@ module Padrino
           return typed.empty? && blank && info.optional?(column) if Records.new?(record)
           return typed.empty? if blank
 
+          # Such as an interval, whose field shows the seconds, which its column doesn't read. The text of a time can lack its fraction.
+          return !info.time?(column) && value.to_s == typed unless value.is_a?(String)
+
           # A browser sends a line break as two characters.
-          value.is_a?(String) && admin_safe_text(admin_text_of_bytes(value)).gsub(/\r\n?/, "\n") == typed.gsub(/\r\n?/, "\n")
+          admin_safe_text(admin_text_of_bytes(value)).gsub(/\r\n?/, "\n") == typed.gsub(/\r\n?/, "\n")
         end
 
         # What to set for the +typed+ text of a field, or :keep for what the record has. What is wrong with the text goes
