@@ -33,7 +33,7 @@ module Padrino
         return unless options[:safe_buffer]
         options[:trim] = '<>' if options[:trim] != false && (options[:trim].nil? || options[:trim] == true)
 
-        @engine = SafeERB.new(data, trim_mode: options[:trim], eoutvar: @outvar)
+        @engine = SafeERB.new(data, trim_mode: options[:trim] || nil, eoutvar: @outvar)
       end
 
       def precompiled_preamble(locals)

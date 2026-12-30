@@ -1093,6 +1093,12 @@ describe 'Rendering' do
       end
     end
 
+    it 'should not warn about trim: false when erubi is missing' do
+      prelude = "require 'stringio'\n$stderr = StringIO.new\n"
+      check = "exit 1 if $stderr.string.include?('trim mode')\n"
+      assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, prelude: prelude, setting: 'set :erb, trim: false', check: check)
+    end
+
     [false, true].each do |without_erubi|
       engine = without_erubi ? "Ruby's ERB" : 'Erubi'
 
