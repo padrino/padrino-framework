@@ -81,6 +81,17 @@ module Padrino
             path: admin_page_path(page, :index) }
         end
 
+        ##
+        # Whether the request is a form whose token is old or missing, while the app has +report_csrf_failure+ on. Never
+        # for a route with <tt>csrf_protection: false</tt>.
+        #
+        def admin_form_expired?
+          return false unless request.env['protection.csrf.failed']
+
+          option = request.route_obj&.condition_options&.assoc(:csrf_protection)
+          option.nil? || option.last ? true : false
+        end
+
         private
 
         def admin_link_child(model, record)

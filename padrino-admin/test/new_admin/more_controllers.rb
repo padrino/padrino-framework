@@ -40,7 +40,9 @@ SampleProject::Admin.controllers(:raw) do
   post(:create) { admin_save(Team.new, params[:team]).to_s }
   put(:renew, map: '/raw/sales/:id') { admin_save(admin_find(Sale, params[:id]), params[:sale]).to_s }
   post(:change_many) { admin_change(Sale, params)[:success] ? 'changed' : 'refused' }
-  post(:hook, csrf_protection: false) { 'hooked' }
+  post(:hook, csrf_protection: false) { params[:closed] ? halt(403) : 'hooked' }
+  before(:moved) { redirect '/moved' }
+  post(:moved) { 'moved' }
   post(:named, map: '/raw/named/create') { admin_save(Team.new, params[:team], true, [:title]).to_s }
 end
 MORE_PAGES.replace(%w[dispatch reminders back/office enclosures tours stamps].to_h { |name| [name, SampleProject::Admin.admin_pages.delete(name)] })

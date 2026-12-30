@@ -44,12 +44,17 @@ module Padrino
 
         ##
         # Returns the admin UI version of this admin app, or nil for legacy admins: the one recorded in .components, or
-        # the one its app.rb shows, as for a folder that was renamed. One that is being generated has it ahead of both.
+        # the one its files show, as for a folder that was renamed. One that is being generated has it ahead of both.
         #
         def admin_ui(app_name = nil)
           return @admin_ui if @admin_ui && app_name.nil?
 
-          recorded_admin_ui(app_name) || (CURRENT_ADMIN_UI if line_in_file?(destination_root(admin_ui_key(app_name), 'app.rb'), /^[^#\n]*\bPadrino::Admin::Pages\b/))
+          recorded_admin_ui(app_name) || (CURRENT_ADMIN_UI if new_admin_files?(destination_root(admin_ui_key(app_name))))
+        end
+
+        # An older admin can register Padrino::Admin::Pages too, but has no templates for the pages of a new one.
+        def new_admin_files?(folder)
+          line_in_file?("#{folder}/app.rb", /^[^#\n]*\bPadrino::Admin::Pages\b/) && File.file?("#{folder}/views/shared/_tools.erb")
         end
 
         def recorded_admin_ui(app_name)

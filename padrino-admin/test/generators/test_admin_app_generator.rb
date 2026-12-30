@@ -112,6 +112,7 @@ describe 'AdminAppGenerator' do
           assert_includes profile, "'shop_member[email]'"
           assert_includes profile, 'as: :shop_member,'
           refute_match(/shop.member(?!\]|\[|,)/, profile)
+          refute_includes profile, 'shop/member'
         end
 
         it 'should find a shared model with a namespace' do

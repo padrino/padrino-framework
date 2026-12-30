@@ -580,11 +580,14 @@ describe 'What an account may see and set' do
     browser.post('/admin/raw/create', team: { title: 'x' })
     assert_equal 403, browser.last_response.status
     assert_includes shown.at_css('title').text, 'expired'
+    assert_equal 403, browser.post('/admin/raw/moved').status, 'ahead of the filters of a controller'
     assert_equal ['hooked', 200], [browser.post('/admin/raw/hook').body, browser.last_response.status]
+    browser.post('/admin/raw/hook', closed: 1)
+    refute_includes shown.at_css('title').text, 'expired'
   end
 
   it 'refuses a form without its token for the route of an extension' do
-    SampleProject::Admin.disable :report_csrf_failure # as it is when app.rb runs for the first time
+    SampleProject::Admin.disable :report_csrf_failure # as it is when app.rb runs for the first time, up to that line
     SampleProject::Admin.reload!
     browser.post('/admin/raw/import')
     assert_equal 403, browser.last_response.status
