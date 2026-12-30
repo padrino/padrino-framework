@@ -2748,6 +2748,17 @@ describe 'PadrinoCache' do
       assert_equal '1', body
     end
 
+    it 'should notice the token of a session that is a plain Hash' do
+      mock_app do
+        register Padrino::Cache
+        enable :caching
+        set :cache, Padrino::Cache.new(:LRUHash)
+        get('/', cache: true) { env['rack.session'][:csrf] }
+      end
+      tokens = %w[a b].map { |letter| letter * 43 }
+      assert_equal(tokens, tokens.map { |token| get('/', {}, 'rack.session' => { csrf: token }) && body })
+    end
+
     it 'should cache a fragment in an app with the fragment helper only' do
       mock_app do
         helpers Padrino::Cache::Helpers::Fragment

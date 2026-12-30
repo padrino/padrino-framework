@@ -260,7 +260,8 @@ are shared between all code which accesses the cache using the same key.
 === Forms
 
 A form's CSRF token works only for the visitor it was written for, so a page or fragment that holds one is
-sent but not stored: it is built again for each request, and the log names the route or the line once.
+sent but not stored: it is built again for each request, and the log names the page's route, or the
+fragment's line and route, once.
 With <tt>csrf_meta_tags</tt> in a layout, that goes for every page in the layout. To keep such a page
 fast, leave <tt>cache: true</tt> off its route and cache the parts without the form as fragments:
 
