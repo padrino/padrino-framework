@@ -2630,6 +2630,7 @@ describe 'PadrinoCache' do
       'csrf_token in a URL' => -> { %(<a href="#{url(:save, authenticity_token: csrf_token)}">) },
       'csrf_token' => -> { %(<p data-token="#{csrf_token}">é</p>) },
       'an ERB template' => -> { render(:erb, '<h1>é</h1><%= csrf_meta_tags %>', layout: false) },
+      'a list of buttons' => -> { %w[a b].map { |name| button_to(name, '/save') } },
       'content_for' => lambda {
         content_for(:side) { csrf_token_field }
         yield_content(:side)
@@ -2683,8 +2684,21 @@ describe 'PadrinoCache' do
       assert_nil headers['Set-Cookie']
     end
 
+    it 'should store a page that uses the session in an app without a token' do
+      protected_app do
+        disable :protection, :protect_from_csrf
+        get('/named', cache: true) do
+          session[:name] = 'Ann'
+          params[:n]
+        end
+      end
+      get '/named?n=1'
+      get '/named?n=2'
+      assert_equal '1', body
+    end
+
     it 'should cache a fragment that is not text' do
-      protected_app { get('/list') { cache('list') { [csrf_token, params[:n]].drop(1) } } }
+      protected_app { get('/list') { cache('list') { [csrf_token, params[:n], 5].drop(1) }.first } }
       get '/list?n=1'
       get '/list?n=2'
       assert_equal '1', body
@@ -2726,12 +2740,17 @@ describe 'PadrinoCache' do
       protected_app(log) do
         get('/warned-page/:id', cache: true) { csrf_token_field }
         get('/warned-part/:id') { cache("part-#{params[:id]}") { csrf_token_field } }
+        %w[/warned-erb /warned-erb-2].each do |path|
+          get(path) { render(:erb, '<% cache(request.path_info) do %><%= csrf_token_field %><% end %>', layout: false) }
+        end
       end
-      3.times { |i| %w[page part].each { |kind| get "/warned-#{kind}/#{i}" } }
-      page, part, *rest = log.string.lines.grep(/WARN/)
+      3.times { |i| %W[page/#{i} part/#{i} erb erb-2].each { |path| get "/warned-#{path}" } }
+      page, part, erb, second_erb, *rest = log.string.lines.grep(/WARN/)
       assert_empty rest
       assert_match(%r{GET "/warned-page/:id" of .*CSRF token}, page)
-      assert_match(/fragment "part-0" \(#{Regexp.escape(__FILE__)}:\d+\).*CSRF token/, part)
+      assert_match(%r{fragment at #{Regexp.escape(__FILE__)}:\d+ in GET /warned-part/:id: .*CSRF token}, part)
+      assert_match(%r{in GET /warned-erb: }, erb)
+      assert_match(%r{in GET /warned-erb-2: }, second_erb)
     end
   end
 end

@@ -183,7 +183,7 @@ module Padrino
           began_at = Time.now
           route_cache_key = page_cache_key
           return unless route_cache_key
-          return unless cacheable_for_everyone?(@_response_buffer, "#{@route.verb} #{@route.original_path.inspect} of #{settings}")
+          return unless cacheable_for_everyone?(@_response_buffer) { "#{@route.verb} #{@route.original_path.inspect} of #{settings}" }
 
           content = {
             body: @_response_buffer.dup,

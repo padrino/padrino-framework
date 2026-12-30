@@ -1,4 +1,4 @@
-require 'padrino-cache/helpers/shared_content'
+require 'padrino-cache/helpers/page'
 
 module Padrino
   module Cache
@@ -61,7 +61,7 @@ module Padrino
               logger.bench 'GET Fragment', began_at, key.to_s if defined?(logger) && logger.respond_to?(:bench) && logger.debug?
             else
               value = capture_html(&block)
-              if cacheable_for_everyone?(value, "the fragment #{key.to_s.inspect}", block)
+              if cacheable_for_everyone?(value) { fragment_place(block) }
                 settings.cache.store(key.to_s, value, opts)
                 logger.bench 'SET Fragment', began_at, key.to_s if defined?(logger) && logger.respond_to?(:bench) && logger.debug?
               end
@@ -70,6 +70,13 @@ module Padrino
             value = capture_html(&block)
           end
           concat_content(value)
+        end
+
+        private
+
+        # The line and the route's pattern tell fragments apart in the log. Their keys can hold a visitor's data.
+        def fragment_place(block)
+          "the fragment at #{[block.source_location&.join(':'), env['sinatra.route']].compact.join(' in ')}"
         end
       end
     end

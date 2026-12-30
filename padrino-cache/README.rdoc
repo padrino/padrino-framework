@@ -270,7 +270,7 @@ fast, leave <tt>cache: true</tt> off its route and cache the parts without the f
 
 Nothing else that differs between visitors is noticed, such as a user's name, a flash message or a
 token you make with <tt>Rack::Protection::AuthenticityToken.token</tt>: keep it out of cached pages and
-fragments.
+fragments. Don't keep a form with <tt>cache_object</tt> either.
 
 == Caching Store
 
