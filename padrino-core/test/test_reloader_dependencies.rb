@@ -1702,7 +1702,7 @@ describe 'Reloading models and other dependencies' do
 
     it 'should stop the start when the file that mounts an application comes ahead of the one that defines it' do
       write('lib/reloader_a.rb', "Padrino.mount('ReloaderApi').to('/api')\n")
-      write('lib/reloader_api.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\nend\n")
+      write('lib/shop/reloader_api.rb', "class ReloaderApi < Padrino::Application\n  set :reload, true\nend\n")
       capture_io { assert_match(/'ReloaderApi'/, assert_raises(Padrino::Mounter::MounterException) { boot }.message) }
     end
 
@@ -2177,7 +2177,7 @@ describe 'Reloading models and other dependencies' do
     it 'should run a file once whose code another one calls while it waits' do
       $reloader_runs = 0
       write('lib/box.rb', "$reloader_runs += 1\nmodule ReloaderBox; def self.add; ReloaderZed.name; end; end\n")
-      write('lib/part.rb', "require '#{@dir}/lib/box'\nReloaderBox.add\nclass ReloaderPart; end\n")
+      write('lib/box/part.rb', "require '#{@dir}/lib/box'\nReloaderBox.add\nclass ReloaderPart; end\n")
       write('models/zed.rb', "class ReloaderZed; end\n")
       start
       assert_equal 1, $reloader_runs
@@ -2453,7 +2453,7 @@ describe 'Reloading models and other dependencies' do
       it 'should show the error of code that raises a NameError itself, or calls a number' do
         start_with("$reloader_rates = { low: 'low' }")
         write('lib/reports.rb', "raise NameError, 'mine'\n")
-        assert_equal 'mine', assert_raises(NameError) { visit('/order') }.message
+        assert_match(/\Amine$/, assert_raises(NameError) { visit('/order') }.message) # Ruby 3.1 adds the line of code
         write('lib/reports.rb', "1.label\n")
         assert_match(/label/, assert_raises(NoMethodError) { visit('/order') }.message)
       end
@@ -2643,7 +2643,7 @@ describe 'Reloading models and other dependencies' do
         write('models/zearly.rb', "Class.new.new.typo\n")
         assert_equal :typo, assert_raises(NoMethodError) { visit('/order') }.name
         write('models/zearly.rb', "raise NameError, 'its own'\n")
-        assert_equal 'its own', assert_raises(NameError) { visit('/order') }.message
+        assert_match(/\Aits own$/, assert_raises(NameError) { visit('/order') }.message)
       end
 
       it 'should load none of them itself at the start, where it could not tell which run again' do
@@ -2986,20 +2986,20 @@ describe 'Reloading models and other dependencies' do
 
       it 'should show the error of a class, not the one that a file raises without it, and log the others' do
         write('lib/reloader_box.rb', "$reloader_boxes = {}\n")
-        write('lib/reloader_small.rb', "class ReloaderSmall; $reloader_boxes[:small] = self; end\n")
+        write('lib/orders/reloader_small.rb', "class ReloaderSmall; $reloader_boxes[:small] = self; end\n")
         write('models/a_parcel.rb', "class ReloaderParcel < ReloaderSmall; end\n")
         %w[Payment Invoice Amount].each { |name| write("models/a_#{name.downcase}.rb", "class Reloader#{name} < ReloaderSmall; end\n") }
-        write('models/reloader_shipping.rb', "module ReloaderShipping; BOX = $reloader_boxes.fetch(:small); end\n")
+        write('models/orders/reloader_shipping.rb', "module ReloaderShipping; BOX = $reloader_boxes.fetch(:small); end\n")
         start
         assert_equal %w[old], bodies('/order')
-        edit('lib/reloader_small.rb', '$reloader_boxes', 'typo; $reloader_boxes')
+        edit('lib/orders/reloader_small.rb', '$reloader_boxes', 'typo; $reloader_boxes')
         Padrino.logger = Logger.new(log = StringIO.new)
         assert_equal :typo, assert_raises(NameError) { visit('/order') }.name
         assert_equal 2, log.string.scan("Couldn't load").size
         assert_match(%r{Couldn't load \S+, \S+, \S+/models/a_\w+.rb and 1 more: uninitialized constant ReloaderSmall}, log.string)
-        assert_includes log.string, "Couldn't load #{@dir}/models/reloader_shipping.rb: key not found: :small (KeyError)"
+        assert_includes log.string, "Couldn't load #{@dir}/models/orders/reloader_shipping.rb: key not found: :small (KeyError)"
         Padrino.logger = nil
-        edit('lib/reloader_small.rb', 'typo; ', '')
+        edit('lib/orders/reloader_small.rb', 'typo; ', '')
         assert_equal %w[old], bodies('/order')
       ensure
         Padrino.logger = $reloader_boxes = nil

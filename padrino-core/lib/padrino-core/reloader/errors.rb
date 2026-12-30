@@ -46,7 +46,11 @@ module Padrino
     # Names each of these errors but the one that shows, once for the files that have it in common.
     #
     def warn_of(errors, shown = nil)
-      told = ->(error) { "#{error.message} (#{error.class})" }
+      told = lambda do |error|
+        message = error.message.to_s
+        message = message.lines.first.to_s.chomp if error.is_a?(NameError) # Ruby 3.1 adds the line of code that raised it
+        "#{message} (#{error.class})"
+      end
       others = errors.keys.group_by { |file| told.call(errors[file]) }
       others.delete(told.call(shown)) if shown
       others.each do |text, files|
