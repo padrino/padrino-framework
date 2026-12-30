@@ -58,6 +58,8 @@ module Padrino
           # New admins have ERB pages, whatever the project renders with.
           default_ext = options[:destroy] && admin_ui != CURRENT_ADMIN_UI ? fetch_component_choice(:admin_renderer) : ('erb' if uses_new_ui)
           tmp_ext = options[:renderer] || default_ext || fetch_component_choice(:renderer)
+          # Where the project has no engine that an admin could use, what is left to remove of one is ERB.
+          tmp_ext = 'erb' if options[:destroy] && !options[:renderer] && !supported_ext.include?(tmp_ext.to_s.to_sym)
           unless supported_ext.include?(tmp_ext.to_sym)
             choices = uses_new_ui ? [:erb] : supported_ext
             say "<= You are using '#{tmp_ext}' and for admin we only support '#{choices.join(', ')}'. Please use #{choices.map { |ext| "-e #{ext}" }.join(' or ')}", :yellow
@@ -162,12 +164,13 @@ module Padrino
           template "account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
 
           # The seeds ask for the email of the first account. Those of the admin model stay in place; moving others aside
-          # never replaces an earlier move. Beside other admins, only seeds for no other model than the removed one's go.
+          # never replaces an earlier move. A removal takes only seeds that were generated for its model and name no other
+          # admin's.
           seed_destination = destination_root('db', 'seeds.rb')
           seeds_name       = ->(model) { line_in_file?(seed_destination, /\b#{model}\b/) }
-          own_seeds        = needed_models.empty? || (seeds_name[@model_name] && needed_models.none?(&seeds_name))
+          generated_seeds  = line_in_file?(seed_destination, /\b#{@model_name} has been successfully created, now you can login with/)
           seeded           = !@missing_columns.include?('email')
-          if seeded && own_seeds
+          if options[:destroy] ? generated_seeds && needed_models.none?(&seeds_name) : seeded
             seed_backup = destination_root('db/seeds.old')
             if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !seeds_name[@model_name]
               run "mv #{seed_destination} #{seed_backup}"

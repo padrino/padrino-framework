@@ -84,7 +84,7 @@ describe 'AdminAppGenerator' do
         it 'should find the accounts of one that leaves the model at Account' do
           admin
           app = "#{@project}/admin/app.rb"
-          File.write(app, File.read(app).sub(/^ *set :admin_model.*\n/, ''))
+          File.write(app, File.read(app).sub(/^ *set :admin_model.*\n/, "    # set :admin_model, 'Member'\n"))
           before = files
           admin('-a=team_desk')
           admin('-a=team_desk', '-d')
@@ -726,21 +726,27 @@ describe 'AdminAppGenerator' do
         end
       end
 
-      it 'should remove all the files of a new admin, also with another model for its accounts' do
-        capture_io { generate(:project, 'sample_project', '-e=erb', "--root=#{@apptmp}", '-d=sequel') }
-        project = "#{@apptmp}/sample_project"
-        capture_io { generate(:admin_app, '-m=User', "--root=#{project}") }
-        assert_match_in_file 'admin_find(User,', "#{project}/admin/controllers/users.rb"
-        assert_file_exists "#{project}/admin/views/profile/edit.erb"
-        Thor::LineEditor.stubs(:readline).returns(nil)
-        capture_io { generate(:admin_app, '-m=User', '--destroy', "--root=#{project}") }
-        assert_empty(Dir["#{project}/{admin,public/admin}/**/*"].select { |path| File.file?(path) })
-        capture_io do # again: nothing is left to remove
-          generate(:admin_app, '-m=User', '--destroy', "--root=#{project}")
-        rescue SystemExit
-          flunk 'it stops'
+      %w[none erb].each do |renderer|
+        it "should remove all the files of a new admin in a project with the renderer #{renderer}, also with another model for its accounts" do
+          capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+          project = "#{@apptmp}/sample_project"
+          capture_io { generate(:admin_app, '-m=User', "--root=#{project}") }
+          assert_match_in_file 'admin_find(User,', "#{project}/admin/controllers/users.rb"
+          assert_file_exists "#{project}/admin/views/profile/edit.erb"
+          Thor::LineEditor.stubs(:readline).returns(nil)
+          capture_io { generate(:admin_app, '-m=User', '--destroy', "--root=#{project}") }
+          assert_empty(Dir["#{project}/{admin,public/admin}/**/*"].select { |path| File.file?(path) })
+          assert_no_file_exists "#{project}/db/seeds.rb"
+          seeds = "User.create(login: 'ann')"
+          File.write("#{project}/db/seeds.rb", seeds)
+          capture_io do # again: nothing is left to remove, and the project's own seeds stay
+            generate(:admin_app, '-m=User', '--destroy', "--root=#{project}")
+          rescue SystemExit
+            flunk 'it stops'
+          end
+          assert_equal seeds, File.read("#{project}/db/seeds.rb")
+          refute YAML.load_file("#{project}/.components").key?(:admin_ui)
         end
-        refute YAML.load_file("#{project}/.components").key?(:admin_ui)
       end
 
       it 'should add no page of the new design to an older admin' do
