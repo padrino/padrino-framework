@@ -29,6 +29,12 @@ describe 'ModelGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/models/2bad.rb")
     end
 
+    it 'should accept a name with a slash ahead of it' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+      capture_io { generate(:model, '/demo_item', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/class ::DemoItem < Sequel::Model/, "#{@apptmp}/sample_project/models/demo_item.rb")
+    end
+
     it 'should generate filename properly' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
       capture_io { generate(:model, 'DemoItem', 'name:string', 'age', 'email:string', "-r=#{@apptmp}/sample_project") }
@@ -452,7 +458,7 @@ describe 'ModelGenerator' do
       it 'should stop for a name that no model can have, also when it leads to a file' do
         outside = "#{@apptmp}/outside.rb"
         File.write(outside, '')
-        ['../app/app', 'foo/../../app/app', 'foo/../../../outside', 'foo/2', ''].each do |name|
+        ['../app/app', 'foo/../../app/app', 'foo/../../../outside', 'foo/2', 'foo/', 'foo/bar/', ''].each do |name|
           ['-d', '-s'].each do |option| # nor is anything written there
             _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:model, name, "-r=#{@apptmp}/sample_project", option) }.status }
             assert_match(/is not a valid constant name/, err)

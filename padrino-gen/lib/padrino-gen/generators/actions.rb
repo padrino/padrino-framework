@@ -489,7 +489,7 @@ module Padrino
       #
       def already_exists?(name, project_name = nil)
         project_name = project_name ? (Object.const_get(project_name) rescue nil) : nil
-        name.split('::').each { |part| Object.const_defined?(part) unless part.empty? } # Ruby stops looking at the first one that is missing
+        name.delete_prefix('::').split('::', -1).each { |part| Object.const_defined?(part) } # Ruby stops looking at the first one that is missing
         Object.const_defined?(name) || project_name&.const_defined?(name)
       rescue ::NameError => e
         # Only Ruby's rejection of the name itself; a NameError from code that autoloading runs is a real error.
