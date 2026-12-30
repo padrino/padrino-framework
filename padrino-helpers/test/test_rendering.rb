@@ -820,7 +820,7 @@ describe 'Rendering' do
         assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { { trim: true } } }, '/plain')
       end
 
-      it "should escape with Padrino's engine when it was set ahead of the helpers" do
+      it "should escape with Padrino's engine when it was set ahead of the helpers or with a string key" do
         engine = @engine
         [{ engine_class: engine }, { engine_class: ::Erubi::Engine, bufvar: '@_out_buf' }, proc { { engine_class: engine } }].each do |options|
           app = Sinatra.new(Padrino::Application) do
@@ -835,7 +835,24 @@ describe 'Rendering' do
           register Padrino::Helpers
         end
         assert_equal '<i>&lt;b&gt;</i>', body_of(twice)
+        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set :erb, Sinatra::IndifferentHash['engine_class' => engine] })
       end
+    end
+
+    it 'should take options with string keys for erb in a call of render' do
+      create_layout :around, '[<%= yield %>]'
+      app = Sinatra.new(Padrino::Application) do
+        set :erb, Sinatra::IndifferentHash['trim' => false]
+        register Padrino::Helpers
+        get('/') { render :erb, "<%= '<b>' %><%= who %>", Sinatra::IndifferentHash['locals' => { 'who' => 'me' }, 'layout' => false] }
+        get('/layout') do
+          render :erb, 'a', layout: :around, layout_options: Sinatra::IndifferentHash['views' => "#{__dir__}/views/layouts"]
+        end
+      end
+      create_layout 'layouts/around', '(<%= yield %>)'
+
+      assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/').body
+      assert_equal '(a)', Rack::MockRequest.new(app).get('/layout').body
     end
 
     it 'should have the block helpers write to the page when the options for erb name another variable' do

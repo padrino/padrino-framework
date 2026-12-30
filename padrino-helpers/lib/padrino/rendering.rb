@@ -193,8 +193,8 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
         engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
-        engine_options, options = safe_erb_options(engine_options || {}, options) if engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
-        options = engine_options.merge(options)
+        options = (engine_options || {}).merge(options)
+        options = safe_erb_options(options) if engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
 
         # extract generic options
         locals          = options.delete(:locals) || locals         || {}
@@ -400,17 +400,16 @@ module Padrino
 
       ##
       # Puts Padrino's options for ERB, which make it escape, back where the app's replaced or hid them: a proc,
-      # a method or a file with string keys can hold those. Returns the app's options and those of the call.
-      # An engine_class that isn't built on SafeErubi goes with the options it has.
+      # a method or a file with string keys can hold those. An engine_class that isn't built on SafeErubi
+      # goes with the options it has.
       #
-      def safe_erb_options(app_options, options)
-        return [app_options, options] if other_erb_engine?(app_options.merge(options)[:engine_class])
-        app_options = app_options.to_h { |key, value| [key.to_sym, value] }
-        app_options[:layout_options] = app_options[:layout_options].to_h { |key, value| [key.to_sym, value] } if app_options[:layout_options]
-        engine = app_options.merge(options)[:engine_class]
-        safe = Padrino::Rendering.engine_configurations[:erb]
-        safe = safe.merge(engine_class: engine) if engine && !other_erb_engine?(engine)
-        [app_options, options.merge(safe)]
+      def safe_erb_options(options)
+        return options if other_erb_engine?(options[:engine_class])
+        options = options.to_h { |key, value| [key.to_sym, value] }
+        engine = options[:engine_class]
+        options.merge!(Padrino::Rendering.engine_configurations[:erb])
+        options[:engine_class] = engine if engine && !other_erb_engine?(engine)
+        options
       end
 
       def other_erb_engine?(engine)
