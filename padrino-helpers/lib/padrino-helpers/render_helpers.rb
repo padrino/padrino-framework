@@ -45,7 +45,7 @@ module Padrino
             [[options.delete(:object)], nil]
           end
 
-        locals = options.delete(:locals) || {}
+        locals = (options.delete(:locals) || {}).dup
         # Look the template up once for the whole collection, on the first item (an empty collection
         # looks nothing up), with the content type and locale in effect then; when render is
         # Padrino::Rendering's own: a render that wraps it (a mailer's, which sets its views) gets
@@ -69,9 +69,9 @@ module Padrino
           locals["#{item_name}_counter".to_sym] = counter += 1 if counter
           content =
             if block_given?
-              concat_content(render(explicit_engine, template_path, options, locals) { capture_html(&block) })
+              concat_content(render(explicit_engine, template_path, options.dup, locals) { capture_html(&block) })
             else
-              render(explicit_engine, template_path, options, locals)
+              render(explicit_engine, template_path, options.dup, locals) # Sinatra's render takes options out
             end
           html.safe_concat content if content
         end
@@ -85,7 +85,7 @@ module Padrino
           raise "gem 'tilt' is required" unless defined?(::Tilt)
 
           def render(engine, file = nil, options = {}, locals = nil, &block)
-            options.delete(:layout)
+            options = options.reject { |key, _| key == :layout }
             engine, file = file, engine if file.nil?
             template_engine = engine ? ::Tilt[engine] : ::Tilt.default_mapping[file]
             raise "Engine #{engine.inspect} is not registered with Tilt" unless template_engine

@@ -42,6 +42,7 @@ module Padrino
       #   form_for @user, '/register', as: :customer do |f| ... end
       #
       def form_for(object, url, options = {}, &block)
+        options = options.dup
         instance = builder_instance(object, options)
         # this can erect instance.multipart flag if the block calls instance.file_field
         html = capture_html(instance, &block)
@@ -67,7 +68,7 @@ module Padrino
       #   fields_for :assignment do |assigment| ... end
       #
       def fields_for(object, options = {}, &block)
-        instance = builder_instance(object, options)
+        instance = builder_instance(object, options.dup)
         fields_html = capture_html(instance, &block)
         fields_html << instance.hidden_field(:id) if instance.send(:nested_object_id)
         concat_content fields_html
@@ -828,7 +829,9 @@ module Padrino
       #   builder_instance(@account, nested: { ... }) => <FormBuilder>
       #
       def builder_instance(object, options = {})
-        default_builder = respond_to?(:settings) && settings.default_builder || 'StandardFormBuilder'
+        # A plain Sinatra app with +helpers Padrino::Helpers+ doesn't have the setting.
+        default_builder = settings.default_builder if respond_to?(:settings) && settings.respond_to?(:default_builder)
+        default_builder ||= 'StandardFormBuilder'
         builder_class = options.delete(:builder) || default_builder
         builder_class = Padrino::Helpers::FormBuilder.const_get(builder_class) if builder_class.is_a?(String)
         builder_class.new(self, object, options)
