@@ -2439,6 +2439,24 @@ describe 'Reloading models and other dependencies' do
         assert_as_at_a_restart
       end
 
+      it 'should show the error of a file that an initializer loads, while an edit leaves out another file' do
+        %w[one two].each { |name| write("services/#{name}.rb", "RELOADER_WORD = '#{name}'\n") }
+        write('services/job.rb', "class ReloaderJob; end\n")
+        write('lib/gate.rb', "require '#{@dir}/services/one'\n")
+        write('app/controllers/word.rb', "ReloaderShop::App.get(:word) { RELOADER_WORD }\n")
+        write('config/initializers/job.rb', "Padrino.require_dependencies('#{@dir}/services/job.rb')\n")
+        @paths.unshift("#{@dir}/config/initializers/*.rb")
+        start_with("$reloader_rates = { low: 'low' }")
+        assert_equal %w[one], bodies('/word')
+        edit('services/job.rb', 'end', 'end; typo')
+        edit('lib/gate.rb', 'one', 'two')
+        2.times { assert_equal :typo, assert_raises(NameError) { visit('/word') }.name }
+        edit('services/job.rb', '; typo', '')
+        assert_equal %w[two old invoice], bodies('/word', '/order', '/billing')
+      ensure
+        Object.send(:remove_const, :RELOADER_WORD) if Object.const_defined?(:RELOADER_WORD)
+      end
+
       describe 'and the file of the application names a class of the project' do
         before do
           edit('app/app.rb', 'class App < Padrino::Application', "class App < Padrino::Application\n    set :box, ReloaderBox::SIZE")

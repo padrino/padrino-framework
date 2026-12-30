@@ -107,6 +107,7 @@ module Padrino
     def load_again(edited = [], app: nil)
       return if @loading # a hook asks for it
       known = lent_ahead.dup
+      requested = RECORDS.synchronize { [borrowed_files, requested_files].map { |files| [files, files.dup] } }
       count = known.size
       begin
         @loading = true
@@ -120,6 +121,8 @@ module Padrino
           retry
         end
         lent_ahead.replace(known) # it didn't help
+        # No request had asked for what #lend loaded.
+        RECORDS.synchronize { requested.each { |files, before| files.subtract(@last_load.again.to_a - before.to_a) } } if @last_load
         original = original_error({ '' => e }, not_loaded) # a hook or an application can miss a file that couldn't load
         warn_of(not_loaded, original)
         raise original
@@ -735,7 +738,8 @@ module Padrino
       files.each { |file| left_out[file] = load_alone(file) }
       left_out.delete_if { |file, error| error.nil? || $LOADED_FEATURES.include?(file) } # another one brought it in
       unload_parts if left_out.any?
-      left_out.each_key { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
+      in_turn = early.empty? ? [] : files_left(@last_load) - borrowed_files.to_a # where they fail again
+      (left_out.keys - in_turn).each { |file| update_modification_time(file) if File.file?(file) } # the repair needs a reload
       record_requested # what these required
     end
 
