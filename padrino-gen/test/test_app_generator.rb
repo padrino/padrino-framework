@@ -349,6 +349,20 @@ describe 'AppGenerator' do
       assert_no_match_in_file(%r{Padrino\.mount\("Demo"\).to\("/demo"\)}, "#{@apptmp}/sample_project/config/apps.rb")
     end
 
+    it 'should destroy an app that is not loaded' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      before = Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }
+      apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project") }
+      refute_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+      2.times do # the second time none is left
+        out, = capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project", '-d') }
+        refute_match(/has been installed/, out)
+        assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+        assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+      end
+    end
+
     it 'should abort if app name already exists' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:app, 'kernel', "--root=#{@apptmp}/sample_project") }.status }

@@ -37,14 +37,11 @@ module Padrino
           @project_name = options[:namespace].underscore.camelize
           @project_name = fetch_project_name(@app_folder) if @project_name.empty?
 
-          if already_exists?(@app_name, @project_name)
-            if options[:destroy]
-              self.behavior = :revoke
-            elsif !options[:force]
-              say "#{@app_name} already exists."
-              say 'Please, change the name.'
-              exit 1
-            end
+          self.behavior = :revoke if options[:destroy]
+          if already_exists?(@app_name, @project_name) && !options[:destroy] && !options[:force]
+            say "#{@app_name} already exists."
+            say 'Please, change the name.'
+            exit 1
           end
 
           lowercase_app_folder = @app_folder.downcase

@@ -418,6 +418,18 @@ describe 'ModelGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_users.rb")
     end
 
+    # As a Sequel model before its migration ran: the project can't load it.
+    it 'should destroy a model that is not loaded' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+      before = Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }
+      capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project") }
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_vouchers.rb")
+      2.times do # the second time none is left
+        capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project", '-d') }
+        assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+      end
+    end
+
     it 'should destroy the right model migration' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=rspec', '-d=activerecord') }
       capture_io { generate(:model, 'bar_foo', "-r=#{@apptmp}/sample_project") }
