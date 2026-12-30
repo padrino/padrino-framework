@@ -836,24 +836,39 @@ describe 'Rendering' do
         end
         assert_equal '<i>&lt;b&gt;</i>', body_of(twice)
         assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set :erb, Sinatra::IndifferentHash['engine_class' => engine] })
-        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set :erb, Sinatra::IndifferentHash['engine_class' => 'Erubi::Engine'] })
+        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set(:erb) { { 'engine_class' => 'Erubi::Engine' } } })
       end
     end
 
-    it 'should take options with string keys for erb in a call of render' do
-      create_layout :around, '[<%= yield %>]'
+    it 'should only take options with symbols for keys in a call of render' do
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set :erb, 'trim' => false
+        get('/') { render :erb, "<% if true %>\n<%= '<b>' %><% end %>", params }
+      end
+
+      ['/', '/?trim=1', '/?locals=1', '/?views=1'].each do |path|
+        assert_equal "\n&lt;b&gt;", Rack::MockRequest.new(app).get(path).body
+      end
+    end
+
+    it 'should not tell symbols and strings apart in a call of render when the options of the app do not' do
       app = Sinatra.new(Padrino::Application) do
         set :erb, Sinatra::IndifferentHash['trim' => false]
         register Padrino::Helpers
-        get('/') { render :erb, "<%= '<b>' %><%= who %>", Sinatra::IndifferentHash['locals' => { 'who' => 'me' }, 'layout' => false] }
-        get('/layout') do
-          render :erb, 'a', layout: :around, layout_options: Sinatra::IndifferentHash['views' => "#{__dir__}/views/layouts"]
-        end
+        get('/') { render :erb, "<%= '<b>' %><%= who %>", 'locals' => { who: 'me' } }
       end
-      create_layout 'layouts/around', '(<%= yield %>)'
-
       assert_equal '&lt;b&gt;me', Rack::MockRequest.new(app).get('/').body
-      assert_equal '(a)', Rack::MockRequest.new(app).get('/layout').body
+    end
+
+    it "should prefer the options of render to the app's with string keys" do
+      app = Sinatra.new(Padrino::Application) do
+        set :erb, locals: { who: 'app' }
+        register Padrino::Helpers
+        set :erb, 'locals' => { who: 'file' }
+        get('/') { render :erb, '<%= who %>', locals: { who: 'call' } }
+      end
+      assert_equal 'call', Rack::MockRequest.new(app).get('/').body
     end
 
     it 'should have the block helpers write to the page when the options for erb name another variable' do
