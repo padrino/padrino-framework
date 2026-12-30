@@ -51,8 +51,11 @@ module Padrino
         exit_outside_app_root! unless in_app_root?
 
         check_app_existence(app)
-        self.behavior = :revoke if options[:destroy]
-        if model_name_already_exists? && !options[:destroy] && !options[:force]
+        if options[:destroy]
+          return unless exists_to_remove?(File.join(app, 'models', "#{name.to_s.underscore}.rb"))
+
+          self.behavior = :revoke
+        elsif model_name_already_exists? && !options[:force]
           say "#{@camel_name} already exists."
           say 'Please, change the name.'
           exit 1

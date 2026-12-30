@@ -497,6 +497,16 @@ module Padrino
       end
 
       ##
+      # Tells whether a removal has something to start from: the main file of what it removes. Says so when it hasn't.
+      #
+      def exists_to_remove?(file)
+        return true if File.exist?(destination_root(file))
+
+        say "There is no #{file.delete_prefix('./')} to remove.", :yellow
+        false
+      end
+
+      ##
       # Returns the field with an unacceptable name(for symbol) else returns nil.
       #
       # @param [Array<String>] fields

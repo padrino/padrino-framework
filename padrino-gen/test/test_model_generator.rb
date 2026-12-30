@@ -418,15 +418,35 @@ describe 'ModelGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_users.rb")
     end
 
-    # As a Sequel model before its migration ran: the project can't load it.
-    it 'should destroy a model that is not loaded' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
-      before = Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }
-      capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project") }
-      assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_vouchers.rb")
-      2.times do # the second time none is left
+    describe 'of a model that is not loaded' do
+      before do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+        capture_io { generate(:model, 'voucher_code', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:migration, 'create_vouchers_shops', "-r=#{@apptmp}/sample_project") }
+        @files = files
+      end
+
+      def files
+        Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+      end
+
+      # As a Sequel model before its migration ran: the project can't load it.
+      it 'should remove its files, and not the migration of another with a similar name' do
+        capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project") }
+        assert_file_exists("#{@apptmp}/sample_project/db/migrate/003_create_vouchers.rb")
         capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project", '-d') }
-        assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+        assert_equal @files, files
+        capture_io { generate(:model, 'voucher', '-s', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project", '-d') }
+        assert_equal @files, files, 'one that has no migration'
+      end
+
+      it 'should do nothing when there is none of that name' do
+        %w[voucher voucher_codes].each do |name|
+          out, = capture_io { generate(:model, name, "-r=#{@apptmp}/sample_project", '-d') }
+          assert_equal "There is no models/#{name}.rb to remove.", out.strip
+          assert_equal @files, files
+        end
       end
     end
 

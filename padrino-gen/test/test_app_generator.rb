@@ -355,12 +355,24 @@ describe 'AppGenerator' do
       apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
       capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project") }
       refute_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
-      2.times do # the second time none is left
-        out, = capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project", '-d') }
-        refute_match(/has been installed/, out)
-        assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
-        assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+      assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
+    it 'should destroy nothing when there is no app of that name' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      own = ["#{@apptmp}/sample_project/voucher_desk/helpers/own.rb", "#{@apptmp}/sample_project/public/voucher_desk/own.png"]
+      own.each do |path|
+        FileUtils.mkdir_p(File.dirname(path))
+        FileUtils.touch(path)
       end
+      before = Dir["#{@apptmp}/sample_project/**/*"].sort
+      apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
+      out, = capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal 'There is no voucher_desk/app.rb to remove.', out.strip
+      assert_equal before, Dir["#{@apptmp}/sample_project/**/*"].sort
+      assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
     end
 
     it 'should abort if app name already exists' do
