@@ -2,6 +2,7 @@ require_relative 'helper'
 require 'slim'
 require 'liquid'
 require 'open3'
+require 'sinatra/indifferent_hash'
 
 describe 'Rendering' do
   def setup
@@ -788,31 +789,34 @@ describe 'Rendering' do
       skip if ENV['ERB_ENGINE'] == 'stdlib'
       { 'a proc' => ->(app) { app.set(:erb) { { engine_class: ::Erubi::Engine } } },
         'a Hash' => ->(app) { app.set :erb, engine_class: ::Erubi::Engine } }.each do |name, setting|
-        before = Sinatra.new(Padrino::Application) do
+        app = Sinatra.new(Padrino::Application) do
           setting.call(self)
           register Padrino::Helpers
+          get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
         end
-        after = Sinatra.new(Padrino::Application) do
-          register Padrino::Helpers
-          setting.call(self)
-        end
-        subclass = Class.new(Sinatra.new(Padrino::Application) { register Padrino::Helpers }) { setting.call(self) }
-        [before, after, subclass].each_with_index do |app, index|
-          app.get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
-          assert_equal '<h1><b></h1>', Rack::MockRequest.new(app).get('/').body, "#{name} #{index}"
-        end
+        assert_equal '<h1><b></h1>', Rack::MockRequest.new(app).get('/').body, name
       end
     end
 
-    it 'should render with an ERB engine given to render as that engine does (Erubi)' do
+    it "should have an ERB engine that is set later, or given to render, write to Padrino's buffer (Erubi)" do
       skip if ENV['ERB_ENGINE'] == 'stdlib'
-      mock_app do
-        get('/') { render :erb, '<h1><%= "<b>" %></h1>', engine_class: ::Erubi::Engine }
+      engine = Class.new(::Erubi::Engine) do
+        def add_text(text)
+          @src << " @_out_buf.safe_concat '#{text}';"
+        end
       end
-      assert_equal '<h1><b></h1>', get('/').body
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+        get('/given') { render :erb, '<h1><%= "<b>" %></h1>', engine_class: engine }
+      end
+      set_later = Class.new(app) { set :erb, engine_class: engine }
+
+      assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(app).get('/given').body
+      assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(set_later).get('/').body
     end
 
-    { 'another buffer' => { bufval: "''.dup" }, 'no safe buffer' => { safe_buffer: false }, 'no engine class' => { engine_class: nil } }.each do |name, options|
+    { 'another buffer' => { bufval: "''.dup", bufvar: '@other' }, 'no safe buffer' => { safe_buffer: false }, 'no engine class' => { engine_class: nil } }.each do |name, options|
       it "should escape when the options for erb ask for #{name}" do
         app = Sinatra.new(Padrino::Application) do
           register Padrino::Helpers
