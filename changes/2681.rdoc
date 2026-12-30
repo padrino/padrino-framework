@@ -15,3 +15,4 @@
 - FIX #2681 A text in the project's or an app's locale files replaces the one that padrino-admin has for the same key, also when that file is loaded before the admin, as in `config/boot.rb`. It was ignored then (@nesquena)
 - WARN #2681 The texts of the new admin are under `padrino.admin` too. If you call `pat` in pages of your own with a word that padrino-admin had no text for and your locale files don't have either, it can now show a text of the new admin: `pat(:add)` says "New", `pat(:saved)` "%{record} was saved.". Put your text for that word in your locale files, for example `padrino.admin.saved` (@nesquena)
 - FIX #2681 `padrino g admin_page` stops with a message for a Sequel model without a table in a project that sets `require_valid_table = false`. It made pages without any field (@nesquena)
+- FIX #2681 `padrino g admin -d` leaves a `db/seeds.rb` that it didn't generate. It was deleted when the project had no such admin, or no longer had one (@nesquena)
