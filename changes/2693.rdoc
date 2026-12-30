@@ -1,0 +1,1 @@
+- FIX #2693 `padrino g model name -d` and `padrino g app name -d` only remove. When the project could not load the model or the app, as with a Sequel model before its migration, or had none of that name, they created it (@nesquena)
