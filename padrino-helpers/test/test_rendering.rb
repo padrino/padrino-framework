@@ -1045,13 +1045,16 @@ describe 'Rendering' do
             set :views, File.expand_path('views')
             get('/') { render 'page' }
             get('/string') { render :erb, '<%= "<b>" %>' }
+            get('/lines') { render :erb, "<%= 'a' %>\n<%= 'b' %>\n" }
           end
+          # Only Erubi keeps these line breaks.
+          lines = defined?(::Erubi) ? "[a\nb\n]" : '[ab]'
           apps = { helpers: Sinatra.new { helpers Padrino::Rendering, Padrino::Helpers },
                    include: Sinatra.new { include Padrino::Rendering, Padrino::Helpers } }
           apps.each do |kind, app|
             app.class_eval(&routes)
-            bodies = %w[/ /string].map { |path| Rack::MockRequest.new(app).get(path).body }
-            abort "#{kind}: #{bodies}" unless bodies == ['[&lt;b&gt;<p>ok</p>]', '[&lt;b&gt;]']
+            bodies = %w[/ /string /lines].map { |path| Rack::MockRequest.new(app).get(path).body }
+            abort "#{kind}: #{bodies}" unless bodies == ['[&lt;b&gt;<p>ok</p>]', '[&lt;b&gt;]', lines]
           end
         RUBY
         render_erb_with(without_erubi ? { 'erubi' => hidden } : {}, check: check)
