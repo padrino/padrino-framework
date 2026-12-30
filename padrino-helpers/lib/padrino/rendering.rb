@@ -401,12 +401,15 @@ module Padrino
 
       ##
       # Puts Padrino's options for ERB, which make it escape, under the app's: a proc, a method
-      # or a file with string keys can hold those, and would replace or hide Padrino's.
+      # or a file with string keys can hold those, and would replace or hide Padrino's. An app's own
+      # engine_class goes without Padrino's options unless it's built on SafeErubi, which writes to a SafeBuffer.
       #
       def safe_erb_options(options)
-        options = options.to_h { |key, value| [key.to_sym, value] }
+        options = (options || {}).to_h { |key, value| [key.to_sym, value] }
         options[:layout_options] = options[:layout_options].to_h { |key, value| [key.to_sym, value] } if options[:layout_options]
-        Padrino::Rendering.engine_configurations[:erb].merge(options)
+        return options if options[:engine_class] && defined?(SafeErubi) && !(options[:engine_class] <= Erubi::SafeBufferEnhancer)
+        padrino = Padrino::Rendering.engine_configurations[:erb]
+        padrino.merge(options, padrino.slice(:bufval))
       end
 
       def content_type_symbol(type)

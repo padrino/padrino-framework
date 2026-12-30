@@ -784,6 +784,28 @@ describe 'Rendering' do
       assert_equal 'TEXT', Rack::MockRequest.new(app).get('/').body
     end
 
+    it "should render with an app's own ERB engine as that engine does (Erubi)" do
+      skip if ENV['ERB_ENGINE'] == 'stdlib'
+      { 'a proc' => ->(app) { app.set(:erb) { { engine_class: ::Erubi::Engine } } },
+        'a Hash' => ->(app) { app.set :erb, engine_class: ::Erubi::Engine } }.each do |name, setting|
+        app = Sinatra.new(Padrino::Application) do
+          setting.call(self)
+          register Padrino::Helpers
+          get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+        end
+        assert_equal '<h1><b></h1>', Rack::MockRequest.new(app).get('/').body, name
+      end
+    end
+
+    it 'should keep the buffer that escapes when the app sets another' do
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set(:erb) { { bufval: "''.dup" } }
+        get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+      end
+      assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(app).get('/').body
+    end
+
     %i[escape escape_html].each do |option|
       it "should escape on = token and not on == token with the #{option} option (Erubi)" do
         skip if ENV['ERB_ENGINE'] == 'stdlib'
