@@ -119,6 +119,16 @@ describe 'AdminAppGenerator' do
           assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
         end
 
+        it 'should leave the seeds in place when one that registers only the pages is generated again' do
+          admin
+          app = "#{@project}/admin/app.rb"
+          File.write(app, File.read(app).sub(/^ *register Padrino::Admin::AccessControl\n/, ''))
+          File.write("#{@project}/db/seeds.rb", "puts 'mine'\n")
+          admin
+          assert_equal "puts 'mine'\n", File.read("#{@project}/db/seeds.rb")
+          refute_path_exists "#{@project}/db/seeds.old"
+        end
+
         it 'should find the accounts of one that registers only the pages' do
           admin
           app = "#{@project}/admin/app.rb"
