@@ -67,10 +67,12 @@ module Padrino
           # Setup Admin Model
           @model_name     = options[:admin_model].classify
           @model_singular = @model_name.underscore
-          @model_plural   = @model_singular.pluralize
+          @model_word     = @model_singular[%r{[^/]*\z}] # its pages go without the namespace, as those of any model
+          @model_plural   = @model_word.pluralize
+          @model_table    = model_table_name(@model_name) if @model_name.include?('::')
           model_path      = destination_root('models', "#{@model_singular}.rb")
           # An existing model is reused: the model generator would refuse it and exit 1.
-          model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)
+          model_exists = (already_exists?(@model_name, fetch_component_choice(:namespace)) && !placeholder_namespace?(@model_name)) || File.exist?(model_path)
           # The model generator applies the project's test component.
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
@@ -141,7 +143,11 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
+          unless shared_model
+            template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists do |content|
+              "#{namespace_declarations(@model_name)}#{content}"
+            end
+          end
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')
@@ -183,7 +189,7 @@ module Padrino
 
           # Destroy account only if not logged in: the page template checks it, a project's own copy may not.
           controller_after = File.binread(controller) if File.exist?(controller)
-          gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
+          gsub_file controller, "if #{@model_word}.destroy", "if #{@model_word} != current_account && #{@model_word}.destroy" if controller_after != controller_before
           return if self.behavior == :revoke
 
           instructions = []

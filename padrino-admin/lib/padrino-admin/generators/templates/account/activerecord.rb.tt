@@ -1,4 +1,7 @@
 class <%= @model_name %> < ActiveRecord::Base
+<%- if @model_table -%>
+  self.table_name = '<%= @model_table %>'
+<%- end -%>
   attr_accessor :password, :password_confirmation
 
   # Validations

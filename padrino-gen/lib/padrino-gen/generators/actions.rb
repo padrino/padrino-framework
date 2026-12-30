@@ -498,6 +498,65 @@ module Padrino
       end
 
       ##
+      # Returns the flat table name for a model, including any namespace
+      # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
+      #
+      def model_table_name(name)
+        name.to_s.pluralize.underscore.tr('/', '_')
+      end
+
+      ##
+      # Declares each enclosing namespace as a module only when nothing defines
+      # it yet, so a generated model file loads in a new project and still works
+      # when an enclosing namespace is a class (such as another model or in lib/).
+      #
+      def namespace_declarations(camel_name)
+        parts = camel_name.split('::')[0...-1]
+        return '' if parts.empty?
+
+        parts.each_with_index.map do |part, index|
+          if index.zero?
+            "module #{part}; end unless Object.const_defined?(:#{part}, false)\n"
+          else
+            parent = parts[0...index].join('::')
+            "module #{parent}::#{part}; end unless #{parent}.const_defined?(:#{part}, false)\n"
+          end
+        end.join
+      end
+
+      ##
+      # Returns true when +camel_name+ is only an empty placeholder module created
+      # by a child model file under +models/<namespace>/+, so generating a parent
+      # model afterwards is allowed.
+      #
+      def placeholder_namespace?(camel_name, app = '.')
+        parts = camel_name.split('::')
+        parent = parts[0...-1].reduce(Object) do |mod, part|
+          return false unless mod.is_a?(::Module) && mod.const_defined?(part, false)
+
+          mod.const_get(part, false)
+        end
+        leaf = parts.last
+        return false unless parent.is_a?(::Module) && parent.const_defined?(leaf, false)
+
+        const = parent.const_get(leaf, false)
+        return false unless const.instance_of?(::Module) &&
+                            const.instance_methods(false).empty? &&
+                            const.singleton_methods(false).empty?
+
+        underscored = camel_name.underscore
+        return false if File.exist?(destination_root(app, 'models', "#{underscored}.rb"))
+
+        ns_dir = destination_root(app, 'models', underscored)
+        return false unless File.directory?(ns_dir)
+
+        loc = parent.const_source_location(leaf)
+        return false unless loc && !loc.empty? && File.exist?(loc.first)
+
+        File.realpath(loc.first).start_with?("#{File.realpath(ns_dir)}/")
+      end
+
+      ##
       # Tells whether a removal has something to start from: the main file of what it removes. Says so when it hasn't.
       #
       def exists_to_remove?(file)

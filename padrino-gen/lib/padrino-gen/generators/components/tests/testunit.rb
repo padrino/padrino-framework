@@ -58,7 +58,7 @@ TEST
 TESTUNIT_MODEL_TEST = <<~TEST.gsub(/^ {10}/, '') unless defined?(TESTUNIT_MODEL_TEST)
   require File.expand_path("\#{__dir__}!PATH!/test_config.rb")
 
-  class !NAME!Test < Test::Unit::TestCase
+  class !CLASS!Test < Test::Unit::TestCase
     def test_constructs_a_new_instance
       @!DNAME! = !NAME!.new
       refute_nil @!DNAME!
@@ -100,9 +100,11 @@ def generate_controller_test(name, path)
 end
 
 def generate_model_test(name)
-  test_unit_contents = TESTUNIT_MODEL_TEST.gsub(/!NAME!/, name.to_s.underscore.camelize).gsub(/!DNAME!/, name.to_s.underscore)
-  test_unit_contents.gsub!(/!PATH!/, recognize_path)
-  model_test_path = File.join('test', options[:app], 'models', "#{name.to_s.underscore}_test.rb")
+  underscored = name.to_s.underscore
+  flat = underscored.tr('/', '_')
+  test_unit_contents = TESTUNIT_MODEL_TEST.gsub(/!CLASS!/, flat.camelize).gsub(/!NAME!/, underscored.camelize).gsub(/!DNAME!/, flat)
+  test_unit_contents.gsub!(/!PATH!/, recognize_path + ('/..' * underscored.count('/')))
+  model_test_path = File.join('test', options[:app], 'models', "#{underscored}_test.rb")
   create_file destination_root(model_test_path), test_unit_contents, skip: true
 end
 

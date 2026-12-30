@@ -35,7 +35,7 @@ module Padrino
         include_component_module_for(:test)
         return if options[:destroy] && !exists_to_remove?(File.join(app, 'models', "#{name.to_s.underscore}.rb"))
 
-        migration_name = "create_#{name.pluralize.underscore}"
+        migration_name = "create_#{model_table_name(name)}"
         apply_default_fields fields
         create_model_file(name, fields: fields, app: app)
         generate_model_test(name) if test?
@@ -76,6 +76,8 @@ module Padrino
         @project_name = fetch_project_name
 
         return false unless already_exists?(@camel_name, @project_name)
+        return false if placeholder_namespace?(@camel_name, options[:app])
+
         true
       end
 

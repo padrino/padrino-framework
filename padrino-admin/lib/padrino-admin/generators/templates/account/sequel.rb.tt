@@ -1,4 +1,4 @@
-class <%= @model_name %> < Sequel::Model
+class <%= @model_name %> < Sequel::Model<%= "(:#{@model_table})" if @model_table %>
 
   plugin :validation_helpers
 
