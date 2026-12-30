@@ -1046,7 +1046,15 @@ describe 'AdminPageGenerator' do
         # Another admin app without an entry stays legacy, with the renderer 0.19 recorded for it, also with the helpers of a new one
         File.write(components_path, YAML.load_file(components_path).merge(admin_renderer: 'erb').to_yaml)
         FileUtils.mkdir_p("#{project}/staff_panel")
-        File.write("#{project}/staff_panel/app.rb", "module SampleProject\n  class StaffPanel < Padrino::Application\n    register Padrino::Admin::Pages\n    access_control.roles_for :admin do |role|\n    end\n  end\nend\n")
+        File.write("#{project}/staff_panel/app.rb", <<~RUBY)
+          module SampleProject
+            class StaffPanel < Padrino::Application
+              register Padrino::Admin::Pages
+              access_control.roles_for :admin do |role|
+              end
+            end
+          end
+        RUBY
         capture_io { generate(:admin_page, 'friend', '-a=StaffPanel', "--root=#{project}") }
         assert_match_in_file 'list-menu-popover', "#{project}/staff_panel/views/friends/index.erb"
         assert_no_match_in_file 'admin_list_cell', "#{project}/staff_panel/views/friends/index.erb"
