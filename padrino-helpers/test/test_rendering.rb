@@ -722,9 +722,9 @@ describe 'Rendering' do
       assert_equal '[<b>]', get('/symbol').body
     end
 
-    { 'a proc' => proc { { locals: { who: 'me' } } },
-      'a configuration file' => Sinatra::IndifferentHash['locals' => { 'who' => 'me' }] }.each do |source, options|
-      %w[before after].each do |order|
+    { 'a proc' => [proc { { locals: { who: 'me' } } }, 'after'],
+      'a configuration file' => [Sinatra::IndifferentHash['locals' => { 'who' => 'me' }], 'before', 'after'] }.each do |source, (options, *orders)|
+      orders.each do |order|
         it "should escape in erb views and layouts when #{source} sets the options for erb #{order} Padrino::Helpers is registered" do
           create_layout :around, "<% content_tag(:i) do %><%= '<b>' %><%= who %><%= yield %><% end %>"
           app = Sinatra.new(Padrino::Application) do
@@ -805,22 +805,24 @@ describe 'Rendering' do
         Rack::MockRequest.new(app).get(path).body
       end
 
-      it 'should use one that is set later, or given to render' do
+      it "should render with it and with Padrino's buffer when it is set later, or given to render" do
         engine = @engine
         assert_equal '<I>&lt;b&gt;</I>', body_of(Class.new(@app) { set :erb, engine_class: engine })
         assert_equal '<I>&lt;b&gt;</I>', body_of(@app, '/given')
-        assert_equal '<I>&lt;b&gt;</I>', body_of(Class.new(@app) { set(:erb) { { trim: true } } }, '/given')
       end
 
-      it 'should use one with its own buffer when both are set later, or given to render' do
-        assert_equal '<i><b></i>', body_of(Class.new(@app) { set :erb, engine_class: ::Erubi::Engine, bufval: "''.dup" })
+      it 'should render with it and with its own buffer when that is set later, or given to render' do
+        plain = { engine_class: ::Erubi::Engine, bufval: "''.dup", bufvar: '@own' }
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set :erb, plain })
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { plain } })
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { { engine_class: ::Erubi::Engine } } })
         assert_equal '<i><b></i>', body_of(@app, '/plain')
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { { trim: true } } }, '/plain')
       end
 
-      it 'should escape with its own engine when a proc or a setting ahead of the helpers has one' do
+      it "should escape with Padrino's engine when it was set ahead of the helpers" do
         engine = @engine
-        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set(:erb) { { engine_class: engine } } })
-        [{ engine_class: engine }, proc { { engine_class: engine } }].each do |options|
+        [{ engine_class: engine }, { engine_class: ::Erubi::Engine, bufvar: '@_out_buf' }, proc { { engine_class: engine } }].each do |options|
           app = Sinatra.new(Padrino::Application) do
             set :erb, options
             register Padrino::Helpers
@@ -828,7 +830,21 @@ describe 'Rendering' do
           end
           assert_equal '<i>&lt;b&gt;</i>', body_of(app)
         end
+        twice = Class.new(@app) do
+          set :erb, engine_class: engine
+          register Padrino::Helpers
+        end
+        assert_equal '<i>&lt;b&gt;</i>', body_of(twice)
       end
+    end
+
+    it 'should have the block helpers write to the page when the options for erb name another variable' do
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set(:erb) { { bufvar: '@other', outvar: '@other' } }
+        get('/') { render :erb, '<% content_tag(:p) do %><%= "<b>" %><% end %>' }
+      end
+      assert_equal '<p>&lt;b&gt;</p>', Rack::MockRequest.new(app).get('/').body
     end
 
     it "should prefer the options for erb of render to the app's" do
