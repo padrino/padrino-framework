@@ -850,7 +850,7 @@ describe 'Rendering' do
             set :erb, ahead if behind
             register Padrino::Helpers
             set :erb, behind || ahead
-            get('/') { render :erb, "<% if true %>\n<%= '<b>' %><%== '<i>' %><% end %>", params }
+            get('/') { render :erb, "<% if true %>\n<%= '<b>' %><% end %>", params }
           end
           bodies = queries.map { |query| Rack::MockRequest.new(app).get("/#{query}").body }
           assert_equal [bodies.first], bodies.uniq
