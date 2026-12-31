@@ -107,6 +107,23 @@ describe 'AdminAppGenerator' do
           assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
         end
 
+        it "should leave a model that is the project's own" do
+          capture_io { generate(:model, 'user', 'email:string', "-r=#{@project}") }
+          model = "#{@project}/models/user.rb"
+          File.write(model, File.read(model).sub(/^end/, "  def self.authenticate(email, password)\n  end\nend"))
+          before = files
+          admin('-m=User')
+          assert_includes admin('-m=User', '-d'), "User is the project's own: its model, migration and test stay."
+          assert_empty changed(before) & ['models/user.rb', 'test/models/user_test.rb', 'db/migrate/001_create_users.rb']
+        end
+
+        it 'should remove a model that it wrote and somebody edited' do
+          admin('-m=User')
+          File.write("#{@project}/models/user.rb", "# edited\n", mode: 'a')
+          refute_includes admin('-m=User', '-d'), "project's own"
+          assert_empty Dir["#{@project}/{models/user.rb,test/models/user_test.rb,db/migrate/*}"]
+        end
+
         it 'should not write a shared model that is gone' do
           admin
           admin('-a=team_desk')
