@@ -41,10 +41,16 @@ module Padrino
         protected
 
         ##
-        # Returns whether the application is being protected from CSRF. Defaults to true.
+        # Returns whether the application is being protected from CSRF. Defaults to true. A plain Sinatra
+        # app has no such setting: there, forms carry the token when the app has a session to keep it in.
         #
         def is_protected_from_csrf?
-          defined?(settings) ? settings.protect_from_csrf : true
+          return true unless defined?(settings)
+
+          app = settings
+          return app.protect_from_csrf if app.respond_to?(:protect_from_csrf)
+
+          respond_to?(:env) && !env.nil? && !env['rack.session'].nil?
         end
 
         ##

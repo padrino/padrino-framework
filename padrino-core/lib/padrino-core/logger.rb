@@ -1,5 +1,6 @@
 require 'pathname'
 require 'stringio'
+require 'padrino-support/colorizer'
 
 # Defines the log level for a Padrino project: a level such as +info+, or the name of the
 # environment whose {Padrino::Logger::Config} to use.
