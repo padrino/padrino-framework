@@ -2,6 +2,7 @@ require_relative 'helper'
 require 'slim'
 require 'liquid'
 require 'open3'
+require 'sinatra/indifferent_hash'
 
 describe 'Rendering' do
   def setup
@@ -571,6 +572,21 @@ describe 'Rendering' do
       assert_match(/okay absolute layout/, body)
     end
 
+    it 'should leave the options it is given as they are' do
+      options = { layout_options: { locals: {} }.freeze }.freeze
+      Dir.mktmpdir do |dir|
+        %w[first second].each do |folder|
+          FileUtils.mkdir_p("#{dir}/#{folder}")
+          File.write("#{dir}/#{folder}/layout.erb", "#{folder} <%= yield %>")
+        end
+        mock_app do
+          get('/layout/:folder') { render 'apps/views/blog/post', { layout: "#{dir}/#{params[:folder]}/layout", views: "#{__dir__}/fixtures" }.merge(options) }
+          get('/inline') { render :str, 'inline', options }
+        end
+        assert_equal(['first okay', 'second okay', 'inline'], %w[/layout/first /layout/second /inline].map { |path| get(path) && body.strip })
+      end
+    end
+
     it 'should resolve template content_type and locale with layout' do
       create_layout :foo, 'Hello <%= yield %> in a Js layout',     format: :js
       create_layout :foo, 'Hello <%= yield %> in a Js-En layout',  format: :js, locale: :en
@@ -691,6 +707,221 @@ describe 'Rendering' do
       get '/'
       assert ok?
       assert_equal '<script></script>', body
+    end
+
+    it 'should render values that are not strings on == token (Erubi)' do
+      skip if ENV['ERB_ENGINE'] == 'stdlib'
+      mock_app do
+        get('/nil') { render :erb, '[<%== nil %>]' }
+        get('/number') { render :erb, '[<%== 5 %>]' }
+        get('/symbol') { render :erb, '[<%== :"<b>" if true %>]' }
+      end
+
+      assert_equal '[]', get('/nil').body
+      assert_equal '[5]', get('/number').body
+      assert_equal '[<b>]', get('/symbol').body
+    end
+
+    { 'a proc' => [proc { { locals: { who: 'me' } } }, 'after'],
+      'a configuration file' => [Sinatra::IndifferentHash['locals' => { 'who' => 'me' }], 'before', 'after'] }.each do |source, (options, *orders)|
+      orders.each do |order|
+        it "should escape in erb views and layouts when #{source} sets the options for erb #{order} Padrino::Helpers is registered" do
+          create_layout :around, "<% content_tag(:i) do %><%= '<b>' %><%= who %><%= yield %><% end %>"
+          app = Sinatra.new(Padrino::Application) do
+            set :erb, options if order == 'before'
+            register Padrino::Helpers
+            set :erb, options if order == 'after'
+            set :views, "#{__dir__}/views"
+            get('/') { render :erb, "<%= '<b>' %><%= who %>", layout: :around }
+            get('/string') { render 'erb', "<%= '<b>' %><%= who %>", layout: false }
+          end
+
+          [app, Class.new(app)].each do |rack_app|
+            assert_equal '<i>&lt;b&gt;me&lt;b&gt;me</i>', Rack::MockRequest.new(rack_app).get('/').body
+            assert_equal '&lt;b&gt;me', Rack::MockRequest.new(rack_app).get('/string').body
+          end
+        end
+      end
+    end
+
+    it 'should find the layout in the folder that a configuration file sets in the options for erb' do
+      create_layout :around, 'views <%= yield %>', format: :erb
+      Dir.mktmpdir do |folder|
+        File.write("#{folder}/around.erb", 'other <%= yield %>')
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          set :erb, Sinatra::IndifferentHash['layout_options' => { 'views' => folder }]
+          set :views, "#{__dir__}/views"
+          get('/') { render :erb, "<%= '<b>' %>", layout: :around }
+        end
+
+        assert_equal 'other &lt;b&gt;', Rack::MockRequest.new(app).get('/').body
+      end
+    end
+
+    it 'should leave the options for erb of an app that only includes the module as they are' do
+      app = Sinatra.new do
+        helpers Padrino::Rendering, Padrino::Helpers
+        set :erb, trim: '-'
+        get('/') { render :erb, "<%= '<b>' %>", layout: false }
+      end
+
+      assert_equal '<b>', Rack::MockRequest.new(app).get('/').body
+    end
+
+    it "should prefer the app's options for erb to Padrino's when they come from a proc (Erubi)" do
+      skip if ENV['ERB_ENGINE'] == 'stdlib'
+      loud = Class.new(Padrino::Rendering::SafeErubi) do
+        def add_text(text)
+          super(text.upcase)
+        end
+      end
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set :erb, proc { { engine_class: loud } }
+        get('/') { render :erb, 'text' }
+      end
+
+      assert_equal 'TEXT', Rack::MockRequest.new(app).get('/').body
+    end
+
+    describe 'with an ERB engine that is not built on SafeErubi (Erubi)' do
+      before do
+        skip if ENV['ERB_ENGINE'] == 'stdlib'
+        @engine = engine = Class.new(::Erubi::Engine) do
+          def add_text(text)
+            @src << " @_out_buf.safe_concat '#{text.upcase}';"
+          end
+        end
+        @app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          get('/') { render :erb, '<i><%= "<b>" %></i>' }
+          get('/given') { render :erb, '<i><%= "<b>" %></i>', engine_class: engine }
+          get('/plain') { render :erb, '<i><%= "<b>" %></i>', engine_class: ::Erubi::Engine, bufval: "''.dup", bufvar: '@own' }
+        end
+      end
+
+      def body_of(app, path = '/')
+        Rack::MockRequest.new(app).get(path).body
+      end
+
+      it "should render with it and with Padrino's buffer when it is set later, or given to render" do
+        engine = @engine
+        assert_equal '<I>&lt;b&gt;</I>', body_of(Class.new(@app) { set :erb, engine_class: engine })
+        assert_equal '<I>&lt;b&gt;</I>', body_of(@app, '/given')
+      end
+
+      it 'should render with it and with its own buffer when that is set later, or given to render' do
+        plain = { engine_class: ::Erubi::Engine, bufval: "''.dup", bufvar: '@own' }
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set :erb, plain })
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { plain } })
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { { engine_class: ::Erubi::Engine } } })
+        assert_equal '<i><b></i>', body_of(@app, '/plain')
+        assert_equal '<i><b></i>', body_of(Class.new(@app) { set(:erb) { { trim: true } } }, '/plain')
+      end
+
+      it "should escape with Padrino's engine when it was set ahead of the helpers or with a string key" do
+        engine = @engine
+        [{ engine_class: engine }, { engine_class: ::Erubi::Engine, bufvar: '@_out_buf' }, proc { { engine_class: engine } }].each do |options|
+          app = Sinatra.new(Padrino::Application) do
+            set :erb, options
+            register Padrino::Helpers
+            get('/') { render :erb, '<i><%= "<b>" %></i>' }
+          end
+          assert_equal '<i>&lt;b&gt;</i>', body_of(app)
+        end
+        twice = Class.new(@app) do
+          set :erb, engine_class: engine
+          register Padrino::Helpers
+        end
+        assert_equal '<i>&lt;b&gt;</i>', body_of(twice)
+        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set :erb, Sinatra::IndifferentHash['engine_class' => engine] })
+        assert_equal '<i>&lt;b&gt;</i>', body_of(Class.new(@app) { set(:erb) { { 'engine_class' => 'Erubi::Engine' } } })
+      end
+    end
+
+    it 'should only take options with symbols for keys in a call of render' do
+      queries = ['', '?trim=1', '?locals=1', '?views=1', '?engine_class', '?engine_class=1', '?bufval=1', '?src=1']
+      own_engine = { 'engine_class' => ::Erubi::Engine } if defined?(::Erubi::Engine)
+      [{ 'trim' => false }, own_engine].compact.each do |options|
+        indifferent = Sinatra::IndifferentHash[options]
+        [[options], [indifferent], [proc { indifferent }], [indifferent, { trim: false }]].each do |ahead, behind|
+          app = Sinatra.new(Padrino::Application) do
+            set :erb, ahead if behind
+            register Padrino::Helpers
+            set :erb, behind || ahead
+            get('/') { render :erb, "<% if true %>\n<%= '<b>' %><% end %>", params }
+          end
+          bodies = queries.map { |query| Rack::MockRequest.new(app).get("/#{query}").body }
+          assert_equal [bodies.first], bodies.uniq
+          assert_includes bodies.first, 'b'
+        end
+      end
+    end
+
+    it "should prefer the options of render to the app's with string keys" do
+      app = Sinatra.new(Padrino::Application) do
+        set :erb, locals: { who: 'app' }
+        register Padrino::Helpers
+        set :erb, 'locals' => { who: 'file' }
+        get('/') { render :erb, '<%= who %>', locals: { who: 'call' } }
+      end
+      assert_equal 'call', Rack::MockRequest.new(app).get('/').body
+    end
+
+    it 'should have the block helpers write to the page when the options for erb name another variable' do
+      app = Sinatra.new(Padrino::Application) do
+        register Padrino::Helpers
+        set(:erb) { { bufvar: '@other', outvar: '@other' } }
+        get('/') { render :erb, '<% content_tag(:p) do %><%= "<b>" %><% end %>' }
+      end
+      assert_equal '<p>&lt;b&gt;</p>', Rack::MockRequest.new(app).get('/').body
+    end
+
+    it "should prefer the options for erb of render to the app's" do
+      mock_app do
+        set(:erb) { { locals: { who: 'app' }, trim: false } }
+        get('/') { render :erb, "<% if true %>\n<%= who %><% end %>", trim: true, locals: { who: 'call' } }
+        get('/app') { render :erb, "<% if true %>\n<%= who %><% end %>" }
+      end
+      assert_equal 'call', get('/').body
+      assert_equal "\napp", get('/app').body
+    end
+
+    { 'another buffer' => { bufval: "''.dup", bufvar: '@other' }, 'no safe buffer' => { safe_buffer: false }, 'no engine class' => { engine_class: nil } }.each do |name, options|
+      it "should escape when the options for erb ask for #{name}" do
+        app = Sinatra.new(Padrino::Application) do
+          register Padrino::Helpers
+          get('/') { render :erb, '<h1><%= "<b>" %></h1>' }
+          get('/given') { render :erb, '<h1><%= "<b>" %></h1>', options }
+        end
+        by_hash = Class.new(app) { set :erb, options }
+        by_proc = Class.new(app) { set(:erb) { options } }
+        [[app, '/given'], [by_hash, '/'], [by_proc, '/']].each do |rack_app, path|
+          assert_equal '<h1>&lt;b&gt;</h1>', Rack::MockRequest.new(rack_app).get(path).body
+        end
+      end
+    end
+
+    %i[escape escape_html].each do |option|
+      it "should escape on = token and not on == token with the #{option} option (Erubi)" do
+        skip if ENV['ERB_ENGINE'] == 'stdlib'
+        mock_app do
+          set :erb, option => true
+          get('/') { render :erb, '<%= "<b>" %><%== "<i>" %>' }
+        end
+
+        assert_equal '&lt;b&gt;<i>', get('/').body
+      end
+
+      it "should escape on = token and not on == token with the #{option} option of render (Erubi)" do
+        skip if ENV['ERB_ENGINE'] == 'stdlib'
+        mock_app do
+          get('/') { render :erb, '<%= "<b>" %><%== "<i>" %>', option => true }
+        end
+
+        assert_equal '&lt;b&gt;<i>', get('/').body
+      end
     end
 
     it 'should render haml to a SafeBuffer' do
@@ -882,16 +1113,18 @@ describe 'Rendering' do
     end
 
     # Loads padrino-helpers in a subprocess with stub libraries on the load path (a stub that
-    # raises LoadError hides a gem the bundle has) after running prelude, renders ERB, runs check
-    # and returns the body.
-    def render_erb_with(stubs, prelude: '', check: '', core_first: true)
+    # raises LoadError hides a gem the bundle has) after running prelude, runs first, renders ERB,
+    # runs check and returns the body.
+    def render_erb_with(stubs, prelude: '', check: '', first: '', core_first: true, setting: '')
       script = <<~RUBY
         #{prelude}
         #{"require 'padrino-core'" if core_first}
         require 'padrino-helpers'
         require 'padrino-core'
+        #{first}
         app = Sinatra.new(Padrino::Application) do
           register Padrino::Helpers
+          #{setting}
           get('/') { render :erb, '<%= "<b>" %><% content_tag(:p) do %>ok<% end %>' }
         end
         File.write('body.html', Rack::MockRequest.new(app).get('/').body)
@@ -912,6 +1145,118 @@ describe 'Rendering' do
         abort "erb is #{Tilt['erb']}" unless Tilt['erb'] == Padrino::Rendering::ErubiTemplate
       RUBY
       assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubis' => erubis_stub }, prelude: "require 'erubis'", check: check)
+    end
+
+    it "should escape erb with Ruby's ERB when the app sets erb options and erubi is missing" do
+      check = <<~'RUBY'
+        body = ->(rack_app) { Rack::MockRequest.new(rack_app).get('/').body }
+        options = { trim: '-', locals: { who: 'me' } }
+        { hash: options, proc: proc { options } }.each do |kind, value|
+          app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set :erb, value
+            get('/') { render :erb, "<% if true -%>\nx<%= '<b>' %><%= who %>\n<% end -%>" }
+          end
+          abort "#{kind}: #{body[app]}" unless body[app] == "x&lt;b&gt;me\n"
+        end
+      RUBY
+      ["set :erb, trim: '-'", 'set :erb, layout: false', 'set(:erb) { { layout: false } }'].each do |setting|
+        assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, setting: setting, check: check)
+      end
+    end
+
+    it 'should escape in an email of a mailer that renders erb first when erubi is missing' do
+      first = <<~'RUBY'
+        require 'padrino-mailer'
+        mailer = Sinatra.new(Padrino::Application) do
+          register Padrino::Mailer
+          register Padrino::Helpers
+          set :delivery_method, :test
+          mailer(:notes) { email(:hello) { to 'you@padrino.com'; from 'app@padrino.com'; render :erb, '<%= "<b>" %>' } }
+        end
+        mailer.deliver(:notes, :hello)
+        body = Mail::TestMailer.deliveries.last.body.to_s
+        abort "email: #{body}" unless body == '&lt;b&gt;'
+      RUBY
+      assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, first: first)
+    end
+
+    it 'should not warn about trim: false when erubi is missing' do
+      prelude = "require 'stringio'\n$stderr = StringIO.new\n"
+      check = "exit 1 if $stderr.string.include?('trim mode')\n"
+      assert_equal '&lt;b&gt;<p>ok</p>', render_erb_with({ 'erubi' => hidden }, prelude: prelude, setting: 'set :erb, trim: false', check: check)
+    end
+
+    [false, true].each do |without_erubi|
+      engine = without_erubi ? "Ruby's ERB" : 'Erubi'
+
+      it "should escape and use the default layout with #{engine} when the app only includes the module" do
+        skip 'erubi is not bundled' if !without_erubi && ENV['ERB_ENGINE'] == 'stdlib'
+        check = <<~'RUBY'
+          Dir.mkdir('views')
+          Dir.mkdir('views/layouts')
+          File.write('views/layouts/application.erb', '[<%= yield %>]')
+          File.write('views/page.erb', '<%= "<b>" %><% content_tag(:p) do %>ok<% end %>')
+          routes = proc do
+            set :views, File.expand_path('views')
+            get('/') { render 'page' }
+            get('/string') { render :erb, '<%= "<b>" %>' }
+            get('/lines') { render :erb, "<%= 'a' %>\n<%= 'b' %>\n" }
+          end
+          # Only Erubi keeps these line breaks.
+          lines = defined?(::Erubi) ? "[a\nb\n]" : '[ab]'
+          apps = { helpers: Sinatra.new { helpers Padrino::Rendering, Padrino::Helpers },
+                   include: Sinatra.new { include Padrino::Rendering, Padrino::Helpers } }
+          apps.each do |kind, app|
+            app.class_eval(&routes)
+            bodies = %w[/ /string /lines].map { |path| Rack::MockRequest.new(app).get(path).body }
+            abort "#{kind}: #{bodies}" unless bodies == ['[&lt;b&gt;<p>ok</p>]', '[&lt;b&gt;]', lines]
+          end
+        RUBY
+        render_erb_with(without_erubi ? { 'erubi' => hidden } : {}, check: check)
+      end
+
+      it "should escape with #{engine} when the engine is a String and the options come from a block" do
+        skip 'erubi is not bundled' if !without_erubi && ENV['ERB_ENGINE'] == 'stdlib'
+        check = <<~'RUBY'
+          app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set(:erb) { { locals: { who: 'me' } } }
+            get('/') { render 'erb', '<%= "<b>" %><%= who %>' }
+          end
+          body = Rack::MockRequest.new(app).get('/').body
+          abort body unless body == '&lt;b&gt;me'
+        RUBY
+        render_erb_with(without_erubi ? { 'erubi' => hidden } : {}, check: check)
+      end
+    end
+
+    it "should escape in an erb layout around a haml view with Ruby's ERB, whatever rendered first" do
+      check = <<~'RUBY'
+        Dir.mkdir('views') unless Dir.exist?('views')
+        File.write('views/around.erb', '<%= "<i>" %><%= yield %>')
+        make = lambda do |options|
+          Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            set :erb, options if options
+            set :views, File.expand_path('views')
+            get('/') { render :haml, '%p= "<b>"', layout: 'around' }
+          end
+        end
+        bodies = [nil, { trim: '-' }].map { |options| Rack::MockRequest.new(make[options]).get('/').body }
+        abort bodies.inspect unless bodies == ["&lt;i&gt;<p>&lt;b&gt;</p>\n"] * 2
+      RUBY
+      render_erb_with({ 'erubi' => hidden }, check: check)
+      render_erb_with({ 'erubi' => hidden }, first: check)
+    end
+
+    it "should leave the erb templates of other libraries alone with Ruby's ERB" do
+      check = <<~'RUBY'
+        other = Sinatra.new { get('/') { erb '<%= "<b>" %>' } }
+        bodies = [Rack::MockRequest.new(other).get('/').body, Tilt['erb'].new { '<%= "<b>" %>' }.render]
+        abort bodies.inspect unless bodies == ['<b>', '<b>']
+      RUBY
+      render_erb_with({ 'erubi' => hidden }, first: check, check: check)
     end
 
     it "should render erb with Ruby's ERB when the app loads the erubis gem and erubi is missing" do
@@ -957,6 +1302,25 @@ describe 'Rendering' do
         _out2, err2, status2 = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-I', dir, '-e', "require 'padrino-helpers'")
         assert status2.success?, err2
         refute_match(/Haml 5/, err2)
+      end
+    end
+  end
+
+  describe 'Hamlit deprecation warning' do
+    it 'warns once when Hamlit is loaded and stays quiet without it' do
+      env = { 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../Gemfile', __dir__) }
+      script = "require 'padrino-helpers'; load $LOADED_FEATURES.grep(/hamlit_template/).first.to_s if defined?(Hamlit)"
+      stubs = {
+        "require 'temple'\nrequire 'tilt'\nmodule Hamlit; Template = Class.new(Tilt::Template) { def prepare; end }; end\n" => 1,
+        "raise LoadError, 'no hamlit'\n" => 0
+      }
+      stubs.each do |stub, warnings|
+        Dir.mktmpdir do |dir|
+          File.write(File.join(dir, 'hamlit.rb'), stub)
+          _out, err, status = Open3.capture3(env, RbConfig.ruby, '-W0', '-rbundler/setup', '-I', dir, '-e', script)
+          assert status.success?, err
+          assert_equal warnings, err.scan('WARNING! Hamlit support is deprecated and will be removed in Padrino 1.0. Remove the hamlit gem and use haml 6 or later').size, err
+        end
       end
     end
   end
