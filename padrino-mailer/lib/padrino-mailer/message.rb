@@ -265,7 +265,7 @@ module Padrino
         formats = data.is_a?(Symbol) ? File.basename(data.to_s).split('.').drop(1) : []
         inside = @_plain_text
         plain = inside.nil? ? formats.include?('plain') && !other_content_type? : inside
-        @_plain_text = plain && engine == :erb && (formats & %w[html htm]).empty?
+        @_plain_text = plain && engine.to_s == 'erb' && (formats & %w[html htm]).empty?
         options = options.merge(plain_text: true) if @_plain_text
         super
       ensure

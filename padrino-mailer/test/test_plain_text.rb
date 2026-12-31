@@ -53,6 +53,16 @@ describe 'A template named .plain' do
     assert_equal(both, received { %i[plain html].each { |type| part(content_type: type) { |part| part.send(:render, 'hello', {}, locals) } } })
   end
 
+  it 'should give them in text that the template renders itself, from a mailer or with the engine as a String' do
+    inner = "'Dear <' + '%= name %' + '>'"
+    view 'sample/hello.plain.erb', "<%= render :erb, #{inner}, layout: false %>"
+    view 'hello.plain.erb', "<%= render 'erb', #{inner}, layout: false %>"
+    @app.mailer(:sample) { email(:hello) { render 'hello' } }
+    @app.deliver(:sample, :hello)
+    assert_equal "Dear #{sons}", Mail::TestMailer.deliveries.last.body.to_s
+    assert_equal({ 'text/plain' => "Dear #{sons}" }, received { render 'hello' })
+  end
+
   it 'should give them with a file, attached before or after' do
     view 'hello.plain.erb'
     file = { filename: 'a.csv', content: 'file' }
