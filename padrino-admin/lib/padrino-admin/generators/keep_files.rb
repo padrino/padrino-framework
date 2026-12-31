@@ -40,10 +40,10 @@ module Padrino
         #
         def admin_name_option
           name = options[:admin_name].chomp('/').gsub(%r{[\x00-\x7F&&[^\w:/.]]}, '_')
-          loadable = name.classify.b.match?(/\A(?:(?:\A|::)[A-Z\x80-\xFF][\w\x80-\xFF]*)+\z/n)
+          loadable = name.classify.b.match?(/\A[A-Z\x80-\xFF][\w\x80-\xFF]*(?:::[A-Z\x80-\xFF][\w\x80-\xFF]*)*\z/n)
           return name if loadable && (name.underscore.split('/', -1) & ['', '.', '..']).empty?
 
-          raise Thor::Error, "An admin can't be called '#{options[:admin_name]}'. Use a name such as staff_desk or shop/admin."
+          raise Thor::Error, "An admin can't be called '#{options[:admin_name]}'. Use a name such as staff_desk."
         end
 
         ##

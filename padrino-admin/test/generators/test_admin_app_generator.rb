@@ -153,7 +153,7 @@ describe 'AdminAppGenerator' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
       project = "#{@apptmp}/sample_project"
       before = Dir["#{project}/**/*"]
-      ['', ' ', '.', '..', '/', 'shop/..', '../shop', '../a.shop', '..::Shop', '::Admin', 'shop//admin', 'a:b', '2admin', 'shop/2x'].product([[], ['-d']]).each do |name, destroy|
+      ['', ' ', '.', '..', '/', 'shop/..', '../shop', '../a.shop', '..::Shop', '::Admin', 'shop//admin', 'shop./admin', 'a:b', '2admin', 'shop/2x'].product([[], ['-d']]).each do |name, destroy|
         out, err = capture_io { assert_raises(SystemExit) { generate(:admin_app, '-a', name, *destroy, "--root=#{project}") } }
         assert_includes out + err, "An admin can't be called '#{name}'"
         assert_equal before, Dir["#{project}/**/*"]

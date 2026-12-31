@@ -1,3 +1,3 @@
 - FIX #TBD `padrino g admin -a staff-desk` writes a class that Ruby can load (`StaffDesk`, in `staff_desk`, mounted at `/staff_desk`); a dash or a space used to end up in the class name (@nesquena)
 - FIX #TBD The admin generators also find the model of an admin whose app.rb sets it as `set admin_model: 'User'`, and no longer take an app that only names `Padrino::Admin::AccessControl` in a comment for an admin (@nesquena)
-- FIX #TBD `padrino g admin` refuses a name that can't be a class, such as an empty one; with an empty name, `-d` removed the whole project (@nesquena)
+- FIX #TBD `padrino g admin` refuses an empty name, one that starts with a digit and one with `..` in its path; with an empty name, `-d` removed the whole project (@nesquena)
