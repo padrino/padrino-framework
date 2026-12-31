@@ -36,9 +36,13 @@ module Padrino
 
         ##
         # The name given to the admin, with an underscore for what a class can't have in its name, as in `staff-desk`.
+        # Stops for a name that leaves no class or folder of its own: with an empty one, -d would remove the project.
         #
         def admin_name_option
-          options[:admin_name].gsub(%r{[^[:word:]:/]}, '_')
+          name = options[:admin_name].gsub(%r{[\x00-\x7F&&[^\w:/.]]}, '_')
+          return name if name.classify.b.match?(/\A(?:::)?(?:[A-Z]|[^\x00-\x7F])/n) && !name.split('/').include?('..')
+
+          raise Thor::Error, "An admin can't be called '#{options[:admin_name]}'. Use a name that starts with a letter, such as staff_desk."
         end
 
         ##
@@ -52,7 +56,7 @@ module Padrino
         # The model that signs in to an admin, without its namespace: the one that its app.rb sets, or Account as the app does.
         #
         def admin_model_in(app_file)
-          setting = /^\s*set[\s(]+(?::admin_model\s*,|admin_model:)\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
+          setting = /^\s*set[\s(]+(?::admin_model\s*(?:,|=>)|admin_model:)\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
           name = File.binread(app_file).scan(setting).flatten.last if File.exist?(app_file)
           (name || 'Account').split('::').last
         end

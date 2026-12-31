@@ -149,6 +149,23 @@ describe 'AdminAppGenerator' do
       end
     end
 
+    it 'should refuse a name without a class of its own, and remove nothing' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      project = "#{@apptmp}/sample_project"
+      before = Dir["#{project}/**/*"]
+      ['', ' ', '.', '..', '/', 'shop/..', '../shop', '2admin'].product([[], ['-d']]).each do |name, destroy|
+        out, err = capture_io { assert_raises(SystemExit) { generate(:admin_app, '-a', name, *destroy, "--root=#{project}") } }
+        assert_includes out + err, "An admin can't be called '#{name}'"
+        assert_equal before, Dir["#{project}/**/*"]
+      end
+    end
+
+    it 'should write the pages of an admin whose name has a dash' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
+      capture_io { generate(:admin_app, '-a=staff-desk', "--root=#{@apptmp}/sample_project") }
+      assert_match_in_file(/^SampleProject::StaffDesk\.controllers :accounts/, "#{@apptmp}/sample_project/staff_desk/controllers/accounts.rb")
+    end
+
     it 'should take the mount of a removed admin out of config/apps.rb, whatever its class is called' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
