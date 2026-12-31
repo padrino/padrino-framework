@@ -498,6 +498,22 @@ module Padrino
       end
 
       ##
+      # Removes the lines of config/apps.rb that mount the app of this folder. They go by its file: the name an app
+      # is removed by can differ from the class it was generated with (`API` and `api`).
+      #
+      def remove_mount(app_folder)
+        file    = destination_root('config/apps.rb')
+        content = File.binread(file)
+        app_file = Regexp.escape("#{app_folder}/app.rb".b)
+        # A line that goes on in the next one (`.host(...)`) stays: half a statement would break the file.
+        mount = Regexp.new("^\n?[ \t]*Padrino\\.mount\\b[^\n]*\\bPadrino\\.root\\(['\"]#{app_file}['\"]\\)[^\n]*\\.to\\([^\n]*(?:\n|\\z)(?!\\s*\\.)".b)
+        return unless content.match?(mount)
+
+        say_status :subtract, 'config/apps.rb'
+        File.binwrite(file, content.gsub(mount, ''))
+      end
+
+      ##
       # Tells whether a removal has something to start from: the main file of what it removes. Says so when it hasn't.
       #
       def exists_to_remove?(file)

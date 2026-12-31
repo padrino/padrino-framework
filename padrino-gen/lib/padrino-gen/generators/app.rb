@@ -50,6 +50,7 @@ module Padrino
 
           app_skeleton(lowercase_app_folder, options[:tiny])
           empty_directory destination_root("public/#{lowercase_app_folder}")
+          return remove_mount(lowercase_app_folder) if self.behavior == :revoke
 
           mount_command = "\nPadrino.mount('#{@project_name}::#{@app_name}', app_file: Padrino.root('#{lowercase_app_folder}/app.rb')).to('/#{lowercase_app_folder}')\n"
           if File.read(destination_root('config/apps.rb')).match(%r{^Padrino.mount.*\.to\('/'\)$})
@@ -57,8 +58,6 @@ module Padrino
           else
             append_file destination_root('config/apps.rb'), mount_command
           end
-
-          return if self.behavior == :revoke
 
           say
           say '=' * 65, :green
