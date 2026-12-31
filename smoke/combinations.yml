@@ -24,6 +24,7 @@
   add_component:
     stylesheet: tailwind
   no_db_clients: true
+  ruby: '4.1'
 - name: sequel-mysql2-liquid-minitest
   orm: sequel
   adapter: mysql2
@@ -46,6 +47,7 @@
   server: falcon
   add_component:
     mock: rr
+  ruby: '4.1'
 - name: sequel-postgres-erb-testunit
   orm: sequel
   adapter: postgres
@@ -111,6 +113,7 @@
   add_component:
     mock: rr
   no_db_clients: true
+  ruby: '4.1'
 - name: activerecord-sqlite-erb-cucumber
   orm: activerecord
   adapter: sqlite
@@ -174,6 +177,7 @@
   server: puma
   add_component:
     stylesheet: tailwind
+  ruby: '4.1'
 - name: mongoid-erb-minitest
   orm: mongoid
   renderer: erb
