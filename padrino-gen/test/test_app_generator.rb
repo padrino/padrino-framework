@@ -361,34 +361,47 @@ describe 'AppGenerator' do
       end
     end
 
-    it 'should leave the other mounts when it removes an app, and every statement that goes on in the next line' do
+    it 'should leave every other line of config/apps.rb as it is when it removes an app' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       capture_io { generate(:app, 'demo_admin', "--root=#{@apptmp}/sample_project") }
+      file = "#{@apptmp}/sample_project/config/apps.rb"
+      apps = File.binread(file)
       capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+      refute_equal apps, File.binread(file)
+      others = "Padrino.mount('SampleProject::Old', app_file: Padrino.root('old/demo/app.rb')).to('/demo') # café\n" \
+               "# Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/old')\n".b
+      File.binwrite(file, File.binread(file) + others)
+      out, = capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal apps + others, File.binread(file)
+      refute_match(/still mounts/, out)
+    end
+
+    it 'should leave a mount that was edited when it removes the app, and say so' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       file  = "#{@apptmp}/sample_project/config/apps.rb"
       apps  = File.read(file)
-      other = <<~RUBY
-        # Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/old')
-        Padrino.mount('SampleProject::Demo', app_file: Padrino.root('old/demo/app.rb')).to('/older')
-        Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/two')
-          .host('two.example')
-        Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/three') # public
-          # its own host
-          .host('three.example')
-        Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/four').host(
-          'four.example'
-        )
-        Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/five').
-          host('five.example')
-        Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb'),
-                                             cascade: true).to('/six')
-      RUBY
-      File.write(file, "#{apps}#{other}  Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).host('a.example')\n" \
-                       "Padrino.mount(\"SampleProject::Demo\", app_file: Padrino.root(\"demo/app.rb\")).to('/café').host('a.example')")
+      mount = "Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/demo')"
+      [
+        mount.sub("'/demo'", "'/shop'"), "#{mount} if ENV['DEMO']", "#{mount} \\\n  unless ENV['DEMO']", "ENV['DEMO'] &&\n  #{mount}",
+        "#{mount}\n  .host('demo.example')", "#{mount}\n  # its own host\n  .host('demo.example')", "#{mount}\n  &.host('demo.example')", "#{mount}.\n  host('demo.example')",
+        "#{mount}; #{mount.gsub('demo', 'blog')}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true).")
+      ].each do |edited|
+        capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+        File.write(file, "#{apps}#{edited}\n")
+        out, = capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
+        assert_equal "#{apps}#{edited}\n", File.read(file)
+        assert_match(%r{config/apps\.rb still mounts demo/app\.rb}, out)
+        refute_match(/subtract/, out)
+      end
+    end
+
+    it 'should destroy an app in a project without config/apps.rb' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+      FileUtils.rm("#{@apptmp}/sample_project/config/apps.rb")
       capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
-      mount = "\nPadrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/demo')\n"
-      assert_includes apps, mount
-      assert_equal "#{apps.sub(mount, '')}#{other}", File.read(file)
+      assert_no_file_exists("#{@apptmp}/sample_project/demo/app.rb")
+      assert_no_file_exists("#{@apptmp}/sample_project/config/apps.rb")
     end
 
     it 'should destroy an app that is not loaded' do

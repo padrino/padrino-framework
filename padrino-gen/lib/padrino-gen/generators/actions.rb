@@ -1,5 +1,4 @@
 require 'pathname'
-require 'ripper'
 
 module Padrino
   module Generators
@@ -514,20 +513,25 @@ module Padrino
       end
 
       ##
-      # Removes the lines of config/apps.rb that mount the app of this folder. They go by its file: the name an app
-      # is removed by can differ from the class it was generated with (`API` and `api`).
+      # Removes the line that `g app` or `g admin` wrote to config/apps.rb for the app in this folder. The class in it can
+      # differ from the name given now (`API` and `api`), the rest is as it was written: a line that somebody edited stays,
+      # and the output says so.
       #
       def remove_mount(app_folder)
-        file    = destination_root('config/apps.rb')
-        content = File.binread(file)
-        app_file = Regexp.escape("#{app_folder}/app.rb".b)
-        mount = Regexp.new("^\n?[ \t]*Padrino\\.mount\\b[^\n]*\\bPadrino\\.root\\(['\"]#{app_file}['\"]\\)[^\n]*\\.(?:to|host)\\([^\n]*(?:\n|\\z)(?!\\s*(?:#[^\n]*\n\\s*)*&?\\.)".b)
-        # A line that isn't a whole statement stays, as when a `.host(...)` follows on the next one.
-        remaining = content.gsub(mount) { |line| Ripper.sexp(line) ? '' : line }
-        return if remaining == content
+        file = destination_root('config/apps.rb')
+        return unless File.file?(file)
 
-        say_status :subtract, 'config/apps.rb'
-        File.binwrite(file, remaining)
+        apps  = File.binread(file)
+        mount = Regexp.escape("', app_file: Padrino.root('#{app_folder}/app.rb')).to('/#{app_folder}')\n".b)
+        # Not when the statement goes on, as with a `.host(...)` in the next line.
+        kept = apps.sub(/^\n?Padrino\.mount\('[^'\n]+#{mount}(?!\s*(?:#.*\n\s*)*&?\.)/n, '')
+        unless kept == apps
+          say_status :subtract, 'config/apps.rb'
+          File.binwrite(file, kept)
+        end
+        return unless kept.match?(%r{^[^#\n]*Padrino\.root\(['"]#{Regexp.escape(app_folder.b)}/app\.rb['"]\)}n)
+
+        say "config/apps.rb still mounts #{app_folder}/app.rb. Remove that mount yourself: its file is gone.", :yellow
       end
 
       ##
