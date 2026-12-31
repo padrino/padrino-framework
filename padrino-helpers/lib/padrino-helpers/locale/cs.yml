@@ -93,7 +93,7 @@ cs:
         other: "více než %{count} roky"
       almost_x_years:
         one:   "skoro rokem"
-        other: "almost %{count} roků"
+        other: "skoro %{count} roky"
   models:
     errors:
       template:
