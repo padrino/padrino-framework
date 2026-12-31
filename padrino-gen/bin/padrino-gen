@@ -12,5 +12,8 @@ $LOAD_PATH.unshift(padrino_core_path) if File.directory?(padrino_core_path) && !
 require 'padrino-gen'
 require 'padrino-gen/generators/cli'
 
+# In a shell without a locale (LC_ALL=C) Ruby would read the project's files as US-ASCII; they're UTF-8.
+Encoding.default_external = Encoding::UTF_8 if Encoding.default_external == Encoding::US_ASCII
+
 # We need our config boot because we need to load registered generators so:
 Padrino::Generators::Cli.start(ARGV)

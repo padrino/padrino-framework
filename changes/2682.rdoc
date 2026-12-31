@@ -1,0 +1,3 @@
+- FIX #2682 `padrino g project --tiny -p <template>` generates the tiny layout; `--tiny` was ignored with a template. A template that sets `tiny:` itself keeps its choice (@nesquena)
+- FIX #2682 `padrino g project --lean --tiny` no longer writes tests for an application that the project doesn't have (@nesquena)
+- FIX #2682 `url`, `url_for`, `absolute_url` and `absolute_url_for` in the Cucumber steps of new projects find the routes of every mounted application when `Capybara.app` is `Padrino.application`, instead of raising `NoMethodError`. For a name that several applications share, the one mounted at `/` answers first; ask another by its class, as in `Demo::Admin.url(:posts, :index)` for the admin of a project named Demo (@nesquena)
