@@ -26,12 +26,12 @@ module Padrino
             remove_migration(filename)
           else
             return if migration_exist?(filename)
-            model_name = name.to_s.pluralize
+            model_name = name.to_s.underscore.pluralize
             field_tuples = columns.map { |value| value.split(':') }
             field_tuples.map! { |field, kind, *modifiers| [field, kind =~ /datetime/i ? 'DateTime' : kind, *modifiers] }
             column_declarations = field_tuples.flat_map(&options[:column_format]).join("\n      ")
             contents = options[:base].dup.gsub(/\s{4}!UP!\n/m, options[:up]).gsub(/!DOWN!\n/m, options[:down])
-            contents = contents.gsub(/!NAME!/, model_name.underscore.camelize).gsub(/!TABLE!/, model_name.underscore)
+            contents = contents.gsub(/!NAME!/, model_name.camelize).gsub(/!TABLE!/, model_name)
             contents = contents.gsub(/!FILENAME!/, filename.underscore).gsub(/!FILECLASS!/, filename.underscore.camelize)
             migration_number = current_migration_number
             contents = contents.gsub(/!FIELDS!/, column_declarations).gsub(/!VERSION!/, migration_number)
@@ -68,7 +68,7 @@ module Padrino
             return if migration_exist?(filename)
             change_format = options[:change_format]
             migration_scan = filename.underscore.camelize.scan(/(Add|Remove).*?(?:(?:To|From).+?)*(?:To|From)((?:To|From)?.*?)$/).flatten
-            direction, table_name = migration_scan[0].downcase, migration_scan[1].downcase.pluralize if migration_scan.any?
+            direction, table_name = migration_scan[0].downcase, migration_scan[1].underscore.pluralize if migration_scan.any?
             tuples = direction ? columns.map { |value| value.split(':') } : []
             tuples.map! { |field, kind, *modifiers| [field, kind =~ /datetime/i ? 'DateTime' : kind, *modifiers] }
             add_columns    = tuples.flat_map(&options[:add]).join("\n      ")
