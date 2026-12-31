@@ -1,4 +1,5 @@
 require 'pathname'
+require 'ripper'
 
 module Padrino
   module Generators
@@ -510,6 +511,23 @@ module Padrino
         return if [file, "models/#{missing.underscore}.rb"].any? { |path| File.exist?(destination_root(path)) }
 
         say "#{model_name.to_s.underscore.camelize} needs #{missing}, and nothing that loaded defines it yet: generate it as a model, or write `module #{missing}; end` in #{file}.", :yellow
+      end
+
+      ##
+      # Removes the lines of config/apps.rb that mount the app of this folder. They go by its file: the name an app
+      # is removed by can differ from the class it was generated with (`API` and `api`).
+      #
+      def remove_mount(app_folder)
+        file    = destination_root('config/apps.rb')
+        content = File.binread(file)
+        app_file = Regexp.escape("#{app_folder}/app.rb".b)
+        mount = Regexp.new("^\n?[ \t]*Padrino\\.mount\\b[^\n]*\\bPadrino\\.root\\(['\"]#{app_file}['\"]\\)[^\n]*\\.(?:to|host)\\([^\n]*(?:\n|\\z)(?!\\s*(?:#[^\n]*\n\\s*)*&?\\.)".b)
+        # A line that isn't a whole statement stays, as when a `.host(...)` follows on the next one.
+        remaining = content.gsub(mount) { |line| Ripper.sexp(line) ? '' : line }
+        return if remaining == content
+
+        say_status :subtract, 'config/apps.rb'
+        File.binwrite(file, remaining)
       end
 
       ##

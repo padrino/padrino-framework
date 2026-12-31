@@ -60,8 +60,9 @@ CUCUMBER_URL = <<~TEST unless defined?(CUCUMBER_URL)
         def url_for(*names)
           return Capybara.app.url_for(*names) if Capybara.app.respond_to?(:url_for)
 
-          # An application at '/' comes first, so that a name it shares with the admin is its own.
-          # For another application's page, ask that one: visit Admin.url(:posts, :index)
+          # Here Capybara.app is Padrino.application, which has them all. The one at '/' comes first, so
+          # that a name it shares with the admin is its own.
+          # For another application's page, ask that one by its class, as in: visit Demo::Admin.url(:posts, :index)
           error = nil
           Padrino.mounted_apps.partition { |mounted| mounted.uri_root == '/' }.flatten.each do |mounted|
             return mounted.app_obj.url_for(*names) if mounted.app_obj.respond_to?(:url_for)

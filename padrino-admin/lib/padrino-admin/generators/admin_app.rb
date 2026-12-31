@@ -104,7 +104,9 @@ module Padrino
           directory 'templates/assets',    destination_root('public', @admin_path)
           template  'templates/app.rb.tt', destination_root("#{@admin_path}/app.rb")
           mounted = /^\s*Padrino\.mount\W+#{@app_name}::#{@admin_name}\b/
-          if options[:destroy] || !line_in_file?(destination_root('config/apps.rb'), mounted)
+          if options[:destroy]
+            remove_mount(@admin_path)
+          elsif !line_in_file?(destination_root('config/apps.rb'), mounted)
             inject_into_file destination_root('config/apps.rb'), <<~RUBY, before: %r{^Padrino.mount.*\.to\('/'\)$}
 
               Padrino.mount('#{@app_name}::#{@admin_name}', app_file: Padrino.root('#{@admin_path}/app.rb')).to('/#{@admin_path}')

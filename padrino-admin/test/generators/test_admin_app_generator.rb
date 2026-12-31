@@ -141,6 +141,15 @@ describe 'AdminAppGenerator' do
       end
     end
 
+    it 'should take the mount of a removed admin out of config/apps.rb, whatever its class is called' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
+      apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:admin_app, '-a=API', "--root=#{@apptmp}/sample_project") }
+      assert_match_in_file(/Padrino.mount\('SampleProject::API'/, "#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:admin_app, '-a=api', '-d', "--root=#{@apptmp}/sample_project") }
+      assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
     it 'should mount the admin app in config/apps.rb under frozen string literals' do
       capture_io { generate(:project, 'sample_project', '-d=sequel', '-e=erb', "--root=#{@apptmp}") }
       capture_io { generate(:admin_app, '-e=erb', "-r=#{@apptmp}/sample_project") }
