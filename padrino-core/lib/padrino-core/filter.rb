@@ -205,8 +205,8 @@ module Padrino
     def match_with_options?(request, settings)
       user_agent = request.user_agent
       @options.any? do |name, value|
-        next value === user_agent if name == :agent
-        next value === request.send(name) unless PATH_OPTIONS.include?(name)
+        next Routing.header_match?(value, user_agent) if name == :agent
+        next Routing.header_match?(value, request.send(name)) unless PATH_OPTIONS.include?(name)
 
         entry = path_entry(request, name)
         match_path?(value, request, settings, [raw_path(entry), *all_paths(entry)].uniq, name == :path_info ? entry : nil)
