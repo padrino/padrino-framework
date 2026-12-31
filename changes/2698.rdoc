@@ -1,0 +1,2 @@
+- FIX #2698 `padrino g migration AddEmailToProductCategories email:string` writes the table's name as `product_categories`; it wrote `productcategories`, so a migration for a table of two or more words failed. `AddScopeToAccessTokens` is for `access_tokens`; it was for a table `kens` (@nesquena)
+- FIX #2698 `padrino g model UserID` creates the table `user_ids`, where the model looks for it; it created `user_i_ds` (@nesquena)

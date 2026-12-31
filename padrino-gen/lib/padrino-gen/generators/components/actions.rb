@@ -27,13 +27,13 @@ module Padrino
             remove_migration(migration_name)
           else
             return if migration_exist?(migration_name)
-            model_name = name.to_s.pluralize
+            model_name = name.to_s.underscore.pluralize
             table_name = model_table_name(name)
             field_tuples = columns.map { |value| value.split(':') }
             field_tuples.map! { |field, kind, *modifiers| [field, kind =~ /datetime/i ? 'DateTime' : kind, *modifiers] }
             column_declarations = field_tuples.flat_map(&options[:column_format]).join("\n      ")
             contents = options[:base].dup.gsub(/\s{4}!UP!\n/m, options[:up]).gsub(/!DOWN!\n/m, options[:down])
-            contents = contents.gsub(/!NAME!/, model_name.underscore.camelize).gsub(/!TABLE!/, table_name)
+            contents = contents.gsub(/!NAME!/, model_name.camelize).gsub(/!TABLE!/, table_name)
             contents = contents.gsub(/!FILENAME!/, migration_name).gsub(/!FILECLASS!/, migration_name.camelize)
             migration_number = current_migration_number
             contents = contents.gsub(/!FIELDS!/, column_declarations).gsub(/!VERSION!/, migration_number)
@@ -69,8 +69,13 @@ module Padrino
           else
             return if migration_exist?(filename)
             change_format = options[:change_format]
-            migration_scan = filename.underscore.camelize.scan(/(Add|Remove).*?(?:(?:To|From).+?)*(?:To|From)((?:To|From)?.*?)$/).flatten
-            direction, table_name = migration_scan[0].downcase, migration_scan[1].downcase.pluralize if migration_scan.any?
+            # Without the s of a plural acronym: FAQs would be read as two words.
+            words = filename.sub(/(?<=[A-Z])s\z/, '').underscore.camelize
+            # To and From as words, not the start of one such as Token, unless there are none, as in AddLocationTofoo.
+            migration_scan = [/(?:To|From)(?![[:lower:]])/, /To|From/].map do |to|
+              words.scan(/(Add|Remove).*?(?:#{to}.+?)*#{to}(#{to}?.*?)$/).flatten
+            end.find(&:any?).to_a
+            direction, table_name = migration_scan[0].downcase, migration_scan[1].underscore.pluralize if migration_scan.any?
             tuples = direction ? columns.map { |value| value.split(':') } : []
             tuples.map! { |field, kind, *modifiers| [field, kind =~ /datetime/i ? 'DateTime' : kind, *modifiers] }
             add_columns    = tuples.flat_map(&options[:add]).join("\n      ")
@@ -124,7 +129,7 @@ module Padrino
         # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
         #
         def model_table_name(name)
-          name.to_s.pluralize.underscore.tr('/', '_')
+          name.to_s.underscore.pluralize.tr('/', '_')
         end
 
         ##

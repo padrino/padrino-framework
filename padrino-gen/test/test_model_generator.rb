@@ -168,6 +168,14 @@ describe 'ModelGenerator' do
       assert_match_in_file(/ChunkyBacon Model/, "#{@apptmp}/sample_project/test/models/chunky_bacon_test.rb")
     end
 
+    it 'should name the table as the model does when the name ends in an acronym' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
+      capture_io { generate(:model, 'UserID', "-r=#{@apptmp}/sample_project") }
+      migration_file_path = "#{@apptmp}/sample_project/db/migrate/001_create_user_ids.rb"
+      assert_match_in_file(/class CreateUserIds < ActiveRecord::Migration/, migration_file_path)
+      assert_match_in_file(/create_table :user_ids/, migration_file_path)
+    end
+
     it 'should generate migration file with no fields' do
       stop_time_for_test
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
