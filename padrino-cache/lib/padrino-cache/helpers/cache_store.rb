@@ -6,6 +6,8 @@ module Padrino
           if (key.size == 1) && (key.first.is_a?(String) || key.first.is_a?(Symbol))
             raw = key.first
             settings.cache.delete(raw)
+            # cache and cache_object store a Symbol key as its String.
+            settings.cache.delete(raw.to_s) if raw.is_a?(Symbol)
             expire_matching_pages(raw, strip_mount: false) if raw.is_a?(String)
           else
             url_path = self.class.url(*key)

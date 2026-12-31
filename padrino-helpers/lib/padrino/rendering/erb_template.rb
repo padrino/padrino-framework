@@ -1,3 +1,5 @@
+require 'erb'
+
 module Padrino
   module Rendering
     class SafeERB < ::ERB
@@ -29,25 +31,22 @@ module Padrino
       end
     end
 
+    ##
+    # Without the :safe_buffer option, which Padrino's configuration below sets, it's Tilt's own
+    # ERB template: Tilt uses this class for every ERB template in the process.
+    #
     class ERBTemplate < Tilt::ERBTemplate
-      def render(*args)
-        app       = args.first
-        app_class = app.class
-        @is_padrino_app = (defined?(Padrino::Application) && app.is_a?(Padrino::Application)) ||
-                          (app_class.respond_to?(:erb) && app_class.erb[:safe_buffer])
-        super
-      end
-
       def prepare
-        @outvar = options[:outvar] || self.class.default_output_variable
+        super
+        return unless options[:safe_buffer]
         options[:trim] = '<>' if options[:trim] != false && (options[:trim].nil? || options[:trim] == true)
 
-        @engine = (options[:plain_text] ? PlainTextERB : SafeERB).new(data, trim_mode: options[:trim], eoutvar: @outvar)
+        @engine = (options[:plain_text] ? PlainTextERB : SafeERB).new(data, trim_mode: options[:trim] || nil, eoutvar: @outvar)
       end
 
       def precompiled_preamble(locals)
         original = super
-        return original unless @is_padrino_app
+        return original unless options[:safe_buffer]
         "__in_erb_template = true\n#{original}"
       end
     end

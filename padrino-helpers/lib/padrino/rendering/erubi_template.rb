@@ -7,7 +7,7 @@ module Padrino
         end
 
         def add_expression_result_escaped(code)
-          @src << " #{bufvar}.safe_concat (" << code << ');'
+          @src << " #{bufvar}.safe_concat((" << code << ').to_s);'
         end
 
         def add_text(text)
@@ -23,6 +23,13 @@ module Padrino
       def initialize(input, properties = {})
         @insert = 'safe_concat' if properties[:plain_text]
         super
+      end
+
+      private
+
+      # Erubi swaps the two methods when its :escape option is on; here `<%=` always escapes.
+      def add_expression(indicator, code)
+        indicator == '=' ? add_expression_result(code) : add_expression_result_escaped(code)
       end
     end
 
