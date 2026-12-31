@@ -365,13 +365,14 @@ describe 'AppGenerator' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       capture_io { generate(:app, 'demo_admin', "--root=#{@apptmp}/sample_project") }
       file = "#{@apptmp}/sample_project/config/apps.rb"
-      File.write(file, "#{File.read(file)}Padrino.mount('SampleProject::Old', app_file: Padrino.root('old/demo/app.rb')).to('/demo') # café\n" \
-                       "# Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/old')\n")
-      apps = File.read(file)
+      apps = File.binread(file)
       capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
-      refute_equal apps, File.read(file)
+      refute_equal apps, File.binread(file)
+      others = "Padrino.mount('SampleProject::Old', app_file: Padrino.root('old/demo/app.rb')).to('/demo') # café\n" \
+               "# Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/old')\n".b
+      File.binwrite(file, File.binread(file) + others)
       out, = capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
-      assert_equal apps, File.read(file)
+      assert_equal apps + others, File.binread(file)
       refute_match(/still mounts/, out)
     end
 
@@ -382,7 +383,7 @@ describe 'AppGenerator' do
       mount = "Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/demo')"
       [
         mount.sub("'/demo'", "'/shop'"), "#{mount} if ENV['DEMO']", "#{mount} \\\n  unless ENV['DEMO']", "ENV['DEMO'] &&\n  #{mount}",
-        "#{mount}\n  .host('demo.example')", "#{mount}\n  # its own host\n  .host('demo.example')", "#{mount}.\n  host('demo.example')",
+        "#{mount}\n  .host('demo.example')", "#{mount}\n  # its own host\n  .host('demo.example')", "#{mount}\n  &.host('demo.example')", "#{mount}.\n  host('demo.example')",
         "#{mount}; #{mount.gsub('demo', 'blog')}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true).")
       ].each do |edited|
         capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
@@ -390,6 +391,7 @@ describe 'AppGenerator' do
         out, = capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
         assert_equal "#{apps}#{edited}\n", File.read(file)
         assert_match(%r{config/apps\.rb still mounts demo/app\.rb}, out)
+        refute_match(/subtract/, out)
       end
     end
 

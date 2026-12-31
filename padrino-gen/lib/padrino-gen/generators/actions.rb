@@ -509,7 +509,7 @@ module Padrino
         apps  = File.binread(file)
         mount = Regexp.escape("', app_file: Padrino.root('#{app_folder}/app.rb')).to('/#{app_folder}')\n".b)
         # Not when the statement goes on, as with a `.host(...)` in the next line.
-        kept = apps.sub(/^\n?Padrino\.mount\('[\w:]+#{mount}(?!\s*(?:#.*\n\s*)*&?\.)/n, '')
+        kept = apps.sub(/^\n?Padrino\.mount\('[^'\n]+#{mount}(?!\s*(?:#.*\n\s*)*&?\.)/n, '')
         unless kept == apps
           say_status :subtract, 'config/apps.rb'
           File.binwrite(file, kept)
