@@ -393,6 +393,15 @@ describe 'AppGenerator' do
       end
     end
 
+    it 'should destroy an app in a project without config/apps.rb' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+      FileUtils.rm("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_no_file_exists("#{@apptmp}/sample_project/demo/app.rb")
+      assert_no_file_exists("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
     it 'should destroy an app that is not loaded' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       before = Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }
