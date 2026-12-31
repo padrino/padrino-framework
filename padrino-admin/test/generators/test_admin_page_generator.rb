@@ -513,7 +513,7 @@ describe 'AdminPageGenerator' do
         assert_equal %i[number_field text_field], fields
       end
 
-      it 'should keep a text field for a Sequel enum column, whose reader returns a name' do
+      it "should fill a Sequel enum column's field with the stored value, since its reader returns a name" do
         Object.const_set(:EnumGadget, Class.new(Sequel::Model(:friends)) do
           plugin :enum
           enum :age, { young: 1, old: 2 }
@@ -522,8 +522,9 @@ describe 'AdminPageGenerator' do
         Object.const_set(:EnumGadgetPart, Class.new(EnumGadget))
         columns = %i[age name email].map { |name| Padrino::Admin::Generators::Orm::Column.new(name, :integer) }
         %w[enum_gadget enum_gadget_part].each do |model|
-          fields = Padrino::Admin::Generators::Orm.new(model, :sequel, columns).column_fields.map { |column| column[:field_type] }
-          assert_equal %i[text_field number_field number_field], fields, model
+          cols = Padrino::Admin::Generators::Orm.new(model, :sequel, columns).column_fields
+          assert_equal %i[number_field number_field number_field], cols.map { |column| column[:field_type] }, model
+          assert_equal ['value: f.object[:age].to_s', nil, nil], cols.map { |column| column[:value] }, model
         end
       ensure
         Object.send(:remove_const, :EnumGadgetPart) if Object.const_defined?(:EnumGadgetPart, false)
@@ -606,6 +607,87 @@ describe 'AdminPageGenerator' do
       assert_equal({ 'title' => %w[text kept], 'status' => %w[text published], 'views' => %w[number 3] }, results['fields'])
       assert_equal 303, results['status']
       assert_equal ['kept', 'published', 3], results['saved']
+    end
+
+    %w[erb haml slim].each do |engine|
+      it "should keep Sequel enum values across an unchanged edit and save in #{engine} admin forms" do
+        skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+        project = "sequel_enum_#{engine}"
+        capture_io { generate(:project, project, "--root=#{@apptmp}", '-d=sequel', "-e=#{engine}") }
+        capture_io { generate(:admin_app, "--root=#{@apptmp}/#{project}", "-e=#{engine}") }
+        script = <<~'RUBY'
+          require 'json'
+          require 'nokogiri'
+          require 'sequel'
+          require 'thor/group'
+          require 'padrino-admin'
+          require 'padrino-gen'
+          engine = ARGV[0]
+          require engine unless engine == 'erb'
+          Padrino::Generators.load_components!
+          Sequel::Model.db = Sequel.sqlite
+          Sequel::Model.db.create_table(:accounts) { primary_key :id }
+          Sequel::Model.db.create_table(:articles) do
+            primary_key :id
+            String :title
+            Integer :status
+            Integer :priority
+            String :kind
+            TrueClass :featured
+          end
+          class Article < Sequel::Model
+            plugin :enum
+            enum :status, { draft: 0, published: 1, archived: 2 }
+            enum :priority, { low: 10, high: 20 }
+            enum :kind, { blog: 'b', news: 'n' }
+            enum :featured, { yes: true, no: false }
+          end
+          Padrino::Generators::AdminPage.start(%w[article -r=.])
+          app_mod = Object.const_set(ARGV[1], Module.new)
+          admin_app = Sinatra.new(Padrino::Application) do
+            register Padrino::Helpers
+            enable :sessions
+            helpers Padrino::Admin::Helpers::ViewHelpers
+            set :views, File.expand_path('admin/views')
+          end
+          app_mod.const_set(:Admin, admin_app)
+          layout_body = engine == 'erb' ? '<%= yield %>' : '= yield'
+          File.write("admin/views/layouts/application.#{engine}", "#{layout_body}\n")
+          load 'admin/controllers/articles.rb'
+          browser = Rack::MockRequest.new(admin_app)
+
+          art = Article.create(title: 'kept', status: 1, priority: 20, kind: 'n', featured: false)
+          form = Nokogiri::HTML(browser.get("/articles/edit/#{art.id}").body)
+          fields = form.css('form input[name^="article["]').to_h { |input| [input['name'][/\[(.*)\]/, 1], [input['type'], input['value']]] }
+          response = browser.request('PUT', "/articles/update/#{art.id}", params: { 'article' => fields.transform_values(&:last) }, lint: true)
+          art.refresh
+
+          nil_art = Article.create(title: 'unset', status: nil, priority: 10, kind: 'b')
+          nil_form = Nokogiri::HTML(browser.get("/articles/edit/#{nil_art.id}").body)
+          nil_fields = nil_form.css('form input[name^="article["]').to_h { |input| [input['name'][/\[(.*)\]/, 1], input['value'].to_s] }
+          nil_resp = browser.request('PUT', "/articles/update/#{nil_art.id}", params: { 'article' => nil_fields }, lint: true)
+          nil_art.refresh
+
+          puts "RESULTS #{JSON.generate(
+            fields: fields,
+            status: response.status,
+            raw: [art[:status], art[:priority], art[:kind], art[:featured]],
+            read: [art.status.to_s, art.priority.to_s, art.kind.to_s],
+            nil_case: [nil_resp.status, nil_art[:status], nil_art.status, nil_art[:featured]]
+          )}"
+        RUBY
+        env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
+        mod_name = "SequelEnum#{engine.capitalize}"
+        out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, engine, mod_name, chdir: "#{@apptmp}/#{project}")
+        results = out[/^RESULTS (.*)$/, 1]
+        assert results, "#{status}\n#{out}\n#{err}"
+        results = JSON.parse(results)
+        assert_equal({ 'title' => %w[text kept], 'status' => %w[number 1], 'priority' => %w[number 20], 'kind' => %w[text n], 'featured' => %w[text false] }, results['fields'])
+        assert_equal 303, results['status']
+        assert_equal [1, 20, 'n', false], results['raw']
+        assert_equal %w[published high news], results['read']
+        assert_equal [303, nil, nil, nil], results['nil_case']
+      end
     end
 
     it 'should answer a missing record with 404, and still find and delete existing ones with activerecord' do
@@ -901,6 +983,239 @@ describe 'AdminPageGenerator' do
       capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
       out, = capture_io { generate(:admin_page, 'friend', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
+    end
+
+    describe 'columns a text field cannot hold' do
+      def orm(adapter, columns, klass = nil)
+        orm = Padrino::Admin::Generators::Orm.new('gadget', adapter)
+        orm.instance_variable_set(:@klass, klass || Class.new)
+        orm.instance_variable_set(:@columns, columns.map { |name, type| Padrino::Admin::Generators::Orm::Column.new(name, type) })
+        orm
+      end
+
+      it 'should go by the type Sequel converts the column to' do
+        subject = orm(:sequel, title: :string, note: nil, choice: :set, photo: :blob, meta: :json, data: :jsonb, attrs: :hstore, tags: :string_array, span: :int4range)
+        assert_equal(%i[title note choice span], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should leave out a text list that Sequel converts' do
+        model = Class.new { def self.db_schema; { tags: { type: :string_array, db_type: 'text[]' }, raw: { type: nil, db_type: 'text[]' } }; end }
+        subject = Padrino::Admin::Generators::Orm.new('gadget', :sequel)
+        subject.instance_variable_set(:@klass, model)
+        assert_equal(%i[raw], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should leave the lists, hashes and bytes of a Mongoid model out' do
+        binary = Class.new { def self.to_s; 'BSON::Binary'; end }
+        custom = Class.new { def self.to_s; 'Geo::Set'; end }
+        subject = orm(:mongoid, title: String, meta: Hash, tags: Array, ids: Set, raw: binary, area: custom)
+        assert_equal(%i[title area], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should leave out a Mongoid field that can hold anything, but keep the key of a link' do
+        subject = orm(:mongoid, title: String, meta: Object)
+        key = Struct.new(:name, :type) { def foreign_key?; true; end }
+        subject.columns.push(key.new('author_id', Object), key.new('tag_ids', Array))
+        assert_equal([:title, 'author_id'], subject.form_columns.map { |column| column[:name] })
+      end
+
+      it 'should not look at the model when the columns are given' do
+        model = Class.new { def self.type_for_attribute(*); raise 'no table yet'; end }
+        columns = [Padrino::Admin::Generators::Orm::Column.new(:email, :string)]
+        subject = Padrino::Admin::Generators::Orm.new('account', :activerecord, columns)
+        subject.instance_variable_set(:@klass, model)
+        assert subject.text_editable?(:email)
+        assert subject.text_editable?(:password), 'a form field that is not a column'
+      end
+
+      %w[erb haml slim].each do |renderer|
+        it "should leave them out of #{renderer} forms and say so" do
+          skip 'sqlite3 is only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+          capture_io { generate(:project, 'sample_project', "-e=#{renderer}", "--root=#{@apptmp}", '-d=sequel') }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/sample_project") }
+
+          db = Sequel.sqlite
+          db.create_table!(:sq_json_items) do
+            primary_key :id
+            File :payload
+            String :title
+            column :meta, :json # plain text without an extension that converts it
+          end
+          Object.const_set(:SqJsonItem, Class.new(Sequel::Model(db[:sq_json_items])))
+
+          page = -> { capture_io { generate(:admin_page, 'sq_json_item', "--root=#{@apptmp}/sample_project") }.first }
+          path = "#{@apptmp}/sample_project/admin/views/sq_json_items/_form.#{renderer}"
+          advice = page.call
+          assert_includes advice, "can't hold these SqJsonItem columns: payload. New"
+          refute_includes advice, 'With no field left'
+          form = File.read(path)
+          refute_includes form, ':payload'
+          assert_match(/text_field :title.*autofocus: true/, form)
+          assert_includes form, 'text_field :meta'
+          controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+          # Missing values are an error, not an update of nothing, unless the form has no fields.
+          refute_includes controller, '|| {}'
+
+          db.alter_table(:sq_json_items) do
+            drop_column :title
+            drop_column :meta
+          end
+          SqJsonItem.set_dataset(db[:sq_json_items])
+          FileUtils.rm_rf(["#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb", File.dirname(path)])
+          assert_includes page.call, 'With no field left, a controller you kept needs `params[:sq_json_item] || {}`.'
+          controller = File.read("#{@apptmp}/sample_project/admin/controllers/sq_json_items.rb")
+          assert_includes controller, 'SqJsonItem.new(params[:sq_json_item] || {})'
+          assert_match(/update(_attributes)?\(params\[:sq_json_item\] \|\| {}\)/, controller)
+
+          out, = capture_io { generate(:admin_page, 'sq_json_item', '--destroy', "--root=#{@apptmp}/sample_project") }
+          refute_includes out, 'text field'
+        ensure
+          Object.send(:remove_const, :SqJsonItem) if Object.const_defined?(:SqJsonItem, false)
+        end
+      end
+
+      it 'should preserve Active Record json and binary columns on untouched edit saves in erb, haml, and slim' do
+        skip 'activerecord and sqlite3 are only bundled on MRI' if RUBY_ENGINE == 'jruby'
+
+        %w[erb haml slim].each do |renderer|
+          proj = "ar_json_#{renderer}"
+          capture_io { generate(:project, proj, "-e=#{renderer}", "--root=#{@apptmp}", '-d=activerecord') }
+          capture_io { generate(:admin_app, "--root=#{@apptmp}/#{proj}") }
+
+          script = <<~RUBY
+            require 'cgi'
+            require 'json'
+            require 'active_record'
+            require 'thor/group'
+            require 'padrino-admin'
+            require 'padrino-gen'
+            Padrino::Generators.load_components!
+            begin
+              ActiveSupport::JSON.encode('x')
+              ActiveSupport::JSON.decode('"x"')
+            rescue ArgumentError
+              # ActiveSupport 7.1 passes quirks_mode: true, removed in json 3.x.
+              ActiveSupport::JSON::Encoding.json_encoder = Class.new(ActiveSupport::JSON::Encoding::JSONGemEncoder) do
+                def stringify(jsonified)
+                  ::JSON.generate(jsonified, max_nesting: false)
+                end
+              end
+              ActiveSupport::JSON.singleton_class.define_method(:decode) { |json| ::JSON.parse(json) }
+            end
+            ActiveRecord::Base.establish_connection(adapter: 'sqlite3', database: ':memory:')
+            ActiveRecord::Schema.verbose = false
+            ActiveRecord::Schema.define do
+              create_table :gadgets do |t|
+                t.json :meta
+                t.json :req_meta, null: false
+                t.binary :payload
+                t.text :notes
+                t.json :raw_json
+                t.json :conf
+                t.string :title
+              end
+              create_table(:memos) { |t| t.json :data }
+            end
+            class Gadget < ActiveRecord::Base
+              attribute :notes, :json
+              attribute :raw_json, :string
+              attribute :conf, Class.new(ActiveRecord::Type::Value) { def deserialize(value); value && JSON.parse(value); end }.new
+            end
+            class Memo < ActiveRecord::Base; end
+            Padrino::Generators::AdminPage.start(['gadget', 'memo', '-r', Dir.pwd])
+
+            module #{proj.camelize}
+              class Admin < Padrino::Application
+                register Padrino::Helpers
+                enable :sessions
+                helpers Padrino::Admin::Helpers::ViewHelpers
+                set :views, File.expand_path('admin/views')
+              end
+            end
+            layout_ext = #{renderer.inspect}
+            layout_body = case layout_ext
+                          when 'erb'  then '<%= yield %>'
+                          when 'haml' then '= yield'
+                          else '= yield'
+                          end
+            File.write("admin/views/layouts/application.\#{layout_ext}", layout_body)
+            load 'admin/controllers/gadgets.rb'
+            load 'admin/controllers/memos.rb'
+            browser = Rack::MockRequest.new(#{proj.camelize}::Admin)
+
+            cases = [
+              ['hash', { 'a' => 1 }],
+              ['array', %w[x y]],
+              ['nested', { 'a' => [1, { 'b' => true }] }],
+              ['nil', nil],
+              ['string', 'hello']
+            ]
+            raw_bytes = "\\x89PNG\\r\\n\\x1a\\n\\x00\\xFF\\xFE".b
+            out_cases = {}
+            cases.each do |label, val|
+              g = Gadget.create!(title: "t-\#{label}", meta: val, req_meta: { 'k' => 1 }, payload: raw_bytes, raw_json: '{"a": 1}')
+              get_res = browser.request('GET', "/gadgets/edit/\#{g.id}", lint: true)
+              html = get_res.body
+              submitted = {}
+              html.scan(/<input\\b([^>]*)>/im) do |attrs,|
+                name = attrs[/\\bname=["']([^"']*)["']/i, 1]
+                next unless name && name =~ /\\Agadget\\[([^\\]]+)\\]\\z/
+                field = Regexp.last_match(1)
+                type = (attrs[/\\btype=["']([^"']*)["']/i, 1] || 'text').downcase
+                next if %w[submit button reset image].include?(type)
+                v = attrs[/\\bvalue=["']([^"']*)["']/i, 1]
+                submitted[field] = v ? CGI.unescapeHTML(v) : ''
+              end
+              put_res = browser.request('PUT', "/gadgets/update/\#{g.id}", params: { 'gadget' => submitted }, lint: true)
+              g.reload
+              out_cases[label] = {
+                get: get_res.status,
+                put: put_res.status,
+                meta_kept: g.meta == val,
+                req_meta_kept: g.req_meta == { 'k' => 1 },
+                raw_json_kept: g.raw_json == '{"a": 1}',
+                payload_kept: g.payload == raw_bytes,
+                submitted_keys: submitted.keys.sort
+              }
+            end
+            # A PostgreSQL array column, and one the model reads as a string.
+            list = Struct.new(:name, :type, :array)
+            lists = Padrino::Admin::Generators::Orm.new('gadget', :activerecord)
+            lists.instance_variable_set(:@columns, [list.new('tags', :string, true), list.new('raw', :string, true), list.new('attrs', :hstore, false), list.new('words', :text, false),
+                                                     list.new('doc', :jsonb, false), list.new('ids', :integer, true), list.new('txt', :json, false)])
+            types = { 'attrs' => Struct.new(:type).new(:hstore), 'tags' => Struct.new(:type, :delimiter).new(:string, ','), 'words' => Struct.new(:type, :delimiter).new(:string, ','), 'raw' => ActiveModel::Type::String.new,
+                      'doc' => ActiveModel::Type::Value.new, 'ids' => ActiveModel::Type::Value.new, 'txt' => ActiveRecord::Type::Text.new }
+            lists.instance_variable_set(:@klass, Class.new { define_singleton_method(:type_for_attribute) { |name| types[name] } })
+            puts "LISTS \#{lists.form_columns.map { |column| column[:name] }.inspect}"
+
+            # A form with no fields left sends no params for the model.
+            memo = Memo.create!(data: { 'a' => 1 })
+            created = browser.request('POST', '/memos/create', lint: true).status
+            updated = browser.request('PUT', "/memos/update/\#{memo.id}", lint: true).status
+            puts "NO FIELDS \#{created} \#{updated} \#{Memo.count} \#{memo.reload.data == { 'a' => 1 }}"
+            puts "RESULTS \#{JSON.generate(out_cases)}"
+          RUBY
+
+          env = { 'RACK_ENV' => 'test', 'BUNDLE_GEMFILE' => ENV['BUNDLE_GEMFILE'] || File.expand_path('../../../Gemfile', __dir__) }
+          out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/#{proj}")
+          assert_includes out, "can't hold these Gadget columns: meta, req_meta, payload, notes, conf. New", "#{out}\n#{err}"
+          results = out[/^RESULTS (.*)$/, 1]
+          assert results, "#{renderer}: #{status}\n#{out}\n#{err}"
+          assert_includes out, 'LISTS ["raw", "txt"]', "#{out}\n#{err}"
+          assert_includes out, 'NO FIELDS 303 303 2 true', renderer
+          parsed = JSON.parse(results)
+          parsed.each do |label, res|
+            assert_equal 200, res['get'], "#{renderer}/#{label}"
+            assert_equal 303, res['put'], "#{renderer}/#{label}"
+            assert res['meta_kept'], "#{renderer}/#{label} meta was corrupted"
+            assert res['req_meta_kept'], "#{renderer}/#{label} req_meta was corrupted"
+            assert res['raw_json_kept'], "#{renderer}/#{label} raw_json was corrupted"
+            assert res['payload_kept'], "#{renderer}/#{label} payload was corrupted"
+            assert_equal %w[raw_json title], res['submitted_keys'], "#{renderer}/#{label}"
+          end
+        end
+      end
     end
   end
 end
