@@ -667,7 +667,8 @@ describe 'AdminAppGenerator' do
         Thor::LineEditor.stubs(:readline).returns(nil)
         capture_io { generate(:admin_app, '-a=first', '-m=Shop::User', '-s', '-e=erb', "--root=#{@apptmp}/sample_project") }
         assert_no_match_in_file(/shop_users/, "#{@apptmp}/sample_project/models/shop/user.rb")
-        # The model is there, so no migration is written; the answer to a question about its file is Enter.
+        # The model is there, so no migration is written; Enter answers every question.
+        Thor::LineEditor.stubs(:readline).returns('')
         capture_io { generate(:admin_app, '-a=again', '-m=Shop::User', '-e=erb', "--root=#{@apptmp}/sample_project") }
         assert_no_match_in_file(/shop_users/, "#{@apptmp}/sample_project/models/shop/user.rb")
         assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_shop_users.rb")
