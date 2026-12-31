@@ -28,6 +28,12 @@ describe 'AssetTagHelpers' do
       assert_html_has_tag(actual_html, 'div.error#area', content: flash[:error])
       assert_html_has_no_tag(actual_html, 'div.warning')
     end
+    it 'should leave the options it is given as they are' do
+      options = { bootstrap: true }
+      flash_tag(:notice, options)
+      assert_equal({ bootstrap: true }, options)
+      assert_html_has_tag(flash_tag(:notice, options), 'div.notice button.close')
+    end
   end
 
   describe 'for #link_to method' do

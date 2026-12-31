@@ -17,8 +17,9 @@ For a complete look at usage of the Admin dashboard functionality, be sure to ch
 
 Create a new project:
 
-  $ padrino-gen project demo
+  $ padrino-gen project demo -d activerecord -e erb
   $ cd demo
+  demo$ bundle install && bundle binstubs --all
 
 Create the admin subapplication:
 
@@ -26,6 +27,7 @@ Create the admin subapplication:
 
 Next, follow the admin setup steps:
 
+* run <tt>bundle install</tt> to install the gems it added to your <tt>Gemfile</tt>.
 * configure your <tt>config/database.rb</tt> to connect to the correct data.
 * run <tt>padrino rake ar:migrate</tt> # if you use activerecord
 * run <tt>padrino rake seed</tt>
@@ -34,8 +36,8 @@ Your admin panel now is ready and you can start your server with <tt>padrino sta
 
 To create a new "scaffold" you need to provide only a Model name to the command:
 
-  demo$ padrino-gen model post --skip-migration # edit your post.rb model and add some fields
-  demo$ padrino-gen rake ar:migrate
+  demo$ padrino-gen model post title:string body:text
+  demo$ padrino rake ar:migrate
   demo$ padrino-gen admin_page post
   demo$ padrino start # and go to http://localhost:3000/admin
 
@@ -50,6 +52,7 @@ by the admin access control features:
 
   class EcommerceSite < Padrino::Application
     register Padrino::Admin::AccessControl
+    enable :sessions
     enable :store_location
     set    :login_page, "/login"
 
