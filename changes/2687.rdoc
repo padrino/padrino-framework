@@ -1,0 +1,2 @@
+- FIX #2687 `partial` with `collection:` passes `nil` and `false` items to their own row. There the row's variable was the previous item, or a local or helper method of the same name, or undefined (@nesquena)
+- WARN #2687 A row template of `partial` with `collection:` that calls a method on its row now raises `NoMethodError` for a `nil` or `false` item, where it could show the previous item again, or a local or helper method of that name. Check the row, as in `if row`, or leave `nil` out with `collection: posts.compact` (@nesquena)

@@ -81,7 +81,7 @@ module Padrino
       last_result = nil
 
       @mapping.each do |host, path, match, app|
-        next unless host.nil? || http_host =~ host
+        next unless host.nil? || Routing.header_match?(host, http_host)
         next unless path_info =~ match && (rest = ::Regexp.last_match(1))
         next unless rest.empty? || rest[0] == '/'
 
