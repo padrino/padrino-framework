@@ -573,7 +573,7 @@ describe 'ModelGenerator' do
     it 'should say when nothing defines the namespace, and leave that to the project' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
       out, = capture_io { generate(:model, 'GenShelf::Row::Item', "-r=#{@apptmp}/sample_project") }
-      assert_includes out, "GenShelf::Row::Item needs GenShelf, which isn't defined yet: generate it as a model, or write `module GenShelf; end` in models/gen_shelf.rb."
+      assert_includes out, "GenShelf::Row::Item needs GenShelf, and nothing that loaded defines it yet: generate it as a model, or write `module GenShelf; end` in models/gen_shelf.rb."
       assert_equal ['gen_shelf/row/item.rb'], Dir.glob('**/*.rb', base: "#{@apptmp}/sample_project/models")
       out, = capture_io { generate(:model, 'GenShelf::Row::Item', '-d', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs GenShelf'

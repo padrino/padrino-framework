@@ -514,7 +514,7 @@ module Padrino
         return unless missing
 
         file = File.join(app || '.', 'models', "#{missing.underscore}.rb").delete_prefix('./')
-        say "#{model_name.to_s.underscore.camelize} needs #{missing}, which isn't defined yet: generate it as a model, or write `module #{missing}; end` in #{file}.", :yellow
+        say "#{model_name.to_s.underscore.camelize} needs #{missing}, and nothing that loaded defines it yet: generate it as a model, or write `module #{missing}; end` in #{file}.", :yellow
       end
 
       ##
