@@ -2423,6 +2423,8 @@ describe 'Filters' do
         get('/ok') { 'ok' }
       end
 
+      get '/ok'
+      assert_equal [200, 'ok'], [status, body]
       get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b, 'HTTP_REFERER' => "http://example.com/\xFF".b
       assert_equal [200, 'ok'], [status, body]
       assert_empty hits

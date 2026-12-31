@@ -107,6 +107,15 @@ describe 'AdminAppGenerator' do
           assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
         end
 
+        it 'should find the other admins in a folder whose name reads as a pattern' do
+          File.rename(@project, "#{@apptmp}/shop [old]")
+          @project = "#{@apptmp}/shop [old]"
+          admin
+          admin('-a=team_desk')
+          assert_includes admin('-a=team_desk', '-d'), 'Another admin uses Account'
+          assert_file_exists("#{@project}/models/account.rb")
+        end
+
         it 'should not write a shared model that is gone' do
           admin
           admin('-a=team_desk')
@@ -493,6 +502,7 @@ describe 'AdminAppGenerator' do
           env = { 'BUNDLE_GEMFILE' => File.expand_path('../../../Gemfile', __dir__) }
           out, err, status = Open3.capture3(env, RbConfig.ruby, '-rbundler/setup', '-e', script, chdir: "#{@apptmp}/sample_project")
           assert status.success?, err
+          out.force_encoding(Encoding::UTF_8)
           footer = out[/^FOOTER (.*)$/, 1]
           assert_includes footer, "Copyright \u00A9 #{out[/^YEAR (\d+)$/, 1]} "
         end
