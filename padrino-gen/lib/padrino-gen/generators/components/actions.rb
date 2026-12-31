@@ -133,12 +133,15 @@ module Padrino
         end
 
         ##
-        # Returns the table that a namespaced model's file has to name: the one that its migration creates. Without
-        # that file in db/migrate there's nothing to name, and the ORM goes on finding the table by itself.
+        # Returns the table that a namespaced model's file has to name: its own, when a migration in db/migrate
+        # creates it. Otherwise there's nothing to name, and the ORM goes on finding the table by itself.
         #
         def own_model_table(name)
           table = model_table_name(name)
-          table if name.underscore.include?('/') && migration_exist?("create_#{table}")
+          return unless name.underscore.include?('/')
+
+          creates = Regexp.new("^[^#\n]*\\bcreate_table[?!]?[\\s(]+[:'\"]+#{Regexp.escape(table)}(?!\\w)".b)
+          table if Dir[destination_root('db/migrate/*.rb')].any? { |file| File.binread(file).match?(creates) }
         end
 
         ##

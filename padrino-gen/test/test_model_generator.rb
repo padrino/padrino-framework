@@ -554,6 +554,25 @@ describe 'ModelGenerator' do
         capture_io { generate(:model, 'Shop::Item', '-f', '-s', "-r=#{@apptmp}/sample_project") }
         assert_match_in_file(/shop_items/, model)
       end
+
+      it "should go by the table that a migration creates, not by the name of its file for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
+        migrations = "#{@apptmp}/sample_project/db/migrate"
+        FileUtils.mkdir_p(migrations)
+        model = "#{@apptmp}/sample_project/models/shop/item.rb"
+        ['create_table :items do |t|', '# create_table :shop_items', 'create_table(:shop_items_tags) do'].each do |line|
+          File.write("#{migrations}/001_create_shop_items.rb", "    #{line}\n")
+          [%w[-f], %w[-f -s]].each do |options|
+            capture_io { generate(:model, 'Shop::Item', *options, "-r=#{@apptmp}/sample_project") }
+            assert_no_match_in_file(/shop_items/, model)
+          end
+        end
+        ['create_table :shop_items do |t|', "create_table('shop_items') do"].each do |line|
+          File.write("#{migrations}/001_create_shop_items.rb", "    #{line}\n")
+          capture_io { generate(:model, 'Shop::Item', '-f', '-s', "-r=#{@apptmp}/sample_project") }
+          assert_match_in_file(/shop_items/, model)
+        end
+      end
     end
 
     it 'should support multi-level namespaces, sub-apps, Mongoid, RSpec, and Test::Unit' do
