@@ -1,0 +1,1 @@
+- FIX #2677 `padrino g project` with `--tiny -t none`, or with `--tiny` and a template, finishes instead of stopping with an error. With `-d none`, or an ORM corrected at the prompt, the project's Rakefile no longer gets `PadrinoTasks.use` lines for the wrong ORM (@nesquena)

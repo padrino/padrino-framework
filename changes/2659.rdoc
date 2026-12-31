@@ -1,0 +1,1 @@
+- FIX #2659 `js_escape_html` (`escape_javascript`) also puts a backslash after the `<` of `<!--` and `<script`, as it does for `</`, so that such text can't affect the inline script it is written in. JavaScript reads the same text back (@nesquena)
