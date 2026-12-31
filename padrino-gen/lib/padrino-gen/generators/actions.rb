@@ -1,4 +1,5 @@
 require 'pathname'
+require 'ripper'
 
 module Padrino
   module Generators
@@ -505,12 +506,13 @@ module Padrino
         file    = destination_root('config/apps.rb')
         content = File.binread(file)
         app_file = Regexp.escape("#{app_folder}/app.rb".b)
-        # A line that goes on in the next one (`.host(...)`) stays: half a statement would break the file.
-        mount = Regexp.new("^\n?[ \t]*Padrino\\.mount\\b[^\n]*\\bPadrino\\.root\\(['\"]#{app_file}['\"]\\)[^\n]*\\.to\\([^\n]*(?:\n|\\z)(?!\\s*\\.)".b)
-        return unless content.match?(mount)
+        mount = Regexp.new("^\n?[ \t]*Padrino\\.mount\\b[^\n]*\\bPadrino\\.root\\(['\"]#{app_file}['\"]\\)[^\n]*\\.(?:to|host)\\([^\n]*(?:\n|\\z)(?!\\s*(?:#[^\n]*\n\\s*)*&?\\.)".b)
+        # A line that isn't a whole statement stays, as when a `.host(...)` follows on the next one.
+        remaining = content.gsub(mount) { |line| Ripper.sexp(line) ? '' : line }
+        return if remaining == content
 
         say_status :subtract, 'config/apps.rb'
-        File.binwrite(file, content.gsub(mount, ''))
+        File.binwrite(file, remaining)
       end
 
       ##
