@@ -516,7 +516,7 @@ module Padrino
         end
         return unless kept.match?(%r{^[^#\n]*Padrino\.root\(['"]#{Regexp.escape(app_folder.b)}/app\.rb['"]\)}n)
 
-        say "config/apps.rb still mounts #{app_folder}/app.rb. Remove that mount yourself, or the project doesn't start.", :yellow
+        say "config/apps.rb still mounts #{app_folder}/app.rb. Remove that mount yourself: its file is gone.", :yellow
       end
 
       ##
