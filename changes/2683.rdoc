@@ -1,0 +1,2 @@
+- FIX #2683 `select_tag` and `datalist_tag` also leave out a Hash given as the string key `'value'` of an option's attributes, instead of writing `value="{...}"` (@nesquena)
+- FIX #2683 `color_field_tag` (and `f.color_field`) shows `#000000` for a value that isn't text, such as an Integer or a Hash, instead of raising `NoMethodError` (@nesquena)

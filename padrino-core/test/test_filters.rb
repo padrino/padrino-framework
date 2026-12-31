@@ -2414,5 +2414,32 @@ describe 'Filters' do
       assert_equal 'handled', body
       assert_equal [:parent_before, :child_before, :error, [:parent_after, 500], [:child_after, 500]], events
     end
+
+    it 'should compare a Regexp condition that has non-ASCII characters with the bytes of the header' do
+      hits = []
+      mock_app do
+        before(agent: /café/) { hits << :agent }
+        before(referer: /café/) { hits << :referer }
+        get('/ok') { 'ok' }
+      end
+
+      get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b, 'HTTP_REFERER' => "http://example.com/\xFF".b
+      assert_equal [200, 'ok'], [status, body]
+      assert_empty hits
+
+      get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/caf\xC3\xA9".b, 'HTTP_REFERER' => "http://example.com/caf\xC3\xA9".b
+      assert_equal [200, 'ok'], [status, body]
+      assert_equal %i[agent referer], hits
+    end
+
+    it 'should match the rest of a header that has invalid bytes, and leave the header as it is' do
+      mock_app do
+        before(agent: /café|Bot/) { halt 403, request.user_agent.encoding.to_s }
+        get('/ok') { 'ok' }
+      end
+
+      get '/ok', {}, 'HTTP_USER_AGENT' => "Bot/\xFF".b.freeze
+      assert_equal [403, 'ASCII-8BIT'], [status, body]
+    end
   end
 end
