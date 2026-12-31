@@ -67,7 +67,8 @@ module Padrino
           else
             return if migration_exist?(filename)
             change_format = options[:change_format]
-            migration_scan = filename.underscore.camelize.scan(/(Add|Remove).*?(?:(?:To|From).+?)*(?:To|From)((?:To|From)?.*?)$/).flatten
+            # Without the s of a plural acronym: FAQs would be read as two words.
+            migration_scan = filename.sub(/(?<=[A-Z])s\z/, '').underscore.camelize.scan(/(Add|Remove).*?(?:(?:To|From).+?)*(?:To|From)((?:To|From)?.*?)$/).flatten
             direction, table_name = migration_scan[0].downcase, migration_scan[1].underscore.pluralize if migration_scan.any?
             tuples = direction ? columns.map { |value| value.split(':') } : []
             tuples.map! { |field, kind, *modifiers| [field, kind =~ /datetime/i ? 'DateTime' : kind, *modifiers] }

@@ -106,10 +106,10 @@ describe 'MigrationGenerator' do
       %w[activerecord sequel].each do |orm|
         it "should keep the words of a table's name apart with #{orm}" do
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
-          names = %w[AddEmailToProductCategories RemoveEmailFromProductCategory add_price_to_order_line_items AddSizeToS3Files]
+          names = %w[AddEmailToProductCategories RemoveEmailFromProductCategory add_price_to_order_line_items AddSizeToS3Files AddAnswerToFAQs AddNameToUserIDs]
           names.each { |name| capture_io { generate(:migration, name, 'email:string', "-r=#{@apptmp}/sample_project") } }
           tables = Dir["#{@apptmp}/sample_project/db/migrate/*.rb"].sort.map { |file| File.read(file).scan(/(?:change|alter)_table :(\w+)/).flatten }
-          assert_equal [%w[product_categories] * 2, %w[product_categories] * 2, %w[order_line_items] * 2, %w[s3_files] * 2], tables
+          assert_equal [%w[product_categories] * 2, %w[product_categories] * 2, %w[order_line_items] * 2, %w[s3_files] * 2, %w[faqs] * 2, %w[user_ids] * 2], tables
         end
       end
     end
