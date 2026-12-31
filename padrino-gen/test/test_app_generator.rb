@@ -384,7 +384,7 @@ describe 'AppGenerator' do
       [
         mount.sub("'/demo'", "'/shop'"), "#{mount} if ENV['DEMO']", "#{mount} \\\n  unless ENV['DEMO']", "ENV['DEMO'] &&\n  #{mount}",
         "#{mount}\n  .host('demo.example')", "#{mount}\n  # its own host\n  .host('demo.example')", "#{mount}\n  &.host('demo.example')", "#{mount}.\n  host('demo.example')",
-        "#{mount}; #{mount.gsub('demo', 'blog')}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true).")
+        "#{mount}; #{mount.gsub('demo', 'blog')}", "#{mount.gsub('demo', 'blog')}; #{mount}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true).")
       ].each do |edited|
         capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
         File.write(file, "#{apps}#{edited}\n")
@@ -393,6 +393,31 @@ describe 'AppGenerator' do
         assert_match(%r{config/apps\.rb still mounts demo/app\.rb}, out)
         refute_match(/subtract/, out)
       end
+    end
+
+    it 'should destroy a tiny app without being told that it is one, and leave the files of any other' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      root = "#{@apptmp}/sample_project"
+      capture_io { generate(:app, 'demo', '--tiny', "--root=#{root}") }
+      capture_io { generate(:app, 'demo', "--root=#{root}", '-d') }
+      assert_empty Dir["#{root}/demo/*"]
+
+      capture_io { generate(:app, 'demo', "--root=#{root}") }
+      %w[controllers.rb controllers/posts.rb].each { |file| File.write("#{root}/demo/#{file}", '# mine') }
+      File.write("#{root}/demo/mailers.rb", '# mine')
+      capture_io { generate(:app, 'demo', "--root=#{root}", '-d') }
+      assert_file_exists("#{root}/demo/mailers.rb")
+    end
+
+    it 'should take out each mount that was generated for the folder of a removed app' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      file = "#{@apptmp}/sample_project/config/apps.rb"
+      apps = File.read(file)
+      capture_io { generate(:app, 'API', "--root=#{@apptmp}/sample_project") }
+      capture_io { generate(:app, 'api', '-f', "--root=#{@apptmp}/sample_project") }
+      assert_equal 2, File.read(file).scan("Padrino.root('api/app.rb')").size
+      capture_io { generate(:app, 'api', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal apps, File.read(file)
     end
 
     it 'should destroy an app in a project without config/apps.rb' do

@@ -29,6 +29,8 @@ module Padrino
         self.destination_root = options[:root]
         if in_app_root?
           self.behavior = :revoke if options[:destroy]
+          return say("There is no migration #{name.underscore} to remove.", :yellow) if options[:destroy] && !migration_exist?(name)
+
           if include_component_module_for(:orm)
             create_migration_file(name, name, columns)
           else

@@ -330,7 +330,8 @@ describe 'MigrationGenerator' do
 
     it 'should not destroy a migration whose name only contains the given one' do
       %w[CreateNewsletters RecreateNews].each { |name| capture_io { generate(:migration, name, "-r=#{@apptmp}/sample_project") } }
-      capture_io { generate(:migration, 'CreateNews', "-r=#{@apptmp}/sample_project", '-d') }
+      out, = capture_io { generate(:migration, 'CreateNews', "-r=#{@apptmp}/sample_project", '-d') }
+      assert_match(/There is no migration create_news to remove/, out)
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_newsletters.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_recreate_news.rb")
     end

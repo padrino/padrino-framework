@@ -1,0 +1,2 @@
+- FIX #TBD `padrino g app NAME -d` also removes the `controllers.rb`, `helpers.rb` and `mailers.rb` of an app made with `--tiny`; without `--tiny` they stayed (@nesquena)
+- FIX #TBD `padrino g migration NAME -d` says so when there is no migration of that name (@nesquena)
