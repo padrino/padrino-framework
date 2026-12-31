@@ -1,5 +1,6 @@
 require 'pathname'
 require 'stringio'
+require 'padrino-support/colorizer'
 
 # Defines the log level for a Padrino project.
 PADRINO_LOG_LEVEL = ENV['PADRINO_LOG_LEVEL'] unless defined?(PADRINO_LOG_LEVEL)

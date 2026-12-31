@@ -193,7 +193,10 @@ module Padrino
       def render_like_sinatra(engine, data, options = {}, locals = {}, &block)
         # merge app-level options
         engine_options = settings.respond_to?(engine) ? settings.send(engine) : {}
+        safe_erb = engine.to_s == 'erb' && settings.is_a?(Padrino::Rendering)
+        engine_options = app_erb_options(engine_options) if safe_erb
         options = engine_options.merge(options)
+        options = safe_erb_options(options) if safe_erb
 
         # extract generic options
         locals          = options.delete(:locals) || locals         || {}
@@ -225,8 +228,7 @@ module Padrino
 
         # render layout
         if layout
-          layout_engine_options = settings.respond_to?(layout_engine) ? settings.send(layout_engine).dup : {}
-          options = layout_engine_options.update(views: views, layout: false, eat_errors: eat_errors, scope: scope).update(layout_options)
+          options = { views: views, layout: false, eat_errors: eat_errors, scope: scope }.update(layout_options)
           catch(:layout_missing) { return render_like_sinatra(layout_engine, layout, options, locals) { output } }
         end
 
@@ -258,7 +260,7 @@ module Padrino
         # This means that no engine was explicitly defined
         data, engine = resolve_template(engine, options) if data.nil?
 
-        ensure_rendering_engine(engine) || (options[:layout] ||= @layout || false)
+        options = options.merge(layout: options[:layout] || @layout || false) unless ensure_rendering_engine(engine)
 
         # Cleanup the template.
         @current_engine, engine_was = engine, @current_engine
@@ -350,8 +352,8 @@ module Padrino
 
         if layout.is_a?(String) && Pathname.new(layout).absolute?
           layout_path, _, layout = layout.rpartition('/')
-          options[:layout_options] ||= {}
-          options[:layout_options][:views] ||= layout_path
+          layout_options = options[:layout_options] || {}
+          options[:layout_options] = layout_options.merge(views: layout_options[:views] || layout_path)
         end
         layout, layout_engine = resolve_layout(layout, options)
         options.update(layout: layout, layout_engine: layout_engine)
@@ -395,12 +397,34 @@ module Padrino
       def ensure_rendering_engine(engine)
         return true if settings.respond_to?(engine)
         return nil unless engine == :erb
-        require 'erb'
-      rescue LoadError
-        # do nothing since erb is not available
-      else
-        require 'padrino/rendering/erb_template'
         settings.set :erb, Padrino::Rendering.engine_configurations[:erb]
+      end
+
+      ##
+      # The app's options for ERB with symbols for the keys that are strings, as in a configuration file. The ones that
+      # Padrino or the app set with a symbol stay. Always a plain Hash, so that only symbols count in a call of render:
+      # +params+ has strings.
+      #
+      def app_erb_options(options)
+        options = symbolize_keys(options)
+        options[:layout_options] = symbolize_keys(options[:layout_options]) if options[:layout_options]
+        options
+      end
+
+      def symbolize_keys(options)
+        options.select { |key, _| key.is_a?(String) }.to_h { |key, value| [key.to_sym, value] }.merge(options)
+      end
+
+      ##
+      # Puts Padrino's options for ERB, which make it escape, back where the app's replaced them, as a proc's do.
+      # An engine_class that isn't built on SafeErubi goes with the options it has.
+      #
+      def safe_erb_options(options)
+        engine = options[:engine_class] if options[:engine_class].is_a?(::Class)
+        return options if engine && defined?(SafeErubi) && !(engine <= Erubi::SafeBufferEnhancer)
+        options.merge!(Padrino::Rendering.engine_configurations[:erb])
+        options[:engine_class] = engine if engine
+        options
       end
 
       def content_type_symbol(type)
@@ -448,7 +472,7 @@ unless defined? Padrino::Rendering::ErubiTemplate
   begin
     require 'erubi'
   rescue LoadError
-    # do nothing since erubi is not available
+    require 'padrino/rendering/erb_template'
   else
     require 'padrino/rendering/erubi_template'
   end
