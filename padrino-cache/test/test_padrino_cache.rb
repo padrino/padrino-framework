@@ -344,6 +344,50 @@ describe 'PadrinoCache' do
     assert_equal 'test again', body
   end
 
+  { 'LRUHash' => ->(_dir) { Padrino::Cache.new(:LRUHash) },
+    'File' => ->(dir) { Padrino::Cache.new(:File, dir: dir) } }.each do |name, new_store|
+    it "should expire a fragment and an object cached under a Symbol with that Symbol in the #{name} store" do
+      Dir.mktmpdir do |dir|
+        store = new_store.call(dir)
+        calls = Hash.new(0)
+        mock_app do
+          register Padrino::Cache
+          enable :caching
+          set :cache, store
+          get('/frag') { cache(:sidebar) { "sidebar #{calls[:frag] += 1}" } }
+          get('/obj') { cache_object(:totals) { "totals #{calls[:obj] += 1}" } }
+          get('/expire') { expire(:sidebar); expire(:totals); 'expired' }
+        end
+        get '/frag'
+        get '/obj'
+        get '/expire'
+        get '/frag'
+        assert_equal 'sidebar 2', body
+        get '/obj'
+        assert_equal 'totals 2', body
+      end
+    end
+  end
+
+  it 'should expire a page whose cache_key is a Symbol with that Symbol' do
+    calls = 0
+    mock_app do
+      register Padrino::Cache
+      enable :caching
+      get('/about', cache: true) do
+        cache_key :about
+        "about #{calls += 1}"
+      end
+      get('/expire') { expire(:about); 'expired' }
+    end
+    get '/about'
+    get '/about'
+    assert_equal 'about 1', body
+    get '/expire'
+    get '/about'
+    assert_equal 'about 2', body
+  end
+
   it 'should allow disabling of the cache' do
     called = false
     mock_app do
@@ -2579,6 +2623,177 @@ describe 'PadrinoCache' do
       get '/down'
       assert_equal [200, 'down 1'], [status, body]
       assert_match(/could not store .*IOError: store down/, log.string)
+    end
+  end
+
+  describe 'content that works for one visitor only' do
+    def protected_app(log = StringIO.new, &block)
+      mock_app do
+        register Padrino::Helpers
+        register Padrino::Cache
+        enable :sessions, :protect_from_csrf, :caching
+        set :session_secret, 'x' * 64
+        set :cache, Padrino::Cache.new(:LRUHash)
+        helpers { define_method(:logger) { @logger ||= ::Logger.new(log) } }
+        post(:save, map: '/save') { 'saved' }
+        class_eval(&block)
+      end
+    end
+
+    def visitors
+      Array.new(2) { Rack::Test::Session.new(app) }
+    end
+
+    # What each of two visitors is answered when they post the token +path+ gave them.
+    def post_statuses(path)
+      visitors.map do |visitor|
+        html = visitor.get(path).body
+        token = html[/(?:value=|content=|data-token=|\?authenticity_token=)"?([\w=%-]{40,})"/, 1]
+        flunk "no token in #{html}" unless token
+        visitor.post('/save', authenticity_token: token.sub(/(%3D)+\z/) { |padding| '=' * (padding.size / 3) }).status
+      end
+    end
+
+    {
+      'form_tag' => -> { form_tag('/save') { '' } },
+      'button_to' => -> { button_to('Save', '/save') },
+      'csrf_meta_tags' => -> { csrf_meta_tags },
+      'csrf_token_field' => -> { csrf_token_field },
+      'csrf_token in a URL' => -> { %(<a href="#{url(:save, authenticity_token: csrf_token)}">) },
+      'csrf_token' => -> { %(<p data-token="#{csrf_token}">é</p>) },
+      'an ERB template' => -> { render(:erb, '<h1>é</h1><%= csrf_meta_tags %>', layout: false) },
+      'a list of buttons' => -> { %w[a b].map { |name| button_to(name, '/save') } },
+      'content_for' => lambda {
+        content_for(:side) { csrf_token_field }
+        yield_content(:side)
+      }
+    }.each do |name, content|
+      it "should give each visitor a working token from #{name} in a cached page" do
+        protected_app { get('/page', cache: true, &content) }
+        assert_equal [200, 200], post_statuses('/page')
+      end
+
+      it "should give each visitor a working token from #{name} in a cached fragment" do
+        protected_app { get('/part') { cache('part') { instance_exec(&content) } } }
+        assert_equal [200, 200], post_statuses('/part')
+      end
+    end
+
+    it 'should give each visitor a working token when the form is in a fragment inside another' do
+      calls = Hash.new(0)
+      protected_app do
+        get('/nested') do
+          cache('outer') { "outer #{calls[:outer] += 1}" + cache('inner') { "inner #{calls[:inner] += 1}" } + cache('form') { csrf_token_field } }
+        end
+      end
+      assert_equal [200, 200], post_statuses('/nested')
+      assert_equal({ outer: 2, inner: 1 }, calls)
+    end
+
+    it 'should store a page or fragment without the token, also when the request reads it' do
+      calls = Hash.new(0)
+      protected_app do
+        get('/header', cache: true) do
+          response['X-CSRF-Token'] = csrf_token
+          "header #{calls[:header] += 1}"
+        end
+        get('/search', cache: true) { form_tag('/search', method: :get) { "search #{calls[:search] += 1}" } }
+        get('/around') { cache('around') { "around #{calls[:around] += 1}" } + csrf_token_field }
+      end
+      %w[/header /search /around].each { |path| visitors.each { |visitor| assert_equal 200, visitor.get(path).status } }
+      assert_equal({ header: 1, search: 1, around: 1 }, calls)
+    end
+
+    it 'should not read the session, which would send its cookie again, to store a page' do
+      protected_app do
+        disable :protection, :protect_from_csrf
+        get('/start') { session[:name] = 'Ann' }
+        get('/plain', cache: true) { 'plain' }
+      end
+      get '/start'
+      assert headers['Set-Cookie']
+      get '/plain'
+      assert_nil headers['Set-Cookie']
+    end
+
+    it 'should store a page that uses the session in an app without a token' do
+      protected_app do
+        disable :protection, :protect_from_csrf
+        get('/named', cache: true) do
+          session[:name] = 'Ann'
+          params[:n]
+        end
+      end
+      get '/named?n=1'
+      get '/named?n=2'
+      assert_equal '1', body
+    end
+
+    it 'should cache a fragment that is not text' do
+      protected_app { get('/list') { cache('list') { [csrf_token, params[:n], 5].drop(1) }.first } }
+      get '/list?n=1'
+      get '/list?n=2'
+      assert_equal '1', body
+    end
+
+    it 'should notice the token of a session that is a plain Hash' do
+      mock_app do
+        register Padrino::Cache
+        enable :caching
+        set :cache, Padrino::Cache.new(:LRUHash)
+        get('/', cache: true) { env['rack.session'][:csrf] }
+      end
+      tokens = %w[a b].map { |letter| letter * 43 }
+      assert_equal(tokens, tokens.map { |token| get('/', {}, 'rack.session' => { csrf: token }) && body })
+    end
+
+    it 'should cache a fragment in an app with the fragment helper only' do
+      mock_app do
+        helpers Padrino::Cache::Helpers::Fragment
+        enable :sessions, :caching
+        set :cache, Padrino::Cache.new(:LRUHash)
+        get('/') do
+          session[:name] = 'Ann'
+          cache('only') { params[:n] }
+        end
+      end
+      get '/?n=1'
+      get '/?n=2'
+      assert_equal '1', body
+    end
+
+    it 'should cache a fragment of an object that is not an app' do
+      view = Class.new do
+        include Padrino::Cache::Helpers::Fragment
+        def settings
+          @settings ||= Struct.new(:cache, :caching?).new(Padrino::Cache.new(:LRUHash), true)
+        end
+      end.new
+      assert_equal(%w[1 1], %w[1 2].map { |n| view.cache('part') { n } })
+    end
+
+    it 'should cache a fragment outside a request' do
+      protected_app {}
+      instance = @app.new!
+      2.times { |i| assert_equal 'first', instance.cache('outside') { i.zero? ? 'first' : 'second' } }
+    end
+
+    it 'should say once in the log which route or block is not stored and why' do
+      log = StringIO.new
+      protected_app(log) do
+        get('/warned-page/:id', cache: true) { csrf_token_field }
+        get('/warned-part/:id') { cache("part-#{params[:id]}") { csrf_token_field } }
+        %w[/warned-erb /warned-erb-2].each do |path|
+          get(path) { render(:erb, '<% cache(request.path_info) do %><%= csrf_token_field %><% end %>', layout: false) }
+        end
+      end
+      3.times { |i| %W[page/#{i} part/#{i} erb erb-2].each { |path| get "/warned-#{path}" } }
+      page, part, erb, second_erb, *rest = log.string.lines.grep(/WARN/)
+      assert_empty rest
+      assert_match(%r{GET "/warned-page/:id" of .*CSRF token}, page)
+      assert_match(%r{fragment at #{Regexp.escape(__FILE__)}:\d+ in GET /warned-part/:id: .*CSRF token}, part)
+      assert_match(%r{in GET /warned-erb: }, erb)
+      assert_match(%r{in GET /warned-erb-2: }, second_erb)
     end
   end
 end

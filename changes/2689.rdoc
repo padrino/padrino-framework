@@ -1,0 +1,1 @@
+- FIX #2689 A Regexp with non-ASCII characters in a route's `agent:`, a filter's `agent:`, `referer:` or other header condition, or a mount's `host:` matches the header's UTF-8 text. A header with non-ASCII bytes raised Encoding::CompatibilityError before, a 500 (@nesquena)

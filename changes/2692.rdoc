@@ -1,0 +1,1 @@
+- FIX #2692 `rake routes` works when a plain Sinatra application is mounted (it raised a NoMethodError), and lists the named routes of one that registers `Padrino::Routing` (@nesquena)
