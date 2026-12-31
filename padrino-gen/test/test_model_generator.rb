@@ -567,8 +567,12 @@ describe 'ModelGenerator' do
             assert_no_match_in_file(/shop_items/, model)
           end
         end
-        ['create_table :shop_items do |t|', "create_table('shop_items') do"].each do |line|
-          File.write("#{migrations}/001_create_shop_items.rb", "    #{line}\n")
+        File.delete("#{migrations}/001_create_shop_items.rb")
+        [
+          'create_table :shop_items do |t|', "create_table('shop_items') do", 'create_table? "shop_items" do',
+          "create_table!(\n      :shop_items\n    ) do", "# caf\xE9\n    create_table :shop_items do"
+        ].each do |line|
+          File.binwrite("#{migrations}/001_start.rb", "    #{line}\n")
           capture_io { generate(:model, 'Shop::Item', '-f', '-s', "-r=#{@apptmp}/sample_project") }
           assert_match_in_file(/shop_items/, model)
         end
