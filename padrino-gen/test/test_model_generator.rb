@@ -532,6 +532,20 @@ describe 'ModelGenerator' do
         assert_no_file_exists("#{@apptmp}/sample_project/models/blog/item.rb")
         assert_no_file_exists(blog_migration)
       end
+
+      it "should leave the table to the ORM when there is no migration to match for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
+        model = "#{@apptmp}/sample_project/models/shop/item.rb"
+        capture_io { generate(:model, 'Shop::Item', '-s', "-r=#{@apptmp}/sample_project") }
+        assert_no_match_in_file(/shop_items/, model)
+        assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_shop_items.rb")
+
+        capture_io { generate(:model, 'Shop::Item', '-f', "-r=#{@apptmp}/sample_project") }
+        assert_match_in_file(/shop_items/, model)
+        # Its migration is there now, so writing the model again without one keeps the table.
+        capture_io { generate(:model, 'Shop::Item', '-f', '-s', "-r=#{@apptmp}/sample_project") }
+        assert_match_in_file(/shop_items/, model)
+      end
     end
 
     it 'should support multi-level namespaces, sub-apps, Mongoid, RSpec, and Test::Unit' do
@@ -572,11 +586,19 @@ describe 'ModelGenerator' do
 
     it 'should say when nothing defines the namespace, and leave that to the project' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
+      capture_io { generate(:app, 'subby', "-r=#{@apptmp}/sample_project") }
       out, = capture_io { generate(:model, 'GenShelf::Row::Item', "-r=#{@apptmp}/sample_project") }
       assert_includes out, 'GenShelf::Row::Item needs GenShelf, and nothing that loaded defines it yet: generate it as a model, or write `module GenShelf; end` in models/gen_shelf.rb.'
       assert_equal ['gen_shelf/row/item.rb'], Dir.glob('**/*.rb', base: "#{@apptmp}/sample_project/models")
       out, = capture_io { generate(:model, 'GenShelf::Row::Item', '-d', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs GenShelf'
+      out, = capture_io { generate(:model, 'GenShelf::Item', '-a=subby', "-r=#{@apptmp}/sample_project") }
+      assert_includes out, '`module GenShelf; end` in subby/models/gen_shelf.rb.'
+      File.write("#{@apptmp}/sample_project/models/gen_shelf.rb", "module GenShelf\nend\n")
+      ['-f', '-a=subby'].each do |option|
+        out, = capture_io { generate(:model, 'GenShelf::Item', option, '-f', "-r=#{@apptmp}/sample_project") }
+        refute_includes out, 'needs GenShelf'
+      end
       out, = capture_io { generate(:model, 'Comparable::Item', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs Comparable'
       out, = capture_io { generate(:model, 'GenPlain', "-r=#{@apptmp}/sample_project") }

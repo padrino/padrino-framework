@@ -498,14 +498,6 @@ module Padrino
       end
 
       ##
-      # Returns the flat table name for a model, including any namespace
-      # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
-      #
-      def model_table_name(name)
-        name.to_s.pluralize.underscore.tr('/', '_')
-      end
-
-      ##
       # Says so when nothing that is loaded defines a namespace of the model: Ruby needs it before `class Shop::Item`.
       #
       def mention_missing_namespace(model_name, app = nil)
@@ -514,6 +506,9 @@ module Padrino
         return unless missing
 
         file = File.join(app || '.', 'models', "#{missing.underscore}.rb").delete_prefix('./')
+        # A project can stop loading ahead of these files, as with Sequel while a table is missing.
+        return if [file, "models/#{missing.underscore}.rb"].any? { |path| File.exist?(destination_root(path)) }
+
         say "#{model_name.to_s.underscore.camelize} needs #{missing}, and nothing that loaded defines it yet: generate it as a model, or write `module #{missing}; end` in #{file}.", :yellow
       end
 

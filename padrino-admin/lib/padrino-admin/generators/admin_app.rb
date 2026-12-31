@@ -15,6 +15,7 @@ module Padrino
       # Include related modules.
       include Thor::Actions
       include Padrino::Generators::Actions
+      include Padrino::Generators::Components::Actions
       include Padrino::Generators::Admin::Actions
       include Padrino::Generators::Admin::KeepFiles
 
@@ -69,7 +70,7 @@ module Padrino
           @model_singular = @model_name.underscore
           @model_word     = @model_singular[%r{[^/]*\z}] # its pages go without the namespace, as those of any model
           @model_plural   = @model_word.pluralize
-          @model_table    = model_table_name(@model_name) if @model_name.include?('::')
+          @model_table    = own_model_table(@model_singular)
           model_path      = destination_root('models', "#{@model_singular}.rb")
           # An existing model is reused: the model generator would refuse it and exit 1.
           model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)

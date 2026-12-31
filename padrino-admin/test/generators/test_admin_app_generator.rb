@@ -653,6 +653,18 @@ describe 'AdminAppGenerator' do
         assert_no_dir_exists("#{@apptmp}/sample_project/admin")
       end
 
+      it "should name a table in the admin's model only when its migration does for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-a=first', '-m=Shop::User', '-s', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_no_match_in_file(/shop_users/, "#{@apptmp}/sample_project/models/shop/user.rb")
+        capture_io { generate(:admin_app, '-a=second', '-m=Shop::VIP', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_match_in_file(/create_table :shop_vips\b/, "#{@apptmp}/sample_project/db/migrate/001_create_shop_vips.rb")
+        assert_match_in_file(/\bshop_vips\b/, "#{@apptmp}/sample_project/models/shop/vip.rb")
+        capture_io { generate(:admin_app, '-a=third', '-m=Member', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_match_in_file(orm == 'sequel' ? /class Member < Sequel::Model\n/ : /class Member < ActiveRecord::Base\n  attr/, "#{@apptmp}/sample_project/models/member.rb")
+      end
+
       it "should generate an admin with -m Shop::User beside a model Shop for #{orm}" do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
         capture_io { generate(:model, 'Shop', 'title:string', "-r=#{@apptmp}/sample_project") }

@@ -120,6 +120,23 @@ module Padrino
         end
 
         ##
+        # Returns the flat table name for a model, including any namespace
+        # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
+        #
+        def model_table_name(name)
+          name.to_s.pluralize.underscore.tr('/', '_')
+        end
+
+        ##
+        # Returns the table that a namespaced model's file has to name: the one in its own migration. Without that
+        # migration (`-s`) there's nothing to name, and the ORM goes on finding the table by itself.
+        #
+        def own_model_table(name)
+          table = model_table_name(name)
+          table if name.underscore.include?('/') && (!options[:skip_migration] || migration_exist?("create_#{table}"))
+        end
+
+        ##
         # Removes the migration file of exactly this name, whatever its number.
         #
         # @param [String] name

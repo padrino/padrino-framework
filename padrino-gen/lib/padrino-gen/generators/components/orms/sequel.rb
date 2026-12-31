@@ -57,9 +57,8 @@ MODEL
 # options => { fields: ['title:string', 'body:string'], app: 'app' }
 def create_model_file(name, options = {})
   model_path = destination_root(options[:app], 'models', "#{name.to_s.underscore}.rb")
-  camel_name = name.to_s.underscore.camelize
-  model_contents = SQ_MODEL.gsub(/!NAME!/, camel_name)
-  model_contents = model_contents.sub('< Sequel::Model', "< Sequel::Model(:#{model_table_name(name)})") if camel_name.include?('::')
+  model_contents = SQ_MODEL.gsub(/!NAME!/, name.to_s.underscore.camelize)
+  model_contents = model_contents.sub('< Sequel::Model', "< Sequel::Model(:#{options[:table]})") if options[:table]
   create_file(model_path, model_contents)
 end
 
