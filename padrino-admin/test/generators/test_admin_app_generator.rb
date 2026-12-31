@@ -1,4 +1,5 @@
 require_relative '../helper'
+require 'digest'
 require 'open3'
 
 describe 'AdminAppGenerator' do
@@ -21,6 +22,99 @@ describe 'AdminAppGenerator' do
       out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:admin_app, "-r=#{@apptmp}/sample_project") }.status }
       assert_match(/Unable to locate 'App' application/, out)
       refute_path_exists "#{@apptmp}/sample_project/admin"
+    end
+
+    describe 'when it removes one of several admins' do
+      before do
+        @project = "#{@apptmp}/sample_project"
+        Thor::LineEditor.stubs(:readline).returns(nil)
+      end
+
+      def admin(*options)
+        capture_io { generate(:admin_app, *options, "--root=#{@project}") }.first
+      end
+
+      def files
+        Dir["#{@project}/**/*"].select { |file| File.file?(file) }.to_h { |file| [file.delete_prefix("#{@project}/"), Digest::SHA256.file(file).hexdigest] }
+      end
+
+      # The names of the files that differ from those before.
+      def changed(before)
+        now = files
+        (before.keys | now.keys).reject { |file| before[file] == now[file] }
+      end
+
+      %w[activerecord sequel mongoid].each do |orm|
+        it "should leave what the first one needs with #{orm}" do
+          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=erb') }
+          admin
+          before = files
+          admin('-a=team_desk')
+          refute_empty changed(before)
+          assert_includes admin('-a=team_desk', '-d'), 'Another admin uses Account'
+          assert_empty changed(before)
+          refute_includes admin('-d'), 'Another admin'
+          assert_includes changed(before), 'models/account.rb'
+          refute_match(/activesupport/, File.read("#{@project}/Gemfile"))
+        end
+      end
+
+      describe 'with Sequel' do
+        before { capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') } }
+
+        # Admin is also a word of each app.rb, and SubAccount holds the other one's name.
+        %w[Admin SubAccount].each do |model|
+          it "should tell the accounts of one from those of another with the model #{model}" do
+            admin
+            admin('-a=team_desk', "-m=#{model}")
+            before = files
+            refute_includes admin('-d'), 'Another admin'
+            assert_no_file_exists("#{@project}/models/account.rb")
+            assert_match_in_file(/^gem 'activesupport'/, "#{@project}/Gemfile")
+            assert_empty changed(before) & ["models/#{model.underscore}.rb", "test/models/#{model.underscore}_test.rb", 'db/seeds.rb', 'team_desk/app.rb']
+
+            admin
+            admin('-a=team_desk', "-m=#{model}", '-d')
+            assert_no_file_exists("#{@project}/models/#{model.underscore}.rb")
+            assert_no_file_exists("#{@project}/db/seeds.rb")
+            assert_file_exists("#{@project}/models/account.rb")
+          end
+        end
+
+        it 'should find the accounts of one that leaves the model at Account' do
+          admin
+          app = "#{@project}/admin/app.rb"
+          File.write(app, File.read(app).sub(/^ *set :admin_model.*\n/, ''))
+          before = files
+          admin('-a=team_desk')
+          admin('-a=team_desk', '-d')
+          assert_empty changed(before)
+        end
+
+        { 'for both models' => 'Account.first; Member.first', 'that name none' => "load 'db/people.rb'" }.each do |kind, seeds|
+          it "should leave seeds #{kind}" do
+            admin
+            admin('-a=team_desk', '-m=Member')
+            File.write("#{@project}/db/seeds.rb", seeds)
+            admin('-a=team_desk', '-m=Member', '-d')
+            assert_equal seeds, File.read("#{@project}/db/seeds.rb")
+          end
+        end
+
+        it 'should find a shared model with a namespace' do
+          2.times { |index| FileUtils.mkdir_p("#{@project}/admin#{index}") }
+          2.times { |index| File.write("#{@project}/admin#{index}/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Shop::Member'\n") }
+          assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
+        end
+
+        it 'should not write a shared model that is gone' do
+          admin
+          admin('-a=team_desk')
+          File.delete("#{@project}/models/account.rb")
+          admin('-a=team_desk', '-d')
+          assert_no_file_exists("#{@project}/models/account.rb")
+        end
+      end
     end
 
     it 'should stop without writing anything in an api project' do
