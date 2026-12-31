@@ -58,6 +58,20 @@ module Padrino
       alias included registered
 
       ##
+      # Gives the filter back, unless it's one that Sinatra made before +app+ registered this. Sinatra keeps
+      # those in a form of its own, and matches their paths by other rules than Padrino's routes: a filter for
+      # '/admin' wouldn't run for '/admin/', which the route serves.
+      #
+      # @api private
+      def runnable_filter(filter, app)
+        return filter unless filter.is_a?(Array)
+
+        raise TypeError, "Padrino::Routing can't run a before or after filter that #{app} already had. Register " \
+                         'it first: above the filters, in the parent class if they are there, and above other ' \
+                         'extensions, since some of them add filters'
+      end
+
+      ##
       # Decodes the %XX escapes in a request path, %2F included; a '+' stays a
       # plus, as it does for the router and Sinatra. Returns a new UTF-8 string
       # and leaves +path+ untouched.
@@ -138,6 +152,18 @@ module Padrino
         pattern === path
       rescue Encoding::CompatibilityError
         false
+      end
+
+      ##
+      # Whether +pattern+ matches a request value. Servers give headers as binary strings, which a
+      # Regexp with non-ASCII characters can't be compared with, so their bytes are read in the
+      # encoding of the Regexp; those that aren't valid in it are replaced, as in a path.
+      #
+      # @api private
+      def header_match?(pattern, value)
+        return pattern === value unless pattern.is_a?(Regexp) && pattern.fixed_encoding? && value.is_a?(String)
+
+        pattern.match?(value.dup.force_encoding(pattern.encoding).scrub)
       end
 
       ##
@@ -442,8 +468,8 @@ module Padrino
             pending.each do |routes|
               routes.each do |(route, dest)|
                 route.to(&dest)
-                route.before_filters.flatten!
-                route.after_filters.flatten!
+                route.before_filters.flatten!(1)
+                route.after_filters.flatten!(1)
               end
             end
             @deferred_routes = nil
@@ -1021,7 +1047,7 @@ module Padrino
             url_path
           else
             # Delegate sinatra-style urls to Sinatra. Ex: url("/foo", false, false)
-            # http://www.sinatrarb.com/intro#Generating%20URLs
+            # https://sinatra.run/intro#Generating%20URLs
             super url_path, *args
           end
         else
@@ -1151,7 +1177,7 @@ module Padrino
 
       def filter!(type, base = settings)
         filter! type, base.superclass if base.superclass.respond_to?(:filters)
-        base.filters[type].each { |block| instance_eval(&block) }
+        base.filters[type].each { |block| instance_eval(&Routing.runnable_filter(block, base)) }
       end
 
       # Runs the app's before filters for the route being tried. Each runs to its end at most once
@@ -1161,7 +1187,7 @@ module Padrino
         before_filter!(base.superclass) if base.superclass.respond_to?(:filters)
         base.filters[:before].each do |block|
           next if @_ran_filters[block]
-          next if Filter::SKIPPED.equal?(instance_eval(&block))
+          next if Filter::SKIPPED.equal?(instance_eval(&Routing.runnable_filter(block, base)))
 
           @_ran_filters[block] = true
           @_params_after_filters = Sinatra::IndifferentHash[@params]
@@ -1219,7 +1245,7 @@ module Padrino
           # ceiling: a route skipped here for its host or agent still counts for the 405 check below;
           # drop those routes from +routes+ before the check to answer 404 instead.
           next if route.host && !host_matches?(route.host)
-          next if route.user_agent && !(route.user_agent === @request.user_agent)
+          next if route.user_agent && !Routing.header_match?(route.user_agent, @request.user_agent)
           # The before filters run again for a parent app's routes, so they start from params as the first level did.
           @params = Sinatra::IndifferentHash[params_before_level] if level_params && first_time
           original_params, parent_layout = Sinatra::IndifferentHash[@params], @layout
@@ -1311,7 +1337,12 @@ module Padrino
         if params.key?(:captures)
           params.delete(:captures)
         else
-          params.values_at(*route.matcher.names).flatten
+          # The path can give several values for a name (a splat, or a name used twice). A capture that it
+          # left empty is one value for the block, so a list of the query or the body can't fill it with more.
+          route.matcher.names.flat_map do |name|
+            values = [params[name]].flatten
+            values.size == 1 || @_path_params.key?(name) ? values : [nil]
+          end
         end
       end
     end

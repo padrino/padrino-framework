@@ -6,6 +6,16 @@ module Padrino
       #
       module Errors
         ##
+        # Returns the messages on a field, whose name may be a string where the errors have symbols, as in Sequel.
+        #
+        # @api private
+        def self.messages_on(errors, field)
+          messages = errors[field]
+          messages = messages == '' ? [] : Array(messages)
+          messages.empty? && field.is_a?(String) ? messages_on(errors, field.to_sym) : messages
+        end
+
+        ##
         # Constructs list HTML for the errors for a given symbol.
         #
         # @overload error_messages_for(*objects, options = {})
@@ -39,7 +49,7 @@ module Padrino
         def error_messages_for(*objects)
           options = objects.last.is_a?(Hash) ? Utils.symbolize_keys(objects.pop) : {}
           objects = objects.map { |obj| resolve_object(obj) }.compact
-          count   = objects.inject(0) { |sum, object| sum + object.errors.count }
+          count   = objects.inject(0) { |sum, object| sum + error_pairs(object).size }
           return SafeBuffer.new if count.zero?
 
           content_tag(:div, error_contents(objects, count, options), error_html_attributes(options))
@@ -77,7 +87,7 @@ module Padrino
         #
         # @api public
         def error_message_on(object, field, options = {})
-          error = Array(resolve_object(object).errors[field]).first
+          error = Errors.messages_on(resolve_object(object).errors, field).first
           return SafeBuffer.new unless error
           options = { tag: :span, class: :error }.update(options)
           tag   = options.delete(:tag)
@@ -88,21 +98,45 @@ module Padrino
         private
 
         def error_contents(objects, count, options)
-          object_name = options[:object_name] || Inflections.underscore(objects.first.class).gsub('/', ' ')
+          object_name = options[:object_name] || error_object_name(objects.first)
 
           contents = SafeBuffer.new
           contents << error_header_tag(options, object_name, count)
           contents << error_body_tag(options)
-          contents << error_list_tag(objects, object_name)
+          contents << error_list_tag(objects, options[:object_name])
         end
 
         def error_list_tag(objects, object_name)
-          errors = objects.inject({}) { |all, object| all.update(object.errors) }
-          error_messages = errors.inject(SafeBuffer.new) do |all, (field, message)|
-            field_name = I18n.t(field, default: Inflections.humanize(field), scope: [:models, object_name, :attributes])
-            all << content_tag(:li, "#{field_name} #{message}")
+          error_messages = objects.each_with_object(SafeBuffer.new) do |object, all|
+            scope_name = object_name || error_object_name(object)
+            error_pairs(object).each do |field, message|
+              name = error_field_name(field, scope_name)
+              all << content_tag(:li, [*(name unless name.empty?), message].join(' '))
+            end
           end
           content_tag(:ul, error_messages)
+        end
+
+        def error_object_name(object)
+          Inflections.underscore(object.class).gsub('/', ' ')
+        end
+
+        ##
+        # Returns the errors of a model as pairs of a field and one message.
+        #
+        def error_pairs(object)
+          return [] if object.errors.count.zero? # also for errors that don't convert to a Hash
+
+          object.errors.to_hash.flat_map { |field, messages| Array(messages).map { |message| [field, message] } }
+        end
+
+        ##
+        # Returns the name to list a message under. One on :base is about the whole model: it has a name only in a translation.
+        #
+        def error_field_name(field, object_name)
+          Array(field).map do |name|
+            I18n.t(name, default: field.to_s == 'base' ? '' : Inflections.humanize(name), scope: [:models, object_name, :attributes])
+          end.join(' and ')
         end
 
         def error_header_tag(options, object_name, count)

@@ -42,6 +42,7 @@ module Padrino
       #   form_for @user, '/register', as: :customer do |f| ... end
       #
       def form_for(object, url, options = {}, &block)
+        options = options.dup
         instance = builder_instance(object, options)
         # this can erect instance.multipart flag if the block calls instance.file_field
         html = capture_html(instance, &block)
@@ -67,7 +68,7 @@ module Padrino
       #   fields_for :assignment do |assigment| ... end
       #
       def fields_for(object, options = {}, &block)
-        instance = builder_instance(object, options)
+        instance = builder_instance(object, options.dup)
         fields_html = capture_html(instance, &block)
         key_fields = instance.send(:nested_key_fields)
         fields_html = (fields_html || SafeBuffer.new) + key_fields unless key_fields.empty?
@@ -402,6 +403,7 @@ module Padrino
       #   text_area_tag :username, class: 'long', value: 'Demo?'
       #
       def text_area_tag(name, options = {})
+        options = options.dup
         inner_html = TagHelpers::NEWLINE + TagHelpers.value_to_s(options.delete(:value))
         content_tag(:textarea, inner_html, { name: name }.update(options))
       end
@@ -523,7 +525,7 @@ module Padrino
       #   #    </datalist>
       #
       def datalist_tag(id, values, options = {})
-        content_tag(:datalist, options_for_select(Array(values).compact), { id: id }.update(options))
+        content_tag(:datalist, options_for_select(TagHelpers.wrap_values(values).compact), { id: id }.update(options))
       end
 
       ##
@@ -613,7 +615,7 @@ module Padrino
       #   # </form>
       #
       def button_to(*args, &block)
-        options = args.last.is_a?(Hash) ? args.pop : {}
+        options = args.last.is_a?(Hash) ? args.pop.dup : {}
         name, url = *args
         options['data-remote'] = 'true' if options.delete(:remote)
         submit_options = options.delete(:submit_options) || {}
@@ -769,7 +771,7 @@ module Padrino
       #
       def week_field_tag(name, options = {})
         options = { name: name }.update(options)
-        options = convert_attributes_into_datetime('%Y-W%W', options)
+        options = convert_attributes_into_datetime('%G-W%V', options)
         input_tag(:week, options)
       end
 
@@ -828,7 +830,9 @@ module Padrino
       #   builder_instance(@account, nested: { ... }) => <FormBuilder>
       #
       def builder_instance(object, options = {})
-        default_builder = respond_to?(:settings) && settings.default_builder || 'StandardFormBuilder'
+        # A plain Sinatra app with +helpers Padrino::Helpers+ doesn't have the setting.
+        default_builder = settings.default_builder if respond_to?(:settings) && settings.respond_to?(:default_builder)
+        default_builder ||= 'StandardFormBuilder'
         builder_class = options.delete(:builder) || default_builder
         builder_class = Padrino::Helpers::FormBuilder.const_get(builder_class) if builder_class.is_a?(String)
         builder_class.new(self, object, options)
@@ -867,7 +871,8 @@ module Padrino
       #   adust_color("#foobar") #=> "#000000"
       #
       def adjust_color(color)
-        return '#000000' unless color =~ COLOR_CODE_REGEXP
+        color = color.to_s
+        return '#000000' unless COLOR_CODE_REGEXP.match?(color)
         return color if (color_size = color.size) == 7
         color.slice(1, color_size - 1).each_char.with_object(+'#') do |chr, obj|
           obj << chr * 2

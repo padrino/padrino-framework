@@ -1,0 +1,1 @@
+- FIX #2694 `expire(:key)` now also removes what `cache(:key)` and `cache_object(:key)` stored, which it used to leave in place (@achiurizo)

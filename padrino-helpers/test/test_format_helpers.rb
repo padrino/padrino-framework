@@ -34,6 +34,13 @@ describe 'FormatHelpers' do
       assert_equal "<p\\&>a</p\\&>\n\n<p\\&>b</p\\&>", simple_format("a\n\nb", tag: 'p\&')
     end
 
+    it 'should leave the options it is given as they are' do
+      options = { tag: :div, class: 'x' }
+      simple_format('a', options)
+      assert_equal({ tag: :div, class: 'x' }, options)
+      assert_equal '<div class="x">b</div>', simple_format('b', options.freeze)
+    end
+
     it 'should format simple text into html format' do
       actual_text = simple_format("Here is some basic text...\n...with a line break.")
       assert actual_text.html_safe?
@@ -121,6 +128,11 @@ describe 'FormatHelpers' do
       assert_equal "#{(1..30).to_a.join(' ')}\n#{(31..50).to_a.join(' ')}", actual_text
       actual_text = word_wrap((1..50).to_a.join(' '), 80)
       assert_equal "#{(1..30).to_a.join(' ')}\n#{(31..50).to_a.join(' ')}", actual_text
+    end
+    it 'should leave the options it is given as they are' do
+      options = { line_width: 8 }
+      assert_equal "Once\nupon\na\ntime", word_wrap('Once upon a time', 1, options)
+      assert_equal({ line_width: 8 }, options)
     end
   end
 
@@ -315,6 +327,12 @@ describe 'FormatHelpers' do
       assert_equal 'about 2 hours', distance_of_time_in_words(from_time, from_time + (89 * 60) + 30)
       assert_equal '1 day', distance_of_time_in_words(from_time, from_time + (1439 * 60) + 30)
     end
+    it 'should count 42 hours as 2 days, as ActionView does' do
+      from_time = Time.utc(2020, 1, 1)
+      assert_equal '1 day', distance_of_time_in_words(from_time, from_time + (2519 * 60) + 29)
+      assert_equal '2 days', distance_of_time_in_words(from_time, from_time + (2519 * 60) + 30)
+      assert_equal '2 days', distance_of_time_in_words(from_time, from_time + (2525 * 60))
+    end
     it 'should display a few minutes ago' do
       assert_equal '4 minutes', time_ago_in_words(Time.now - 4 * 60)
     end
@@ -428,6 +446,15 @@ describe 'FormatHelpers' do
     it 'should escape html tags and breaks' do
       assert_equal '\\n\\n<p>hello<\\/p>\\n', js_escape_html("\n\r<p>hello</p>\r\n")
       assert_equal '\\n\\n<p>hello<\\/p>\\n', js_escape_html(Padrino::SafeBuffer.new("\n\r<p>hello</p>\r\n"))
+    end
+    it 'should break up the text browsers look for inside an inline script' do
+      assert_equal '<\!--<\script> <\/SCRIPT> <\Script', js_escape_html('<!--<script> </SCRIPT> <Script')
+      assert_equal 'a < b <strong> <!DOCTYPE', js_escape_html('a < b <strong> <!DOCTYPE')
+      assert_equal '<\!--'.b, js_escape_html('<!--'.b)
+    end
+    it 'should leave a "<" for the template to escape' do
+      assert_equal '&lt;p title=x &lt;\/p&gt; &lt;\script', Padrino::SafeBuffer.new << js_escape_html('<p title=x </p> <script')
+      assert_equal '<p title=x <\/p>', Padrino::SafeBuffer.new << js_escape_html('<p title=x </p>'.html_safe)
     end
     it 'should escape data-confirm attribute' do
       assert_equal '<data-confirm=\"are you sure\">', js_escape_html('<data-confirm="are you sure">')
