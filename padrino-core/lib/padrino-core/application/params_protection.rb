@@ -1,3 +1,5 @@
+require 'padrino-support/utils'
+
 module Padrino
   ##
   # Padrino application module providing means for mass-assignment protection.
