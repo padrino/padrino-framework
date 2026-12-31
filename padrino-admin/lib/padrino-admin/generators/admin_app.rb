@@ -70,7 +70,6 @@ module Padrino
           @model_singular = @model_name.underscore
           @model_word     = @model_singular[%r{[^/]*\z}] # its pages go without the namespace, as those of any model
           @model_plural   = @model_word.pluralize
-          @model_table    = own_model_table(@model_singular)
           model_path      = destination_root('models', "#{@model_singular}.rb")
           # An existing model is reused: the model generator would refuse it and exit 1.
           model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)
@@ -145,6 +144,7 @@ module Padrino
             admin_app.invoke_all
           end
 
+          @model_table = own_model_table(@model_singular) # after the model generator, which writes the migration
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
           template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
 

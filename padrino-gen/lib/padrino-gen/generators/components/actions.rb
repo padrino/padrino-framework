@@ -128,12 +128,12 @@ module Padrino
         end
 
         ##
-        # Returns the table that a namespaced model's file has to name: the one in its own migration. Without that
-        # migration (`-s`) there's nothing to name, and the ORM goes on finding the table by itself.
+        # Returns the table that a namespaced model's file has to name: the one that its migration creates. Without
+        # that file in db/migrate there's nothing to name, and the ORM goes on finding the table by itself.
         #
         def own_model_table(name)
           table = model_table_name(name)
-          table if name.underscore.include?('/') && (!options[:skip_migration] || migration_exist?("create_#{table}"))
+          table if name.underscore.include?('/') && migration_exist?("create_#{table}")
         end
 
         ##

@@ -601,8 +601,15 @@ describe 'ModelGenerator' do
       end
       out, = capture_io { generate(:model, 'Comparable::Item', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs Comparable'
-      out, = capture_io { generate(:model, 'GenPlain', "-r=#{@apptmp}/sample_project") }
+      out, = capture_io { generate(:model, 'Comparable::Row::Item', "-r=#{@apptmp}/sample_project") }
+      assert_includes out, 'needs Comparable::Row, '
+      FileUtils.mkdir_p("#{@apptmp}/sample_project/subby/models/comparable")
+      File.write("#{@apptmp}/sample_project/subby/models/comparable/row.rb", "module Comparable::Row\nend\n")
+      out, = capture_io { generate(:model, 'Comparable::Row::Box', '-a=subby', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs'
+      out, = capture_io { generate(:model, '::GenPlain', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs'
+      assert_file_exists("#{@apptmp}/sample_project/models/gen_plain.rb")
     end
 
     it 'should write the migration beside others that only share a part of its name' do

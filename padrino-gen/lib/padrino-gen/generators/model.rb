@@ -39,9 +39,10 @@ module Padrino
 
         migration_name = "create_#{model_table_name(name)}"
         apply_default_fields fields
+        # The migration comes first: the model's file may have to name its table.
+        create_model_migration(migration_name, name, fields) unless options[:skip_migration]
         create_model_file(name, fields: fields, app: app, table: own_model_table(name))
         generate_model_test(name) if test?
-        create_model_migration(migration_name, name, fields) unless options[:skip_migration]
         mention_missing_namespace(name, app) unless options[:destroy]
       end
 
