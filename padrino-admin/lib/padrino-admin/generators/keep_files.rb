@@ -39,10 +39,11 @@ module Padrino
         # Stops for a name that leaves no class or folder of its own: with an empty one, -d would remove the project.
         #
         def admin_name_option
-          name = options[:admin_name].gsub(%r{[\x00-\x7F&&[^\w:/.]]}, '_')
-          return name if name.classify.b.match?(/\A(?:::)?(?:[A-Z]|[^\x00-\x7F])/n) && !name.split('/').include?('..')
+          name = options[:admin_name].chomp('/').gsub(%r{[\x00-\x7F&&[^\w:/.]]}, '_')
+          loadable = name.classify.b.match?(/\A(?:(?:\A|::)[A-Z\x80-\xFF][\w\x80-\xFF]*)+\z/n)
+          return name if loadable && (name.underscore.split('/', -1) & ['', '.', '..']).empty?
 
-          raise Thor::Error, "An admin can't be called '#{options[:admin_name]}'. Use a name that starts with a letter, such as staff_desk."
+          raise Thor::Error, "An admin can't be called '#{options[:admin_name]}'. Use a name such as staff_desk or shop/admin."
         end
 
         ##

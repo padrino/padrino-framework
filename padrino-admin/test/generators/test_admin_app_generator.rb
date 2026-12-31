@@ -153,11 +153,22 @@ describe 'AdminAppGenerator' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
       project = "#{@apptmp}/sample_project"
       before = Dir["#{project}/**/*"]
-      ['', ' ', '.', '..', '/', 'shop/..', '../shop', '2admin'].product([[], ['-d']]).each do |name, destroy|
+      ['', ' ', '.', '..', '/', 'shop/..', '../shop', '../a.shop', '..::Shop', '::Admin', 'shop//admin', 'a:b', '2admin', 'shop/2x'].product([[], ['-d']]).each do |name, destroy|
         out, err = capture_io { assert_raises(SystemExit) { generate(:admin_app, '-a', name, *destroy, "--root=#{project}") } }
         assert_includes out + err, "An admin can't be called '#{name}'"
         assert_equal before, Dir["#{project}/**/*"]
       end
+    end
+
+    it 'should take a name with a slash at its end, as the shell completes it' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      project = "#{@apptmp}/sample_project"
+      apps = File.read("#{project}/config/apps.rb")
+      capture_io { generate(:admin_app, '-a=shop/', "--root=#{project}") }
+      assert_match_in_file(/^  class Shop < Padrino::Application/, "#{project}/shop/app.rb")
+      capture_io { generate(:admin_app, '-a=shop/', '-d', "--root=#{project}") }
+      assert_no_dir_exists("#{project}/shop")
+      assert_equal apps, File.read("#{project}/config/apps.rb")
     end
 
     it 'should write the pages of an admin whose name has a dash' do
