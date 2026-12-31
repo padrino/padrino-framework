@@ -107,6 +107,14 @@ describe 'AdminAppGenerator' do
           assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
         end
 
+        it 'should not take an app that only mentions the access control in a comment for an admin' do
+          admin
+          FileUtils.mkdir_p("#{@project}/shop")
+          File.write("#{@project}/shop/app.rb", "# This one doesn't register Padrino::Admin::AccessControl.\n")
+          refute_includes admin('-d'), 'Another admin'
+          assert_no_file_exists("#{@project}/models/account.rb")
+        end
+
         it 'should not write a shared model that is gone' do
           admin
           admin('-a=team_desk')
@@ -144,9 +152,11 @@ describe 'AdminAppGenerator' do
     it 'should take the mount of a removed admin out of config/apps.rb, whatever its class is called' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
-      [%w[API api], %w[my-admin my-admin]].each do |created, removed|
+      [%w[API api], %w[my-admin my-admin], ['staff desk', 'staff_desk']].each do |created, removed|
         capture_io { generate(:admin_app, "-a=#{created}", "--root=#{@apptmp}/sample_project") }
         refute_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+        app_file = "#{@apptmp}/sample_project/#{removed.tr('-', '_')}/app.rb"
+        assert RubyVM::InstructionSequence.compile_file(app_file) if defined?(RubyVM::InstructionSequence)
         capture_io { generate(:admin_app, "-a=#{removed}", '-d', "--root=#{@apptmp}/sample_project") }
         assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
       end

@@ -61,8 +61,8 @@ module Padrino
           @app_name = fetch_app_name
 
           # setup admin app name
-          @admin_name = options[:admin_name].classify
-          @admin_path = options[:admin_name].underscore
+          @admin_name = admin_name_option.classify
+          @admin_path = admin_name_option.underscore
 
           # Setup Admin Model
           @model_name     = options[:admin_model].classify
@@ -75,7 +75,7 @@ module Padrino
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
+          first_install = !admin_app_file?(destination_root(@admin_path, 'app.rb'))
 
           stop_for_model_without_login(model_path) if first_install && !options[:destroy]
 
@@ -89,7 +89,7 @@ module Padrino
           # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
           other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
           other_apps.delete(destination_root(@admin_path, 'app.rb'))
-          needed_models = other_apps.select { |file| line_in_file?(file, /Padrino::Admin::AccessControl/) }.map { |file| admin_model_in(file) }
+          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| admin_model_in(file) }
           shared_model = needed_models.include?(@model_name.split('::').last)
           say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
 

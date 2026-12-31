@@ -35,10 +35,24 @@ module Padrino
         end
 
         ##
+        # The name given to the admin, with an underscore for what a class can't have in its name, as in `staff-desk`.
+        #
+        def admin_name_option
+          options[:admin_name].gsub(%r{[^[:word:]:/]}, '_')
+        end
+
+        ##
+        # Tells whether the file is the app.rb of an admin: it names the access control outside a comment.
+        #
+        def admin_app_file?(path)
+          line_in_file?(path, /^[^#\n]*Padrino::Admin::AccessControl/)
+        end
+
+        ##
         # The model that signs in to an admin, without its namespace: the one that its app.rb sets, or Account as the app does.
         #
         def admin_model_in(app_file)
-          setting = /^\s*set[\s(]+:admin_model\s*,\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
+          setting = /^\s*set[\s(]+(?::admin_model\s*,|admin_model:)\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
           name = File.binread(app_file).scan(setting).flatten.last if File.exist?(app_file)
           (name || 'Account').split('::').last
         end
