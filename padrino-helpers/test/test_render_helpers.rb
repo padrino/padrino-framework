@@ -224,6 +224,35 @@ describe 'RenderHelpers' do
       assert_equal '<h1>User name is Joe</h1>', result.chomp
     end
 
+    it 'should render each item with the same options in a Sinatra app that includes the helpers' do
+      Dir.mktmpdir do |dir|
+        File.write("#{dir}/_item.erb", '<%= item %>,')
+        app = Class.new(Sinatra::Base) do
+          set :host_authorization, {}
+          helpers Padrino::Helpers
+          get('/') { partial 'item', engine: :erb, collection: %w[one two], views: dir }
+        end
+        response = Rack::MockRequest.new(app).get('/')
+        assert_equal 200, response.status, response.errors
+        assert_equal 'one,two,', response.body
+      end
+    end
+
+    it 'should leave the options it is given as they are without Sinatra' do
+      view = Class.new { include Padrino::Helpers::RenderHelpers }.new
+      template = File.join(__dir__, 'fixtures/render_app/views/template/_user.haml')
+      assert_includes view.render(:haml, template, { layout: false }.freeze, user: OpenStruct.new(name: 'Joe'), extra: ''), 'User name is Joe'
+    end
+
+    it 'should leave the locals it is given as they are' do
+      view = Class.new { include Padrino::Helpers::RenderHelpers }.new
+      locals = { extra: 'bar' }.freeze
+      template = File.join(__dir__, 'fixtures/render_app/views/template/user')
+      users = %w[Joe Jane].map { |name| OpenStruct.new(name: name) }
+      assert_includes view.partial(template, engine: :haml, object: users.first, locals: locals), 'User name is Joe'
+      assert_includes view.partial(template, engine: :haml, collection: users, locals: locals), 'User name is Jane'
+    end
+
     it 'should pass class context to renderer' do
       class Standalone1
         include Padrino::Helpers::RenderHelpers
@@ -326,6 +355,33 @@ describe 'RenderHelpers' do
       end
       get '/'
       assert_equal '[]', body
+    end
+
+    it 'should pass nil and false collection items to their own rows instead of repeating the previous item' do
+      create_template('_row', '<%= row.inspect %>,')
+      mock_app do
+        get('/mixed') { partial 'row', collection: [1, 'b', nil, false] }
+        get('/leading') { partial 'row', collection: [nil, false, 1] }
+        get('/same_local') { partial 'row', collection: [nil, 1], locals: { row: 'from-locals' } }
+      end
+      get '/mixed'
+      assert_equal '1,&quot;b&quot;,nil,false,', body
+      get '/leading'
+      assert_equal 'nil,false,1,', body
+      get '/same_local'
+      assert_equal 'nil,1,', body
+    end
+
+    it 'should keep locals precedence and defined? behaviour when called without collection or object' do
+      create_template('_row', '<%= defined?(row) ? row.inspect : "undef" %>')
+      mock_app do
+        get('/with_local') { partial 'row', locals: { row: 'from-locals' } }
+        get('/without_local') { partial 'row' }
+      end
+      get '/with_local'
+      assert_equal '&quot;from-locals&quot;', body
+      get '/without_local'
+      assert_equal 'undef', body
     end
   end
 
