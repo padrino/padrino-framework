@@ -32,8 +32,15 @@ module Padrino
         app = options[:app]
         return unless valid_model_for?(app)
 
+        self.name = name.sub(%r{\A(?:/|::)}, '') # `::Post` is `Post`
+
         include_component_module_for(:test)
-        return if options[:destroy] && !exists_to_remove?(File.join(app, 'models', "#{name.to_s.underscore}.rb"))
+        return if options[:destroy] && !exists_to_remove?(model_file)
+
+        unless options[:destroy]
+          remove_file(destination_root(model_file)) if namespace_file?(model_file, name) # the model takes its place
+          create_namespace_files(name, app)
+        end
 
         migration_name = "create_#{model_table_name(name)}"
         apply_default_fields fields
@@ -55,7 +62,7 @@ module Padrino
         check_app_existence(app)
         self.behavior = :revoke if options[:destroy]
         # This also stops for a name that can't be a model's.
-        if model_name_already_exists? && !options[:destroy] && !options[:force]
+        if model_name_already_exists? && !options[:destroy] && !options[:force] && !namespace_file?(model_file, name)
           say "#{@camel_name} already exists."
           say 'Please, change the name.'
           exit 1
@@ -64,6 +71,10 @@ module Padrino
         exit 1 if has_invalid_fields?
 
         check_orm
+      end
+
+      def model_file
+        File.join(options[:app], 'models', "#{name.to_s.underscore}.rb")
       end
 
       ##

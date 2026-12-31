@@ -120,8 +120,7 @@ def create_model_file(name, options = {})
   model_path = destination_root(options[:app], 'models', "#{name.to_s.underscore}.rb")
   field_tuples = options[:fields].map { |value| value.split(':') }
   column_declarations = field_tuples.map { |field, kind, *modifiers| mongoid_field(field, kind, modifiers) }.join("\n  ")
-  camel_name = name.to_s.underscore.camelize
-  model_contents = "#{namespace_declarations(camel_name)}#{MONGOID_MODEL.gsub(/!NAME!/, camel_name)}"
+  model_contents = MONGOID_MODEL.gsub(/!NAME!/, name.to_s.underscore.camelize)
   model_contents.gsub!(/!FIELDS!/, column_declarations)
   create_file(model_path, model_contents)
 end

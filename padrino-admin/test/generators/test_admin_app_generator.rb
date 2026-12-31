@@ -630,15 +630,16 @@ describe 'AdminAppGenerator' do
         model_file = "#{@apptmp}/sample_project/models/shop/user.rb"
         if orm == 'activerecord'
           assert_match_in_file(
-            /\Amodule Shop; end unless Object\.const_defined\?\(:Shop, false\)\nclass Shop::User < ActiveRecord::Base\n  self\.table_name = 'shop_users'\n/,
+            /\Aclass Shop::User < ActiveRecord::Base\n  self\.table_name = 'shop_users'\n/,
             model_file
           )
         else
           assert_match_in_file(
-            /\Amodule Shop; end unless Object\.const_defined\?\(:Shop, false\)\nclass Shop::User < Sequel::Model\(:shop_users\)\n/,
+            /\Aclass Shop::User < Sequel::Model\(:shop_users\)\n/,
             model_file
           )
         end
+        assert_equal "module Shop\nend\n", File.read("#{@apptmp}/sample_project/models/shop.rb")
         assert_match_in_file("role.project_module :users, '/users'", "#{@apptmp}/sample_project/admin/app.rb")
         assert_no_match_in_file(%r{:shop/users}, "#{@apptmp}/sample_project/admin/app.rb")
         assert_match_in_file('url(:users, :edit,', "#{@apptmp}/sample_project/admin/views/layouts/application.erb")
@@ -662,9 +663,20 @@ describe 'AdminAppGenerator' do
         assert_file_exists(migration)
         assert_match_in_file(/create_table :shop_users\b/, migration)
         assert_match_in_file(
-          /\Amodule Shop; end unless Object\.const_defined\?\(:Shop, false\)\nclass Shop::User < /,
+          /\Aclass Shop::User < /,
           "#{@apptmp}/sample_project/models/shop/user.rb"
         )
+      end
+
+      it "should let the admin's model take the place of the file for its namespace for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
+        capture_io { generate(:model, 'Member::Item', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:admin_app, '-m=Member', '-e=erb', "--root=#{@apptmp}/sample_project") }
+
+        assert_match_in_file(/\Aclass Member < /, "#{@apptmp}/sample_project/models/member.rb")
+        assert_match_in_file(/def self\.authenticate/, "#{@apptmp}/sample_project/models/member.rb")
+        assert_no_match_in_file(/table_name|Sequel::Model\(/, "#{@apptmp}/sample_project/models/member.rb")
+        assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_members.rb")
       end
     end
   end

@@ -32,7 +32,8 @@ describe 'ModelGenerator' do
     it 'should accept a name with a slash ahead of it' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
       capture_io { generate(:model, '/demo_item', "-r=#{@apptmp}/sample_project") }
-      assert_match_in_file(/class ::DemoItem < Sequel::Model/, "#{@apptmp}/sample_project/models/demo_item.rb")
+      assert_match_in_file(/class DemoItem < Sequel::Model$/, "#{@apptmp}/sample_project/models/demo_item.rb")
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_demo_items.rb")
     end
 
     it 'should generate filename properly' do
@@ -481,7 +482,7 @@ describe 'ModelGenerator' do
 
   describe 'with a namespaced model' do
     %w[activerecord sequel].each do |orm|
-      it "should generate and destroy flat migrations, full table names, and conditional namespaces for #{orm}" do
+      it "should generate and destroy flat migrations, full table names, and a file for the namespace for #{orm}" do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
         capture_io { generate(:model, 'Shop::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
         capture_io { generate(:model, 'Blog::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
@@ -503,12 +504,12 @@ describe 'ModelGenerator' do
           assert_match_in_file(/class CreateShopItems < ActiveRecord::Migration/, shop_migration)
           assert_match_in_file(/class CreateBlogItems < ActiveRecord::Migration/, blog_migration)
           assert_match_in_file(
-            /\Amodule Shop; end unless Object\.const_defined\?\(:Shop, false\)\nclass Shop::Item < ActiveRecord::Base\n  self\.table_name = 'shop_items'\nend\n\z/,
+            /\Aclass Shop::Item < ActiveRecord::Base\n  self\.table_name = 'shop_items'\nend\n\z/,
             "#{@apptmp}/sample_project/models/shop/item.rb"
           )
         else
           assert_match_in_file(
-            /\Amodule Shop; end unless Object\.const_defined\?\(:Shop, false\)\nclass Shop::Item < Sequel::Model\(:shop_items\)\n\nend\n\z/,
+            /\Aclass Shop::Item < Sequel::Model\(:shop_items\)\n\nend\n\z/,
             "#{@apptmp}/sample_project/models/shop/item.rb"
           )
         end
@@ -538,16 +539,18 @@ describe 'ModelGenerator' do
       capture_io { generate(:model, 'Store::Section::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
       assert_match_in_file(/create_table :store_section_items\b/, "#{@apptmp}/sample_project/db/migrate/001_create_store_section_items.rb")
       expected_model = <<~RUBY
-        module Store; end unless Object.const_defined?(:Store, false)
-        module Store::Section; end unless Store.const_defined?(:Section, false)
         class Store::Section::Item < ActiveRecord::Base
           self.table_name = 'store_section_items'
         end
       RUBY
       assert_equal expected_model, File.read("#{@apptmp}/sample_project/models/store/section/item.rb")
+      assert_equal "module Store\nend\n", File.read("#{@apptmp}/sample_project/models/store.rb")
+      assert_equal "module Store::Section\nend\n", File.read("#{@apptmp}/sample_project/models/store/section.rb")
 
       capture_io { generate(:app, 'subby', "-r=#{@apptmp}/sample_project") }
       capture_io { generate(:model, 'A::B::LineItem', '-a=/subby', "-r=#{@apptmp}/sample_project") }
+      assert_file_exists("#{@apptmp}/sample_project/subby/models/a.rb")
+      assert_file_exists("#{@apptmp}/sample_project/subby/models/a/b.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
       assert_match_in_file(/class CreateABLineItems < ActiveRecord::Migration/, "#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
       assert_match_in_file(/create_table :a_b_line_items\b/, "#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
@@ -557,7 +560,7 @@ describe 'ModelGenerator' do
       capture_io { generate(:project, 'mongoid_project', "--root=#{@apptmp}", '--script=none', '-t=rspec', '-d=mongoid') }
       capture_io { generate(:model, 'Shop::Item', 'title:string', "-r=#{@apptmp}/mongoid_project") }
       assert_match_in_file(
-        /\Amodule Shop; end unless Object\.const_defined\?\(:Shop, false\)\nclass Shop::Item\n  include Mongoid::Document/,
+        /\Aclass Shop::Item\n  include Mongoid::Document/,
         "#{@apptmp}/mongoid_project/models/shop/item.rb"
       )
       assert_match_in_file(/RSpec\.describe Shop::Item do/, "#{@apptmp}/mongoid_project/spec/models/shop/item_spec.rb")
@@ -569,6 +572,59 @@ describe 'ModelGenerator' do
       assert_match_in_file(/class ShopItemTest < Test::Unit::TestCase/, tu_file)
       assert_match_in_file(/@shop_item = Shop::Item\.new/, tu_file)
       assert_match_in_file(/class Shop::Item < Sequel::Model\(:shop_items\)/, "#{@apptmp}/testunit_project/models/shop/item.rb")
+    end
+
+    it 'should give the namespace a file only when nothing defines it' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
+      models = "#{@apptmp}/sample_project/models"
+      FileUtils.mkdir_p("#{@apptmp}/sample_project/lib")
+      File.write("#{@apptmp}/sample_project/lib/gen_shelf.rb", "class GenShelf\nend\n")
+      capture_io { generate(:model, 'GenShelf::Item', "-r=#{@apptmp}/sample_project") }
+      capture_io { generate(:model, 'Comparable::Item', "-r=#{@apptmp}/sample_project") }
+      assert_file_exists("#{models}/gen_shelf/item.rb")
+      assert_no_file_exists("#{models}/gen_shelf.rb")
+      assert_file_exists("#{models}/comparable/item.rb")
+      assert_no_file_exists("#{models}/comparable.rb")
+
+      File.write("#{models}/gen_order.rb", "class GenOrder < ActiveRecord::Base\n  include Trackable\nend\n")
+      capture_io { generate(:model, 'GenOrder::Item', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/include Trackable/, "#{models}/gen_order.rb")
+      assert_match_in_file(/\Aclass GenOrder::Item < ActiveRecord::Base$/, "#{models}/gen_order/item.rb")
+    end
+
+    it 'should let a model take the place of the file for its namespace' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+      capture_io { generate(:model, 'GenOrder::Item', "-r=#{@apptmp}/sample_project") }
+      file = "#{@apptmp}/sample_project/models/gen_order.rb"
+      assert_equal "module GenOrder\nend\n", File.read(file)
+
+      # The generator loads the project, so the namespace is a constant by now.
+      Object.const_set(:GenOrder, Module.new)
+      begin
+        capture_io { generate(:model, 'GenOrder', "-r=#{@apptmp}/sample_project") }
+        assert_match_in_file(/\Aclass GenOrder < Sequel::Model$/, file)
+        assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_gen_orders.rb")
+
+        # A file that somebody wrote in stays.
+        File.write(file, "module GenOrder\n  LIMIT = 1\nend\n")
+        out, = capture_io { assert_raises(SystemExit) { generate(:model, 'GenOrder', "-r=#{@apptmp}/sample_project") } }
+        assert_includes out, 'GenOrder already exists'
+        assert_match_in_file(/LIMIT = 1/, file)
+      ensure
+        Object.send(:remove_const, :GenOrder)
+      end
+    end
+
+    it 'should write the migration beside others that only share a part of its name' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+      migrations = "#{@apptmp}/sample_project/db/migrate"
+      FileUtils.mkdir_p(migrations)
+      File.write("#{migrations}/001_user_create_shop_items.rb", '')
+      capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/sample_project") }
+      assert_file_exists("#{migrations}/002_create_shop_items.rb")
+      FileUtils.rm("#{@apptmp}/sample_project/models/shop/item.rb")
+      capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/sample_project") }
+      assert_equal 2, Dir["#{migrations}/*.rb"].size
     end
   end
 end

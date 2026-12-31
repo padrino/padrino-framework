@@ -178,7 +178,7 @@ def create_model_file(name, options = {})
   model_contents = AR_MODEL.sub(/!NAME!/, camel_name)
   if camel_name.include?('::')
     table_line = "  self.table_name = '#{model_table_name(name)}'"
-    model_contents = "#{namespace_declarations(camel_name)}#{model_contents.sub(/\n\nend/, "\n#{table_line}\nend")}"
+    model_contents = model_contents.sub(/\n\nend/, "\n#{table_line}\nend")
   end
   create_file(model_path, model_contents, skip: true)
 end

@@ -73,13 +73,14 @@ module Padrino
           model_path      = destination_root('models', "#{@model_singular}.rb")
           # An existing model is reused: the model generator would refuse it and exit 1.
           model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)
+          model_exists &&= !namespace_file?("models/#{@model_singular}.rb", @model_name)
           # The model generator applies the project's test component.
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
           first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
 
-          stop_for_model_without_login(model_path) if first_install && !options[:destroy]
+          stop_for_model_without_login(model_path) if first_install && model_exists && !options[:destroy]
 
           if !options[:destroy] && tmp_ext.to_sym != :erb
             say "Admin templates in #{tmp_ext} are deprecated and will be removed in Padrino 1.0 (admin templates will be ERB-only). " \
@@ -143,11 +144,7 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          unless shared_model
-            template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists do |content|
-              "#{namespace_declarations(@model_name)}#{content}"
-            end
-          end
+          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')

@@ -59,9 +59,7 @@ def create_model_file(name, options = {})
   model_path = destination_root(options[:app], 'models', "#{name.to_s.underscore}.rb")
   camel_name = name.to_s.underscore.camelize
   model_contents = SQ_MODEL.gsub(/!NAME!/, camel_name)
-  if camel_name.include?('::')
-    model_contents = "#{namespace_declarations(camel_name)}#{model_contents.sub('< Sequel::Model', "< Sequel::Model(:#{model_table_name(name)})")}"
-  end
+  model_contents = model_contents.sub('< Sequel::Model', "< Sequel::Model(:#{model_table_name(name)})") if camel_name.include?('::')
   create_file(model_path, model_contents)
 end
 

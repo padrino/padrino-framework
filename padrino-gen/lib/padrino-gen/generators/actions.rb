@@ -502,26 +502,35 @@ module Padrino
       # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
       #
       def model_table_name(name)
-        name.to_s.pluralize.underscore.tr('/', '_')
+        name.to_s.pluralize.underscore.delete_prefix('/').tr('/', '_')
       end
 
       ##
-      # Declares each enclosing namespace as a module only when nothing defines
-      # it yet, so a generated model file loads in a new project and still works
-      # when an enclosing namespace is a class (such as another model or in lib/).
+      # Creates a file for each namespace of a model that nothing defines yet: models/shop.rb for Shop::Item.
+      # A `module Shop` in the model's own file would stop a `class Shop` that loads later.
       #
-      def namespace_declarations(camel_name)
-        parts = camel_name.split('::')[0...-1]
-        return '' if parts.empty?
+      def create_namespace_files(model_name, app = nil)
+        parts = model_name.to_s.underscore.camelize.split('::')[0...-1]
+        parts.each_index do |index|
+          namespace = parts[0..index].join('::')
+          file = "#{namespace.underscore}.rb"
+          # The project may not load right now, so its files count too.
+          next if already_exists?(namespace) || Dir.glob("{,*/}{lib,models}/#{file}", base: destination_root).any?
 
-        parts.each_with_index.map do |part, index|
-          if index.zero?
-            "module #{part}; end unless Object.const_defined?(:#{part}, false)\n"
-          else
-            parent = parts[0...index].join('::')
-            "module #{parent}::#{part}; end unless #{parent}.const_defined?(:#{part}, false)\n"
-          end
-        end.join
+          create_file destination_root(app, 'models', file), namespace_contents(namespace)
+        end
+      end
+
+      ##
+      # Tells whether a model's file is one that create_namespace_files wrote and nobody has changed.
+      #
+      def namespace_file?(file, name)
+        path = destination_root(file)
+        File.file?(path) && File.read(path) == namespace_contents(name.to_s.underscore.camelize)
+      end
+
+      def namespace_contents(namespace)
+        "module #{namespace}\nend\n"
       end
 
       ##
