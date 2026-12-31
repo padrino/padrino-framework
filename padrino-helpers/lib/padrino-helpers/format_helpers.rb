@@ -76,6 +76,7 @@ module Padrino
       #   simple_format("hello\nworld", tag: :div, class: :foo) # => "<div class="foo">hello<br/>world</div>"
       #
       def simple_format(text, options = {})
+        options = options.dup
         t = options.delete(:tag) || :p
         start_tag = tag(t, options, true)
         end_tag = "</#{TagHelpers.html_tag_name(t)}>"
@@ -180,8 +181,8 @@ module Padrino
       #
       def word_wrap(text, *args)
         options = args.last.is_a?(Hash) ? args.pop : {}
-        options[:line_width] = args[0] || 80 unless args.empty?
         options = { line_width: 80 }.update(options)
+        options[:line_width] = args[0] || 80 unless args.empty?
 
         text.split("\n").map do |line|
           line.length > options[:line_width] ? line.gsub(/(.{1,#{options[:line_width]}})(\s+|$)/, "\\1\n").strip : line
@@ -237,8 +238,8 @@ module Padrino
       #   1 min, 30 secs <-> 44 mins, 29 secs                                     # => [2..44] minutes
       #   44 mins, 30 secs <-> 89 mins, 29 secs                                   # => about 1 hour
       #   89 mins, 29 secs <-> 23 hrs, 59 mins, 29 secs                           # => about [2..24] hours
-      #   23 hrs, 59 mins, 29 secs <-> 47 hrs, 59 mins, 29 secs                   # => 1 day
-      #   47 hrs, 59 mins, 29 secs <-> 29 days, 23 hrs, 59 mins, 29 secs          # => [2..29] days
+      #   23 hrs, 59 mins, 29 secs <-> 41 hrs, 59 mins, 29 secs                   # => 1 day
+      #   41 hrs, 59 mins, 30 secs <-> 29 days, 23 hrs, 59 mins, 29 secs          # => [2..29] days
       #   29 days, 23 hrs, 59 mins, 30 secs <-> 59 days, 23 hrs, 59 mins, 29 secs # => about 1 month
       #   59 days, 23 hrs, 59 mins, 30 secs <-> 1 yr minus 1 sec                  # => [2..12] months
       #   1 yr <-> 1 yr, 3 months                                                 # => about 1 year
@@ -312,8 +313,8 @@ module Padrino
           when 2..44             then [:x_minutes,      { count: distance_in_minutes }]
           when 45..89            then [:about_x_hours,  { count: 1 }]
           when 90..1439          then [:about_x_hours,  { count: (distance_in_minutes.to_f / 60.0).round }]
-          when 1440..2529        then [:x_days,         { count: 1 }]
-          when 2530..43_199      then [:x_days,         { count: (distance_in_minutes.to_f / 1440.0).round }]
+          when 1440..2519        then [:x_days,         { count: 1 }]
+          when 2520..43_199      then [:x_days,         { count: (distance_in_minutes.to_f / 1440.0).round }]
           when 43_200..86_399    then [:about_x_months, { count: 1 }]
           when 86_400..525_599   then [:x_months,       { count: (distance_in_minutes.to_f / 43_200.0).round }]
           else
