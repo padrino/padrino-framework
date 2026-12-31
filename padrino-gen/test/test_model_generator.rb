@@ -593,7 +593,7 @@ describe 'ModelGenerator' do
     end
 
     it 'should let a model take the place of the file for its namespace' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
       capture_io { generate(:model, 'GenOrder::Item', "-r=#{@apptmp}/sample_project") }
       file = "#{@apptmp}/sample_project/models/gen_order.rb"
       assert_equal "module GenOrder\nend\n", File.read(file)
@@ -602,7 +602,7 @@ describe 'ModelGenerator' do
       Object.const_set(:GenOrder, Module.new)
       begin
         capture_io { generate(:model, 'GenOrder', "-r=#{@apptmp}/sample_project") }
-        assert_match_in_file(/\Aclass GenOrder < Sequel::Model$/, file)
+        assert_match_in_file(/\Aclass GenOrder < ActiveRecord::Base$/, file)
         assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_gen_orders.rb")
 
         # A file that somebody wrote in stays.

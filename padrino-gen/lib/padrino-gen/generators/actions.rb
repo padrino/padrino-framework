@@ -502,7 +502,7 @@ module Padrino
       # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
       #
       def model_table_name(name)
-        name.to_s.pluralize.underscore.delete_prefix('/').tr('/', '_')
+        name.to_s.pluralize.underscore.tr('/', '_')
       end
 
       ##

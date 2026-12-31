@@ -671,7 +671,7 @@ describe 'AdminAppGenerator' do
       it "should let the admin's model take the place of the file for its namespace for #{orm}" do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
         capture_io { generate(:model, 'Member::Item', "-r=#{@apptmp}/sample_project") }
-        capture_io { generate(:admin_app, '-m=Member', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        capture_io { generate(:admin_app, '-m=::Member', '-e=erb', "--root=#{@apptmp}/sample_project") }
 
         assert_match_in_file(/\Aclass Member < /, "#{@apptmp}/sample_project/models/member.rb")
         assert_match_in_file(/def self\.authenticate/, "#{@apptmp}/sample_project/models/member.rb")

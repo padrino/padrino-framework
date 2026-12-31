@@ -65,7 +65,7 @@ module Padrino
           @admin_path = options[:admin_name].underscore
 
           # Setup Admin Model
-          @model_name     = options[:admin_model].classify
+          @model_name     = options[:admin_model].classify.delete_prefix('::')
           @model_singular = @model_name.underscore
           @model_word     = @model_singular[%r{[^/]*\z}] # its pages go without the namespace, as those of any model
           @model_plural   = @model_word.pluralize
