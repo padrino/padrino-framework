@@ -55,7 +55,7 @@ bundle exec rubocop                       # what CI runs; must report no offense
 
 ## What CI checks
 
-- `bundle exec rake test` on Ruby 2.7 through 4.0 and JRuby, with HAML 6
+- `bundle exec rake test` on Ruby 2.7 through 4.1 and JRuby, with HAML 6
   and 7. Pull requests from forks run once a maintainer approves the run.
 - The whole suite again with `RUBYOPT=--enable-frozen-string-literal`.
 - The smoke workflow (`.github/workflows/smoke.yml`): one job per row of
