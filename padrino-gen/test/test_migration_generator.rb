@@ -332,6 +332,10 @@ describe 'MigrationGenerator' do
       %w[CreateNewsletters RecreateNews].each { |name| capture_io { generate(:migration, name, "-r=#{@apptmp}/sample_project") } }
       out, = capture_io { generate(:migration, 'CreateNews', "-r=#{@apptmp}/sample_project", '-d') }
       assert_match(/There is no migration create_news to remove/, out)
+      out, = capture_io { generate(:migration, 'News', "-r=#{@apptmp}/sample_project", '-d') }
+      assert_match(/There is no migration news to remove/, out)
+      capture_io { generate(:migration, 'News', "-r=#{@apptmp}/sample_project") }
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/003_news.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_newsletters.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_recreate_news.rb")
     end

@@ -398,9 +398,15 @@ describe 'AppGenerator' do
     it 'should destroy a tiny app without being told that it is one, and leave the files of any other' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       root = "#{@apptmp}/sample_project"
-      capture_io { generate(:app, 'demo', '--tiny', "--root=#{root}") }
-      capture_io { generate(:app, 'demo', "--root=#{root}", '-d') }
-      assert_empty Dir["#{root}/demo/*"]
+      [%w[], %w[views/index.erb], %w[controllers/posts.rb helpers/money_helper.rb views/layouts/application.erb]].each do |added|
+        capture_io { generate(:app, 'demo', '--tiny', "--root=#{root}") }
+        added.each do |file|
+          FileUtils.mkdir_p(File.dirname("#{root}/demo/#{file}"))
+          File.write("#{root}/demo/#{file}", '')
+        end
+        capture_io { generate(:app, 'demo', "--root=#{root}", '-d') }
+        assert_empty Dir["#{root}/demo/*"]
+      end
 
       capture_io { generate(:app, 'demo', "--root=#{root}") }
       %w[controllers.rb controllers/posts.rb].each { |file| File.write("#{root}/demo/#{file}", '# mine') }

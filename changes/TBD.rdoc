@@ -1,3 +1,3 @@
-- FIX #TBD `padrino g app NAME -d` also removes the `controllers.rb`, `helpers.rb` and `mailers.rb` of an app made with `--tiny`; without `--tiny` they stayed (@nesquena)
-- FIX #TBD `padrino g migration NAME -d` says so when there is no migration of that name (@nesquena)
-- FIX #TBD `padrino g admin -m User -d` leaves a model that the project wrote itself, with its migration and test, and says so; it removes only one that the admin generator wrote (@nesquena)
+- FIX #TBD `padrino g app NAME -d` also removes the `controllers.rb`, `helpers.rb` and `mailers.rb` of an app made with `--tiny`, and the folders beside them; without `--tiny` the files stayed, with it the folders (@nesquena)
+- FIX #TBD `padrino g migration NAME -d` says so when there is no migration of that name, and `padrino g migration Things` writes its file beside a `create_things` one instead of nothing (@nesquena)
+- FIX #TBD `padrino g admin -m User -d` leaves a `models/user.rb` that the project wrote itself, with its migration and test, and says so; it removes only one that the admin generator wrote (@nesquena)

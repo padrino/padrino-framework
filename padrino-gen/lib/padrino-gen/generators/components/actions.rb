@@ -112,7 +112,16 @@ module Padrino
         #   File name of the migration file.
         #
         def migration_exist?(filename)
-          Dir[destination_root("db/migrate/*_#{filename.underscore}.rb")].any?
+          !migration_file(filename).nil?
+        end
+
+        ##
+        # Returns the path of the migration file of exactly this name, whatever its number, or nil.
+        #
+        def migration_file(name)
+          Dir[destination_root('db/migrate/*.rb')].find do |file|
+            File.basename(file).match?(/\A\d+_#{Regexp.escape(name.to_s.underscore)}\.rb\z/)
+          end
         end
 
         ##
@@ -122,10 +131,7 @@ module Padrino
         #   File name of the migration.
         #
         def remove_migration(name)
-          migration_path = Dir[destination_root('db/migrate/*.rb')].find do |f|
-            File.basename(f).match?(/\A\d+_#{Regexp.escape(name.to_s.underscore)}\.rb\z/)
-          end
-          return unless migration_path
+          return unless (migration_path = migration_file(name))
 
           # we use create to reverse the operation of a revoke
           create_file(migration_path) if behavior == :revoke

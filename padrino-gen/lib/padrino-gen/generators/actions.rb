@@ -954,8 +954,14 @@ module Padrino
       #   app_skeleton 'sub_app', true
       #
       def app_skeleton(app, tiny = false)
-        # A tiny app is also removed without --tiny: only it has this file and no folder for its controllers.
-        tiny ||= behavior == :revoke && File.file?(destination_root(app, 'controllers.rb')) && !File.directory?(destination_root(app, 'controllers'))
+        folders = %w[controllers helpers views views/layouts]
+        if behavior == :revoke
+          # A tiny app is also removed without --tiny, and with the folders that it has got since.
+          tiny ||= %w[controllers.rb helpers.rb].all? { |file| File.file?(destination_root(app, file)) }
+          folders.select! { |folder| File.directory?(destination_root(app, folder)) }
+        elsif tiny
+          folders.clear
+        end
         directory('app/', destination_root(app))
         if tiny
           template 'templates/controller.rb.tt', destination_root(app, 'controllers.rb')
@@ -965,12 +971,8 @@ module Padrino
             @short_name = 'notifier'
             template 'templates/mailer.rb.tt', destination_root(app, 'mailers.rb')
           end
-        else
-          empty_directory destination_root(app, 'controllers')
-          empty_directory destination_root(app, 'helpers')
-          empty_directory destination_root(app, 'views')
-          empty_directory destination_root(app, 'views', 'layouts')
         end
+        folders.each { |folder| empty_directory destination_root(app, folder) }
       end
 
       ##
