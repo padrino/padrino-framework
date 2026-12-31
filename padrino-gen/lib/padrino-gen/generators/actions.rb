@@ -506,31 +506,15 @@ module Padrino
       end
 
       ##
-      # Creates a file for each namespace of a model that nothing defines yet: models/shop.rb for Shop::Item.
-      # A `module Shop` in the model's own file would stop a `class Shop` that loads later.
+      # Says so when nothing that is loaded defines a namespace of the model: Ruby needs it before `class Shop::Item`.
       #
-      def create_namespace_files(model_name, app = nil)
+      def mention_missing_namespace(model_name, app = nil)
         parts = model_name.to_s.underscore.camelize.split('::')[0...-1]
-        parts.each_index do |index|
-          namespace = parts[0..index].join('::')
-          file = "#{namespace.underscore}.rb"
-          # The project may not load right now, so its files count too.
-          next if already_exists?(namespace) || Dir.glob("{,*/}{lib,models}/#{file}", base: destination_root).any?
+        missing = parts.each_index.map { |index| parts[0..index].join('::') }.find { |namespace| !already_exists?(namespace) }
+        return unless missing
 
-          create_file destination_root(app, 'models', file), namespace_contents(namespace)
-        end
-      end
-
-      ##
-      # Tells whether a model's file is one that create_namespace_files wrote and nobody has changed.
-      #
-      def namespace_file?(file, name)
-        path = destination_root(file)
-        File.file?(path) && File.read(path) == namespace_contents(name.to_s.underscore.camelize)
-      end
-
-      def namespace_contents(namespace)
-        "module #{namespace}\nend\n"
+        file = File.join(app || '.', 'models', "#{missing.underscore}.rb").delete_prefix('./')
+        say "#{model_name.to_s.underscore.camelize} needs #{missing}, which isn't defined yet: generate it as a model, or write `module #{missing}; end` in #{file}.", :yellow
       end
 
       ##

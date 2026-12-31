@@ -482,7 +482,7 @@ describe 'ModelGenerator' do
 
   describe 'with a namespaced model' do
     %w[activerecord sequel].each do |orm|
-      it "should generate and destroy flat migrations, full table names, and a file for the namespace for #{orm}" do
+      it "should generate and destroy flat migrations, and full table names for #{orm}" do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
         capture_io { generate(:model, 'Shop::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
         capture_io { generate(:model, 'Blog::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
@@ -544,13 +544,9 @@ describe 'ModelGenerator' do
         end
       RUBY
       assert_equal expected_model, File.read("#{@apptmp}/sample_project/models/store/section/item.rb")
-      assert_equal "module Store\nend\n", File.read("#{@apptmp}/sample_project/models/store.rb")
-      assert_equal "module Store::Section\nend\n", File.read("#{@apptmp}/sample_project/models/store/section.rb")
 
       capture_io { generate(:app, 'subby', "-r=#{@apptmp}/sample_project") }
       capture_io { generate(:model, 'A::B::LineItem', '-a=/subby', "-r=#{@apptmp}/sample_project") }
-      assert_file_exists("#{@apptmp}/sample_project/subby/models/a.rb")
-      assert_file_exists("#{@apptmp}/sample_project/subby/models/a/b.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
       assert_match_in_file(/class CreateABLineItems < ActiveRecord::Migration/, "#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
       assert_match_in_file(/create_table :a_b_line_items\b/, "#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
@@ -574,45 +570,17 @@ describe 'ModelGenerator' do
       assert_match_in_file(/class Shop::Item < Sequel::Model\(:shop_items\)/, "#{@apptmp}/testunit_project/models/shop/item.rb")
     end
 
-    it 'should give the namespace a file only when nothing defines it' do
+    it 'should say when nothing defines the namespace, and leave that to the project' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
-      models = "#{@apptmp}/sample_project/models"
-      FileUtils.mkdir_p("#{@apptmp}/sample_project/lib")
-      File.write("#{@apptmp}/sample_project/lib/gen_shelf.rb", "class GenShelf\nend\n")
-      capture_io { generate(:model, 'GenShelf::Item', "-r=#{@apptmp}/sample_project") }
-      capture_io { generate(:model, 'Comparable::Item', "-r=#{@apptmp}/sample_project") }
-      assert_file_exists("#{models}/gen_shelf/item.rb")
-      assert_no_file_exists("#{models}/gen_shelf.rb")
-      assert_file_exists("#{models}/comparable/item.rb")
-      assert_no_file_exists("#{models}/comparable.rb")
-
-      File.write("#{models}/gen_order.rb", "class GenOrder < ActiveRecord::Base\n  include Trackable\nend\n")
-      capture_io { generate(:model, 'GenOrder::Item', "-r=#{@apptmp}/sample_project") }
-      assert_match_in_file(/include Trackable/, "#{models}/gen_order.rb")
-      assert_match_in_file(/\Aclass GenOrder::Item < ActiveRecord::Base$/, "#{models}/gen_order/item.rb")
-    end
-
-    it 'should let a model take the place of the file for its namespace' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
-      capture_io { generate(:model, 'GenOrder::Item', "-r=#{@apptmp}/sample_project") }
-      file = "#{@apptmp}/sample_project/models/gen_order.rb"
-      assert_equal "module GenOrder\nend\n", File.read(file)
-
-      # The generator loads the project, so the namespace is a constant by now.
-      Object.const_set(:GenOrder, Module.new)
-      begin
-        capture_io { generate(:model, 'GenOrder', "-r=#{@apptmp}/sample_project") }
-        assert_match_in_file(/\Aclass GenOrder < ActiveRecord::Base$/, file)
-        assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_gen_orders.rb")
-
-        # A file that somebody wrote in stays.
-        File.write(file, "module GenOrder\n  LIMIT = 1\nend\n")
-        out, = capture_io { assert_raises(SystemExit) { generate(:model, 'GenOrder', "-r=#{@apptmp}/sample_project") } }
-        assert_includes out, 'GenOrder already exists'
-        assert_match_in_file(/LIMIT = 1/, file)
-      ensure
-        Object.send(:remove_const, :GenOrder)
-      end
+      out, = capture_io { generate(:model, 'GenShelf::Row::Item', "-r=#{@apptmp}/sample_project") }
+      assert_includes out, "GenShelf::Row::Item needs GenShelf, which isn't defined yet: generate it as a model, or write `module GenShelf; end` in models/gen_shelf.rb."
+      assert_equal ['gen_shelf/row/item.rb'], Dir.glob('**/*.rb', base: "#{@apptmp}/sample_project/models")
+      out, = capture_io { generate(:model, 'GenShelf::Row::Item', '-d', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs GenShelf'
+      out, = capture_io { generate(:model, 'Comparable::Item', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs Comparable'
+      out, = capture_io { generate(:model, 'GenPlain', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs'
     end
 
     it 'should write the migration beside others that only share a part of its name' do
