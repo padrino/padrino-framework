@@ -837,10 +837,13 @@ describe 'AdminPageGenerator' do
       assert_includes users_ctrl, 'if users.include?(current_account)'
       refute_includes accounts_ctrl, 'current_account'
 
-      # The setting can also be a Symbol, name the constant from the top level or come as an option.
+      # The setting can also be a Symbol, name the constant from the top level or come as an option. The last one that
+      # names a model counts, whatever else the file does with the setting.
       app_file = "#{@apptmp}/sample_project/admin/app.rb"
       app_source = File.read(app_file)
-      ['set :admin_model, :User', "set :admin_model, '::User'", "set admin_model: 'User'", 'set(admin_model: :User)', "set :admin_model => 'User'"].each do |setting|
+      ['set :admin_model, :User', "set :admin_model, '::User'", "set admin_model: 'User'", 'set(admin_model: :User)', "set :admin_model => 'User'",
+       "set :admin_model, 'User'\n    before { @login = settings.admin_model }", "set :admin_model, 'User' unless test?",
+       "configure(:test) { set :admin_model, 'Fake' }\n    set :admin_model, 'User'", "set :admin_model, 'Account'\n    set :admin_model, 'User'.freeze"].each do |setting|
         File.write(app_file, app_source.sub("set :admin_model, 'User'", setting))
         File.delete("#{@apptmp}/sample_project/admin/controllers/users.rb")
         FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/users")

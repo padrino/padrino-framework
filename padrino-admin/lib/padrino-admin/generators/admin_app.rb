@@ -90,7 +90,7 @@ module Padrino
           # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
           other_apps = options[:destroy] ? Dir.glob('{*,*/*}/app.rb', base: destination_root).map { |file| destination_root(file) } : []
           other_apps.delete(destination_root(@admin_path, 'app.rb'))
-          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| admin_model_in(file)&.split('::')&.last }
+          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| certain_admin_model_in(file)&.split('::')&.last }
           kept_model = options[:destroy] && reason_to_keep_model(needed_models)
           say kept_model, :yellow if kept_model
 

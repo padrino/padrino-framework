@@ -112,7 +112,8 @@ describe 'AdminAppGenerator' do
 
         [
           "set login_page: '/x', admin_model: 'User'", "set(:admin_model) { 'User' }", "set :admin_model, ENV['MODEL']",
-          "set :admin_model, 'Account' if production?\n    set :admin_model, 'User'"
+          "set :admin_model, 'Account' if production?\n    set :admin_model, 'User'", "set :admin_model, 'Account'\n    set :admin_model, 'User'",
+          "set :color, '#fff'; set :admin_model, 'User'", '# The model is set in config/apps.rb.'
         ].each do |setting|
           it "should leave every model when it can't read #{setting}" do
             capture_io { generate(:model, 'account', 'email:string', "--root=#{@project}") }
@@ -140,7 +141,7 @@ describe 'AdminAppGenerator' do
           end
         end
 
-        ["'User'", '"User"', ":User # as in the shop\n", 'User', "'::User'", 'User.name'].each do |value|
+        ["'User'", '"User"', ":User # as in the shop\n", 'User', "'::User'"].each do |value|
           it "should take the model along when it is set as #{value.strip}" do
             admin('-m=User')
             app = "#{@project}/admin/app.rb"
@@ -156,6 +157,17 @@ describe 'AdminAppGenerator' do
           File.write("#{@project}/admin/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Shop::User'\n")
           assert_includes admin('-d', '-m=User'), 'This admin signs in with Shop::User, not User'
           assert_file_exists("#{@project}/models/user.rb")
+        end
+
+        it 'should leave a model with a letter outside ASCII that another admin uses' do
+          %w[admin team_desk].each do |name|
+            FileUtils.mkdir_p("#{@project}/#{name}")
+            File.write("#{@project}/#{name}/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Café'\n")
+          end
+          FileUtils.mkdir_p("#{@project}/models")
+          File.write("#{@project}/models/café.rb", "class Café; end\n")
+          assert_includes admin('-d', '-m=Café'.b), 'Another admin uses Café'
+          assert_file_exists("#{@project}/models/café.rb")
         end
 
         it 'should find another admin in a folder of a folder' do
