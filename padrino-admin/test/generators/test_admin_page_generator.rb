@@ -851,6 +851,13 @@ describe 'AdminPageGenerator' do
         assert_includes File.read("#{@apptmp}/sample_project/admin/controllers/users.rb"), 'if user != current_account && user.destroy'
       end
 
+      # Without the setting, Padrino signs in with Account.
+      File.write(app_file, app_source.sub(/^ *set :admin_model.*\n/, ''))
+      File.delete("#{@apptmp}/sample_project/admin/controllers/accounts.rb")
+      FileUtils.rm_rf("#{@apptmp}/sample_project/admin/views/accounts")
+      capture_io { generate(:admin_page, 'account', "--root=#{@apptmp}/sample_project") }
+      assert_includes File.read("#{@apptmp}/sample_project/admin/controllers/accounts.rb"), 'if account != current_account && account.destroy'
+
       # Another admin has its own model, and a commented-out setting doesn't count.
       capture_io { generate(:admin_app, '-a=backoffice', '-m=Account', "--root=#{@apptmp}/sample_project") }
       File.write("#{@apptmp}/sample_project/backoffice/app.rb", "\n# set :admin_model, 'User'\n", mode: 'a')

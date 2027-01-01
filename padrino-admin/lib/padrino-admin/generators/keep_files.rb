@@ -31,7 +31,7 @@ module Padrino
         # Tells whether the file exists and has a line matching the pattern.
         #
         def line_in_file?(path, pattern)
-          File.exist?(path) && File.binread(path).match?(pattern)
+          File.exist?(path) && File.read(path, encoding: Encoding::UTF_8).scrub.match?(pattern)
         end
 
         ##

@@ -141,13 +141,28 @@ describe 'AdminAppGenerator' do
           end
         end
 
-        ["'User'", '"User"', ":User # as in the shop\n", 'User', "'::User'"].each do |value|
-          it "should take the model along when it is set as #{value.strip}" do
+        [
+          "set :admin_model, 'User'", 'set :admin_model, "User"', 'set :admin_model, :User # as in the shop', 'set :admin_model, User',
+          "set :admin_model, '::User'", "set(:admin_model, 'User')", "set admin_model: 'User'", "# set :admin_model, 'Account'\n    set :admin_model, 'User'"
+        ].each do |setting|
+          it "should take the model along with #{setting}" do
             admin('-m=User')
             app = "#{@project}/admin/app.rb"
-            File.write(app, File.read(app).sub("'User'") { value })
-            refute_includes admin('-d', '-m=User'), 'stay'
+            File.write(app, File.read(app).sub("set :admin_model, 'User'") { setting })
+            refute_includes admin('-d', '-m=::User'), 'stay'
             assert_no_file_exists("#{@project}/models/user.rb")
+          end
+        end
+
+        it 'should compare the models with seeds that have letters outside ASCII' do
+          admin
+          FileUtils.mkdir_p("#{@project}/team")
+          File.write("#{@project}/team/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Café'\n")
+          [['Café', true], ['José', false], ["Jos\xE9", false]].each do |name, kept|
+            File.write("#{@project}/db/seeds.rb", "Account.create(name: '#{name}')\n")
+            admin('-d')
+            assert_equal kept, File.exist?("#{@project}/db/seeds.rb")
+            admin
           end
         end
 
