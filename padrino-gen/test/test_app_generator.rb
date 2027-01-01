@@ -384,7 +384,8 @@ describe 'AppGenerator' do
       [
         mount.sub("'/demo'", "'/shop'"), "#{mount} if ENV['DEMO']", "#{mount} \\\n  unless ENV['DEMO']", "ENV['DEMO'] &&\n  #{mount}",
         "#{mount}\n  .host('demo.example')", "#{mount}\n  # its own host\n  .host('demo.example')", "#{mount}\n  &.host('demo.example')", "#{mount}.\n  host('demo.example')",
-        "#{mount}; #{mount.gsub('demo', 'blog')}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true).")
+        "#{mount}; #{mount.gsub('demo', 'blog')}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true)."),
+        mount.sub('demo/app.rb', "demo', 'app.rb"), mount.sub("Padrino.root('demo/app.rb')", "File.expand_path('../demo/app.rb', __dir__)")
       ].each do |edited|
         capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
         File.write(file, "#{apps}#{edited}\n")

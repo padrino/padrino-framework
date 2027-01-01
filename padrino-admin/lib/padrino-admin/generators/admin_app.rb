@@ -61,8 +61,9 @@ module Padrino
           @app_name = fetch_app_name
 
           # setup admin app name
-          @admin_name = options[:admin_name].classify
-          @admin_path = options[:admin_name].underscore
+          @admin_name = admin_name_option.classify
+          @admin_path = admin_name_option.underscore
+          return if options[:destroy] && !admin_to_remove?("#{@admin_path}/app.rb")
 
           # Setup Admin Model
           @model_name     = options[:admin_model].classify
@@ -75,7 +76,7 @@ module Padrino
           exit_unless_test_component_available! if options[:destroy] || !model_exists
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl/)
+          first_install = !admin_app_file?(destination_root(@admin_path, 'app.rb'))
 
           stop_for_model_without_login(model_path) if first_install && !options[:destroy]
 
@@ -87,11 +88,11 @@ module Padrino
           store_component_choice(:admin_renderer, tmp_ext)
 
           # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
-          other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
+          other_apps = options[:destroy] ? Dir.glob('{*,*/*}/app.rb', base: destination_root).map { |file| destination_root(file) } : []
           other_apps.delete(destination_root(@admin_path, 'app.rb'))
-          needed_models = other_apps.select { |file| line_in_file?(file, /Padrino::Admin::AccessControl/) }.map { |file| admin_model_in(file) }
-          shared_model = needed_models.include?(@model_name.split('::').last)
-          say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
+          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| certain_admin_model_in(file)&.split('::')&.last }
+          kept_model = options[:destroy] && reason_to_keep_model(needed_models)
+          say kept_model, :yellow if kept_model
 
           self.behavior = :revoke if options[:destroy]
 
@@ -121,7 +122,7 @@ module Padrino
           params << '-s' if options[:skip_migration]
           params << '-d' if options[:destroy]
 
-          Padrino::Generators::Model.start(params) if options[:destroy] ? !shared_model : !model_exists
+          Padrino::Generators::Model.start(params) if options[:destroy] ? !kept_model : !model_exists
           column = Struct.new(:name, :type)
           columns = %i[id name surname email].map { |col| column.new(col) }
           column_fields = [
@@ -143,7 +144,7 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
+          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless kept_model
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')
@@ -153,7 +154,7 @@ module Padrino
           end
           # Beside other admins, only seeds for no other model than the removed one's go.
           own_seeds = needed_models.empty? || (line_in_file?(seed_destination, /\b#{@model_name}\b/) && needed_models.none? { |model| line_in_file?(seed_destination, /\b#{model}\b/) })
-          template 'templates/account/seeds.rb.tt', seed_destination if own_seeds
+          template 'templates/account/seeds.rb.tt', seed_destination if own_seeds && !kept_model
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -177,7 +178,7 @@ module Padrino
             require_dependencies('bcrypt') unless line_in_file?(gemfile, /^\s*gem[\s(]+['"]bcrypt['"]/)
           end
 
-          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
+          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty? && !kept_model) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
 
           # A nicer select box.
           # TODO FIXME This doesn't make much sense in here. Review.
