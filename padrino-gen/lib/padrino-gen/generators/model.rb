@@ -35,7 +35,7 @@ module Padrino
         include_component_module_for(:test)
         return if options[:destroy] && !exists_to_remove?(File.join(app, 'models', "#{name.to_s.underscore}.rb"))
 
-        migration_name = "create_#{name.pluralize.underscore}"
+        migration_name = "create_#{name.underscore.pluralize}"
         apply_default_fields fields
         create_model_file(name, fields: fields, app: app)
         generate_model_test(name) if test?
