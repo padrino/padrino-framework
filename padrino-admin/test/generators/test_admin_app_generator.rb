@@ -107,6 +107,14 @@ describe 'AdminAppGenerator' do
           assert_includes admin('-a=admin0', '-m=Shop::Member', '-d'), 'Another admin uses Shop::Member'
         end
 
+        it 'should not take an app that only mentions the access control in a comment for an admin' do
+          admin
+          FileUtils.mkdir_p("#{@project}/shop")
+          File.write("#{@project}/shop/app.rb", "# This one doesn't register Padrino::Admin::AccessControl.\n")
+          refute_includes admin('-d'), 'Another admin'
+          assert_no_file_exists("#{@project}/models/account.rb")
+        end
+
         it 'should not write a shared model that is gone' do
           admin
           admin('-a=team_desk')
@@ -141,12 +149,57 @@ describe 'AdminAppGenerator' do
       end
     end
 
+    it 'should refuse a name without a class of its own, and remove nothing' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      project = "#{@apptmp}/sample_project"
+      before = Dir["#{project}/**/*"]
+      ['', ' ', '.', '..', '/', 'shop/..', '../shop', '../a.shop', '..::Shop', '::Admin', 'shop//admin', 'shop./admin', 'a:b', '2admin', 'shop/2x'].product([[], ['-d']]).each do |name, destroy|
+        out, err = capture_io { assert_raises(SystemExit) { generate(:admin_app, '-a', name, *destroy, "--root=#{project}") } }
+        assert_includes out + err, "An admin can't be called '#{name}'"
+        assert_equal before, Dir["#{project}/**/*"]
+      end
+    end
+
+    it 'should remove nothing when there is no admin of that name, or when it is another kind of app' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      project = "#{@apptmp}/sample_project"
+      capture_io { generate(:model, 'account', 'email:string', "--root=#{project}") }
+      capture_io { generate(:app, 'demo', "--root=#{project}") }
+      File.write("#{project}/db/seeds.rb", "Account.create(email: 'info@padrinorb.com')\n")
+      contents = -> { Dir["#{project}/**/*"].to_h { |path| [path, File.file?(path) && File.read(path)] } }
+      before = contents.call
+      { 'admin' => 'There is no admin/app.rb to remove.', 'demo' => "demo/app.rb isn't an admin's", 'config' => 'There is no config/app.rb to remove.' }.each do |name, message|
+        out, = capture_io { generate(:admin_app, "-a=#{name}", '-d', "--root=#{project}") }
+        assert_includes out, message
+        assert_equal before, contents.call
+      end
+    end
+
+    it 'should take a name with a slash at its end, as the shell completes it' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      project = "#{@apptmp}/sample_project"
+      apps = File.read("#{project}/config/apps.rb")
+      capture_io { generate(:admin_app, '-a=shop/', "--root=#{project}") }
+      assert_match_in_file(/^  class Shop < Padrino::Application/, "#{project}/shop/app.rb")
+      capture_io { generate(:admin_app, '-a=shop/', '-d', "--root=#{project}") }
+      assert_no_dir_exists("#{project}/shop")
+      assert_equal apps, File.read("#{project}/config/apps.rb")
+    end
+
+    it 'should write the pages of an admin whose name has a dash' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
+      capture_io { generate(:admin_app, '-a=staff-desk', "--root=#{@apptmp}/sample_project") }
+      assert_match_in_file(/^SampleProject::StaffDesk\.controllers :accounts/, "#{@apptmp}/sample_project/staff_desk/controllers/accounts.rb")
+    end
+
     it 'should take the mount of a removed admin out of config/apps.rb, whatever its class is called' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=activerecord', '-e=erb') }
       apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
-      [%w[API api], %w[my-admin my-admin]].each do |created, removed|
+      [%w[API api], %w[my-admin my-admin], ['staff desk', 'staff_desk']].each do |created, removed|
         capture_io { generate(:admin_app, "-a=#{created}", "--root=#{@apptmp}/sample_project") }
         refute_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+        app_file = "#{@apptmp}/sample_project/#{removed.tr('-', '_')}/app.rb"
+        assert RubyVM::InstructionSequence.compile_file(app_file) if defined?(RubyVM::InstructionSequence)
         capture_io { generate(:admin_app, "-a=#{removed}", '-d', "--root=#{@apptmp}/sample_project") }
         assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
       end

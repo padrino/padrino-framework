@@ -35,10 +35,40 @@ module Padrino
         end
 
         ##
+        # The name given to the admin, with an underscore for what a class can't have in its name, as in `staff-desk`.
+        # Stops for a name that leaves no class or folder of its own: with an empty one, -d would remove the project.
+        #
+        def admin_name_option
+          name = options[:admin_name].chomp('/').gsub(%r{[\x00-\x7F&&[^\w:/.]]}, '_')
+          loadable = name.classify.b.match?(/\A[A-Z\x80-\xFF][\w\x80-\xFF]*(?:::[A-Z\x80-\xFF][\w\x80-\xFF]*)*\z/n)
+          return name if loadable && (name.underscore.split('/', -1) & ['', '.', '..']).empty?
+
+          raise Thor::Error, "An admin can't be called '#{options[:admin_name]}'. Use a name such as staff_desk."
+        end
+
+        ##
+        # Tells whether the file is the app.rb of an admin: it names the access control outside a comment.
+        #
+        def admin_app_file?(path)
+          line_in_file?(path, /^[^#\n]*Padrino::Admin::AccessControl/)
+        end
+
+        ##
+        # Tells whether a removal has an admin to remove. Says so when there is none, or when the app isn't an admin.
+        #
+        def admin_to_remove?(app_file)
+          return false unless exists_to_remove?(app_file)
+          return true if admin_app_file?(destination_root(app_file))
+
+          say "#{app_file} isn't an admin's: it doesn't use Padrino::Admin::AccessControl. Nothing was removed.", :yellow
+          false
+        end
+
+        ##
         # The model that signs in to an admin, without its namespace: the one that its app.rb sets, or Account as the app does.
         #
         def admin_model_in(app_file)
-          setting = /^\s*set[\s(]+:admin_model\s*,\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
+          setting = /^\s*set[\s(]+(?::admin_model\s*(?:,|=>)|admin_model:)\s*[:'"]?((?:::)?[A-Z][\w:]*)/n
           name = File.binread(app_file).scan(setting).flatten.last if File.exist?(app_file)
           (name || 'Account').split('::').last
         end
