@@ -101,6 +101,29 @@ describe 'AdminAppGenerator' do
           end
         end
 
+        it 'should leave every model when the admin signs in with another one than it is told' do
+          capture_io { generate(:model, 'account', 'email:string', "--root=#{@project}") }
+          admin('-m=User')
+          before = files
+          assert_includes admin('-d'), 'This admin signs in with User, not Account'
+          assert_empty changed(before).grep(%r{^(models|db|test/models)/|^Gemfile$})
+          assert_no_file_exists("#{@project}/admin/app.rb")
+        end
+
+        it 'should remove an admin that has its access control from a base class or in a comment' do
+          [['  register Padrino::Admin::AccessControl', ''], ['register Padrino::Admin::AccessControl', '# register Padrino::Admin::AccessControl']].each do |line, edited|
+            before = files
+            admin
+            app = "#{@project}/admin/app.rb"
+            assert_includes File.read(app), line
+            File.write(app, File.read(app).sub(line, edited))
+            admin('-a=team_desk')
+            assert_includes admin('-a=team_desk', '-d'), 'Another admin uses Account'
+            admin('-d')
+            assert_empty changed(before) - %w[.components Gemfile]
+          end
+        end
+
         it 'should find a shared model with a namespace' do
           2.times { |index| FileUtils.mkdir_p("#{@project}/admin#{index}") }
           2.times { |index| File.write("#{@project}/admin#{index}/app.rb", "register Padrino::Admin::AccessControl\nset :admin_model, 'Shop::Member'\n") }
@@ -110,7 +133,7 @@ describe 'AdminAppGenerator' do
         it 'should not take an app that only mentions the access control in a comment for an admin' do
           admin
           FileUtils.mkdir_p("#{@project}/shop")
-          File.write("#{@project}/shop/app.rb", "# This one doesn't register Padrino::Admin::AccessControl.\n")
+          File.write("#{@project}/shop/app.rb", "# This one doesn't register Padrino::Admin::AccessControl or set an admin_model.\n")
           refute_includes admin('-d'), 'Another admin'
           assert_no_file_exists("#{@project}/models/account.rb")
         end
@@ -184,6 +207,12 @@ describe 'AdminAppGenerator' do
       capture_io { generate(:admin_app, '-a=shop/', '-d', "--root=#{project}") }
       assert_no_dir_exists("#{project}/shop")
       assert_equal apps, File.read("#{project}/config/apps.rb")
+    end
+
+    it 'should take a name with letters outside ASCII' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '-d=sequel', '-e=erb') }
+      capture_io { generate(:admin_app, '-a=café', "--root=#{@apptmp}/sample_project") }
+      assert_includes File.binread("#{@apptmp}/sample_project/café/app.rb"), 'class Café < Padrino::Application'.b
     end
 
     it 'should write the pages of an admin whose name has a dash' do

@@ -93,6 +93,10 @@ module Padrino
           needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| admin_model_in(file) }
           shared_model = needed_models.include?(@model_name.split('::').last)
           say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
+          # Without -m, or with another one than this admin's, nothing tells that the model was made for it.
+          own_model  = admin_model_in(destination_root(@admin_path, 'app.rb'))
+          kept_model = shared_model || (options[:destroy] && own_model != @model_name.split('::').last)
+          say "This admin signs in with #{own_model}, not #{@model_name}: the models, their migrations, tests and seeds stay.", :yellow if kept_model && !shared_model
 
           self.behavior = :revoke if options[:destroy]
 
@@ -122,7 +126,7 @@ module Padrino
           params << '-s' if options[:skip_migration]
           params << '-d' if options[:destroy]
 
-          Padrino::Generators::Model.start(params) if options[:destroy] ? !shared_model : !model_exists
+          Padrino::Generators::Model.start(params) if options[:destroy] ? !kept_model : !model_exists
           column = Struct.new(:name, :type)
           columns = %i[id name surname email].map { |col| column.new(col) }
           column_fields = [
@@ -144,7 +148,7 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
+          template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless kept_model
 
           # Seeds of the admin model stay in place; moving others aside never replaces an earlier move.
           seed_destination = destination_root('db', 'seeds.rb')
@@ -154,7 +158,7 @@ module Padrino
           end
           # Beside other admins, only seeds for no other model than the removed one's go.
           own_seeds = needed_models.empty? || (line_in_file?(seed_destination, /\b#{@model_name}\b/) && needed_models.none? { |model| line_in_file?(seed_destination, /\b#{model}\b/) })
-          template 'templates/account/seeds.rb.tt', seed_destination if own_seeds
+          template 'templates/account/seeds.rb.tt', seed_destination if own_seeds && !kept_model
 
           empty_directory destination_root("#{@admin_path}/controllers")
           empty_directory destination_root("#{@admin_path}/views")
@@ -178,7 +182,7 @@ module Padrino
             require_dependencies('bcrypt') unless line_in_file?(gemfile, /^\s*gem[\s(]+['"]bcrypt['"]/)
           end
 
-          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
+          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty? && !kept_model) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
 
           # A nicer select box.
           # TODO FIXME This doesn't make much sense in here. Review.

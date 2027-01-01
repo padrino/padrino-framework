@@ -47,10 +47,11 @@ module Padrino
         end
 
         ##
-        # Tells whether the file is the app.rb of an admin: it names the access control outside a comment.
+        # Tells whether the file is the app.rb of an admin: outside a comment, it names the access control or sets the model
+        # that signs in, as one does whose base class registers the access control.
         #
         def admin_app_file?(path)
-          line_in_file?(path, /^[^#\n]*Padrino::Admin::AccessControl/)
+          line_in_file?(path, /^[^#\n]*(?:Padrino::Admin::AccessControl|\badmin_model\b)/)
         end
 
         ##
@@ -60,7 +61,7 @@ module Padrino
           return false unless exists_to_remove?(app_file)
           return true if admin_app_file?(destination_root(app_file))
 
-          say "#{app_file} isn't an admin's: it doesn't use Padrino::Admin::AccessControl. Nothing was removed.", :yellow
+          say "#{app_file} isn't an admin's: it has neither Padrino::Admin::AccessControl nor an admin_model. Nothing was removed.", :yellow
           false
         end
 
