@@ -33,7 +33,7 @@ module Padrino
         return unless valid_model_for?(app)
 
         include_component_module_for(:test)
-        migration_name = "create_#{name.pluralize.underscore}"
+        migration_name = "create_#{name.underscore.pluralize}"
         apply_default_fields fields
         create_model_file(name, fields: fields, app: app)
         generate_model_test(name) if test?
