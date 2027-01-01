@@ -255,6 +255,16 @@ describe 'AssetTagHelpers' do
       refute_match(/subject="/, actual_html)
     end
 
+    it 'should leave other string keys as html options' do
+      actual_html = mail_to('test@demo.com', 'My Email', 'if' => false, 'confirm' => 'Sure?', 'method' => 'delete')
+      assert_html_has_tag(actual_html, :a, href: 'mailto:test@demo.com', content: 'My Email')
+      assert_match 'confirm="Sure?"', actual_html
+      assert_match 'method="delete"', actual_html
+      refute_match 'data-confirm', actual_html
+      refute_match 'data-method', actual_html
+      refute_match 'rel="nofollow"', actual_html
+    end
+
     it 'should display mail link element in haml' do
       get '/haml/mail_to'
       assert_response_has_tag 'p.simple a', href: 'mailto:test@demo.com', content: 'test@demo.com'
