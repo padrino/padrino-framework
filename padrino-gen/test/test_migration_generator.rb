@@ -107,11 +107,11 @@ describe 'MigrationGenerator' do
         it "should keep the words of a table's name apart with #{orm}" do
           capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
           names = %w[AddEmailToProductCategories RemoveEmailFromProductCategory add_price_to_order_line_items AddSizeToS3Files AddAnswerToFAQs AddNameToUserIDs
-                     AddScopeToAccessTokens RemoveTokenFromCustomerTopic AddDateToToDoItems]
+                     AddScopeToAccessTokens RemoveTokenFromCustomerTopic AddDateToToDoItems AddEmailToUserTOs AddEmailTo]
           names.each { |name| capture_io { generate(:migration, name, 'email:string', "-r=#{@apptmp}/sample_project") } }
           tables = Dir["#{@apptmp}/sample_project/db/migrate/*.rb"].sort.map { |file| File.read(file).scan(/(?:change|alter)_table :(\w+)/).flatten }
           assert_equal [%w[product_categories] * 2, %w[product_categories] * 2, %w[order_line_items] * 2, %w[s3_files] * 2, %w[faqs] * 2, %w[user_ids] * 2,
-                        %w[access_tokens] * 2, %w[customer_topics] * 2, %w[to_do_items] * 2], tables
+                        %w[access_tokens] * 2, %w[customer_topics] * 2, %w[to_do_items] * 2, %w[user_tos] * 2, []], tables
         end
       end
     end
@@ -257,6 +257,13 @@ describe 'MigrationGenerator' do
       down = /down do\s+alter_table :posts do\s+drop_foreign_key :user_id\s+drop_foreign_key :author_id\s+drop_foreign_key :editor_id\s+drop_column :title\s+end\s+end/m
       assert_match_in_file(up, migration_file_path)
       assert_match_in_file(down, migration_file_path)
+    end
+
+    it 'should reference the table that the model of an acronym has' do
+      capture_io { generate(:model, 'API', "-r=#{@apptmp}/sample_project") }
+      capture_io { generate(:model, 'Call', 'API:references', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/create_table :apis/, "#{@apptmp}/sample_project/db/migrate/001_create_apis.rb")
+      assert_match_in_file(/foreign_key :API_id, :apis/, "#{@apptmp}/sample_project/db/migrate/002_create_calls.rb")
     end
 
     it 'should add foreign keys when rolling back a migration removing references' do
