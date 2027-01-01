@@ -88,15 +88,11 @@ module Padrino
           store_component_choice(:admin_renderer, tmp_ext)
 
           # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
-          other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
+          other_apps = options[:destroy] ? Dir.glob('{*,*/*}/app.rb', base: destination_root).map { |file| destination_root(file) } : []
           other_apps.delete(destination_root(@admin_path, 'app.rb'))
-          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| admin_model_in(file) }
-          shared_model = needed_models.include?(@model_name.split('::').last)
-          say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
-          # Without -m, or with another one than this admin's, nothing tells that the model was made for it.
-          own_model  = admin_model_in(destination_root(@admin_path, 'app.rb'))
-          kept_model = shared_model || (options[:destroy] && own_model != @model_name.split('::').last)
-          say "This admin signs in with #{own_model}, not #{@model_name}: the models, their migrations, tests and seeds stay.", :yellow if kept_model && !shared_model
+          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| admin_model_in(file)&.split('::')&.last }
+          kept_model = options[:destroy] && reason_to_keep_model(needed_models)
+          say kept_model, :yellow if kept_model
 
           self.behavior = :revoke if options[:destroy]
 
