@@ -73,7 +73,7 @@ module Padrino
             words = filename.sub(/(?<=[A-Z])s\z/, '').underscore.camelize
             # To and From as words, not the start of one such as Token, unless there are none, as in AddLocationTofoo.
             migration_scan = [/(?:To|From)(?![[:lower:]])/, /To|From/].map do |to|
-              words.scan(/(Add|Remove).*?(?:#{to}.+?)*#{to}(#{to}?.*?)$/).flatten
+              words.scan(/(Add|Remove).*?(?:#{to}.+?)*#{to}(#{to}?.+?)$/).flatten
             end.find(&:any?).to_a
             direction, table_name = migration_scan[0].downcase, migration_scan[1].underscore.pluralize if migration_scan.any?
             tuples = direction ? columns.map { |value| value.split(':') } : []

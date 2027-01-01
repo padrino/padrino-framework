@@ -526,10 +526,11 @@ module Padrino
         # Not when the statement goes on, as with a `.host(...)` in the next line.
         kept = apps.sub(/^\n?Padrino\.mount\('[^'\n]+#{mount}(?!\s*(?:#.*\n\s*)*&?\.)/n, '')
         unless kept == apps
-          say_status :subtract, 'config/apps.rb'
           File.binwrite(file, kept)
+          say_status :subtract, 'config/apps.rb'
         end
-        return unless kept.match?(%r{^[^#\n]*Padrino\.root\(['"]#{Regexp.escape(app_folder.b)}/app\.rb['"]\)}n)
+        # As Padrino.root('blog/app.rb'), Padrino.root('blog', 'app.rb') or File.expand_path('../blog/app.rb', __dir__).
+        return unless kept.match?(%r{^[^#\n]*['"](?:\.\.?/)*#{Regexp.escape(app_folder.b)}(?:/|['"]\s*,\s*['"])app\.rb['"]}n)
 
         say "config/apps.rb still mounts #{app_folder}/app.rb. Remove that mount yourself: its file is gone.", :yellow
       end

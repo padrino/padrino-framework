@@ -108,7 +108,7 @@ def sq_reference_columns(field, modifiers, alter)
     return ["Integer :#{field}_id", "String :#{field}_type", "index #{index}"]
   end
 
-  "#{'add_' if alter}foreign_key :#{field}_id, :#{field.pluralize.underscore}#{sq_index_option(modifiers) || ', index: true'}"
+  "#{'add_' if alter}foreign_key :#{field}_id, :#{field.underscore.pluralize}#{sq_index_option(modifiers) || ', index: true'}"
 end
 
 # Dropping a column also drops its indexes.
