@@ -91,7 +91,7 @@ describe 'AdminAppGenerator' do
           assert_empty changed(before)
         end
 
-        { 'for both models' => 'Account.first; Member.first', 'that name none' => "load 'db/people.rb'" }.each do |kind, seeds|
+        { 'generated, and edited for both models' => "puts 'Member has been successfully created, now you can login with:'; Account.first", 'that name none' => "load 'db/people.rb'" }.each do |kind, seeds|
           it "should leave seeds #{kind}" do
             admin
             admin('-a=team_desk', '-m=Member')
