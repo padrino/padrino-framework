@@ -11,6 +11,8 @@ describe 'ExternalReloader' do
       Padrino.load!
     end
 
+    after { Padrino.clear! }
+
     it 'should avoid reloading the file if its path is not started with Padrino.root' do
       @app = Padrino.application
       Padrino.stub(:root, File.expand_path("#{__dir__}/fixtures/reloadable_apps/main")) do

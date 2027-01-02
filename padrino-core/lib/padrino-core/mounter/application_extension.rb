@@ -1,11 +1,26 @@
 module Padrino
   class Mounter
     module ApplicationExtension
+      ##
+      # Shows the error of a reload that failed, as every Padrino application does with Reloader::Rack, but not
+      # in one that never reloads, such as Sidekiq::Web. It goes ahead of a +call+ of the application's own.
+      #
+      module ReloadError
+        def call(env)
+          @shows_reload_error && Reloader.failed? ? Reloader.show_error(env) : super
+        end
+      end
+
+      def self.extended(app)
+        app.singleton_class.prepend(ReloadError)
+      end
+
       attr_accessor :uri_root, :mounter_options, :cascade
-      attr_writer :public_folder
+      attr_writer :public_folder, :shows_reload_error
 
       def dependencies
-        @__dependencies ||= Dir.glob("#{root}/**/*.rb").delete_if { |path| path == app_file }
+        return [] unless app_file
+        Dir.glob("#{root}/**/*.rb").delete_if { |path| path == app_file }
       end
 
       def prerequisites
@@ -39,7 +54,7 @@ module Padrino
       private
 
       def require_dependencies
-        Padrino.require_dependencies(dependencies, force: Reloader.track?(self), app: true)
+        Padrino.require_dependencies(dependencies, track: Reloader.track?(self), app: true)
       end
 
       def trace_method(method_name)

@@ -25,7 +25,7 @@ module Padrino
     #   end
     #
     def before_load(&block)
-      @_before_load ||= []
+      @_before_load ||= Reloader::List.new(:before_load)
       @_before_load << block if block_given?
       @_before_load
     end
@@ -45,7 +45,7 @@ module Padrino
     #   end
     #
     def after_load(&block)
-      @_after_load ||= []
+      @_after_load ||= Reloader::List.new(:after_load)
       @_after_load << block if block_given?
       @_after_load
     end
@@ -73,9 +73,11 @@ module Padrino
         @_called_from = first_caller
         Padrino.logger
         Reloader.lock!
-        before_load.each(&:call)
+        Reloader.send(:failures).clear # of a try that raised
+        Reloader.run_hooks(:before_load)
         require_dependencies(*dependency_paths)
-        after_load.each(&:call)
+        Reloader.loaded!
+        Reloader.run_hooks(:after_load)
         logger.devel "Loaded Padrino in #{Time.now - began_at} seconds"
         precompile_all_routes!
         @_loaded = true
@@ -106,13 +108,13 @@ module Padrino
       @_load_lock.synchronize do
         clear_middleware!
         mounted_apps.clear
-        @_dependency_paths = nil
         before_load.clear
         after_load.clear
         global_configurations.clear
-        Reloader.clear!
+        Reloader.clear! # which looks at the paths
+        @_dependency_paths = nil
         @_loaded = false
-        @_session_secret_warned = nil
+        @_session_secret_warned = @_warned = nil
       end
       nil
     end
@@ -124,11 +126,7 @@ module Padrino
     # meanwhile wait for it (see Reloader.exclusively).
     #
     def reload!
-      Reloader.exclusively do
-        before_load.each(&:call)
-        Reloader.reload!
-        after_load.each(&:call)
-      end
+      Reloader.exclusively { Reloader.reload! }
     end
 
     ##
@@ -181,25 +179,47 @@ module Padrino
 
       files = paths.flatten.flat_map { |path| Dir.glob(path).sort_by { |filename| filename.count('/') } }.uniq
 
+      Reloader.send(:files_to_load).push(files)
+      stuck = nil
       until files.empty?
-        error = fatal = loaded = nil
+        errors = {}
+        fatal = loaded = nil
 
         files.dup.each do |file|
-          Reloader.enabled? || options[:force] ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
+          tracked = Reloader.enabled? || options[:force] || options[:track]
+          tracked ? Reloader.safe_load(file, options) : Reloader.untracked_load(file, app: options[:app])
           files.delete(file)
           loaded = true
         rescue NameError, LoadError => error
-          raise if Reloader.send(:path_excluded?, file) || options[:cyclic] == false
+          errors[file] = Reloader.send(:failures)[File.expand_path(file)] = error
+          if Reloader.send(:tried_once?, file) || options[:cyclic] == false
+            Reloader.send(:warn_of_others, error)
+            raise
+          end
           logger.devel "Cyclic dependency reload for #{error.class}: #{error.message}"
-        rescue Exception => fatal
+        rescue Exception => error
+          # The others don't need this one, or say so themselves.
+          next files.delete(file) if options[:spare]&.include?(file) && Reloader.send(:failure?, error)
+          errors[file] = Reloader.send(:failures)[File.expand_path(file)] = fatal = error
           break
         end
 
         next unless fatal || !loaded
-        exception = fatal || error
+        unless fatal
+          return if (files - options[:spare].to_a).empty?
+          return Reloader.send(:original_error, errors) if options[:partly] # the files left wait for something that comes later
+          if stuck.nil? || errors.size < stuck # each time it brought some of them further
+            stuck = errors.size
+            next if Reloader.send(:lend)
+          end
+        end
+        exception = fatal && !Reloader.send(:failure?, fatal) ? fatal : Reloader.send(:original_error, errors)
         logger.exception exception, :short
+        Reloader.send(:warn_of_others, exception)
         raise exception
       end
+    ensure
+      Reloader.send(:files_to_load).delete_if { |list| list.equal?(files) }
     end
 
     ##
@@ -213,7 +233,7 @@ module Padrino
     #   Padrino.dependency_paths << "#{Padrino.root}/uploaders/*.rb"
     #
     def dependency_paths
-      @_dependency_paths ||= default_dependency_paths + modules_dependency_paths
+      @_dependency_paths ||= Reloader::List.new(:dependency_paths, default_dependency_paths + modules_dependency_paths)
     end
 
     private

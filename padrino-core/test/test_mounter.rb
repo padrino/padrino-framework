@@ -34,6 +34,16 @@ describe 'Mounter' do
       assert_equal '/weird', mounter.app_root
     end
 
+    it 'should keep the root of an application when the one it inherits from is set up later with an app_root' do
+      parent = Class.new(Padrino::Application)
+      child = Class.new(parent)
+      mounters = [[child, {}], [parent, { app_root: '/weird' }]].map do |app, options|
+        Padrino::Mounter.new('test_app', app_obj: app, app_file: __FILE__, **options).to('/test_app')
+      end
+      mounters.each(&:setup_application!)
+      assert_equal [__dir__, '/weird'], [child.root, parent.root]
+    end
+
     it 'should check locate_app_file with __FILE__' do
       mounter = Padrino::Mounter.new('test_app', app_file: __FILE__)
       mounter.to('/test_app')
@@ -288,6 +298,8 @@ describe 'Mounter' do
           end
           Padrino.stub(:root, proc { |*args| File.expand_path(File.join(root, *args)) }, &block)
         end
+      ensure
+        Padrino.clear! # or the reloader takes the files of the tests for ones that a request loaded
       end
 
       it 'should serve assets from the project public folder' do
