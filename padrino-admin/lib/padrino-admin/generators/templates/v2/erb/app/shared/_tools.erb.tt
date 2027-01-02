@@ -59,7 +59,7 @@
   <%% phone = chips.all? { |chip| chip[:on_phones] } # nothing but the order, which others see in the headers %>
   <%% if chips.any? %>
     <p class="admin-chips d-flex flex-wrap align-items-center gap-2 mb-3<%%= ' d-sm-none' if phone %>">
-      <%%= content_tag :span, pat(:count_of, count: number_with_delimiter(list.total_count), total: admin_count(list.count_all), models: names), class: 'text-body-secondary' unless phone %>
+      <%%= content_tag :span, pat(:count_of, count: admin_count([list.total_count, list.capped?]), total: admin_count(list.count_all), models: names), class: 'text-body-secondary' unless phone %>
       <%% chips.each do |chip| %>
         <a class="btn btn-sm btn-outline-secondary rounded-pill text-break<%%= ' d-sm-none' if chip[:on_phones] %>" href="<%%= url(route, :index, chip[:params]) %>" aria-label="<%%= h(pat(:remove_filter, filter: chip[:text])) %>"><%%= h(chip[:text]) %> <%%= admin_icon(:x) %></a>
       <%% end %>

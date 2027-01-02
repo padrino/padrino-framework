@@ -223,7 +223,7 @@ module Padrino
         found = case @orm
                 when :activerecord then @scope.except(:order, :limit, :offset).limit(limit).count(:all)
                 when :sequel then @scope.unordered.limit(limit).count
-                when :mongoid then @scope.collection.count_documents(@scope.selector, limit: limit)
+                when :mongoid then @scope.count(limit: limit) # which adds the type of an inherited model
                 end
         Records.cap(found)
       end

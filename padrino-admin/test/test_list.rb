@@ -34,12 +34,17 @@ describe 'List' do
       { sort: order }.compact
     end
 
+    def count(limit: nil)
+      [rows.size, limit].compact.min
+    end
+
+    # Mongoid adds the type of an inherited model when it runs the query itself; here are those of its parent too.
     def selector
       {}
     end
 
     def collection
-      rows.dup.tap { |found| found.define_singleton_method(:count_documents) { |_, limit: nil| [size, limit].compact.min } }
+      (rows + rows).tap { |found| found.define_singleton_method(:count_documents) { |_, limit: nil| [size, limit].compact.min } }
     end
 
     def to_a

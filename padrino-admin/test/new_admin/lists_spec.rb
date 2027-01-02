@@ -49,6 +49,7 @@ describe 'A list' do
       assert_equal "26\u201350 of 30+", page.at_css('.card-footer span').text
       assert_equal %w[2], page.css('.pagination .d-sm-block').map(&:text), 'the only number that is certain'
       assert_equal names(pages[0]), names(visit('/admin/sales?page=9'))
+      assert_equal '30+ of 30+ sales:', visit('/admin/sales?q=T').at_css('.admin-chips span').text
     end
   end
 
