@@ -505,7 +505,7 @@ module Padrino
         missing = parts.each_index.map { |index| parts[0..index].join('::') }.find { |namespace| !already_exists?(namespace) }
         return unless missing
 
-        file = File.join(app || '.', 'models', "#{missing.underscore}.rb").delete_prefix('./')
+        file = File.join(app || '.', 'models', "#{missing.underscore}.rb").sub(%r{\A\.?/}, '')
         # A project can stop loading ahead of these files, as with Sequel while a table is missing.
         return if [file, "models/#{missing.underscore}.rb"].any? { |path| File.exist?(destination_root(path)) }
 

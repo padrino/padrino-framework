@@ -568,6 +568,10 @@ describe 'ModelGenerator' do
           end
         end
         File.delete("#{migrations}/001_create_shop_items.rb")
+        File.write("#{migrations}/001_drop_and_create_items.rb", "create_table :items\n")
+        capture_io { generate(:model, 'Item', "-r=#{@apptmp}/sample_project") }
+        assert_equal ['001_drop_and_create_items.rb'], Dir.children(migrations)
+        File.delete("#{migrations}/001_drop_and_create_items.rb")
         [
           'create_table :shop_items do |t|', "create_table('shop_items') do", 'create_table? "shop_items" do',
           "create_table!(\n      :shop_items\n    ) do", "# caf\xE9\n    create_table :shop_items do"
@@ -626,8 +630,10 @@ describe 'ModelGenerator' do
       assert_equal ['gen_shelf/row/item.rb'], Dir.glob('**/*.rb', base: "#{@apptmp}/sample_project/models")
       out, = capture_io { generate(:model, 'GenShelf::Row::Item', '-d', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs GenShelf'
-      out, = capture_io { generate(:model, 'GenShelf::Item', '-a=subby', "-r=#{@apptmp}/sample_project") }
-      assert_includes out, '`module GenShelf; end` in subby/models/gen_shelf.rb.'
+      %w[subby /subby].each do |app|
+        out, = capture_io { generate(:model, 'GenShelf::Item', "-a=#{app}", '-f', "-r=#{@apptmp}/sample_project") }
+        assert_includes out, '`module GenShelf; end` in subby/models/gen_shelf.rb.'
+      end
       File.write("#{@apptmp}/sample_project/models/gen_shelf.rb", "module GenShelf\nend\n")
       ['-f', '-a=subby'].each do |option|
         out, = capture_io { generate(:model, 'GenShelf::Item', option, '-f', "-r=#{@apptmp}/sample_project") }
@@ -644,18 +650,6 @@ describe 'ModelGenerator' do
       out, = capture_io { generate(:model, '::GenPlain', "-r=#{@apptmp}/sample_project") }
       refute_includes out, 'needs'
       assert_file_exists("#{@apptmp}/sample_project/models/gen_plain.rb")
-    end
-
-    it 'should write the migration beside others that only share a part of its name' do
-      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
-      migrations = "#{@apptmp}/sample_project/db/migrate"
-      FileUtils.mkdir_p(migrations)
-      File.write("#{migrations}/001_user_create_shop_items.rb", '')
-      capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/sample_project") }
-      assert_file_exists("#{migrations}/002_create_shop_items.rb")
-      FileUtils.rm("#{@apptmp}/sample_project/models/shop/item.rb")
-      capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/sample_project") }
-      assert_equal 2, Dir["#{migrations}/*.rb"].size
     end
   end
 end

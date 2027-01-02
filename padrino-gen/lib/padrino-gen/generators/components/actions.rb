@@ -22,7 +22,7 @@ module Padrino
         #     up: AR_MODEL_UP_MG, down: AR_MODEL_DOWN_MG)
         #
         def output_model_migration(filename, name, columns, options = {})
-          migration_name = filename.to_s.underscore.tr('/', '_')
+          migration_name = filename.to_s.underscore
           if behavior == :revoke
             remove_migration(migration_name)
           else
@@ -119,9 +119,7 @@ module Padrino
         #   File name of the migration file.
         #
         def migration_exist?(filename)
-          Dir[destination_root('db/migrate/*.rb')].any? do |f|
-            File.basename(f).match?(/\A\d+_#{Regexp.escape(filename.to_s.underscore.tr('/', '_'))}\.rb\z/)
-          end
+          Dir[destination_root("db/migrate/*_#{filename.underscore}.rb")].any?
         end
 
         ##
