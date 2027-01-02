@@ -44,8 +44,8 @@ module Padrino
           end
 
           @app_name = fetch_app_name
-          @admin_name = options[:admin_name].classify
-          @admin_path = options[:admin_name].underscore
+          @admin_name = admin_name_option.classify
+          @admin_path = admin_name_option.underscore
           check_app_existence(@admin_path)
           @admin_model = admin_model_name
           warned_renderer = false

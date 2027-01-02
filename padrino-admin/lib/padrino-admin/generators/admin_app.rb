@@ -48,11 +48,12 @@ module Padrino
           end
 
           # setup admin app name
-          @admin_name = options[:admin_name].classify
-          @admin_path = options[:admin_name].underscore
+          @admin_name = admin_name_option.classify
+          @admin_path = admin_name_option.underscore
+          return if options[:destroy] && !admin_to_remove?("#{@admin_path}/app.rb")
 
           # A plain app (g app admin) or a missing one: an admin app has access control once generated.
-          first_install = !line_in_file?(destination_root(@admin_path, 'app.rb'), /Padrino::Admin::AccessControl|^[^#\n]*\bPadrino::Admin::Pages\b/)
+          first_install = !admin_app_file?(destination_root(@admin_path, 'app.rb'))
           @admin_ui = admin_ui # app.rb, which can tell, is the first file that a removal takes
           uses_new_ui = @admin_ui == CURRENT_ADMIN_UI || (first_install && !options[:destroy])
 
@@ -103,11 +104,11 @@ module Padrino
           end
 
           # Removing an admin leaves what the others need: the gem, and the models that sign in to them.
-          other_apps = options[:destroy] ? Dir.glob('*/app.rb', base: destination_root).map { |file| destination_root(file) } : []
+          other_apps = options[:destroy] ? Dir.glob('{*,*/*}/app.rb', base: destination_root).map { |file| destination_root(file) } : []
           other_apps.delete(destination_root(@admin_path, 'app.rb'))
-          needed_models = other_apps.select { |file| line_in_file?(file, /Padrino::Admin::(AccessControl|Pages)\b/) }.map { |file| admin_model_in(file) }
-          shared_model = needed_models.include?(@model_name.split('::').last)
-          say "Another admin uses #{@model_name}: its model, migration and test stay.", :yellow if shared_model
+          needed_models = other_apps.select { |file| admin_app_file?(file) }.map { |file| certain_admin_model_in(file)&.split('::')&.last }
+          kept_model = options[:destroy] && reason_to_keep_model(needed_models)
+          say kept_model, :yellow if kept_model
 
           self.behavior = :revoke if options[:destroy]
 
@@ -120,7 +121,9 @@ module Padrino
           directory 'app',       destination_root(@admin_path)
           directory 'assets',    destination_root('public', @admin_path)
           mounted = /^\s*Padrino\.mount\W+#{@app_name}::#{@admin_name}\b/
-          if options[:destroy] || !line_in_file?(destination_root('config/apps.rb'), mounted)
+          if options[:destroy]
+            remove_mount(@admin_path)
+          elsif !line_in_file?(destination_root('config/apps.rb'), mounted)
             inject_into_file destination_root('config/apps.rb'), <<~RUBY, before: %r{^Padrino.mount.*\.to\('/'\)$}
 
               Padrino.mount('#{@app_name}::#{@admin_name}', app_file: Padrino.root('#{@admin_path}/app.rb')).to('/#{@admin_path}')
@@ -138,7 +141,7 @@ module Padrino
           params << '-s' if options[:skip_migration]
           params << '-d' if options[:destroy]
 
-          Padrino::Generators::Model.start(params) if options[:destroy] ? !shared_model : !model_exists
+          Padrino::Generators::Model.start(params) if options[:destroy] ? !kept_model : !model_exists
           column = Struct.new(:name, :type)
           columns = [column.new(:id, :integer)] + %i[name surname email].map { |col| column.new(col, :string) }
           @missing_columns = uses_new_ui && model_exists && !options[:destroy] ? missing_columns(@model_singular, %w[name surname email role]) : []
@@ -164,16 +167,16 @@ module Padrino
           end
 
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
-          template "account/#{orm}.rb.tt", model_path, force: !model_exists unless shared_model
+          template "account/#{orm}.rb.tt", model_path, force: !model_exists unless kept_model
 
           # The seeds ask for the email of the first account. Those of the admin model stay in place; moving others aside
-          # never replaces an earlier move. A removal takes only seeds that were generated for its model and name no other
-          # admin's.
+          # never replaces an earlier move. A removal takes only seeds that were generated for its model, when that goes too,
+          # and name no other admin's.
           seed_destination = destination_root('db', 'seeds.rb')
           seeds_name       = ->(model) { line_in_file?(seed_destination, /\b#{model}\b/) }
-          generated_seeds  = line_in_file?(seed_destination, /\b#{@model_name} has been successfully created, now you can login with/)
+          generated_seeds  = -> { line_in_file?(seed_destination, /\b#{@model_name} has been successfully created, now you can login with/) }
           seeded           = !@missing_columns.include?('email')
-          if options[:destroy] ? generated_seeds && needed_models.none?(&seeds_name) : seeded
+          if options[:destroy] ? !kept_model && generated_seeds.call && needed_models.none?(&seeds_name) : seeded
             seed_backup = destination_root('db/seeds.old')
             if first_install && File.exist?(seed_destination) && !File.exist?(seed_backup) && !seeds_name[@model_name]
               run "mv #{seed_destination} #{seed_backup}"
@@ -210,7 +213,7 @@ module Padrino
             require_dependencies('bcrypt') unless line_in_file?(gemfile, /^\s*gem[\s(]+['"]bcrypt['"]/)
           end
 
-          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty?) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
+          require_dependencies 'activesupport', version: '>= 6.0' if (options[:destroy] && needed_models.empty? && !kept_model) || !line_in_file?(gemfile, /^\s*gem[\s(]+['"]activesupport['"]/)
 
           # A nicer select box.
           # TODO FIXME This doesn't make much sense in here. Review.

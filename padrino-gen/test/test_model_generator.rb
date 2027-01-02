@@ -29,6 +29,12 @@ describe 'ModelGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/models/2bad.rb")
     end
 
+    it 'should accept a name with a slash ahead of it' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+      capture_io { generate(:model, '/demo_item', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/class ::DemoItem < Sequel::Model/, "#{@apptmp}/sample_project/models/demo_item.rb")
+    end
+
     it 'should generate filename properly' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
       capture_io { generate(:model, 'DemoItem', 'name:string', 'age', 'email:string', "-r=#{@apptmp}/sample_project") }
@@ -159,6 +165,14 @@ describe 'ModelGenerator' do
       capture_io { generate(:model, 'ChunkyBacon', "-r=#{@apptmp}/sample_project") }
       assert_match_in_file(/class ChunkyBacon < ActiveRecord::Base/m, "#{@apptmp}/sample_project/models/chunky_bacon.rb")
       assert_match_in_file(/ChunkyBacon Model/, "#{@apptmp}/sample_project/test/models/chunky_bacon_test.rb")
+    end
+
+    it 'should name the table as the model does when the name ends in an acronym' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
+      capture_io { generate(:model, 'UserID', "-r=#{@apptmp}/sample_project") }
+      migration_file_path = "#{@apptmp}/sample_project/db/migrate/001_create_user_ids.rb"
+      assert_match_in_file(/class CreateUserIds < ActiveRecord::Migration/, migration_file_path)
+      assert_match_in_file(/create_table :user_ids/, migration_file_path)
     end
 
     it 'should generate migration file with no fields' do
@@ -416,6 +430,51 @@ describe 'ModelGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/subby/models/user.rb")
       assert_no_file_exists("#{@apptmp}/sample_project/test/subby/models/user_test.rb")
       assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_users.rb")
+    end
+
+    describe 'of a model that is not loaded' do
+      before do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
+        capture_io { generate(:model, 'voucher_code', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:migration, 'create_vouchers_shops', "-r=#{@apptmp}/sample_project") }
+        @files = files
+      end
+
+      def files
+        Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+      end
+
+      # As a Sequel model before its migration ran: the project can't load it.
+      it 'should remove its files, and not the migration of another with a similar name' do
+        capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project") }
+        assert_file_exists("#{@apptmp}/sample_project/db/migrate/003_create_vouchers.rb")
+        capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project", '-d') }
+        assert_equal @files, files
+        capture_io { generate(:model, 'voucher', '-s', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:model, 'voucher', "-r=#{@apptmp}/sample_project", '-d') }
+        assert_equal @files, files, 'one that has no migration'
+      end
+
+      it 'should do nothing when there is none of that name' do
+        %w[voucher voucher_codes].each do |name|
+          out, = capture_io { generate(:model, name, "-r=#{@apptmp}/sample_project", '-d') }
+          assert_equal "There is no models/#{name}.rb to remove.", out.lines.last.strip
+          assert_equal @files, files
+        end
+      end
+
+      it 'should stop for a name that no model can have, also when it leads to a file' do
+        outside = "#{@apptmp}/outside.rb"
+        File.write(outside, '')
+        ['../app/app', 'foo/../../app/app', 'foo/../../../outside', 'foo/2', 'foo/', 'foo/bar/', ''].each do |name|
+          ['-d', '-s'].each do |option| # nor is anything written there
+            _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:model, name, "-r=#{@apptmp}/sample_project", option) }.status }
+            assert_match(/is not a valid constant name/, err)
+            assert_equal @files, files
+          end
+        end
+        assert_file_exists(outside)
+      end
     end
 
     it 'should destroy the right model migration' do

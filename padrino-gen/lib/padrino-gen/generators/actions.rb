@@ -489,11 +489,45 @@ module Padrino
       #
       def already_exists?(name, project_name = nil)
         project_name = project_name ? (Object.const_get(project_name) rescue nil) : nil
+        name.delete_prefix('::').split('::', -1).each { |part| Object.const_defined?(part) } # Ruby stops looking at the first one that is missing
         Object.const_defined?(name) || project_name&.const_defined?(name)
       rescue ::NameError => e
         # Only Ruby's rejection of the name itself; a NameError from code that autoloading runs is a real error.
         raise unless e.instance_of?(::NameError) && e.message.start_with?('wrong constant name')
         raise Thor::Error, "#{name} is not a valid constant name"
+      end
+
+      ##
+      # Removes the line that `g app` or `g admin` wrote to config/apps.rb for the app in this folder. The class in it can
+      # differ from the name given now (`API` and `api`), the rest is as it was written: a line that somebody edited stays,
+      # and the output says so.
+      #
+      def remove_mount(app_folder)
+        file = destination_root('config/apps.rb')
+        return unless File.file?(file)
+
+        apps  = File.binread(file)
+        mount = Regexp.escape("', app_file: Padrino.root('#{app_folder}/app.rb')).to('/#{app_folder}')\n".b)
+        # Not when the statement goes on, as with a `.host(...)` in the next line.
+        kept = apps.sub(/^\n?Padrino\.mount\('[^'\n]+#{mount}(?!\s*(?:#.*\n\s*)*&?\.)/n, '')
+        unless kept == apps
+          File.binwrite(file, kept)
+          say_status :subtract, 'config/apps.rb'
+        end
+        # As Padrino.root('blog/app.rb'), Padrino.root('blog', 'app.rb') or File.expand_path('../blog/app.rb', __dir__).
+        return unless kept.match?(%r{^[^#\n]*['"](?:\.\.?/)*#{Regexp.escape(app_folder.b)}(?:/|['"]\s*,\s*['"])app\.rb['"]}n)
+
+        say "config/apps.rb still mounts #{app_folder}/app.rb. Remove that mount yourself: its file is gone.", :yellow
+      end
+
+      ##
+      # Tells whether a removal has something to start from: the main file of what it removes. Says so when it hasn't.
+      #
+      def exists_to_remove?(file)
+        return true if File.file?(destination_root(file))
+
+        say "There is no #{file.sub(%r{\A\.?/}, '')} to remove.", :yellow
+        false
       end
 
       ##

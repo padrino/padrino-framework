@@ -102,6 +102,18 @@ describe 'MigrationGenerator' do
         assert_match_in_file(/change_table :tokyo/, migration_file_path2)
         assert_match_in_file(/change_table :foos/, migration_file_path3)
       end
+
+      %w[activerecord sequel].each do |orm|
+        it "should keep the words of a table's name apart with #{orm}" do
+          capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
+          names = %w[AddEmailToProductCategories RemoveEmailFromProductCategory add_price_to_order_line_items AddSizeToS3Files AddAnswerToFAQs AddNameToUserIDs
+                     AddScopeToAccessTokens RemoveTokenFromCustomerTopic AddDateToToDoItems AddEmailToUserTOs AddEmailTo]
+          names.each { |name| capture_io { generate(:migration, name, 'email:string', "-r=#{@apptmp}/sample_project") } }
+          tables = Dir["#{@apptmp}/sample_project/db/migrate/*.rb"].sort.map { |file| File.read(file).scan(/(?:change|alter)_table :(\w+)/).flatten }
+          assert_equal [%w[product_categories] * 2, %w[product_categories] * 2, %w[order_line_items] * 2, %w[s3_files] * 2, %w[faqs] * 2, %w[user_ids] * 2,
+                        %w[access_tokens] * 2, %w[customer_topics] * 2, %w[to_do_items] * 2, %w[user_tos] * 2, []], tables
+        end
+      end
     end
   end
 
@@ -247,6 +259,13 @@ describe 'MigrationGenerator' do
       assert_match_in_file(down, migration_file_path)
     end
 
+    it 'should reference the table that the model of an acronym has' do
+      capture_io { generate(:model, 'API', "-r=#{@apptmp}/sample_project") }
+      capture_io { generate(:model, 'Call', 'API:references', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/create_table :apis/, "#{@apptmp}/sample_project/db/migrate/001_create_apis.rb")
+      assert_match_in_file(/foreign_key :API_id, :apis/, "#{@apptmp}/sample_project/db/migrate/002_create_calls.rb")
+    end
+
     it 'should add foreign keys when rolling back a migration removing references' do
       capture_io { generate(:migration, 'RemoveUserFromPosts', 'user:references:index', "-r=#{@apptmp}/sample_project") }
       migration_file_path = "#{@apptmp}/sample_project/db/migrate/001_remove_user_from_posts.rb"
@@ -326,6 +345,13 @@ describe 'MigrationGenerator' do
       capture_io { generate(:migration, *@migration_params) }
       capture_io { generate(:migration, 'RemoveEmailFromUsers', "-r=#{@apptmp}/sample_project", '-d') }
       assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_remove_email_from_users.rb")
+    end
+
+    it 'should not destroy a migration whose name only contains the given one' do
+      %w[CreateNewsletters RecreateNews].each { |name| capture_io { generate(:migration, name, "-r=#{@apptmp}/sample_project") } }
+      capture_io { generate(:migration, 'CreateNews', "-r=#{@apptmp}/sample_project", '-d') }
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_newsletters.rb")
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_recreate_news.rb")
     end
 
     it 'should destroy the migration file regardless of number' do

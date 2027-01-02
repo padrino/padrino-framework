@@ -349,6 +349,97 @@ describe 'AppGenerator' do
       assert_no_match_in_file(%r{Padrino\.mount\("Demo"\).to\("/demo"\)}, "#{@apptmp}/sample_project/config/apps.rb")
     end
 
+    it 'should take the mount of a removed app out of config/apps.rb, whatever its class is called' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      file = "#{@apptmp}/sample_project/config/apps.rb"
+      apps = File.read(file)
+      [['API', 'api'], ['demo', 'demo', '-n=Other']].each do |created, removed, *options|
+        capture_io { generate(:app, created, "--root=#{@apptmp}/sample_project", *options) }
+        refute_equal apps, File.read(file)
+        capture_io { generate(:app, removed, "--root=#{@apptmp}/sample_project", '-d') }
+        assert_equal apps, File.read(file)
+      end
+    end
+
+    it 'should leave every other line of config/apps.rb as it is when it removes an app' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      capture_io { generate(:app, 'demo_admin', "--root=#{@apptmp}/sample_project") }
+      file = "#{@apptmp}/sample_project/config/apps.rb"
+      apps = File.binread(file)
+      capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+      refute_equal apps, File.binread(file)
+      others = "Padrino.mount('SampleProject::Old', app_file: Padrino.root('old/demo/app.rb')).to('/demo') # café\n" \
+               "# Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/old')\n".b
+      File.binwrite(file, File.binread(file) + others)
+      out, = capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal apps + others, File.binread(file)
+      refute_match(/still mounts/, out)
+    end
+
+    it 'should leave a mount that was edited when it removes the app, and say so' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      file  = "#{@apptmp}/sample_project/config/apps.rb"
+      apps  = File.read(file)
+      mount = "Padrino.mount('SampleProject::Demo', app_file: Padrino.root('demo/app.rb')).to('/demo')"
+      [
+        mount.sub("'/demo'", "'/shop'"), "#{mount} if ENV['DEMO']", "#{mount} \\\n  unless ENV['DEMO']", "ENV['DEMO'] &&\n  #{mount}",
+        "#{mount}\n  .host('demo.example')", "#{mount}\n  # its own host\n  .host('demo.example')", "#{mount}\n  &.host('demo.example')", "#{mount}.\n  host('demo.example')",
+        "#{mount}; #{mount.gsub('demo', 'blog')}", mount.tr("'", '"'), mount.sub(')).', "),\n  cascade: true)."),
+        mount.sub('demo/app.rb', "demo', 'app.rb"), mount.sub("Padrino.root('demo/app.rb')", "File.expand_path('../demo/app.rb', __dir__)")
+      ].each do |edited|
+        capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+        File.write(file, "#{apps}#{edited}\n")
+        out, = capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
+        assert_equal "#{apps}#{edited}\n", File.read(file)
+        assert_match(%r{config/apps\.rb still mounts demo/app\.rb}, out)
+        refute_match(/subtract/, out)
+      end
+    end
+
+    it 'should destroy an app in a project without config/apps.rb' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project") }
+      FileUtils.rm("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:app, 'demo', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_no_file_exists("#{@apptmp}/sample_project/demo/app.rb")
+      assert_no_file_exists("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
+    it 'should destroy an app that is not loaded' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      before = Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }
+      apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project") }
+      refute_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+      capture_io { generate(:app, 'Voucher-Desk', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal before.sort, Dir["#{@apptmp}/sample_project/**/*"].select { |path| File.file?(path) }.sort
+      assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
+    it 'should destroy nothing when no app can have the name' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      FileUtils.touch("#{@apptmp}/sample_project/app.rb")
+      before = Dir["#{@apptmp}/sample_project/**/*"].sort
+      _, err = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:app, '', "--root=#{@apptmp}/sample_project", '-d') }.status }
+      assert_match(/is not a valid constant name/, err)
+      assert_equal before, Dir["#{@apptmp}/sample_project/**/*"].sort
+    end
+
+    it 'should destroy nothing when there is no app of that name' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
+      own = ["#{@apptmp}/sample_project/voucher_desk/helpers/own.rb", "#{@apptmp}/sample_project/public/voucher_desk/own.png"]
+      own.each do |path|
+        FileUtils.mkdir_p(File.dirname(path))
+        FileUtils.touch(path)
+      end
+      before = Dir["#{@apptmp}/sample_project/**/*"].sort
+      apps = File.read("#{@apptmp}/sample_project/config/apps.rb")
+      out, = capture_io { generate(:app, 'voucher_desk', "--root=#{@apptmp}/sample_project", '-d') }
+      assert_equal 'There is no voucher_desk/app.rb to remove.', out.strip
+      assert_equal before, Dir["#{@apptmp}/sample_project/**/*"].sort
+      assert_equal apps, File.read("#{@apptmp}/sample_project/config/apps.rb")
+    end
+
     it 'should abort if app name already exists' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}") }
       out, = capture_io { assert_equal 1, assert_raises(SystemExit) { generate(:app, 'kernel', "--root=#{@apptmp}/sample_project") }.status }
