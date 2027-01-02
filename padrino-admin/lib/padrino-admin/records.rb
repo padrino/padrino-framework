@@ -154,7 +154,7 @@ module Padrino
         case @orm
         when :activerecord then with(@scope.where(conditions))
         when :sequel then with(@scope.where(conditions.transform_keys(&:to_sym)))
-        when :mongoid then with(conditions.reduce(@scope) { |scope, (column, value)| value.is_a?(Array) ? scope.in(column => value) : scope.where(column => value) })
+        when :mongoid then with(conditions.reduce(@scope) { |scope, (column, value)| value.is_a?(Array) ? scope.in(column => value) : scope.and(column => value) })
         end
       end
 
@@ -170,7 +170,7 @@ module Padrino
           with(@scope.where(Sequel.|(*columns.map { |column| Sequel.ilike(column.to_sym, pattern) })))
         when :mongoid
           pattern = ::Regexp.new(::Regexp.escape(text), ::Regexp::IGNORECASE)
-          with(@scope.any_of(columns.map { |column| { column => pattern } }))
+          with(@scope.and('$or' => columns.map { |column| { column => pattern } })) # Mongoid 7's any_of would add to one the scope has
         end
       end
 

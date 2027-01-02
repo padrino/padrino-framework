@@ -3,13 +3,22 @@ require_relative 'helper'
 # Lists on Active Record and Sequel are in new_admin/; MongoDB has no server here, so a double keeps the records.
 describe 'List' do
   # Does what a Mongoid::Criteria does with the few methods that the admin calls.
-  criteria = Struct.new(:klass, :rows, :order, :offset, :most, :skipped, keyword_init: true) do
+  criteria = Struct.new(:klass, :all, :rows, :order, :offset, :most, :skipped, keyword_init: true) do
+    def and(conditions)
+      with(rows: rows.select { |row| conditions.all? { |column, value| column == '$or' ? value.any? { |clause| fits?(row, clause) } : fits?(row, column => value) } })
+    end
+
+    # In Mongoid 7 these add to an any_of that the scope has, and in 7.0 replace its condition on the same column.
     def any_of(clauses)
-      with(rows: rows.select { |row| clauses.any? { |clause| clause.all? { |column, pattern| pattern.match?(row[column].to_s) } } })
+      with(rows: rows | all.select { |row| clauses.any? { |clause| fits?(row, clause) } })
     end
 
     def where(conditions)
-      with(rows: rows.select { |row| conditions.all? { |column, value| row[column] == value } })
+      with(rows: all.select { |row| fits?(row, conditions) })
+    end
+
+    def fits?(row, conditions)
+      conditions.all? { |column, value| value.is_a?(Regexp) ? value.match?(row[column].to_s) : row[column] == value }
     end
 
     # Mongoid adds to the order here, and replaces it in reorder.
@@ -69,7 +78,7 @@ describe 'List' do
     model.define_singleton_method(:fields) { { '_id' => String, 'title' => String, 'rank' => Integer, 'read' => 'Mongoid::Boolean', 'secret' => String }.transform_values { |type| Struct.new(:type).new(type) } }
     model.define_singleton_method(:relations) { {} }
     rows = (1..30).map { |id| { '_id' => id, 'title' => id == 1 ? hostile : "Note #{id}", 'rank' => id <= 2 ? 1 : 31 - id, 'read' => [true, false][id - 1] } }
-    @notes = criteria.new(klass: model, rows: rows, skipped: [])
+    @notes = criteria.new(klass: model, all: rows, rows: rows, skipped: [])
   end
 
   after do
@@ -94,6 +103,17 @@ describe 'List' do
   it 'should find what was typed in a Mongoid criteria, not a pattern' do
     assert_equal [1], keys(list({ 'q' => hostile }))
     assert_equal [12], keys(list({ 'q' => 'nOTE 12' }))
+  end
+
+  it 'should search and filter only what a Mongoid scope has' do
+    first = @notes.and('read' => true)
+    assert_empty keys(list({ 'q' => 'Note' }, scope: first))
+    assert_empty keys(list({ 'filter' => { 'read' => 'false' } }, scope: first, filter: %w[read]))
+  end
+
+  it 'should count a Mongoid criteria only as far as it says' do
+    @notes.define_singleton_method(:count) { |limit:| limit }
+    assert_equal [Padrino::Admin::Records::COUNT_CAP, true], Padrino::Admin::Records.of(@notes).count
   end
 
   it 'should narrow a Mongoid criteria, only by columns that have few values' do
@@ -136,7 +156,7 @@ describe 'List' do
 
   it 'should say so when MongoDB refuses the search' do
     Object.const_set(:Mongo, Module.new).const_set(:Error, Class.new(StandardError)) unless Object.const_defined?(:Mongo, false)
-    @notes.define_singleton_method(:any_of) { |_| raise Mongo::Error, 'bad regex' }
+    @notes.define_singleton_method(:and) { |_| raise Mongo::Error, 'bad regex' }
     Padrino.logger.expects(:error).with(includes('bad regex'))
     refused = list({ 'q' => 'a' })
     assert_predicate refused, :search_failed?

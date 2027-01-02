@@ -9,8 +9,8 @@
   # Refuses more than ten failed attempts a minute from one address. Behind a proxy, have it set X-Forwarded-For to the
   # visitor's address: without that everyone has the proxy's, and when it only adds the address to what the visitor sent,
   # someone in a private network can name any other. Processes count together with a Padrino.cache that they share, such
-  # as Redis; it has to be one that can count, so not :Null. In a :File one, which never removes what has expired, each
-  # address leaves a small file for every minute in which it signs in: clear that folder now and then.
+  # as Redis; it has to be one that can count, so not :Null. A :File or :Memory one keeps what
+  # has expired: each address leaves a small entry for every minute in which it signs in, so clear it now and then.
   post :create do
     email, password = %i[email password].map { |name| params[name].to_s.scrub.delete("\0") }
     email.strip!
