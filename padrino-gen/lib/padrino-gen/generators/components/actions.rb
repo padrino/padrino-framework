@@ -22,20 +22,22 @@ module Padrino
         #     up: AR_MODEL_UP_MG, down: AR_MODEL_DOWN_MG)
         #
         def output_model_migration(filename, name, columns, options = {})
+          migration_name = filename.to_s.underscore
           if behavior == :revoke
-            remove_migration(filename)
+            remove_migration(migration_name)
           else
-            return if migration_exist?(filename)
+            return if migration_exist?(migration_name)
             model_name = name.to_s.underscore.pluralize
+            table_name = model_table_name(name)
             field_tuples = columns.map { |value| value.split(':') }
             field_tuples.map! { |field, kind, *modifiers| [field, kind =~ /datetime/i ? 'DateTime' : kind, *modifiers] }
             column_declarations = field_tuples.flat_map(&options[:column_format]).join("\n      ")
             contents = options[:base].dup.gsub(/\s{4}!UP!\n/m, options[:up]).gsub(/!DOWN!\n/m, options[:down])
-            contents = contents.gsub(/!NAME!/, model_name.camelize).gsub(/!TABLE!/, model_name)
-            contents = contents.gsub(/!FILENAME!/, filename.underscore).gsub(/!FILECLASS!/, filename.underscore.camelize)
+            contents = contents.gsub(/!NAME!/, model_name.camelize).gsub(/!TABLE!/, table_name)
+            contents = contents.gsub(/!FILENAME!/, migration_name).gsub(/!FILECLASS!/, migration_name.camelize)
             migration_number = current_migration_number
             contents = contents.gsub(/!FIELDS!/, column_declarations).gsub(/!VERSION!/, migration_number)
-            migration_filename = "#{format('%03d', migration_number)}_#{filename.underscore}.rb"
+            migration_filename = "#{format('%03d', migration_number)}_#{migration_name}.rb"
             create_file(destination_root('db/migrate/', migration_filename), contents, skip: true)
           end
         end
@@ -118,6 +120,26 @@ module Padrino
         #
         def migration_exist?(filename)
           Dir[destination_root("db/migrate/*_#{filename.underscore}.rb")].any?
+        end
+
+        ##
+        # Returns the flat table name for a model, including any namespace
+        # (e.g. 'Shop::Item' => 'shop_items', 'Post' => 'posts').
+        #
+        def model_table_name(name)
+          name.to_s.underscore.pluralize.tr('/', '_')
+        end
+
+        ##
+        # Returns the table that a namespaced model's file has to name: its own, when a migration in db/migrate
+        # creates it. Otherwise there's nothing to name, and the ORM goes on finding the table by itself.
+        #
+        def own_model_table(name)
+          table = model_table_name(name)
+          return unless name.underscore.include?('/')
+
+          creates = Regexp.new("^[^#\n]*\\bcreate_table[?!]?[\\s(]+[:'\"]+#{Regexp.escape(table)}(?![\\w#])".b)
+          table if Dir[destination_root('db/migrate/*.rb')].any? { |file| File.binread(file).match?(creates) }
         end
 
         ##

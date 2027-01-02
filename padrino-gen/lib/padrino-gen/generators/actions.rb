@@ -498,6 +498,21 @@ module Padrino
       end
 
       ##
+      # Says so when nothing that is loaded defines a namespace of the model: Ruby needs it before `class Shop::Item`.
+      #
+      def mention_missing_namespace(model_name, app = nil)
+        parts = model_name.to_s.underscore.camelize.split('::')[0...-1]
+        missing = parts.each_index.map { |index| parts[0..index].join('::') }.find { |namespace| !already_exists?(namespace) }
+        return unless missing
+
+        file = File.join(app || '.', 'models', "#{missing.underscore}.rb").sub(%r{\A\.?/}, '')
+        # A project can stop loading ahead of these files, as with Sequel while a table is missing.
+        return if [file, "models/#{missing.underscore}.rb"].any? { |path| File.exist?(destination_root(path)) }
+
+        say "#{model_name.to_s.underscore.camelize} needs #{missing}, and nothing that loaded defines it yet: generate it as a model, or write `module #{missing}; end` in #{file}.", :yellow
+      end
+
+      ##
       # Removes the line that `g app` or `g admin` wrote to config/apps.rb for the app in this folder. The class in it can
       # differ from the name given now (`API` and `api`), the rest is as it was written: a line that somebody edited stays,
       # and the output says so.

@@ -15,6 +15,7 @@ module Padrino
       # Include related modules.
       include Thor::Actions
       include Padrino::Generators::Actions
+      include Padrino::Generators::Components::Actions
       include Padrino::Generators::Admin::Actions
       include Padrino::Generators::Admin::KeepFiles
 
@@ -66,9 +67,10 @@ module Padrino
           return if options[:destroy] && !admin_to_remove?("#{@admin_path}/app.rb")
 
           # Setup Admin Model
-          @model_name     = options[:admin_model].classify
+          @model_name     = options[:admin_model].classify.delete_prefix('::')
           @model_singular = @model_name.underscore
-          @model_plural   = @model_singular.pluralize
+          @model_word     = @model_singular[%r{[^/]*\z}] # its pages go without the namespace, as those of any model
+          @model_plural   = @model_word.pluralize
           model_path      = destination_root('models', "#{@model_singular}.rb")
           # An existing model is reused: the model generator would refuse it and exit 1.
           model_exists = already_exists?(@model_name, fetch_component_choice(:namespace)) || File.exist?(model_path)
@@ -143,6 +145,7 @@ module Padrino
             admin_app.invoke_all
           end
 
+          @model_table = own_model_table(@model_singular) # after the model generator, which writes the migration
           # TODO: See this, there's something wrong it's not being applied properly or something because test_account_model_generator last test fails.
           template "templates/account/#{orm}.rb.tt", model_path, force: !model_exists unless kept_model
 
@@ -186,7 +189,7 @@ module Padrino
 
           # Destroy account only if not logged in: the page template checks it, a project's own copy may not.
           controller_after = File.binread(controller) if File.exist?(controller)
-          gsub_file controller, "if #{@model_singular}.destroy", "if #{@model_singular} != current_account && #{@model_singular}.destroy" if controller_after != controller_before
+          gsub_file controller, "if #{@model_word}.destroy", "if #{@model_word} != current_account && #{@model_word}.destroy" if controller_after != controller_before
           return if self.behavior == :revoke
 
           instructions = []

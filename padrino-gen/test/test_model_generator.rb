@@ -32,7 +32,8 @@ describe 'ModelGenerator' do
     it 'should accept a name with a slash ahead of it' do
       capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=sequel') }
       capture_io { generate(:model, '/demo_item', "-r=#{@apptmp}/sample_project") }
-      assert_match_in_file(/class ::DemoItem < Sequel::Model/, "#{@apptmp}/sample_project/models/demo_item.rb")
+      assert_match_in_file(/class DemoItem < Sequel::Model$/, "#{@apptmp}/sample_project/models/demo_item.rb")
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_demo_items.rb")
     end
 
     it 'should generate filename properly' do
@@ -484,6 +485,171 @@ describe 'ModelGenerator' do
       capture_io { generate_with_parts(:model, 'foo', "-r=#{@apptmp}/sample_project", '-d') }
       assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_foos.rb")
       assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_bar_foos.rb")
+    end
+  end
+
+  describe 'with a namespaced model' do
+    %w[activerecord sequel].each do |orm|
+      it "should generate and destroy flat migrations, and full table names for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
+        capture_io { generate(:model, 'Shop::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:model, 'Blog::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
+
+        shop_migration = "#{@apptmp}/sample_project/db/migrate/001_create_shop_items.rb"
+        blog_migration = "#{@apptmp}/sample_project/db/migrate/002_create_blog_items.rb"
+        assert_file_exists(shop_migration)
+        assert_file_exists(blog_migration)
+        assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_shop/items.rb")
+        assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_blog/items.rb")
+
+        assert_match_in_file(/create_table :shop_items\b/, shop_migration)
+        assert_match_in_file(/drop_table :shop_items\b/, shop_migration)
+        assert_match_in_file(/create_table :blog_items\b/, blog_migration)
+        assert_match_in_file(/drop_table :blog_items\b/, blog_migration)
+        assert_no_match_in_file(%r{shop/items}, shop_migration)
+
+        if orm == 'activerecord'
+          assert_match_in_file(/class CreateShopItems < ActiveRecord::Migration/, shop_migration)
+          assert_match_in_file(/class CreateBlogItems < ActiveRecord::Migration/, blog_migration)
+          assert_match_in_file(
+            /\Aclass Shop::Item < ActiveRecord::Base\n  self\.table_name = 'shop_items'\nend\n\z/,
+            "#{@apptmp}/sample_project/models/shop/item.rb"
+          )
+        else
+          assert_match_in_file(
+            /\Aclass Shop::Item < Sequel::Model\(:shop_items\)\n\nend\n\z/,
+            "#{@apptmp}/sample_project/models/shop/item.rb"
+          )
+        end
+
+        test_file = "#{@apptmp}/sample_project/test/models/shop/item_test.rb"
+        assert_match_in_file(%r{require File\.expand_path\("#\{__dir__\}/\.\./\.\./test_config\.rb"\)}, test_file)
+        assert_match_in_file(/@shop_item = Shop::Item\.new/, test_file)
+        assert_match_in_file(/refute_nil @shop_item/, test_file)
+
+        capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/sample_project", '-d') }
+        assert_no_file_exists("#{@apptmp}/sample_project/models/shop/item.rb")
+        assert_no_file_exists(test_file)
+        assert_no_file_exists(shop_migration)
+        assert_file_exists("#{@apptmp}/sample_project/models/blog/item.rb")
+        assert_file_exists("#{@apptmp}/sample_project/test/models/blog/item_test.rb")
+        assert_file_exists(blog_migration)
+
+        # Slash form (as passed by padrino g admin) removes the remaining model and migration too.
+        capture_io { generate(:model, 'blog/item', "-r=#{@apptmp}/sample_project", '-d') }
+        assert_no_file_exists("#{@apptmp}/sample_project/models/blog/item.rb")
+        assert_no_file_exists(blog_migration)
+      end
+
+      it "should leave the table to the ORM when there is no migration to match for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
+        model = "#{@apptmp}/sample_project/models/shop/item.rb"
+        capture_io { generate(:model, 'Shop::Item', '-s', "-r=#{@apptmp}/sample_project") }
+        assert_no_match_in_file(/shop_items/, model)
+        assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_shop_items.rb")
+
+        capture_io { generate(:model, 'Shop::Item', '-f', "-r=#{@apptmp}/sample_project") }
+        assert_match_in_file(/shop_items/, model)
+        # Its migration is there now, so writing the model again without one keeps the table.
+        capture_io { generate(:model, 'Shop::Item', '-f', '-s', "-r=#{@apptmp}/sample_project") }
+        assert_match_in_file(/shop_items/, model)
+      end
+
+      it "should go by the table that a migration creates, not by the name of its file for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', "-d=#{orm}") }
+        migrations = "#{@apptmp}/sample_project/db/migrate"
+        FileUtils.mkdir_p(migrations)
+        model = "#{@apptmp}/sample_project/models/shop/item.rb"
+        ['create_table :items do |t|', '# create_table :shop_items', 'create_table(:shop_items_tags) do', "create_table('shop_items\#{year}') do"].each do |line|
+          File.write("#{migrations}/001_create_shop_items.rb", "    #{line}\n")
+          [%w[-f], %w[-f -s]].each do |options|
+            capture_io { generate(:model, 'Shop::Item', *options, "-r=#{@apptmp}/sample_project") }
+            assert_no_match_in_file(/shop_items/, model)
+          end
+        end
+        File.delete("#{migrations}/001_create_shop_items.rb")
+        File.write("#{migrations}/001_drop_and_create_items.rb", "create_table :items\n")
+        capture_io { generate(:model, 'Item', "-r=#{@apptmp}/sample_project") }
+        assert_equal ['001_drop_and_create_items.rb'], Dir.children(migrations)
+        File.delete("#{migrations}/001_drop_and_create_items.rb")
+        [
+          'create_table :shop_items do |t|', "create_table('shop_items') do", 'create_table? "shop_items" do',
+          "create_table!(\n      :shop_items\n    ) do", "# caf\xE9\n    create_table :shop_items do"
+        ].each do |line|
+          File.binwrite("#{migrations}/001_start.rb", "    #{line}\n")
+          [%w[-f], %w[-f -s]].each do |options|
+            capture_io { generate(:model, 'Shop::Item', *options, "-r=#{@apptmp}/sample_project") }
+            assert_match_in_file(/shop_items/, model)
+            assert_equal ['001_start.rb'], Dir.children(migrations)
+          end
+        end
+      end
+    end
+
+    it 'should support multi-level namespaces, sub-apps, Mongoid, RSpec, and Test::Unit' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
+      capture_io { generate(:model, 'Store::Section::Item', 'title:string', "-r=#{@apptmp}/sample_project") }
+      assert_match_in_file(/create_table :store_section_items\b/, "#{@apptmp}/sample_project/db/migrate/001_create_store_section_items.rb")
+      expected_model = <<~RUBY
+        class Store::Section::Item < ActiveRecord::Base
+          self.table_name = 'store_section_items'
+        end
+      RUBY
+      assert_equal expected_model, File.read("#{@apptmp}/sample_project/models/store/section/item.rb")
+
+      capture_io { generate(:app, 'subby', "-r=#{@apptmp}/sample_project") }
+      capture_io { generate(:model, 'A::B::LineItem', '-a=/subby', "-r=#{@apptmp}/sample_project") }
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
+      assert_match_in_file(/class CreateABLineItems < ActiveRecord::Migration/, "#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
+      assert_match_in_file(/create_table :a_b_line_items\b/, "#{@apptmp}/sample_project/db/migrate/002_create_a_b_line_items.rb")
+      assert_match_in_file(%r{require File\.expand_path\("#\{__dir__\}/\.\./\.\./\.\./\.\./test_config\.rb"\)}, "#{@apptmp}/sample_project/test/subby/models/a/b/line_item_test.rb")
+      assert_match_in_file(/@a_b_line_item = A::B::LineItem\.new/, "#{@apptmp}/sample_project/test/subby/models/a/b/line_item_test.rb")
+
+      capture_io { generate(:project, 'mongoid_project', "--root=#{@apptmp}", '--script=none', '-t=rspec', '-d=mongoid') }
+      capture_io { generate(:model, 'Shop::Item', 'title:string', "-r=#{@apptmp}/mongoid_project") }
+      assert_match_in_file(
+        /\Aclass Shop::Item\n  include Mongoid::Document/,
+        "#{@apptmp}/mongoid_project/models/shop/item.rb"
+      )
+      assert_match_in_file(/RSpec\.describe Shop::Item do/, "#{@apptmp}/mongoid_project/spec/models/shop/item_spec.rb")
+
+      capture_io { generate(:project, 'testunit_project', "--root=#{@apptmp}", '--script=none', '-t=testunit', '-d=sequel') }
+      capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/testunit_project") }
+      tu_file = "#{@apptmp}/testunit_project/test/models/shop/item_test.rb"
+      assert_match_in_file(%r{require File\.expand_path\("#\{__dir__\}/\.\./\.\./test_config\.rb"\)}, tu_file)
+      assert_match_in_file(/class Shop::ItemTest < Test::Unit::TestCase/, tu_file)
+      assert_match_in_file(/@shop_item = Shop::Item\.new/, tu_file)
+      assert_match_in_file(/class Shop::Item < Sequel::Model\(:shop_items\)/, "#{@apptmp}/testunit_project/models/shop/item.rb")
+    end
+
+    it 'should say when nothing defines the namespace, and leave that to the project' do
+      capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", '--script=none', '-t=minitest', '-d=activerecord') }
+      capture_io { generate(:app, 'subby', "-r=#{@apptmp}/sample_project") }
+      out, = capture_io { generate(:model, 'GenShelf::Row::Item', "-r=#{@apptmp}/sample_project") }
+      assert_includes out, 'GenShelf::Row::Item needs GenShelf, and nothing that loaded defines it yet: generate it as a model, or write `module GenShelf; end` in models/gen_shelf.rb.'
+      assert_equal ['gen_shelf/row/item.rb'], Dir.glob('**/*.rb', base: "#{@apptmp}/sample_project/models")
+      out, = capture_io { generate(:model, 'GenShelf::Row::Item', '-d', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs GenShelf'
+      %w[subby /subby].each do |app|
+        out, = capture_io { generate(:model, 'GenShelf::Item', "-a=#{app}", '-f', "-r=#{@apptmp}/sample_project") }
+        assert_includes out, '`module GenShelf; end` in subby/models/gen_shelf.rb.'
+      end
+      File.write("#{@apptmp}/sample_project/models/gen_shelf.rb", "module GenShelf\nend\n")
+      ['-f', '-a=subby'].each do |option|
+        out, = capture_io { generate(:model, 'GenShelf::Item', option, '-f', "-r=#{@apptmp}/sample_project") }
+        refute_includes out, 'needs GenShelf'
+      end
+      out, = capture_io { generate(:model, 'Comparable::Item', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs Comparable'
+      out, = capture_io { generate(:model, 'Comparable::Row::Item', "-r=#{@apptmp}/sample_project") }
+      assert_includes out, 'needs Comparable::Row, '
+      FileUtils.mkdir_p("#{@apptmp}/sample_project/subby/models/comparable")
+      File.write("#{@apptmp}/sample_project/subby/models/comparable/row.rb", "module Comparable::Row\nend\n")
+      out, = capture_io { generate(:model, 'Comparable::Row::Box', '-a=subby', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs'
+      out, = capture_io { generate(:model, '::GenPlain', "-r=#{@apptmp}/sample_project") }
+      refute_includes out, 'needs'
+      assert_file_exists("#{@apptmp}/sample_project/models/gen_plain.rb")
     end
   end
 end

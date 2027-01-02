@@ -785,5 +785,74 @@ describe 'AdminAppGenerator' do
       out, = capture_io { generate(:admin_app, '-e=erb', "--root=#{@apptmp}/sample_project") }
       refute_includes out, 'are deprecated'
     end
+
+    %w[activerecord sequel].each do |orm|
+      it "should generate and destroy an admin with a namespaced model for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
+        capture_io { generate(:admin_app, '-m=::Shop::User', '-e=erb', "--root=#{@apptmp}/sample_project") }
+
+        migration = "#{@apptmp}/sample_project/db/migrate/001_create_shop_users.rb"
+        assert_file_exists(migration)
+        assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_shop/users.rb")
+        assert_match_in_file(/create_table :shop_users\b/, migration)
+        assert_match_in_file(/class CreateShopUsers < ActiveRecord::Migration/, migration) if orm == 'activerecord'
+
+        model_file = "#{@apptmp}/sample_project/models/shop/user.rb"
+        if orm == 'activerecord'
+          assert_match_in_file(
+            /\Aclass Shop::User < ActiveRecord::Base\n  self\.table_name = 'shop_users'\n/,
+            model_file
+          )
+        else
+          assert_match_in_file(
+            /\Aclass Shop::User < Sequel::Model\(:shop_users\)\n/,
+            model_file
+          )
+        end
+        assert_match_in_file("role.project_module :users, '/users'", "#{@apptmp}/sample_project/admin/app.rb")
+        assert_no_match_in_file(%r{:shop/users}, "#{@apptmp}/sample_project/admin/app.rb")
+        assert_match_in_file('url(:users, :edit,', "#{@apptmp}/sample_project/admin/views/layouts/application.erb")
+        assert_no_match_in_file(%r{:shop/users}, "#{@apptmp}/sample_project/admin/views/layouts/application.erb")
+        assert_match_in_file('if user != current_account && user.destroy', "#{@apptmp}/sample_project/admin/controllers/users.rb")
+
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-m=Shop::User', '-d', "--root=#{@apptmp}/sample_project") }
+        assert_no_file_exists(model_file)
+        assert_no_file_exists("#{@apptmp}/sample_project/test/models/shop/user_test.rb")
+        assert_no_file_exists(migration)
+        assert_no_dir_exists("#{@apptmp}/sample_project/admin")
+      end
+
+      it "should name a table in the admin's model only when its migration does for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
+        Thor::LineEditor.stubs(:readline).returns(nil)
+        capture_io { generate(:admin_app, '-a=first', '-m=Shop::User', '-s', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_no_match_in_file(/shop_users/, "#{@apptmp}/sample_project/models/shop/user.rb")
+        # The model is there, so no migration is written; Enter answers every question.
+        Thor::LineEditor.stubs(:readline).returns('')
+        capture_io { generate(:admin_app, '-a=again', '-m=Shop::User', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_no_match_in_file(/shop_users/, "#{@apptmp}/sample_project/models/shop/user.rb")
+        assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_shop_users.rb")
+        capture_io { generate(:admin_app, '-a=second', '-m=Shop::VIP', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_match_in_file(/create_table :shop_vips\b/, "#{@apptmp}/sample_project/db/migrate/001_create_shop_vips.rb")
+        assert_match_in_file(/\bshop_vips\b/, "#{@apptmp}/sample_project/models/shop/vip.rb")
+        capture_io { generate(:admin_app, '-a=third', '-m=Member', '-e=erb', "--root=#{@apptmp}/sample_project") }
+        assert_match_in_file(orm == 'sequel' ? /class Member < Sequel::Model\n/ : /class Member < ActiveRecord::Base\n  attr/, "#{@apptmp}/sample_project/models/member.rb")
+      end
+
+      it "should generate an admin with -m Shop::User beside a model Shop for #{orm}" do
+        capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-t=minitest', '-e=erb') }
+        capture_io { generate(:model, 'Shop', 'title:string', "-r=#{@apptmp}/sample_project") }
+        capture_io { generate(:admin_app, '-m=Shop::User', '-e=erb', "--root=#{@apptmp}/sample_project") }
+
+        migration = "#{@apptmp}/sample_project/db/migrate/002_create_shop_users.rb"
+        assert_file_exists(migration)
+        assert_match_in_file(/create_table :shop_users\b/, migration)
+        assert_match_in_file(
+          /\Aclass Shop::User < /,
+          "#{@apptmp}/sample_project/models/shop/user.rb"
+        )
+      end
+    end
   end
 end

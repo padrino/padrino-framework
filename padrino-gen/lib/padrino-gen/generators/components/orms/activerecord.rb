@@ -175,6 +175,7 @@ MODEL
 def create_model_file(name, options = {})
   model_path = destination_root(options[:app], 'models', "#{name.to_s.underscore}.rb")
   model_contents = AR_MODEL.sub(/!NAME!/, name.to_s.underscore.camelize)
+  model_contents = model_contents.sub(/\n\nend/, "\n  self.table_name = '#{options[:table]}'\nend") if options[:table]
   create_file(model_path, model_contents, skip: true)
 end
 
