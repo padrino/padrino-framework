@@ -18,7 +18,7 @@ module Padrino
         }.freeze
 
         # Column types of numbers with a fractional part.
-        FRACTIONAL_TYPES = %i[float decimal bigdecimal].freeze
+        FRACTIONAL_TYPES = %i[float decimal bigdecimal decimal128].freeze
 
         # Column types a text field can't hold: bytes, JSON, hashes and lists. Sequel gives JSON, hstore and
         # arrays a type only with the extension that converts them; without it they are plain text. Mongoid gives
@@ -52,13 +52,44 @@ module Padrino
           raise OrmError, "Model '#{klass_name}' could not be found!\nPerhaps you would like to run 'bundle exec padrino g model #{klass_name}' to create it first?" if @klass.nil?
 
           base = MODEL_BASES[orm]
-          return if base.nil? || @klass.ancestors.any? { |mod| mod.name == base }
+          unless base.nil? || @klass.ancestors.any? { |mod| mod.name == base }
+            raise OrmError, "Model '#{klass_name}' is not based on #{base} but the project orm is #{orm}!\nCheck the orm in your .components file."
+          end
 
-          raise OrmError, "Model '#{klass_name}' is not based on #{base} but the project orm is #{orm}!\nCheck the orm in your .components file."
+          begin
+            found = columns
+          rescue StandardError => e
+            raise if e.is_a?(OrmError)
+
+            reason = "#{e.class}: #{e.message}"
+          end
+          # Sequel can do without the table.
+          reason ||= 'It has none.' if found&.empty? && orm != :mongoid
+          raise OrmError, "The columns of '#{klass_name}' could not be read!\n#{reason}\nPerhaps you would like to run 'bundle exec rake db:migrate' first?" if reason
         end
 
         def activerecord?
           orm == :activerecord
+        end
+
+        # The method that returns a record's key. The id of a Sequel model is nil when its key has another name.
+        def key_name
+          key = klass.primary_key if orm == :sequel && klass.respond_to?(:primary_key)
+          key.is_a?(Symbol) ? key.to_s : 'id'
+        end
+
+        # What gives a new record its key: the :database, the :form, or the :model when Sequel would refuse the form's.
+        def key_source
+          return :database if key_name == 'id'
+
+          typed = !klass.restrict_primary_key?
+          schema = klass.db_schema.fetch(key_name.to_sym, {})
+          if (schema[:auto_increment] || schema[:default]) && !info&.foreign_keys&.include?(key_name)
+            # SQLite numbers any whole-number key left blank, so it can't tell which ones a person types.
+            return typed && schema[:auto_increment] && klass.db.database_type == :sqlite ? :form : :database
+          end
+
+          typed ? :form : :model
         end
 
         def field_type(type)
@@ -84,13 +115,19 @@ module Padrino
 
           uneditable = uneditable_type?(column.type) || (column.respond_to?(:array) && column.array)
           # With given columns the model's table may not exist yet, as when padrino g admin runs before the migration.
-          return !uneditable if orm != :activerecord || @given_columns
+          return !uneditable && !(orm == :sequel && serialized_by_sequel?(name)) if orm != :activerecord || @given_columns
 
           # The model can read a text column as a list, or a JSON column as a string.
           type = @klass.type_for_attribute(name.to_s)
-          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) # a PostgreSQL array
+          # A PostgreSQL array has a delimiter, a column with `serialize :settings, coder: JSON` a coder.
+          return false if uneditable_type?(type.type) || type.respond_to?(:delimiter) || type.respond_to?(:coder)
 
           !uneditable || %i[string text].include?(type.type)
+        end
+
+        # Whether Sequel's serialization plugin reads the text column +name+ as a list or a hash.
+        def serialized_by_sequel?(name)
+          klass.respond_to?(:deserialization_map) && klass.deserialization_map.key?(name.to_sym)
         end
 
         # The columns a generated form has fields for.
@@ -103,27 +140,13 @@ module Padrino
             case orm
             when :activerecord then @klass.columns
             when :mongoid      then @klass.fields.values.reject { |col| %w[_id _type].include?(col.name) }
-            when :sequel       then @klass.db_schema.map { |k, v| v[:type] = :text if v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/; Column.new(k, v[:type]) }
+            when :sequel       then @klass.db_schema.map { |k, v| Column.new(k, v[:db_type] =~ /^text/i && v[:type].to_s !~ /_array\z/ ? :text : v[:type]) }
             else raise OrmError, "Adapter #{orm} is not yet supported!"
             end
         end
 
         def column_fields
-          excluded_columns = %w[created_at updated_at] << (orm == :mongoid ? '_id' : 'id')
-          column_fields    = columns.dup
-          column_fields.reject! { |column| excluded_columns.include?(column.name.to_s) }
-          @column_fields ||= column_fields.map do |column|
-            input = field_type(column.type)
-            if enum?(column.name)
-              # An enum reads back as its name. Active Record takes the name back; Sequel doesn't, so its form
-              # holds the stored value. A number input can't hold a name, nor a check box an unset value.
-              value = "value: f.object[:#{column.name}].to_s" if orm == :sequel
-              input = :text_field unless value && input == :number_field
-            end
-            # A number input takes only whole numbers unless its step allows fractions.
-            step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
-            { name: column.name, field_type: input, step: step, value: value }
-          end
+          @column_fields ||= columns.reject { |column| excluded_columns.include?(column.name.to_s) }.flat_map { |column| fields_of(column) }
         end
 
         def all
@@ -190,12 +213,36 @@ module Padrino
         end
 
         # Whether the column holds BigDecimal values: Active Record and Sequel report :decimal,
-        # Mongoid the class BigDecimal.
+        # Mongoid the class BigDecimal or BSON::Decimal128.
         def decimal?(type)
-          %i[decimal bigdecimal].include?(type_name(type))
+          %i[decimal bigdecimal decimal128].include?(type_name(type))
         end
 
         private
+
+        # What the model says about itself, or nil without one.
+        def info
+          @info ||= (ModelInfo.new(@klass) if @klass)
+        end
+
+        # The fields a form has for the column.
+        def fields_of(column)
+          input = field_type(column.type)
+          if enum?(column.name)
+            # An enum reads back as its name. Active Record takes the name back; Sequel doesn't, so its form
+            # holds the stored value. A number input can't hold a name, nor a check box an unset value.
+            value = "value: f.object[:#{column.name}].to_s" if orm == :sequel
+            input = :text_field unless value && input == :number_field
+          end
+          # A number input takes only whole numbers unless its step allows fractions.
+          step = 'any' if input == :number_field && FRACTIONAL_TYPES.include?(type_name(column.type))
+          [{ name: column.name, field_type: input, step: step, value: value, key: column.name.to_s == key_name }]
+        end
+
+        def excluded_columns
+          names = ['created_at', 'updated_at', orm == :mongoid ? '_id' : 'id']
+          key_source == :form ? names : names << key_name
+        end
 
         def uneditable_type?(type)
           UNEDITABLE_TYPES.fetch(orm).match?(type.to_s)

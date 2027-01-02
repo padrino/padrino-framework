@@ -1,0 +1,6 @@
+<div class="card card-body py-5 text-center">
+  <p class="text-body-secondary mb-1"><%%= h(pat('custom_errors.403.title')) %></p>
+  <h1 class="h4"><%%= h(@page_title) %></h1>
+  <p class="text-body-secondary"><%%= h(pat('custom_errors.expired.description')) %></p>
+  <p class="mb-0"><a class="btn btn-outline-secondary" href="<%%= url(:base, :index) %>"><%%= h(pat(:back_to_dashboard)) %></a></p>
+</div>

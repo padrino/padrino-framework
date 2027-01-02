@@ -1,0 +1,23 @@
+<%%# In place of a list without rows: nothing matches, the database refused the search, or there are no records yet. %>
+<div class="card card-body text-center py-5">
+  <p><span class="admin-mark fs-4"><%%= admin_icon(list.search_failed? ? :alert : list.narrowed? ? :search : :plus) %></span></p>
+  <%% if list.search_failed? %>
+    <h2 class="h6"><%%= h(pat(:search_failed)) %></h2>
+    <p class="text-body-secondary"><%%= h(pat(:search_failed_hint)) %></p>
+  <%% elsif list.query %>
+    <h2 class="h6" dir="auto"><%%= h(pat(:no_match, model: name, query: admin_short_text(list.query))) %></h2>
+    <p class="text-body-secondary"><%%= h(pat(:no_match_hint, columns: admin_column_words(model, list.searchable_columns))) %></p>
+  <%% elsif list.narrowed? %>
+    <h2 class="h6"><%%= h(pat(:no_filter_results, models: names)) %></h2>
+  <%% else %>
+    <h2 class="h6"><%%= h(pat(:empty_list, models: names)) %></h2>
+    <p class="text-body-secondary"><%%= h(pat(:empty_list_hint, models: names)) %></p>
+  <%% end %>
+  <p class="mb-0">
+    <%% if list.narrowed? %>
+      <a class="btn btn-outline-secondary" href="<%%= url(route, :index, admin_list_params(page: nil, q: nil, filter: nil)) %>"><%%= h(pat(:show_all, models: names)) %></a>
+    <%% else %>
+      <a class="btn btn-outline-secondary" href="<%%= url(route, :new) %>"><%%= h(pat(:add_model, model: name)) %></a>
+    <%% end %>
+  </p>
+</div>

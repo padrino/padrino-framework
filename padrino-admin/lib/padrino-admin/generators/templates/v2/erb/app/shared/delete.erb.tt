@@ -1,0 +1,45 @@
+<%%# Asks before deleting. The dialog of the other pages shows the form too. %>
+<%%
+  one = @deletion.ids.first if @deletion.ids.one?
+  action = one ? url(route, :destroy, admin_list_params(id: one)) : url(route, :destroy_many, admin_list_params)
+  back = one ? url(route, :show, admin_list_params(id: one)) : url(route, :index, admin_list_params)
+%>
+<nav aria-label="<%%= h(pat(:breadcrumb)) %>"><ol class="breadcrumb small mb-3">
+  <li class="breadcrumb-item"><a href="<%%= url(route, :index, admin_list_params) %>"><%%= h(names) %></a></li>
+  <%% if one %>
+    <li class="breadcrumb-item"><a href="<%%= back %>" dir="auto"><%%= h(@deletion.names.first) %></a></li>
+  <%% end %>
+</ol></nav>
+<div class="card card-body admin-form">
+<%% form_tag action, method: :delete, id: 'admin-delete' do %>
+  <h1 id="admin-delete-title" dir="auto"><%%= h(@page_title) %></h1>
+  <%% if @deletion.own_account %>
+    <div class="alert alert-warning"><%%= h(pat(:own_account)) %></div>
+  <%% end %>
+  <p class="mb-0"><%%= h(pat(:no_undo)) %></p>
+  <%% unless one %>
+    <%%= admin_hidden_fields(ids: @deletion.ids) %>
+    <ul class="mt-3 mb-0">
+      <%% @deletion.names.each do |name| %>
+        <li dir="auto"><%%= h(name) %></li>
+      <%% end %>
+      <%% if @deletion.more > 0 %>
+        <li><%%= h(pat(:and_more, count: number_with_delimiter(@deletion.more))) %></li>
+      <%% end %>
+    </ul>
+  <%% end %>
+  <%% if @deletion.links.any? %>
+    <h2 class="h6 mt-4" id="admin-delete-links"><%%= h(pat(:delete_links)) %></h2>
+    <ul class="list-group" aria-labelledby="admin-delete-links">
+      <%% @deletion.links.each do |text| %>
+        <li class="list-group-item"><%%= h(text) %></li>
+      <%% end %>
+    </ul>
+    <p class="mt-2 mb-0"><%%= h(pat(:delete_links_note)) %></p>
+  <%% end %>
+  <div class="d-flex flex-wrap gap-2 mt-4">
+    <button class="btn btn-danger"><%%= h(one ? pat(:delete_model, model: name) : pat(:delete)) %></button>
+    <a class="btn btn-link" href="<%%= back %>" data-dialog-cancel autofocus><%%= h(pat(:cancel)) %></a>
+  </div>
+<%% end %>
+</div>

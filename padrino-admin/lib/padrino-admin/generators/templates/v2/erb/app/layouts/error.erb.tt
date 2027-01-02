@@ -1,0 +1,17 @@
+<%%# The pages without a menu: signing in, and what went wrong. %>
+<!DOCTYPE html>
+<html lang="<%%= h(I18n.locale.to_s.tr('_', '-')) %>"<%% unless admin_theme == 'system' %> data-bs-theme="<%%= admin_theme %>"<%% end %>>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%%= h(admin_title('<%= @site_name %> Admin')) %></title>
+  <%%= favicon_tag 'favicon.ico' %>
+  <%%= preload_link_tag url('/stylesheets/bootstrap.min.css') %>
+  <%%= stylesheet_link_tag 'application' %>
+</head>
+<body>
+  <main class="admin-narrow px-3">
+    <%%= yield %>
+  </main>
+</body>
+</html>

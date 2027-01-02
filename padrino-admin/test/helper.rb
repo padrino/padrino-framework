@@ -45,4 +45,18 @@ class Minitest::Spec
   def generate(name, *params)
     "Padrino::Generators::#{name.to_s.camelize}".constantize.start(params)
   end
+
+  # An admin in a design from before 1.0: its app.rb was there first, and .components names no design for it.
+  def generate_legacy_admin(project, *params, name: 'admin')
+    FileUtils.mkdir_p("#{project}/#{name}")
+    File.write("#{project}/#{name}/app.rb", <<~RUBY)
+      module SampleProject
+        class #{name.classify} < Padrino::Application
+          register Padrino::Admin::AccessControl
+        end
+      end
+    RUBY
+    Thor::LineEditor.stubs(:readline).returns('y')
+    generate(:admin_app, "--root=#{project}", "-a=#{name}", *params)
+  end
 end

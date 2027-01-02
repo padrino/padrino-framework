@@ -41,7 +41,7 @@ describe 'AdminRerun' do
         Object.send(:remove_const, :Account) if defined?(Account)
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
         capture_io { generate(:admin_app, "--root=#{@project}") }
-        %w[models/account.rb db/seeds.rb admin/controllers/accounts.rb admin/views/base/index.haml public/admin/stylesheets/application.css].each do |file|
+        %w[models/account.rb db/seeds.rb admin/controllers/accounts.rb admin/views/base/index.erb public/admin/stylesheets/application.css].each do |file|
           edit(file) { |content| content }
         end
         edit('admin/app.rb') { |content| content.sub("'/accounts'", "'/accounts' # staff only") }
@@ -69,7 +69,6 @@ describe 'AdminRerun' do
         assert_no_match_in_file(/# edited/, app)
         assert_match_in_file(%r{role\.project_module :accounts, '/accounts'}, app)
         orm == 'activerecord' ? assert_match_in_file(/use ConnectionPoolManagement/, app) : assert_no_match_in_file(/ConnectionPoolManagement/, app)
-        assert_match_in_file(/account != current_account && account\.destroy/, "#{@project}/admin/controllers/accounts.rb")
       end
 
       it 'should keep edited seeds that delegate to another file at the end of input' do
@@ -154,13 +153,44 @@ describe 'AdminRerun' do
         capture_io { generate(:project, 'sample_project', "--root=#{@apptmp}", "-d=#{orm}", '-e=haml') }
       end
 
-      it 'should add the missing lines at the end of input and keep a partial app.rb' do
-        FileUtils.mkdir_p("#{@project}/admin")
-        File.write("#{@project}/admin/app.rb", "# partial\n")
+      it 'should stop before writing anything when app.rb of another app is kept' do
+        capture_io { generate(:app, 'admin', "-r=#{@project}") }
+        ["# partial\n", "# register Padrino::Admin::Pages\n", File.read("#{@project}/admin/app.rb")].each do |app|
+          File.write("#{@project}/admin/app.rb", app)
+          before_run = snapshot
+          [[], ['n']].each do |answers|
+            _, err = capture_io { with_answers(*answers) { assert_raises(SystemExit) { generate(:admin_app, "--root=#{@project}") } } }
+            assert_match(%r{\Aadmin/app\.rb was kept, and it has no `register Padrino::Admin::Pages`}, err)
+            assert_equal before_run, snapshot
+          end
+        end
+      end
+
+      it 'should leave the record of an admin alone when it stops for its app.rb' do
+        capture_io { generate(:admin_app, "--root=#{@project}") }
+        File.write("#{@project}/admin/app.rb", "class Admin < Base; end\n")
+        File.write("#{@project}/.components", "#{File.read("#{@project}/.components")}# mine\n")
+        before_run = snapshot
+        capture_io { with_answers { assert_raises(SystemExit) { generate(:admin_app, "--root=#{@project}") } } }
+        assert_equal before_run, snapshot
+      end
+
+      it 'should add the missing lines at the end of input to the app.rb of an admin' do
+        capture_io { generate(:admin_app, "--root=#{@project}") }
+        %w[config/apps.rb Gemfile].each { |file| File.write("#{@project}/#{file}", File.read("#{@project}/#{file}").gsub(/^.*(?:::Admin'|bcrypt).*\n/, '')) }
+        edit('admin/app.rb') { |content| content }
+        app = File.read("#{@project}/admin/app.rb")
         capture_io { with_answers { generate(:admin_app, "--root=#{@project}") } }
-        assert_equal "# partial\n", File.read("#{@project}/admin/app.rb")
+        assert_equal app, File.read("#{@project}/admin/app.rb")
         assert_match_in_file(%r{Padrino\.mount\('SampleProject::Admin'.*\.to\('/admin'\)}, "#{@project}/config/apps.rb")
         assert_match_in_file(/gem 'bcrypt'/, "#{@project}/Gemfile")
+      end
+
+      it 'should stop for a model named Session before writing anything' do
+        before_run = snapshot
+        _, err = capture_io { assert_raises(SystemExit) { generate(:admin_app, "--root=#{@project}", '-m=Session') } }
+        assert_match(%r{signing in at /sessions, so Session can't have one there}, err)
+        assert_equal before_run, snapshot
       end
 
       it 'should stop for a plain model after g app admin at the end of input' do
@@ -207,7 +237,7 @@ describe 'AdminRerun' do
 
     it 'should keep edited files when it runs again at the end of input' do
       edit('admin/controllers/sections.rb') { |content| content }
-      edit('admin/views/sections/index.haml') { |content| content }
+      edit('admin/views/sections/index.erb') { |content| content }
       edit('admin/app.rb') { |content| content.sub("'/sections'", "'/sections' # staff only") }
       edited = snapshot
       capture_io { with_answers { generate(:admin_page, 'section', "-r=#{@project}") } }
