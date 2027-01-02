@@ -91,7 +91,9 @@ describe 'AdminAppGenerator' do
           assert_empty changed(before)
         end
 
-        { 'generated, and edited for both models' => "puts 'Member has been successfully created, now you can login with:'; Account.first", 'that name none' => "load 'db/people.rb'" }.each do |kind, seeds|
+        {
+          'for both models' => "puts 'Member has been successfully created, now you can login with:'; Account.first", 'that name none' => "load 'db/people.rb'"
+        }.each do |kind, seeds|
           it "should leave seeds #{kind}" do
             admin
             admin('-a=team_desk', '-m=Member')
@@ -160,8 +162,9 @@ describe 'AdminAppGenerator' do
             admin('-m=User')
             app = "#{@project}/admin/app.rb"
             File.write(app, File.read(app).sub("'User'") { value })
-            refute_includes admin('-d', '-m=User'), 'stay'
+            refute_includes admin('-d', '-m=::User'), 'stay'
             assert_no_file_exists("#{@project}/models/user.rb")
+            assert_no_file_exists("#{@project}/db/seeds.rb")
           end
         end
 

@@ -174,7 +174,7 @@ module Padrino
           # and name no other admin's.
           seed_destination = destination_root('db', 'seeds.rb')
           seeds_name       = ->(model) { line_in_file?(seed_destination, /\b#{model}\b/) }
-          generated_seeds  = -> { line_in_file?(seed_destination, /\b#{@model_name} has been successfully created, now you can login with/) }
+          generated_seeds  = -> { line_in_file?(seed_destination, /\b#{@model_name.delete_prefix('::')} has been successfully created, now you can login with/) }
           seeded           = !@missing_columns.include?('email')
           if options[:destroy] ? !kept_model && generated_seeds.call && needed_models.none?(&seeds_name) : seeded
             seed_backup = destination_root('db/seeds.old')
