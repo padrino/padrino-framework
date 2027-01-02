@@ -573,8 +573,11 @@ describe 'ModelGenerator' do
           "create_table!(\n      :shop_items\n    ) do", "# caf\xE9\n    create_table :shop_items do"
         ].each do |line|
           File.binwrite("#{migrations}/001_start.rb", "    #{line}\n")
-          capture_io { generate(:model, 'Shop::Item', '-f', '-s', "-r=#{@apptmp}/sample_project") }
-          assert_match_in_file(/shop_items/, model)
+          [%w[-f], %w[-f -s]].each do |options|
+            capture_io { generate(:model, 'Shop::Item', *options, "-r=#{@apptmp}/sample_project") }
+            assert_match_in_file(/shop_items/, model)
+            assert_equal ['001_start.rb'], Dir.children(migrations)
+          end
         end
       end
     end
