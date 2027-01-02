@@ -560,7 +560,7 @@ describe 'ModelGenerator' do
         migrations = "#{@apptmp}/sample_project/db/migrate"
         FileUtils.mkdir_p(migrations)
         model = "#{@apptmp}/sample_project/models/shop/item.rb"
-        ['create_table :items do |t|', '# create_table :shop_items', 'create_table(:shop_items_tags) do'].each do |line|
+        ['create_table :items do |t|', '# create_table :shop_items', 'create_table(:shop_items_tags) do', "create_table('shop_items\#{year}') do"].each do |line|
           File.write("#{migrations}/001_create_shop_items.rb", "    #{line}\n")
           [%w[-f], %w[-f -s]].each do |options|
             capture_io { generate(:model, 'Shop::Item', *options, "-r=#{@apptmp}/sample_project") }
@@ -610,7 +610,7 @@ describe 'ModelGenerator' do
       capture_io { generate(:model, 'Shop::Item', "-r=#{@apptmp}/testunit_project") }
       tu_file = "#{@apptmp}/testunit_project/test/models/shop/item_test.rb"
       assert_match_in_file(%r{require File\.expand_path\("#\{__dir__\}/\.\./\.\./test_config\.rb"\)}, tu_file)
-      assert_match_in_file(/class ShopItemTest < Test::Unit::TestCase/, tu_file)
+      assert_match_in_file(/class Shop::ItemTest < Test::Unit::TestCase/, tu_file)
       assert_match_in_file(/@shop_item = Shop::Item\.new/, tu_file)
       assert_match_in_file(/class Shop::Item < Sequel::Model\(:shop_items\)/, "#{@apptmp}/testunit_project/models/shop/item.rb")
     end

@@ -140,7 +140,7 @@ module Padrino
           table = model_table_name(name)
           return unless name.underscore.include?('/')
 
-          creates = Regexp.new("^[^#\n]*\\bcreate_table[?!]?[\\s(]+[:'\"]+#{Regexp.escape(table)}(?!\\w)".b)
+          creates = Regexp.new("^[^#\n]*\\bcreate_table[?!]?[\\s(]+[:'\"]+#{Regexp.escape(table)}(?![\\w#])".b)
           table if Dir[destination_root('db/migrate/*.rb')].any? { |file| File.binread(file).match?(creates) }
         end
 
