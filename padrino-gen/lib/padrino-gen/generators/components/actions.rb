@@ -121,14 +121,14 @@ module Padrino
         end
 
         ##
-        # Removes the migration file based on the migration name.
+        # Removes the migration file of exactly this name, whatever its number.
         #
         # @param [String] name
         #   File name of the migration.
         #
         def remove_migration(name)
           migration_path = Dir[destination_root('db/migrate/*.rb')].find do |f|
-            File.basename(f) =~ /#{name.to_s.underscore}/
+            File.basename(f).match?(/\A\d+_#{Regexp.escape(name.to_s.underscore)}\.rb\z/)
           end
           return unless migration_path
 

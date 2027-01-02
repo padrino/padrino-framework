@@ -347,6 +347,13 @@ describe 'MigrationGenerator' do
       assert_no_file_exists("#{@apptmp}/sample_project/db/migrate/001_remove_email_from_users.rb")
     end
 
+    it 'should not destroy a migration whose name only contains the given one' do
+      %w[CreateNewsletters RecreateNews].each { |name| capture_io { generate(:migration, name, "-r=#{@apptmp}/sample_project") } }
+      capture_io { generate(:migration, 'CreateNews', "-r=#{@apptmp}/sample_project", '-d') }
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/001_create_newsletters.rb")
+      assert_file_exists("#{@apptmp}/sample_project/db/migrate/002_recreate_news.rb")
+    end
+
     it 'should destroy the migration file regardless of number' do
       migration_param2 = ['AddEmailFromUsers', 'email:string', 'age:integer', "-r=#{@apptmp}/sample_project"]
       capture_io { generate(:migration, *migration_param2) }

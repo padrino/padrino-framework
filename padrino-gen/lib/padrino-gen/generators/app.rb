@@ -37,19 +37,20 @@ module Padrino
           @project_name = options[:namespace].underscore.camelize
           @project_name = fetch_project_name(@app_folder) if @project_name.empty?
 
-          if already_exists?(@app_name, @project_name)
-            if options[:destroy]
-              self.behavior = :revoke
-            elsif !options[:force]
-              say "#{@app_name} already exists."
-              say 'Please, change the name.'
-              exit 1
-            end
+          self.behavior = :revoke if options[:destroy]
+          # This also stops for a name that can't be an app's.
+          if already_exists?(@app_name, @project_name) && !options[:destroy] && !options[:force]
+            say "#{@app_name} already exists."
+            say 'Please, change the name.'
+            exit 1
           end
 
           lowercase_app_folder = @app_folder.downcase
+          return if options[:destroy] && !exists_to_remove?("#{lowercase_app_folder}/app.rb")
+
           app_skeleton(lowercase_app_folder, options[:tiny])
           empty_directory destination_root("public/#{lowercase_app_folder}")
+          return remove_mount(lowercase_app_folder) if self.behavior == :revoke
 
           mount_command = "\nPadrino.mount('#{@project_name}::#{@app_name}', app_file: Padrino.root('#{lowercase_app_folder}/app.rb')).to('/#{lowercase_app_folder}')\n"
           if File.read(destination_root('config/apps.rb')).match(%r{^Padrino.mount.*\.to\('/'\)$})
@@ -57,8 +58,6 @@ module Padrino
           else
             append_file destination_root('config/apps.rb'), mount_command
           end
-
-          return if self.behavior == :revoke
 
           say
           say '=' * 65, :green
